@@ -1,7 +1,7 @@
 # Flamingo AI Payment Terms
 
-**Version:** 1.4  
-**Effective date:** December 20, 2026  
+**Version:** 1.5  
+**Effective date:** December 2, 2026  
 **Applies to:** Paid plans of OpenFrame SaaS, the OpenFrame service hosted by Flamingo AI
 
 
@@ -79,7 +79,7 @@
 
 ## 7. Renewal, Cancellation and Price Changes
 
-**7.1 Automatic renewal.** Your plan renews automatically until You cancel: pay as you go every month, a yearly package every 12 months for another 12 months, at the prices in force at renewal. **By activating a paid plan You agree to pay the invoice for each renewal and for usage billed after each monthly period by its due date.**
+**7.1 Automatic renewal.** Your plan renews automatically until You cancel: pay as you go every month, a yearly package every 12 months for another 12 months, at the prices in force at renewal. **By activating a paid plan You authorize us to charge Your saved payment method, without asking You again, for each renewal and for usage billed after each monthly period, including the final invoice when Your plan ends.** From December 2, 2026 this also applies to plans activated earlier.
 
 **7.2 Renewal reminder.** We email the account owner at least 30 days before a yearly package renews, with the renewal date, the amount and how to cancel.
 
@@ -103,11 +103,11 @@ After a plan has ended it cannot be restored. To use OpenFrame again, You activa
 
 ## 8. Payment, Late Payment, Suspension and Termination
 
-**8.1 Payment.** The first payment when You activate a paid plan, token purchases and automatic top-ups are charged to Your saved payment method. Renewals and usage billed after each monthly period are invoiced: the invoice is emailed to the account owner, is due within 7 days of the invoice date, and is paid from the link in the invoice.
+**8.1 Payment.** The first payment when You activate a paid plan, renewals, usage billed after each monthly period and automatic top-ups are charged to Your saved payment method. Renewals and usage are charged on the invoice date, and we email a receipt for each charge. Token purchases and upgrades are paid from the invoice that opens when You buy them. An invoice with a due date is paid from the link in the invoice by that date. Invoices are shown on the Billing page.
 
-**8.2 Late payment.** An invoice not paid by its due date is overdue, and we email the account owner. We do not retry the payment: You pay from the link in the invoice or on the Billing page. While any amount is overdue You cannot make changes in the dashboard, buy or change packages or buy tokens, and automatic top-up is paused. Your devices stay connected, and You can still view Your data, pay and read invoices. Once all overdue amounts are paid, changes, package changes and token purchases are available again and automatic top-up resumes with Your settings.
+**8.2 Late payment.** If a renewal or usage charge fails, we email the account owner and retry the charge over the next 7 days. An amount still unpaid after the last retry is overdue. An invoice with a due date that is not paid by that date is overdue, and we email the account owner. You can pay an overdue amount on the Billing page. While any amount is overdue You cannot make changes in the dashboard, buy or change packages or buy tokens, and automatic top-up is paused. Your devices stay connected, and You can still view Your data, pay and read invoices. Once all overdue amounts are paid, changes, package changes and token purchases are available again and automatic top-up resumes with Your settings.
 
-**8.3 Suspension.** If an amount is still unpaid 30 days after it fell due, we may suspend access to OpenFrame, including the connection of Your devices, AI features and token purchases. We email the account owner at least 7 days before. Suspension does not delete data or tokens, and token expiry dates keep running. Access returns as soon as all overdue amounts are paid.
+**8.3 Suspension.** If an amount is still unpaid 30 days after it became overdue, we may suspend access to OpenFrame, including the connection of Your devices, AI features and token purchases. We email the account owner at least 7 days before. Suspension does not delete data or tokens, and token expiry dates keep running. Access returns as soon as all overdue amounts are paid.
 
 **8.4 Termination.** If overdue amounts are still unpaid 30 days after suspension, we may terminate the account. We email the account owner 30 days and 7 days before. On termination Your data may be deleted, after the notice described in section 7.5, and unused tokens are forfeited. Unpaid amounts remain due.
 
