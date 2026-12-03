@@ -1,0 +1,9 @@
+flowchart LR
+    Runner["JUnit 5 Runner"] --> Test["ScriptScheduleTest"]
+    Test --> Base["BaseTest"]
+    Test --> ScriptApi["ScriptApi"]
+    Test --> ScheduleApi["ScriptScheduleApi"]
+    Test --> Generators["Script And Schedule Generators"]
+    ScriptApi --> GraphQL["GraphQL API"]
+    ScheduleApi --> GraphQL
+    GraphQL --> Tenant["OpenFrame Tenant"]

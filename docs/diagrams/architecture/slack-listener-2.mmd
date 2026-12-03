@@ -1,0 +1,6 @@
+stateDiagram-v2
+    [*] --> Ready
+    Ready --> Collecting: "testPlanExecutionStarted"
+    Collecting --> Collecting: "executionFinished or executionSkipped"
+    Collecting --> Reported: "sendResults"
+    Reported --> Collecting: "next testPlanExecutionStarted"

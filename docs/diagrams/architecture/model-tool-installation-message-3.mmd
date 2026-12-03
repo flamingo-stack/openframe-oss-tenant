@@ -1,0 +1,8 @@
+flowchart TD
+    Message["Decoded Tool Installation Message"] --> Assets["Read Optional Assets"]
+    Assets --> Configs["Read Local Filename Configurations"]
+    Configs --> Match{"Configuration Matches Current OS?"}
+    Match -->|"Yes"| Filename["Select Local Filename"]
+    Match -->|"No"| Next["Try Next Configuration"]
+    Next --> Configs
+    Filename --> Source["Resolve Asset Source and Download Configuration"]

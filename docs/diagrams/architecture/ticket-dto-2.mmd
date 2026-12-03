@@ -1,0 +1,11 @@
+flowchart TD
+    Ticket["Ticket response"] --> Owner["TicketOwner"]
+    Owner -->|"machine branch"| Machine["TicketMachine"]
+    Owner -->|"user branch"| User["TicketUser"]
+    Ticket --> Dialog["TicketDialog"]
+    Dialog --> UsageList["List of token usage"]
+    UsageList --> Usage["TicketTokenUsage"]
+    Ticket --> Attachments["TicketAttachment records"]
+    Ticket --> Images["TicketImage records"]
+    Ticket --> Pagination["TicketPageInfo"]
+    Ticket --> StatusCounts["TicketStatusDefinitionCount records"]

@@ -1,0 +1,9 @@
+flowchart TD
+    MembershipStart["Resolved FleetHostRef"] --> MembershipCache["Read One-Minute Membership Cache"]
+    MembershipCache --> MachineLookup["Find Machine By Tenant And Machine ID"]
+    MachineLookup --> Status{{"Machine Exists And Is Not Frozen?"}}
+    Status -->|"No"| Reject["Reject Software Association"]
+    Status -->|"Yes"| WipeLookup["Check WIPED State"]
+    WipeLookup --> Wiped{{"Machine Is Wiped?"}}
+    Wiped -->|"Yes"| Reject
+    Wiped -->|"No"| Accept["Accept Fleet Membership"]

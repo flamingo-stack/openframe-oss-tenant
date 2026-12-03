@@ -1,0 +1,14 @@
+flowchart TD
+    Start["Service Construction"] --> Ensure["Ensure Secured Directory"]
+    Ensure --> Missing["No JSON File"]
+    Ensure --> Existing["JSON File Exists"]
+    Missing --> Default["Use Default Client Info"]
+    Existing --> Read["Read JSON or Quarantine"]
+    Read --> Valid["Parse Client Info"]
+    Read --> Corrupt["Quarantine or Return Error"]
+    Default --> Mutate["Apply Version, Status, or Path Change"]
+    Valid --> Mutate
+    Mutate --> Serialize["Serialize Pretty JSON"]
+    Serialize --> Atomic["Atomic Write"]
+    Atomic --> Persisted["Persisted Client Info"]
+    Corrupt --> Recovery["Caller Handles Read Failure"]

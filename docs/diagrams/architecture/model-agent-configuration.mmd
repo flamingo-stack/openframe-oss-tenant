@@ -1,0 +1,8 @@
+flowchart LR
+    Registration["Agent Registration Service"] -->|"creates registration data"| Configuration["Agent Configuration"]
+    Configuration -->|"serialized state"| Persistence["Client Configuration Storage"]
+    Persistence -->|"loads state"| Authentication["Agent Auth Service"]
+    Authentication -->|"uses client credentials"| AuthServer["Authorization Server"]
+    AuthServer -->|"returns tokens"| TokenRefresh["Token Refresh Run Manager"]
+    TokenRefresh -->|"updates access and refresh tokens"| Configuration
+    Configuration -->|"credentials for requests"| ClientServices["OpenFrame Client Services"]

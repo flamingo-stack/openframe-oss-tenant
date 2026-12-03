@@ -1,0 +1,12 @@
+flowchart TD
+    Payload["JSON Payload"] --> Parse["ExecutionMessage from_payload"]
+    Parse --> Kind["Resolve Message Kind"]
+    Kind --> Command["CommandMessage"]
+    Kind --> Script["ScriptMessage"]
+    Kind --> Routed["Routed Script Message"]
+    Kind --> Schedule["Scheduled Script Message"]
+    Command --> Normalize["to_requests"]
+    Script --> Normalize
+    Routed --> Normalize
+    Schedule --> Normalize
+    Normalize --> Requests["One or More Execution Requests"]

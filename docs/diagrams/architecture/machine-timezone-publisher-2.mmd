@@ -1,0 +1,18 @@
+sequenceDiagram
+    participant D as Device Data Fetcher
+    participant R as Machine Timezone Run Manager
+    participant P as Machine Timezone Publisher
+    participant C as Agent Configuration Service
+    participant N as NATS Message Publisher
+    participant S as Machine Timezone Subject
+    D->>R: Return optional IANA timezone
+    R->>P: publish_timezone(timezone)
+    P->>C: get_machine_id()
+    C-->>P: machine ID or error
+    P->>P: Build MachineTimezoneMessage
+    P->>P: Serialize message as JSON
+    P->>N: publish_acked(subject, bytes)
+    N->>S: Publish machine ID scoped report
+    S-->>N: Publish acknowledgement
+    N-->>P: Return success or error
+    P-->>R: Return Result

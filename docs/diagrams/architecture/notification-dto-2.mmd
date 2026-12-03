@@ -1,0 +1,8 @@
+flowchart TD
+    Start["Notification Connection Result"] --> Build["Create NotificationEdge"]
+    Build --> AssignNode["Assign Notification To node"]
+    Build --> AssignCursor["Assign Position Marker To cursor"]
+    AssignNode --> EdgeData["Complete Edge"]
+    AssignCursor --> EdgeData
+    EdgeData --> Serialize["Serialize Or Consume Edge"]
+    Serialize --> Next["Use cursor For Next-Page Request"]

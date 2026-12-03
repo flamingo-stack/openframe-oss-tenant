@@ -1,0 +1,26 @@
+sequenceDiagram
+    participant Caller
+    participant Kill as Tool Kill Service
+    participant Table as Process Table
+    participant OS as Platform Kill API
+
+    Caller->>Kill: stop_process or stop by target
+    Kill->>Table: Find matching process
+    Table-->>Kill: PID and executable image
+    Kill->>OS: Send termination request
+    Kill->>Table: Poll for process exit
+    alt Process exits within graceful timeout
+        Table-->>Kill: Process absent
+        Kill-->>Caller: Success
+    else Process remains active
+        loop Configured retry count
+            Kill->>OS: Send retry termination request
+            Kill->>Table: Poll for process exit
+            Table-->>Kill: Exit or still present
+        end
+        alt Process exits after retry
+            Kill-->>Caller: Success
+        else Process remains active
+            Kill-->>Caller: Error
+        end
+    end

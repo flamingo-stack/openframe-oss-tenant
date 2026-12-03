@@ -1,0 +1,10 @@
+stateDiagram-v2
+    [*] --> Pending
+    Pending --> Accepted: accept invitation
+    Pending --> Revoked: revoke invitation
+    Pending --> Pending: list invitation
+    Pending --> Rejected: resend before expiry
+    Accepted --> Rejected: accept again
+    Revoked --> Rejected: accept again
+    Accepted --> Deleted: delete user
+    Deleted --> Pending: invite deleted user

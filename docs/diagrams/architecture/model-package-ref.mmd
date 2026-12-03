@@ -1,0 +1,7 @@
+flowchart LR
+    Wire["Serialized package reference"] --> Decode["Serde deserialization"]
+    Decode --> Model["PackageRef model"]
+    Model --> Match["matches comparison"]
+    Model --> Encode["Serde serialization"]
+    Match --> PackageFlow["Package-management workflow"]
+    Encode --> WireOut["Serialized package reference"]

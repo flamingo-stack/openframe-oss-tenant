@@ -1,0 +1,10 @@
+flowchart LR
+    Delivery["Command delivery"] --> Handler["Package update command handler"]
+    Handler --> Orders["OrderStore"]
+    Orders --> Worker["PackageUpdateRunManager"]
+    Worker --> Machine["Machine execution abstraction"]
+    Machine --> Managers["Brew, Choco, or Winget"]
+    Worker --> Status["StatusReporter"]
+    Worker --> Results["DeliveryResults"]
+    Worker --> Config["Agent configuration"]
+    Worker --> Signals["Restart signals"]

@@ -1,0 +1,6 @@
+flowchart TD
+    Start["Installation Message"] --> Gate{"Current OS Supported?"}
+    Gate -->|"No"| Unsupported["Return ToolChange::NotSupported"]
+    Gate -->|"Yes"| Install["Run install_inner"]
+    Install --> Success["Return ToolChange::Done"]
+    Install --> Failure["Return Error For Delivery Handling"]

@@ -1,0 +1,17 @@
+sequenceDiagram
+    participant Caller
+    participant Correlator as ProgramPackageCorrelator
+    participant Repository as PackageCatalogRepository
+    participant Policy as CandidateTieBreak
+
+    Caller->>Correlator: correlate(manager, programs)
+    Correlator->>Correlator: Build normalized ProgramKeys
+    Correlator->>Repository: Query all aggregated keys for manager
+    Repository-->>Correlator: Return catalog entries
+    loop For each program in input order
+        Correlator->>Correlator: Exclude system component or build candidates
+        Correlator->>Policy: Narrow candidates using display name
+        Policy-->>Correlator: Return narrowed candidates
+        Correlator->>Correlator: Apply popularity and version rules
+    end
+    Correlator-->>Caller: Return ordered PackageMatch list

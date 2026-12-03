@@ -1,0 +1,9 @@
+flowchart TD
+    Start["Start article browse"] --> Scope["Build parent, search, IDs, and statuses"]
+    Scope --> Archived{{"Archived view?"}}
+    Archived -->|"No"| Active["Call findArticles"]
+    Archived -->|"Yes"| ArchivedPage["Call findArchivedArticles"]
+    Active --> Page["Receive ordered article page"]
+    ArchivedPage --> Page
+    Page --> Count["Optionally call matching count method"]
+    Count --> Complete["Return page and total"]

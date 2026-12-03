@@ -1,0 +1,9 @@
+sequenceDiagram
+    participant Config as Configuration
+    participant Mode as RemoteAccessMode
+    participant Json as JSON or Wire Value
+    Config->>Mode: Select a known variant
+    Mode->>Json: Serialize with SCREAMING_SNAKE_CASE
+    Json-->>Config: Persist or transmit wire name
+    Config->>Mode: from_wire_name(name)
+    Mode-->>Config: Some(original mode) or None

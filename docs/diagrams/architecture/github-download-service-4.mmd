@@ -1,0 +1,22 @@
+sequenceDiagram
+    participant Caller as Client Workflow
+    participant Service as Github Download Service
+    participant HTTP as HTTP Client
+    participant Writer as Binary Writer
+    participant Folder as Tool Folder
+
+    Caller->>Service: download_and_save(config, paths)
+    Service->>Service: Check folder extraction mode
+    Service->>HTTP: Download with bounded retry
+    HTTP-->>Service: Archive bytes
+    alt Single binary
+        Service->>Service: Extract configured target
+        Service->>Writer: Write executable bytes
+        Writer-->>Service: Write result
+        Service-->>Caller: None
+    else Folder extraction
+        Service->>Service: Extract complete archive
+        Service->>Folder: Create files and directories
+        Service->>Folder: Set target executable permissions
+        Service-->>Caller: Target filename
+    end

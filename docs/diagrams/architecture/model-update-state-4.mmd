@@ -1,0 +1,10 @@
+flowchart TD
+    Coordinator["Client update service"] --> Create["UpdateState::new"]
+    Create --> State["UpdateState"]
+    State --> Phase["UpdateState::set_phase"]
+    Phase --> Persist["Update state service"]
+    Persist --> Launch["Updater launcher"]
+    Launch --> Handler["Update handler service"]
+    Handler --> Attempts["boot_attempts and last_error"]
+    Attempts --> Persist
+    Persist --> Cleanup["Update cleanup service"]

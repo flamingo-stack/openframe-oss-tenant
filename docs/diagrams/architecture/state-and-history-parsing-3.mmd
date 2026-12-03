@@ -1,0 +1,11 @@
+flowchart TD
+    Windows["Windows Details"] --> Present{"History Present?"}
+    Present -->|"No"| Empty["Return Empty List"]
+    Present -->|"Yes"| Filter["Keep Identified Entries"]
+    Filter --> Identifier["Build Update Identifier"]
+    Identifier --> Operation["Normalize Operation Enum"]
+    Operation --> Error["Normalize HRESULT"]
+    Error --> Key["Build Entry Key"]
+    Key --> Deduplicate["Keep First Entry Per Key"]
+    Deduplicate --> Ordered["Preserve Report Order"]
+    Ordered --> Output["Return Immutable History List"]

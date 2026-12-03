@@ -1,0 +1,11 @@
+flowchart TD
+    Start["Application Lifecycle Operation"] --> Identify["Identify Target Process IDs"]
+    Identify --> Ask["Call ask_to_close"]
+    Ask --> Wait["Wait Or Verify Process State"]
+    Wait --> Operation["Perform Update Or Replacement"]
+    Operation --> ReopenCheck{"Relaunch Required?"}
+    ReopenCheck -->|"Yes"| Launch["Call reopen"]
+    ReopenCheck -->|"No"| Complete["Continue Lifecycle"]
+    Launch --> LaunchResult{"Launch Accepted?"}
+    LaunchResult -->|"Yes"| Complete
+    LaunchResult -->|"No"| Failure["Record Warning And Handle Failure"]

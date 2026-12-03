@@ -1,0 +1,14 @@
+sequenceDiagram
+    participant Api as "Knowledge Base API Response"
+    participant Jackson as "Jackson Mapper"
+    participant Author as "KnowledgeBaseAuthor"
+    participant Image as "KnowledgeBaseImage"
+    participant Test as "OpenFrame Test"
+
+    Api->>Jackson: JSON author and image fields
+    Jackson->>Author: Create author DTO
+    Jackson->>Image: Create nested image DTO
+    Jackson->>Author: Attach image metadata
+    Author-->>Test: Expose mapped author data
+    Test->>Jackson: Serialize fixture or request model
+    Jackson-->>Test: JSON representation

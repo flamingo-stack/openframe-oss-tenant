@@ -1,0 +1,14 @@
+flowchart TD
+    Start["Receive Update Message"] --> OSCheck{"OS Supports Target?"}
+    OSCheck -->|"No"| NotSupported["Return Not Supported"]
+    OSCheck -->|"Yes"| RecordCheck{"Installed Record Exists?"}
+    RecordCheck -->|"No"| Orphaned["Log And Await Installation"]
+    RecordCheck -->|"Yes"| RepairCheck{"Installing State Or Missing Binary?"}
+    RepairCheck -->|"Yes"| Repair["Force Repair Path"]
+    RepairCheck -->|"No"| VersionCheck["Compare Tool And Asset Versions"]
+    Repair --> VersionCheck
+    VersionCheck --> WorkCheck{"Tool Or Asset Work Required?"}
+    WorkCheck -->|"No"| Publish["Publish Existing Versions"]
+    WorkCheck -->|"Yes"| Download["Download Required Assets"]
+    Download --> Apply["Update Tool And Write Assets"]
+    Apply --> Persist["Persist State And Publish Versions"]

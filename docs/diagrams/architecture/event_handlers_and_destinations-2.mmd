@@ -1,0 +1,13 @@
+flowchart TD
+    Input["Deserialized Debezium Message"] --> Valid["Validate Message"]
+    Valid -->|"Accepted"| Transform["Transform With Enrichment"]
+    Valid -->|"Rejected"| Drop["Drop Event"]
+    Transform --> Operation["Decode Operation"]
+    Operation --> Create["CREATE"]
+    Operation --> Read["READ"]
+    Operation --> Update["UPDATE"]
+    Operation --> Delete["DELETE"]
+    Create --> Destination["Destination Action"]
+    Read --> Destination
+    Update --> Destination
+    Delete --> Noop["No Operation By Default"]

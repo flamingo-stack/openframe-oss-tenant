@@ -1,0 +1,7 @@
+flowchart LR
+    Model["Client State Model"] --> Serialize["Serialize to JSON Bytes"]
+    Serialize --> Atomic["atomic_write"]
+    Atomic --> Disk["Complete JSON File"]
+    Disk --> Read["read_json or read_json_or_quarantine"]
+    Read --> Deserialize["Deserialize to Client State Model"]
+    Read --> Recovery["Missing or Corrupt Recovery"]

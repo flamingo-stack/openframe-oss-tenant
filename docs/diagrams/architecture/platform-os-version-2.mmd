@@ -1,0 +1,12 @@
+sequenceDiagram
+    participant Client as Client Caller
+    participant Current as current()
+    participant Mac as macOS Detector
+    participant Sw as sw_vers
+    Client->>Current: Request host OS version
+    Current->>Mac: Initialize OnceLock
+    Mac->>Sw: Execute /usr/bin/sw_vers
+    Sw-->>Mac: ProductVersion and BuildVersion
+    Mac->>Mac: Parse and normalize fields
+    Mac-->>Current: OsVersion or default
+    Current-->>Client: Cached shared value

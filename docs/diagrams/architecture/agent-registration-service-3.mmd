@@ -1,0 +1,11 @@
+sequenceDiagram
+    participant Service as Agent Registration Service
+    participant Data as Device Data Fetcher
+    participant Client as Registration Client
+    participant Server as Registration backend
+    Service->>Data: Collect device metadata
+    Service->>Service: Build registration request
+    Service->>Client: register(initial key, no saved credentials, request)
+    Client->>Server: Submit fresh registration
+    Server-->>Client: Agent registration response
+    Client-->>Service: Return machine identity and client credentials

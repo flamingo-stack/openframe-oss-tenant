@@ -1,0 +1,14 @@
+flowchart TD
+    Properties["Spring configuration properties"] --> Mode{"Tenant isolation enabled?"}
+    Mode -->|"false"| Shared["Mongo Sync Config"]
+    Mode -->|"true"| Tenant["Tenant-Aware Sync Config"]
+    Infra["Mongo Infra Config"] --> Converter["Mapping Mongo Converter"]
+    Conversions["Mongo Custom Conversions Config"] --> Converter
+    Shared --> Repositories["Standard Mongo repositories"]
+    Tenant --> TenantTemplate["Tenant-Aware Mongo Template"]
+    TenantTemplate --> Repositories
+    Converter --> Repositories
+    Indexes["Mongo Index Config"] --> Database["MongoDB collections and indexes"]
+    Repositories --> Database
+    Retry["Retry Configuration"] --> RepositoryOperations["Retry-enabled operations"]
+    RepositoryOperations --> Database

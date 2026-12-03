@@ -1,0 +1,13 @@
+flowchart TD
+    Start["Registration Request"] --> RemoveForeign["Remove Same Token Outside Current Tenant"]
+    RemoveForeign --> BuildQuery["Build Token Query and Update"]
+    BuildQuery --> Upsert["MongoDB Upsert"]
+    Upsert --> Decision{{"Row Inserted?"}}
+    Decision -->|"Yes"| Created["Return Created"]
+    Decision -->|"No"| Reassociated["Return Re-associated"]
+    Upsert --> Duplicate["Duplicate Key Exception"]
+    Duplicate --> UpdateExisting["Update Existing Token Row"]
+    UpdateExisting --> Matched{{"Existing Row Matched?"}}
+    Matched -->|"Yes"| RaceSettled["Return Re-associated"]
+    Matched -->|"No"| RetryUpsert["Retry Upsert"]
+    RetryUpsert --> RetryResult["Return Whether Inserted"]

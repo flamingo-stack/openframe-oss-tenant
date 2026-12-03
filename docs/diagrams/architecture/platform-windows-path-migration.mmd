@@ -1,0 +1,9 @@
+flowchart LR
+    Caller["OpenFrame Client Startup"] --> Runner["windows_path_migration::run"]
+    Runner --> Registry["HKLM Environment Registry Key"]
+    Registry --> RawPath["Raw Path Value"]
+    RawPath --> Decision{{"REG_SZ with percent variable?"}}
+    Decision -->|"No"| NoOp["No Change"]
+    Decision -->|"Yes"| Rewrite["Write REG_EXPAND_SZ"]
+    Rewrite --> Registry
+    Runner --> Logs["Tracing Info or Warning"]

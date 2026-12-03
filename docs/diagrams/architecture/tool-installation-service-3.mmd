@@ -1,0 +1,9 @@
+stateDiagram-v2
+    [*] --> Unknown
+    Unknown --> Installing: install or reinstall begins
+    Installed --> Installing: repair or reinstall
+    Installing --> Installed: download, command, verification, and persistence succeed
+    Installing --> Installing: failure leaves operation retryable
+    Installed --> Installed: complete binary and assets cause no-op
+    Installing --> [*]: delivery layer retries or abandons operation
+    Installed --> [*]

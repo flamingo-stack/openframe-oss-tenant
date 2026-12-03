@@ -1,0 +1,10 @@
+flowchart TD
+    Request["Ticket Query Request"] --> Filters["Ticket Filters and Search"]
+    Filters --> Scope["Tenant and Owner Scope"]
+    Scope --> Query["MongoDB Query"]
+    Query --> Page["Keyset Pagination"]
+    Query --> Count["Counts and Resolution Metrics"]
+    Query --> Mutation["Status, Name, Title, or Activity Update"]
+    Page --> Result["Ticket Results"]
+    Count --> Metrics["Ticket Metrics"]
+    Mutation --> Document["Updated Ticket Document"]

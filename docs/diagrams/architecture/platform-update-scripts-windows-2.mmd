@@ -1,0 +1,13 @@
+flowchart TD
+    RustConst["Rust UPDATE_SCRIPT_WINDOWS constant"] --> PowerShell["PowerShell 3.0 or newer"]
+    PowerShell --> InputValidation["Input and executable validation"]
+    InputValidation --> ServiceStop["Stop and drain Windows service"]
+    ServiceStop --> BinarySwap["Move current binary and copy replacement"]
+    BinarySwap --> ServiceStart["Start service"]
+    ServiceStart --> BootCheck["Verify service state and boot marker"]
+    BootCheck --> Success["Stamp verifying and exit 0"]
+    BinarySwap --> Rollback["Rollback path on failure"]
+    ServiceStart --> Rollback
+    BootCheck --> Rollback
+    Rollback --> Recovery["Restore reserve and restart service"]
+    Rollback --> Failed["Stamp failed when recovery fails"]

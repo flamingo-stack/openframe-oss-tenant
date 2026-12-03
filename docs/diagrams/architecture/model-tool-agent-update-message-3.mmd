@@ -1,0 +1,13 @@
+flowchart TD
+    Receive["Receive Payload"] --> Decode["Deserialize ToolAgentUpdateMessage"]
+    Decode --> Validate["Validate Agent Identity and Target"]
+    Validate --> AgentConfig["Resolve Agent Download Configuration"]
+    AgentConfig --> HasAssets{{"Assets Present?"}}
+    HasAssets -->|"No"| ApplyAgent["Apply Agent Update"]
+    HasAssets -->|"Yes"| Iterate["Process Each AssetUpdate"]
+    Iterate --> AssetVersion["Resolve Optional Asset Version"]
+    AssetVersion --> AssetConfig["Resolve Optional Asset Configuration"]
+    AssetConfig --> Executable["Apply Executable Metadata"]
+    Executable --> ApplyAsset["Apply Asset Update"]
+    ApplyAgent --> Result["Publish Update Result"]
+    ApplyAsset --> Result

@@ -1,0 +1,7 @@
+flowchart LR
+    Provisioning["Client Provisioning Flow"] --> CreateRequest["CreateClientRequest"]
+    CreateRequest --> ClientService["OpenFrame Client Service"]
+    Machine["Machine Telemetry"] --> MetricsMessage["MetricsMessage"]
+    MetricsMessage --> MetricsPipeline["Metrics or Message Pipeline"]
+    ClientService --> ClientCore["openframe-client-core"]
+    MetricsPipeline --> ClientCore

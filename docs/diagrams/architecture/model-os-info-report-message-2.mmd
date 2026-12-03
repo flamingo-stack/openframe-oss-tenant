@@ -1,0 +1,11 @@
+sequenceDiagram
+    participant Collector as Platform Information Collector
+    participant Model as OsInfoReportMessage
+    participant Serde as Serde Serializer
+    participant Publisher as OS Info Report Publisher
+    participant Transport as Client Transport
+    Collector->>Model: Provide OsVersionNumber and build string
+    Model->>Serde: Serialize report model
+    Serde-->>Publisher: Encoded OS information payload
+    Publisher->>Transport: Publish encoded payload
+    Transport-->>Publisher: Transport outcome

@@ -1,0 +1,19 @@
+flowchart TD
+    Caller["OpenFrame Client Caller"] --> Reader["read_inventory"]
+    Reader --> Wua["Windows Update Agent Reader"]
+    Reader --> Machine["Machine and Registry Readers"]
+    Reader --> Cim["CIM Readers"]
+    Wua --> Applicable["Applicable Updates"]
+    Wua --> Scan["Last Scan and History"]
+    Wua --> Services["Update Services"]
+    Machine --> RebootSignals["Reboot Signals"]
+    Machine --> ManagementSignals["Management Signals"]
+    Cim --> Security["BitLocker and Write Filter"]
+    Applicable --> Inventory["WindowsInventory"]
+    Scan --> Inventory
+    Services --> Inventory
+    RebootSignals --> Inventory
+    ManagementSignals --> Inventory
+    Security --> Inventory
+    Machine --> System["System Facts and Defender Facts"]
+    System --> Inventory

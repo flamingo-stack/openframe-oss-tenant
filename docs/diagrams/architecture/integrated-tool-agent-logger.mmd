@@ -1,0 +1,8 @@
+flowchart LR
+    Domain["Integrated Tool Agent"] --> MongoLifecycle["MongoDB Save Lifecycle"]
+    MongoLifecycle --> Before["Before Save Event"]
+    MongoLifecycle --> After["After Save Event"]
+    Before --> Logger["Integrated Tool Agent Logger"]
+    After --> Logger
+    Logger --> LogFacade["SLF4J Logging Facade"]
+    LogFacade --> LogOutput["Application Log Output"]

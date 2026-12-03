@@ -1,0 +1,12 @@
+flowchart TD
+    Start["Candidate configuration"] --> OsMatch{"OS matches current target?"}
+    OsMatch -->|"No"| Reject["Ignore candidate"]
+    OsMatch -->|"Yes"| VersionGate["Evaluate minimum OS version"]
+    VersionGate -->|"Not eligible"| Reject
+    VersionGate -->|"Eligible or unspecified"| Override{"Version override requested?"}
+    Override -->|"No"| UseOriginal["Use original link"]
+    Override -->|"Yes"| CloneAndReplace["Clone and replace URL version"]
+    UseOriginal --> TargetType["Inspect target file path"]
+    CloneAndReplace --> TargetType
+    TargetType -->|"Single file"| DownloadFile["Download file"]
+    TargetType -->|"Nested path"| ExtractFolder["Download and extract archive"]

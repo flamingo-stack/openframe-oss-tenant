@@ -1,0 +1,12 @@
+flowchart LR
+    Producer["Delivery producer"] --> DeliveryRepo["Machine delivery repository"]
+    Producer --> RolloutRepo["Machine delivery rollout repository"]
+    DeliveryRepo --> CustomImpl["Custom delivery operations"]
+    CustomImpl --> DeliveryState[("MachineDelivery documents")]
+    PayloadRepo["Payload repository"] --> PayloadState[("MachineDeliveryPayload documents")]
+    SequenceRepo["Sequence repository"] --> SequenceState[("Tenant sequence document")]
+    RolloutRepo --> RolloutState[("MachineDeliveryRollout documents")]
+    TenantSupport["Tenant-aware Mongo support"] -.-> DeliveryState
+    TenantSupport -.-> PayloadState
+    TenantSupport -.-> SequenceState
+    TenantSupport -.-> RolloutState

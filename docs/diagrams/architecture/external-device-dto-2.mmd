@@ -1,0 +1,8 @@
+flowchart TD
+    Api["External API response"] --> Jackson["Jackson deserialization"]
+    Jackson --> TagResponse["DeviceTagResponse"]
+    Jackson --> FilterItem["TagFilterItem"]
+    TagResponse --> TagAssertions["Tag identity and metadata assertions"]
+    FilterItem --> FilterAssertions["Filter value and count assertions"]
+    TagResponse --> Values["Tag values"]
+    TagResponse --> Audit["Creation metadata"]

@@ -1,0 +1,12 @@
+sequenceDiagram
+    participant Caller
+    participant Service as Installed Tools Service
+    participant Lock as Writer Mutex
+    participant File as JSON File
+    Caller->>Service: save(tool)
+    Service->>Lock: Acquire lock
+    Service->>File: Read current inventory
+    Service->>Service: Replace matching record or append record
+    Service->>File: Serialize and atomic write
+    File-->>Service: Write result
+    Service-->>Caller: Success or error

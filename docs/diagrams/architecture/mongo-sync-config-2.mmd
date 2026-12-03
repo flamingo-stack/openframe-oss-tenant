@@ -1,0 +1,13 @@
+flowchart TD
+    Refresh["Application context refresh"] --> Start["Mongo Index Config starts"]
+    Start --> Ensure["Ensure required indexes"]
+    Ensure --> Unique["Enforce uniqueness"]
+    Ensure --> Query["Create query and sort indexes"]
+    Ensure --> Ttl["Create or update TTL indexes"]
+    Ensure --> Cleanup["Drop known stale indexes"]
+    Ensure --> Knowledge["Create collated knowledge-base indexes"]
+    Unique --> Ready["Mark lifecycle component running"]
+    Query --> Ready
+    Ttl --> Ready
+    Cleanup --> Ready
+    Knowledge --> Ready

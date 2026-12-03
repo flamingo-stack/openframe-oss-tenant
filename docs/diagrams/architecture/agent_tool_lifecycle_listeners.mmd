@@ -1,0 +1,9 @@
+flowchart LR
+    Client["OpenFrame Client Service"] --> ListenerGroup["Agent Tool Lifecycle Listeners"]
+    ListenerGroup --> Nats["NATS JetStream"]
+    ListenerGroup --> Events["Spring Application Events"]
+    ListenerGroup --> AgentServices["Installed Agent Services"]
+    ListenerGroup --> ConnectionService["Tool Connection Service"]
+    ListenerGroup --> Reconciler["Tool OS Support Reconciler"]
+    Nats --> ListenerGroup
+    Events --> ListenerGroup

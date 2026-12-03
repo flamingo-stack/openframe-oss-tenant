@@ -1,0 +1,7 @@
+flowchart TD
+    Start["Executable path"] --> Owner["Set Administrators as owner"]
+    Owner --> Inheritance["Remove inherited permissions"]
+    Inheritance --> System["LocalSystem: full control"]
+    System --> Admin["Administrators: full control"]
+    Admin --> Users["Users: read and execute"]
+    Users --> Result["Return operation result"]

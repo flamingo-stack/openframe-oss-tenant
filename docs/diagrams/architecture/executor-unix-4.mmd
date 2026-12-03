@@ -1,0 +1,12 @@
+sequenceDiagram
+    participant Caller
+    participant Unix as Executor Unix
+    participant File as Temporary file
+    participant Child as Unix process
+    Caller->>Unix: execute_script(ScriptParams)
+    Unix->>Unix: Resolve RunAs
+    Unix->>File: Write and secure script
+    Unix->>Child: Build command, env, and pre-exec context
+    Child-->>Unix: stdout, stderr, return code, or timeout
+    Unix->>File: Cleanup through TempFileGuard
+    Unix-->>Caller: ExecResult

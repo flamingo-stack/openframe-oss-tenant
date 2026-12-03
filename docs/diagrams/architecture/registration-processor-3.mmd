@@ -1,0 +1,24 @@
+sequenceDiagram
+    participant Runtime as OpenFrame Client Runtime
+    participant Processor as RegistrationProcessor
+    participant Config as AgentConfigurationService
+    participant Registration as AgentRegistrationService
+    participant Server as Registration Service
+
+    Runtime->>Processor: process()
+    Processor->>Config: get_machine_id()
+    Config-->>Processor: machine ID or error
+    alt machine ID is non-empty
+        Processor-->>Runtime: Ok
+    else machine ID is empty
+        Processor->>Registration: register_agent()
+        Registration->>Server: registration request
+        Server-->>Registration: AgentRegistrationResponse or error
+        Registration-->>Processor: result
+        alt registration succeeds
+            Processor-->>Runtime: Ok
+        else registration fails
+            Processor-->>Processor: wait 60 seconds
+            Processor->>Registration: register_agent()
+        end
+    end

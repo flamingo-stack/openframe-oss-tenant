@@ -1,0 +1,14 @@
+flowchart LR
+    Boot["Spring Application Startup"] --> Beans["Api Config Beans"]
+    Beans --> Password["BCrypt Password Encoder"]
+    Beans --> Rest["RestTemplate"]
+    Beans --> OAuth["OAuth Client Initializer"]
+    Beans --> Security["Gateway Authentication Security"]
+    Request["REST or GraphQL Request"] --> Security
+    Security --> Principal["Authenticated Principal"]
+    Request --> Scalars["GraphQL Scalar Coercion"]
+    Scalars --> GraphQL["GraphQL Data Fetchers"]
+    Principal --> Resolver["Authentication Argument Resolvers"]
+    Resolver --> GraphQL
+    OAuth --> OAuthStore["OAuth Client Repository"]
+    OAuthStore --> Audit["Audited Method Runner"]

@@ -1,0 +1,13 @@
+flowchart TD
+    Launcher["Java process"] --> Main["OpenFrameAuthorizationServerApplication.main()"]
+    Main --> SpringBoot["SpringApplication.run()"]
+    SpringBoot --> Bootstrap["Spring Boot auto-configuration"]
+    Bootstrap --> AuthzScan["com.openframe.authz component scan"]
+    Bootstrap --> CoreScan["com.openframe.core component scan"]
+    Bootstrap --> DataScan["com.openframe.data component scan"]
+    Bootstrap --> NotificationScan["com.openframe.notification component scan"]
+    Bootstrap --> Discovery["Service discovery integration"]
+    AuthzScan --> AuthzRuntime["Authorization server runtime"]
+    CoreScan --> SharedRuntime["Shared platform capabilities"]
+    DataScan --> PersistenceRuntime["Data and repository capabilities"]
+    NotificationScan --> NotificationRuntime["Notification capabilities"]

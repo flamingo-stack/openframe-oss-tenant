@@ -1,0 +1,32 @@
+sequenceDiagram
+    participant Nats as NATS
+    participant L as ExecutionListener
+    participant C as Config Service
+    participant E as ExecutionService
+    participant S as ResultStore
+    participant P as Publisher
+
+    Nats->>L: Deliver execution payload
+    L->>L: Parse M from payload
+    L->>L: Convert to requests and apply privilege policy
+    L->>L: Publish receipt acknowledgement
+    alt Durable message and enabled store
+        L->>S: Journal execution batch
+        S-->>L: Accepted or already in flight
+        loop For each request
+            L->>S: Mark script started
+            L->>E: Execute request
+            E-->>L: Return RmmResult
+            L->>S: Complete journal entry with encoded result
+        end
+        L->>S: Notify result flush
+        S->>P: Flush persisted result
+        P->>Nats: Publish result
+    else Non-durable message or disabled store
+        loop For each request
+            L->>E: Execute request
+            E-->>L: Return RmmResult
+            L->>P: Publish or queue result
+            P->>Nats: Publish result
+        end
+    end

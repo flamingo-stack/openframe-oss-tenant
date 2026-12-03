@@ -1,0 +1,14 @@
+sequenceDiagram
+    participant Source as Execution Source
+    participant Service as Execution Service
+    participant Core as Executor Core
+    participant OS as Platform Executor
+    Source->>Service: Provide ExecutionRequest
+    Service->>Service: Track running execution
+    Service->>Service: Resolve timeout and privilege
+    Service->>Core: Build ScriptParams
+    Core->>OS: Invoke platform execute_script
+    OS-->>Core: Return ExecResult
+    Core-->>Service: Return normalized result
+    Service->>Service: Map output and status to RmmResult
+    Service-->>Source: Return execution outcome

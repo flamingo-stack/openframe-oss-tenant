@@ -1,0 +1,10 @@
+stateDiagram-v2
+    [*] --> Received
+    Received --> Decoding
+    Decoding --> Decoded: valid body
+    Decoding --> Rejected: invalid body
+    Decoded --> Dispatched
+    Dispatched --> Processing
+    Processing --> Reported
+    Rejected --> Reported
+    Reported --> [*]

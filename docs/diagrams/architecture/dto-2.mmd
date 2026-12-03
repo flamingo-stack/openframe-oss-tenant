@@ -1,0 +1,11 @@
+sequenceDiagram
+    participant Caller
+    participant Service as "OpenFrame Client Service"
+    participant Request as "CreateClientRequest"
+    participant Authorization as "Authorization Boundary"
+
+    Caller->>Service: Submit grant types and scopes
+    Service->>Request: Bind request fields
+    Service->>Authorization: Create client from request data
+    Authorization-->>Service: Return client registration result
+    Service-->>Caller: Return service response

@@ -1,0 +1,10 @@
+flowchart TD
+    Request["Page request"] --> ValidateSort["Validate sort field"]
+    ValidateSort --> ResolveCursor["Resolve cursor anchor"]
+    ResolveCursor --> DateCheck{"Sort by date?"}
+    DateCheck -->|"Yes"| DatePipeline["Aggregate by UTC work day"]
+    DateCheck -->|"No"| StandardQuery["Build query with sort and ID tie-break"]
+    DatePipeline --> ApplyBound["Apply keyset bound"]
+    StandardQuery --> ApplyBound
+    ApplyBound --> Limit["Apply page limit"]
+    Limit --> Results["Return TimeEntry page"]

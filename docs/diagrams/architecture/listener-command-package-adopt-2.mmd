@@ -1,0 +1,16 @@
+sequenceDiagram
+    participant Bus as Command Bus
+    participant Listener as Command Listener
+    participant Handler as PackageAdoptHandler
+    participant Runner as PackageAdoptRunner
+    participant Manager as Package Manager
+
+    Bus->>Listener: Deliver PackageAdoptMessage
+    Listener->>Handler: begin(command)
+    Handler-->>Listener: Accepted
+    Listener->>Handler: run(machine_id, delivery, command, guard)
+    Handler->>Runner: submit(machine_id, delivery, command)
+    Handler-->>Listener: Deferred
+    Runner->>Manager: Execute adoption workflow
+    Manager-->>Runner: Adoption progress or completion
+    Runner-->>Bus: Publish deferred result

@@ -1,0 +1,25 @@
+sequenceDiagram
+    participant Test as "Test"
+    participant Flow as "Auth Flow"
+    participant Tenant as "Tenant API"
+    participant Provider as "Authorization Service"
+    participant Result as "Token Result"
+
+    Test->>Flow: discoverTenant()
+    Flow->>Tenant: Resolve tenant for user
+    Tenant-->>Flow: tenant identifier
+    Test->>Flow: startFlow()
+    Flow->>Provider: Start OAuth request
+    Provider-->>Flow: 302 redirect plus cookies and state
+    Test->>Flow: initAuth()
+    Flow->>Provider: Follow authorization redirect
+    Provider-->>Flow: 302 redirect plus session cookies
+    Test->>Flow: postCredentials()
+    Flow->>Provider: Submit credentials
+    Provider-->>Flow: 302 redirect
+    Test->>Flow: getAuthCode()
+    Flow->>Provider: Continue authorization redirect
+    Provider-->>Flow: 302 redirect plus authorization code
+    Test->>Flow: extractTokens()
+    Flow->>Provider: Exchange code or complete token redirect
+    Provider-->>Result: access_token and refresh_token cookies

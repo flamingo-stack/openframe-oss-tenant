@@ -1,0 +1,8 @@
+flowchart TD
+    Start["Onboarding progress requested"] --> Scope{"Tenant or user scope?"}
+    Scope -->|"Tenant"| Tenant["TenantOnboardingStep"]
+    Scope -->|"User and tenant"| User["UserOnboardingStep"]
+    Tenant --> TenantRecord["Tenant progress record"]
+    User --> UserRecord["User progress record"]
+    TenantRecord --> Result["Read or update completed steps"]
+    UserRecord --> Result

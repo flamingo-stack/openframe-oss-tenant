@@ -1,0 +1,7 @@
+flowchart LR
+    EventSource["Tracing Event Source"] --> MetricsLayer["MetricsLayer"]
+    MetricsLayer --> MetricVisitor["MetricVisitor"]
+    MetricVisitor --> MetricValue["MetricValue"]
+    MetricsLayer --> SharedStore["Arc RwLock MetricsStore"]
+    SharedStore --> MetricsStore["MetricsStore"]
+    MetricsStore --> Metric["Metric Records"]

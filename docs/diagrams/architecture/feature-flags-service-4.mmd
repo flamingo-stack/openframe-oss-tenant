@@ -1,0 +1,15 @@
+flowchart TD
+    Message["Feature Flags Message"] --> Entries["Iterate Flag Entries"]
+    Entries --> Decode["Deserialize FeatureFlag"]
+    Decode --> VersionCheck["Parse minVersion"]
+    VersionCheck --> Valid{{"Valid Definition?"}}
+    Valid -->|"No"| Ignore["Log and Ignore Entry"]
+    Valid -->|"Yes"| Candidate["Add to Candidate Map"]
+    Ignore --> Compare["Resolve Candidate for Running Version"]
+    Candidate --> Compare
+    Compare --> Equal{{"Effective Flags Changed?"}}
+    Equal -->|"No"| Unchanged["Return Unchanged"]
+    Equal -->|"Yes"| Restart["Mark Restart Required"]
+    Unchanged --> Persist["Persist New State"]
+    Restart --> Persist
+    Persist --> Memory["Replace Synchronized State"]

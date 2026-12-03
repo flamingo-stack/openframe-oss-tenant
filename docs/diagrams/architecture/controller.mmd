@@ -1,0 +1,13 @@
+flowchart LR
+    Client["OpenFrame Client or Installer"] --> Gateway["Client Service HTTP Layer"]
+    Gateway --> Auth["AgentAuthController"]
+    Gateway --> Agent["AgentController"]
+    Gateway --> LogKey["AgentLogKeyController"]
+    Auth --> AuthService["AgentAuthService"]
+    Agent --> Registration["AgentRegistrationService"]
+    Agent --> Uninstall["AgentUninstallService"]
+    LogKey --> KeyService["AgentLogKeyFetchService"]
+    AuthService --> AuthResult["Token Response or Error"]
+    Registration --> RegistrationResult["Registration Response"]
+    Uninstall --> UninstallResult["No Content"]
+    KeyService --> KeyResult["Agent Key Response"]

@@ -1,0 +1,7 @@
+flowchart LR
+    Initializer["NATS Stream Configuration Initializer"] --> Provider["Additional Stream Configuration Provider"]
+    Provider --> Decision{"Additional Streams?"}
+    Decision -->|"No"| Standard["Use Standard Management Streams"]
+    Decision -->|"Yes"| Extend["Merge Distribution Streams"]
+    NoExtra["NoAdditionalStreamConfigurationProvider"] --> Provider
+    NoExtra --> Decision

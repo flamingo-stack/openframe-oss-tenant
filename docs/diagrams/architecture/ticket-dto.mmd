@@ -1,0 +1,13 @@
+flowchart LR
+    Client["Ticket API response or test fixture"] --> Jackson["Jackson mapping"]
+    Jackson --> Contracts["Ticket Dto contracts"]
+    Contracts --> Attachment["TicketAttachment"]
+    Contracts --> Dialog["TicketDialog"]
+    Contracts --> Image["TicketImage"]
+    Contracts --> Owner["TicketOwner"]
+    Contracts --> Page["TicketPageInfo"]
+    Contracts --> Status["TicketStatusDefinitionCount"]
+    Contracts --> Usage["TicketTokenUsage"]
+    Owner --> Machine["TicketMachine"]
+    Owner --> User["TicketUser"]
+    Dialog --> Usage

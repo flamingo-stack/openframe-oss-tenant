@@ -1,0 +1,9 @@
+flowchart LR
+    Execution["Client Operation"] --> Result["Delivery Result Message"]
+    Result --> Service["Delivery Results Service"]
+    Service --> Decision{{"Result Store Enabled?"}}
+    Decision -->|"Yes"| Outbox["Durable Result Outbox"]
+    Decision -->|"No"| Publish["NATS Publisher"]
+    Outbox --> Flush["Outbox Flush Signal"]
+    Outbox --> Publish
+    Publish --> Subject["Machine Delivery Result Subject"]

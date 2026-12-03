@@ -1,0 +1,9 @@
+flowchart LR
+    Client["GraphQL Client"] --> Gateway["OpenFrame API Service"]
+    Gateway --> Fetchers["RMM DGS Data Fetchers"]
+    Fetchers --> Relay["Relay ID Codec and Input Mapping"]
+    Fetchers --> Services["RMM Application Services"]
+    Services --> Repositories["RMM Repositories and Read Models"]
+    Services --> Dispatch["Device and Agent Dispatch"]
+    Fetchers --> Loaders["Request DataLoaders"]
+    Loaders --> Shared["Machines, Users, Scripts, Tags"]

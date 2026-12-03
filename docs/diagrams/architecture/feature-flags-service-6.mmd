@@ -1,0 +1,8 @@
+stateDiagram-v2
+    [*] --> Loaded
+    Loaded --> Loaded: apply unchanged definitions
+    Loaded --> AwaitingRestart: apply changed effective definitions
+    AwaitingRestart --> Loaded: restart_reported succeeds
+    AwaitingRestart --> AwaitingRestart: persistence failure
+    Loaded --> Loaded: invalid entries ignored
+    [*] --> Loaded: missing or corrupt file uses defaults

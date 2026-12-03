@@ -1,0 +1,15 @@
+flowchart LR
+    Client["GraphQL Client"] --> API["OpenFrame API"]
+    API --> Fetchers["Software Data Fetchers"]
+    Fetchers --> Inventory["Software Inventory Services"]
+    Fetchers --> Actions["Software Action Services"]
+    Fetchers --> Bundles["Software Bundle Services"]
+    Fetchers --> Install["Install And Update Services"]
+    Fetchers --> Schedules["Software Schedule Services"]
+    Inventory --> Data["RMM Software Data And Read Models"]
+    Actions --> Data
+    Bundles --> Devices["Device Services"]
+    Schedules --> Devices
+    Install --> Execution["Execution And Package Management"]
+    Fetchers --> Security["JWT Authentication And Relay IDs"]
+    Fetchers --> Audit["Audit Logging"]

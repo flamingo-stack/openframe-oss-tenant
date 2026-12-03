@@ -1,0 +1,5 @@
+flowchart LR
+    Caller["Caller"] --> TimezoneGetter["get_timezone()"]
+    TimezoneGetter --> IanaLibrary["iana_time_zone"]
+    IanaLibrary -->|"Success"| IanaValue["IANA Timezone String"]
+    IanaLibrary -->|"Failure"| MissingValue["None"]

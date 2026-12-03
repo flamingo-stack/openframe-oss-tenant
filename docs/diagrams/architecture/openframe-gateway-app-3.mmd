@@ -1,0 +1,15 @@
+sequenceDiagram
+    participant Browser as Client
+    participant Gateway as Openframe Gateway
+    participant Auth as Security Layer
+    participant Relay as WebSocket Relay
+    participant Nats as NATS
+    participant Agent as Tool Or Agent Endpoint
+    Browser->>Gateway: Open HTTP or WebSocket connection
+    Gateway->>Auth: Validate request credentials
+    Auth-->>Gateway: Accept or reject request
+    Gateway->>Relay: Apply proxy URL and session policies
+    Relay->>Nats: Validate controlled subject operations
+    Relay->>Agent: Relay permitted session traffic
+    Agent-->>Relay: Return session data
+    Relay-->>Browser: Forward permitted response

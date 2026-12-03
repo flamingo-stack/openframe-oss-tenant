@@ -1,0 +1,18 @@
+sequenceDiagram
+    participant Watcher
+    participant Deactivation
+    participant Log
+    participant ToolOps
+    participant InstalledTools
+    participant Repair
+
+    Watcher->>Deactivation: Check suspension state
+    Deactivation-->>Watcher: Active or suspended
+    Watcher->>Log: Read new complete lines
+    Log-->>Watcher: Health, failure, or activity lines
+    Watcher->>ToolOps: Check whether agent is busy
+    ToolOps-->>Watcher: Busy or available
+    Watcher->>InstalledTools: Inspect installed agent and .msh state
+    InstalledTools-->>Watcher: Installed, missing, or invalid state
+    Watcher->>Watcher: Evaluate timers and marker state
+    Watcher->>Repair: Heal when a condition is actionable

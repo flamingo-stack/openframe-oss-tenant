@@ -1,0 +1,13 @@
+flowchart TD
+    Start["Cleanup Request"] --> BackupSweep["Find Adjacent Backup Files"]
+    BackupSweep --> BackupFilter["Name Starts With Executable Backup Pattern"]
+    BackupFilter --> BackupDelete["Remove Matching Files"]
+    Start --> TempSweep["Sweep Temporary Locations"]
+    TempSweep --> TempFilter["Recognize Updater Artifact Names"]
+    TempFilter --> AgeCheck{"Artifact Older Than Minimum Age?"}
+    AgeCheck -->|"Yes"| DeleteArtifact["Remove File Or Directory"]
+    AgeCheck -->|"No Or Unknown"| RetainArtifact["Retain Artifact"]
+    BackupDelete --> Count["Accumulate Removal Count"]
+    DeleteArtifact --> Count
+    RetainArtifact --> Count
+    Count --> Log["Log Cleanup Result"]

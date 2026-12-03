@@ -1,0 +1,7 @@
+flowchart TD
+    Start["Accepted Pipe"] --> Pid["Read Client Process ID"]
+    Pid --> Session["Read Client Session ID"]
+    Session --> Open["Open Process With Limited Query Rights"]
+    Open --> Image["Query Full Win32 Image Path"]
+    Image --> Caller["Construct Caller"]
+    Caller --> Checks["Run Session and Binary Checks"]

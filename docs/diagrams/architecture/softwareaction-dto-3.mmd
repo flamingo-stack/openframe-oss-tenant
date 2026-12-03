@@ -1,0 +1,10 @@
+sequenceDiagram
+    participant Service as Test Service Response
+    participant Jackson as Jackson Mapper
+    participant Edge as SoftwareActionRunEdge
+    participant Consumer as Test Consumer
+    Service->>Jackson: Provide edge JSON
+    Jackson->>Edge: Construct DTO and populate fields
+    Edge-->>Consumer: Expose node and cursor
+    Consumer->>Edge: Read pagination cursor
+    Consumer->>Edge: Read software-action run node

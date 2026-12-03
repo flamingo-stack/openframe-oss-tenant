@@ -1,0 +1,9 @@
+flowchart TD
+    Message["AI Message"] --> References["Context References"]
+    References --> Reference["ContextItemReference"]
+    Reference --> ReferenceType["ContextItemType"]
+    Message --> Ownership["MessageOwner"]
+    Ownership --> OwnerType["MessageOwnerType"]
+    DialogConnection["Dialog Connection"] --> DialogEdge["DialogEdge"]
+    DialogEdge --> DialogNode["DialogResponse"]
+    AskMessage["ASK Message"] --> Options["AskOption List"]

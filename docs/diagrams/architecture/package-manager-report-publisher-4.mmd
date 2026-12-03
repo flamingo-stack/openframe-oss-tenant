@@ -1,0 +1,9 @@
+flowchart TD
+    Start["Evaluate dependency"] --> Enabled{"Dependency reporting enabled?"}
+    Enabled -->|"No"| Skip["Exclude dependency"]
+    Enabled -->|"Yes"| Manager["Read owning manager state"]
+    Manager --> Present{"Manager present?"}
+    Present -->|"No"| Skip
+    Present -->|"Yes"| Presence["Read dependency presence"]
+    Presence --> Map["Map Present, Absent, or Unknown to ManagerState"]
+    Map --> Include["Include dependency report"]

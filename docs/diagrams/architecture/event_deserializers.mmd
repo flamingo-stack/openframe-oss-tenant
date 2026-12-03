@@ -1,0 +1,9 @@
+flowchart LR
+    Source["Debezium or Poller Event"] --> Router["Message Type Router"]
+    Router --> Base["Integrated Tool Event Deserializer"]
+    Router --> Direct["Direct Event Deserializers"]
+    Base --> Specialized["Fleet, MeshCentral, OS Update, and RMM Specializations"]
+    Specialized --> Normalized["Deserialized Debezium Message"]
+    Direct --> Normalized
+    Normalized --> Handlers["Stream Handlers and Enrichment"]
+    Normalized --> Storage["Event Logs and Analytics"]

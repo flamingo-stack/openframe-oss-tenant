@@ -1,0 +1,8 @@
+flowchart LR
+    RawLine["Raw log line"] --> Parser["parse_log_line"]
+    ChatLine["Chat log line"] --> ChatParser["parse_chat_format"]
+    Parser --> Entry["LogEntry"]
+    ChatParser --> Entry
+    Entry --> Deduplicator["LogDeduplicator::deduplicate"]
+    Deduplicator --> Entries["Ordered LogEntry list"]
+    Entries --> Batch["LogBatchMessage"]

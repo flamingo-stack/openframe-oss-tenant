@@ -1,0 +1,15 @@
+sequenceDiagram
+    participant Test as "Test or Fixture"
+    participant Facade as "Collection Facade"
+    participant Helper as "MongoDB Helper"
+    participant Driver as "MongoDB Driver"
+    participant Store as "MongoDB Collection"
+
+    Test->>Facade: Invoke static finder
+    Facade->>Helper: Request typed collection
+    Helper->>Driver: Resolve collection handle
+    Driver->>Store: Execute equality filter
+    Store-->>Driver: First matching document
+    Driver-->>Helper: Typed DTO result
+    Helper-->>Facade: Organization or Tenant
+    Facade-->>Test: Result or null

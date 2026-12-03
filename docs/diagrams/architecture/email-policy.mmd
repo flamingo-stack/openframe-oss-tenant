@@ -1,0 +1,10 @@
+flowchart TD
+    Properties["Email Domain Policy Properties"] --> Selection["Conditional Checker Selection"]
+    Selection --> External["Kickbox Disposable Domain Checker"]
+    Selection --> Noop["Noop Disposable Domain Checker"]
+    External --> Client["Disposable Domain HTTP Client"]
+    Client --> Config["Disposable Domain Client Configuration"]
+    Config --> Service["External Disposable Domain Service"]
+    Noop --> BuiltIn["Built-In Domain Policy"]
+    External --> BuiltIn
+    Properties --> BuiltIn

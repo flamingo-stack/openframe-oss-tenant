@@ -1,0 +1,8 @@
+flowchart TD
+    Start["Fetched Binary"] --> Prepare["Stop Tool And Back Up Executable"]
+    Prepare --> Apply["Write New Executable"]
+    Apply --> Decision{{"Write Successful?"}}
+    Decision -->|"Yes"| Finalize["Remove Backup"]
+    Finalize --> Restart["Run Manager Restarts Tool"]
+    Decision -->|"No"| Rollback["Restore Backup"]
+    Rollback --> Failure["Update Reported As Failed"]

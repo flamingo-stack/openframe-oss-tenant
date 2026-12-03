@@ -1,0 +1,14 @@
+sequenceDiagram
+    participant Manager as Token Refresh Run Manager
+    participant Clock as Boot Clock
+    participant Timer as Tokio Timer
+    participant State as Deactivation Service
+
+    Manager->>Clock: Read current boot duration
+    Manager->>State: Check suspension
+    State-->>Manager: Active or suspended
+    Manager->>Timer: Sleep for remaining time or wait slice
+    Timer-->>Manager: Wake
+    Manager->>Clock: Re-read boot duration
+    Manager->>State: Check suspension again
+    State-->>Manager: Continue or interrupt wait

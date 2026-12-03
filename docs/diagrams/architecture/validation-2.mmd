@@ -1,0 +1,6 @@
+flowchart TD
+    Start["Validation Request"] --> NullCheck{"Value is null?"}
+    NullCheck -->|"Yes"| Invalid["Return false"]
+    NullCheck -->|"No"| Match["Match compiled annotation regex"]
+    Match -->|"Matches"| Valid["Return true"]
+    Match -->|"Does not match"| Invalid

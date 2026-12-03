@@ -1,0 +1,7 @@
+flowchart TD
+    Start["Registration post-processing requested"] --> BeanCheck{"Custom AgentRegistrationProcessor exists?"}
+    BeanCheck -->|"Yes"| Custom["Invoke custom processor"]
+    BeanCheck -->|"No"| Default["Create and invoke DefaultAgentRegistrationProcessor"]
+    Default --> Log["Write debug message"]
+    Log --> Complete["Complete without state changes"]
+    Custom --> CustomComplete["Complete custom post-processing"]

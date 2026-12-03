@@ -1,0 +1,5 @@
+flowchart LR
+    Contract["External API OpenAPI contract"] -->|"defines JSON shape"| Dtos["External Device Dto"]
+    Dtos -->|"deserializes payloads"| TestService["OpenFrame test service"]
+    TestService -->|"supports assertions"| ExternalTests["External device tests"]
+    Dtos -->|"provided by"| Library["OpenFrame OSS Library"]

@@ -1,0 +1,14 @@
+flowchart TD
+    Configured["Download Configuration"] --> Download["Download Archive"]
+    Download --> Name{{"Archive Filename"}}
+    Name -->|".zip"| Zip["Search ZIP Entries"]
+    Name -->|".tar.gz Or .tgz"| Tar["Search Tar Basenames"]
+    Name -->|"Other"| Unsupported["Unsupported Format Error"]
+    Zip --> Target["Match Target Filename"]
+    Tar --> Target
+    Target --> Found{{"Target Found?"}}
+    Found -->|"No"| Missing["Target Not Found Error"]
+    Found -->|"Yes"| Size["Validate Binary Size"]
+    Size --> Valid{{"At Least Minimum Size?"}}
+    Valid -->|"No"| TooSmall["Reject Artifact"]
+    Valid -->|"Yes"| Bytes["Return Binary Bytes"]

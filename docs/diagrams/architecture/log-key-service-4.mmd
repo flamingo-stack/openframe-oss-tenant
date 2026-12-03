@@ -1,0 +1,8 @@
+flowchart TD
+    Config["Initial Configuration Service"] --> Service["Log Key Service"]
+    Agent["Agent Configuration Service"] --> Service
+    Deactivation["Deactivation Service"] --> Service
+    Stream["Log Stream"] -->|"connect_failed"| Service
+    Service -->|"GET with bearer token"| Tenant["Tenant API"]
+    Service -->|"save changed key"| Config
+    Service -->|"drain and request"| Gate["Restart Gate"]

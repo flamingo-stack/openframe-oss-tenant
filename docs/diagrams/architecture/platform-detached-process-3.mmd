@@ -1,0 +1,9 @@
+flowchart TD
+    Input["Executable path and subcommand"] --> Command["Build structured process command"]
+    Command --> Platform{{"Supported platform?"}}
+    Platform -->|"macOS"| Session["Create new session with setsid"]
+    Platform -->|"Windows"| Flags["Apply detached creation flags"]
+    Platform -->|"Other"| Error["Return unsupported error"]
+    Session --> Spawn["Spawn child"]
+    Flags --> Spawn
+    Spawn --> Result["Return Child handle"]

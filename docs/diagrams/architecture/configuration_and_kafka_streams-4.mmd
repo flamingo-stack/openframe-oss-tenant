@@ -1,0 +1,9 @@
+flowchart LR
+    ActivityJson["Activity JSON"] --> ActivitySerde["ActivityMessage Serde"]
+    HostJson["Host Activity JSON"] --> HostSerde["HostActivityMessage Serde"]
+    ActivitySerde --> ActivityTopology["Activity Stream"]
+    HostSerde --> HostTopology["Host Activity Stream"]
+    ActivityTopology --> Join["Left Join"]
+    HostTopology --> Join
+    Join --> OutSerde["Outgoing Activity Serde"]
+    OutSerde --> EnrichedJson["Enriched Activity JSON"]

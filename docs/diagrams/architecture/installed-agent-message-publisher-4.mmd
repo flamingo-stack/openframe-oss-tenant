@@ -1,0 +1,9 @@
+flowchart TD
+    Start["Caller has installed-agent data"] --> Inputs["Receive machine ID, agent type, and version"]
+    Inputs --> Subject["Build machine-scoped subject"]
+    Inputs --> Message["Build protocol message"]
+    Subject --> Publish["Delegate to NATS publisher"]
+    Message --> Publish
+    Publish --> Decision{{"Publication succeeds?"}}
+    Decision -->|"Yes"| Success["Return Ok"]
+    Decision -->|"No"| Error["Attach topic context and return error"]

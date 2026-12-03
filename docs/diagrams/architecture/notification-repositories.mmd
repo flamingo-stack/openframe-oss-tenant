@@ -1,0 +1,10 @@
+flowchart LR
+    Service["OpenFrame Service"] --> Contract["Notification Repository Contract"]
+    Contract --> Read["Notification Read Repository"]
+    Contract --> State["Read State Repository"]
+    Contract --> Settings["Settings Repository"]
+    Read --> Mongo["TenantAwareMongoTemplate"]
+    State --> Mongo
+    Settings --> Mongo
+    Mongo --> Database["Tenant-scoped MongoDB"]
+    Projection["CategoryCount Projection"] -.-> Read

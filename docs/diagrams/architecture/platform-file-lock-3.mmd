@@ -1,0 +1,17 @@
+sequenceDiagram
+    participant Caller
+    participant Module as Platform File Lock
+    participant RM as Restart Manager
+    participant OS as Windows OS
+
+    Caller->>Module: Query file or directory paths
+    Module->>RM: RmStartSession
+    Module->>RM: RmRegisterResources(paths)
+    Module->>RM: RmGetList(count request)
+    RM-->>Module: Required holder count
+    Module->>RM: RmGetList(data request)
+    RM->>OS: Resolve processes and services
+    OS-->>RM: RM_PROCESS_INFO records
+    RM-->>Module: Holder records
+    Module-->>Caller: LockingProcess or LockHolder list
+    Module->>RM: RmEndSession via guard

@@ -1,0 +1,9 @@
+flowchart TD
+    Request["Incoming authorization request"] --> Security["Authorization security configuration"]
+    Security --> Tenant["Tenant request processing"]
+    Tenant --> Controller["Authorization controller"]
+    Controller --> Repository["Data repository or service"]
+    Controller --> Mail["Notification service when required"]
+    Repository --> Response["HTTP response"]
+    Mail --> Response
+    Security --> Response

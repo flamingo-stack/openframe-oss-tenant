@@ -1,0 +1,9 @@
+flowchart TD
+    ExternalApp["Openframe External Api App"] --> SharedConfig["Shared Application Configuration"]
+    SharedConfig --> Mongo["MongoDB"]
+    SharedConfig --> Redis["Redis Cluster"]
+    SharedConfig --> Cassandra["Cassandra"]
+    SharedConfig --> Pinot["Apache Pinot"]
+    ExternalConfig["External API Configuration"] --> Kafka["Kafka"]
+    ExternalConfig --> Nats["NATS"]
+    ExternalApp --> ExternalConfig

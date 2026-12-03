@@ -1,0 +1,12 @@
+flowchart TD
+    Input["Download record"] --> Deserialize["Serde deserialization"]
+    Deserialize --> Configuration["DownloadConfiguration"]
+    Configuration --> OsCheck["matches_current_os()"]
+    Configuration --> ExtractionCheck["is_folder_extraction()"]
+    Configuration --> VersionResolution["with_version_override()"]
+    OsCheck --> Installer["Platform-aware installer"]
+    ExtractionCheck --> Extractor["Archive extraction decision"]
+    VersionResolution --> Downloader["Resolved download URL"]
+    Installer --> Result["Installed asset"]
+    Extractor --> Result
+    Downloader --> Result

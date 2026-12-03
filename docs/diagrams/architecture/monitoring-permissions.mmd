@@ -1,0 +1,6 @@
+flowchart LR
+    ClientRuntime["OpenFrame Client Runtime"] --> PermissionMonitor["Permission Monitor"]
+    PermissionMonitor --> DirectoryManager["Directory Manager"]
+    PermissionMonitor --> MetricsStore["Metrics Store"]
+    DirectoryManager --> HealthCheck["Directory Health Check"]
+    DirectoryManager --> FixPermissions["Permission Repair"]

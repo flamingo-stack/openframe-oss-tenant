@@ -1,0 +1,12 @@
+sequenceDiagram
+    participant Command as "Command handler"
+    participant Install as "Installation service"
+    participant Model as "ToolInstallationResult"
+    participant Store as "Result store"
+    participant Transport as "Message transport"
+    Command->>Install: Process installation request
+    Install-->>Command: Return installation outcome
+    Command->>Model: Create result with tool agent identifier
+    Model->>Store: Provide serializable result payload
+    Store->>Transport: Publish or retry result
+    Transport-->>Command: Delivery acknowledgement or failure

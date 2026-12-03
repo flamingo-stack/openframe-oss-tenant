@@ -1,0 +1,9 @@
+flowchart TD
+    LokiInput["Debezium Tool Event"] --> LokiValid["Validate Event"]
+    LokiValid --> LokiMap["Map To Loki Log Event"]
+    LokiMap --> LokiSave["Save With Exponential Retry"]
+    LokiSave --> Saved["Stored"]
+    LokiSave --> Rejected["Push Rejected"]
+    Rejected --> Lookup["Query Event Identity"]
+    Lookup --> Duplicate["Already Stored"]
+    Lookup --> Lost["Not Stored, Log Error"]

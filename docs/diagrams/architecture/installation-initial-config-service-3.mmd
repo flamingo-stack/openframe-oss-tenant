@@ -1,0 +1,12 @@
+flowchart LR
+    Input["InstallConfigParams"] --> Required["server_url, initial_key, org_id"]
+    Input --> Optional["log_key, user_id, local_mode"]
+    Input --> Tags["tags"]
+    Input --> Access["remote_access_mode"]
+    Required --> Config["InitialConfiguration"]
+    Optional --> Config
+    Tags --> Parse["DeviceTag::parse_from_cli"]
+    Parse --> Config
+    Access --> Wire["RemoteAccessMode::wire_name"]
+    Wire --> Config
+    Config --> Save["InitialConfigurationService::save"]

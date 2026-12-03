@@ -1,0 +1,7 @@
+flowchart TD
+    Start["Fetched archive"] --> Type{"Installation is GuiApp?"}
+    Type -->|"No"| TypeError["Return installation type error"]
+    Type -->|"Yes"| Extract["Extract archive into /Applications"]
+    Extract --> Exists{"Expected app path exists?"}
+    Exists -->|"No"| PathError["Return missing bundle error"]
+    Exists -->|"Yes"| Result["Return updated GuiApp installation"]

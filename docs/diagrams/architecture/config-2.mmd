@@ -1,0 +1,17 @@
+sequenceDiagram
+    participant Job as "Scheduled Client Job"
+    participant Spring as "Spring Scheduler"
+    participant Provider as "Redis LockProvider"
+    participant Redis as "Redis"
+
+    Spring->>Job: Trigger scheduled method
+    Job->>Provider: Request tenant-scoped job lock
+    Provider->>Redis: Acquire environment-qualified lock
+    alt Lock acquired
+        Redis-->>Provider: Lock granted
+        Provider-->>Job: Proceed with execution
+        Job->>Redis: Release or expire lock
+    else Lock already held
+        Redis-->>Provider: Lock denied
+        Provider-->>Job: Skip this replica
+    end

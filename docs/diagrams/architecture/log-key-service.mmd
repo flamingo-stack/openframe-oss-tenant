@@ -1,0 +1,8 @@
+flowchart LR
+    Client["OpenFrame Client"] --> Service["Log Key Service"]
+    Service --> Config["Initial Configuration Service"]
+    Service --> Agent["Agent Configuration Service"]
+    Service --> Api["Tenant API"]
+    Service --> Restart["Restart Gate"]
+    Service --> Deactivation["Deactivation Service"]
+    Stream["Log Stream"] -->|"connection failure"| Service

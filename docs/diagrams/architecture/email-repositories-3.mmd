@@ -1,0 +1,10 @@
+sequenceDiagram
+    participant Policy as "Registration Policy"
+    participant Source as "Stored Policy Source"
+    participant Repository as "MongoDB Repository"
+
+    Policy->>Source: Check address or domain
+    Source->>Repository: existsById(value)
+    Repository-->>Source: DataAccessException
+    Source->>Source: Log lookup failure and relevant domain
+    Source-->>Policy: false, allow by fail-open policy

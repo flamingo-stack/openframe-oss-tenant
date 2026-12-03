@@ -1,0 +1,15 @@
+sequenceDiagram
+    participant Registration as "Registration or Invitation"
+    participant Checker as "Disposable Domain Checker"
+    participant Http as "Declarative HTTP Client"
+    participant Provider as "Disposable Domain Provider"
+
+    Registration->>Checker: Check normalized domain
+    Checker->>Http: Request domain
+    Http->>Provider: GET domain path
+    Provider-->>Http: JSON disposable flag
+    Http-->>Checker: DisposableDomainResponse
+    Checker-->>Registration: Block only on positive result
+    Provider-->>Http: Timeout, error, or invalid response
+    Http-->>Checker: Exception
+    Checker-->>Registration: Treat as not disposable

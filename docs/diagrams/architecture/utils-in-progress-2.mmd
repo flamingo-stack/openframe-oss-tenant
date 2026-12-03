@@ -1,0 +1,15 @@
+sequenceDiagram
+    participant Caller
+    participant Tracker as InProgress
+    participant Counter as AtomicUsize
+    participant Guard as InProgressGuard
+    participant Observer as InProgressView
+    Caller->>Tracker: begin()
+    Tracker->>Counter: fetch_add(1)
+    Tracker-->>Caller: return guard
+    Caller->>Observer: is_active()
+    Observer->>Counter: load()
+    Counter-->>Observer: value greater than zero
+    Observer-->>Caller: true
+    Caller->>Guard: scope ends or guard is dropped
+    Guard->>Counter: fetch_sub(1)

@@ -1,0 +1,7 @@
+stateDiagram-v2
+    [*] --> ValuesAvailable
+    ValuesAvailable --> Constructed: Create message
+    Constructed --> Serialized: Serialize with Serde
+    Serialized --> Delivered: Send through transport
+    Delivered --> Consumed: Receiver deserializes
+    Consumed --> [*]

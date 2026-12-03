@@ -1,0 +1,6 @@
+flowchart LR
+    UpdateService["Client Update Service"] -->|"UpdaterParams"| Launcher["Platform Updater Launcher Windows"]
+    Launcher -->|"staged binary and state paths"| Script["Windows PowerShell Update Script"]
+    Launcher -->|"PowerShell process"| PowerShell["Windows PowerShell"]
+    PowerShell -->|"service stop, swap, restart"| Target["OpenFrame Client Service"]
+    Launcher -->|"LaunchedUpdater"| UpdateService

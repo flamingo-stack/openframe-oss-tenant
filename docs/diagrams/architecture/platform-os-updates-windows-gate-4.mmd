@@ -1,0 +1,20 @@
+flowchart TD
+    Begin["Begin With WindowsInventory"] --> SystemRead["Read System Facts"]
+    SystemRead --> SystemKnown{{"System Facts Readable?"}}
+    SystemKnown -->|"No"| UnreadableSystem["Add Unreadable"]
+    SystemKnown -->|"Yes"| Edition["Classify Edition And Product Type"]
+    Edition --> ChannelKnown{{"Supported Channel?"}}
+    ChannelKnown -->|"No"| UnsupportedEdition["Add UnsupportedEdition"]
+    ChannelKnown -->|"Yes"| ParseBuild["Parse Current Build"]
+    ParseBuild --> BuildValid{{"Build Supported?"}}
+    BuildValid -->|"No Or Unreadable"| BuildReason["Add Version Or Readability Reason"]
+    BuildValid -->|"Yes"| Filters["Check Write Filters"]
+    UnreadableSystem --> Filters
+    UnsupportedEdition --> Filters
+    BuildReason --> Filters
+    Filters --> Policies["Check WSUS, Group Policy, MDM, And ConfigMgr"]
+    Policies --> Services["Check Update Service Start Types"]
+    Services --> Encryption["Check BitLocker Pre-Boot Protectors"]
+    Encryption --> Empty{{"Any Reasons?"}}
+    Empty -->|"No"| Manageable["Return Manageable"]
+    Empty -->|"Yes"| NotManageable["Return NotManageable With Ordered Reasons"]

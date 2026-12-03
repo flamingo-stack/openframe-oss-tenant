@@ -1,0 +1,28 @@
+sequenceDiagram
+    participant Test as "Test Suite"
+    participant Rest as "Rest Assured"
+    participant Rate as "Rate Limit Filter"
+    participant Transient as "Transient Gateway Filter"
+    participant Gateway as "OpenFrame Gateway"
+
+    Test->>Rest: Build API request
+    Rest->>Rate: Apply filter chain
+    Rate->>Rate: Reserve shared pacing slot
+    Rate->>Transient: Forward request
+    Transient->>Gateway: Send request
+    Gateway-->>Transient: Return HTTP response
+    alt Response is 502 or 504 and method is idempotent
+        Transient->>Transient: Wait three seconds
+        Transient->>Gateway: Retry request
+        Gateway-->>Transient: Return retry response
+    else Response is 429
+        Transient-->>Rate: Return rate-limit response
+        Rate->>Rate: Wait Retry-After plus grace period
+        Rate->>Transient: Re-drive request
+        Transient->>Gateway: Send request again
+        Gateway-->>Transient: Return response
+    else Response is accepted
+        Transient-->>Rate: Return response
+    end
+    Rate-->>Rest: Return final response
+    Rest-->>Test: Expose response to assertion

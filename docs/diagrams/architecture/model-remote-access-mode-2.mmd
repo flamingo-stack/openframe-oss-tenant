@@ -1,0 +1,7 @@
+flowchart TD
+    Input["Persisted Name"] --> Parse["from_wire_name"]
+    Parse --> Known{"Known Wire Name?"}
+    Known -->|"Yes"| Value["Some(RemoteAccessMode)"]
+    Known -->|"No"| Unknown["None"]
+    Value --> Policy["Client Policy or Configuration Logic"]
+    Unknown --> Fallback["Caller Handles Unknown Mode"]

@@ -1,0 +1,6 @@
+flowchart LR
+    Programs["Installed Programs"] --> Keys["Normalized Program Keys"]
+    Manager["Package Manager Type"] --> Query["Catalog Query"]
+    Keys --> Query
+    Query --> Candidates["Candidate Evaluation"]
+    Candidates --> Results["Ordered Package Matches"]

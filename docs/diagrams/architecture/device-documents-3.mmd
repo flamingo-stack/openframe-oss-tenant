@@ -1,0 +1,12 @@
+flowchart TD
+    Checkin["Device check-in or inventory input"] --> Identity["Device identity and tenant fields"]
+    Identity --> Root["Device document"]
+    Root --> Config["DeviceConfiguration"]
+    Root --> Health["DeviceHealth"]
+    Config --> Software["Installed software list"]
+    Config --> Network["Network configuration map"]
+    Config --> Security["SecuritySettings"]
+    Health --> Usage["Resource usage"]
+    Health --> Processes["Active processes"]
+    Health --> DeviceAlerts["Device alerts"]
+    Root --> Persist["Persisted in devices collection"]

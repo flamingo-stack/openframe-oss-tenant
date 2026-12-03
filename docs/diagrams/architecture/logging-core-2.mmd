@@ -1,0 +1,22 @@
+sequenceDiagram
+    participant Client as OpenFrame Client
+    participant Core as Logging Core
+    participant Dirs as Directory Manager
+    participant Trace as Tracing Subscriber
+    participant Ship as Log Shipper
+
+    Client->>Core: init(endpoint, agent_id)
+    Core->>Core: Apply process-wide once guard
+    Core->>Dirs: Select system or development directories
+    Dirs-->>Core: Directory manager
+    Core->>Dirs: Perform health check
+    Dirs-->>Core: Success or error
+    Core->>Core: Resolve openframe.log
+    Core->>Trace: Install text or JSON layers
+    Trace-->>Core: Subscriber installed
+    Core->>Trace: Emit initialization record
+    opt Endpoint and agent ID are present
+        Core->>Ship: Construct LogShipper
+        Ship-->>Core: Background shipping active
+    end
+    Core-->>Client: Return initialization result

@@ -1,0 +1,13 @@
+flowchart TD
+    Request["AgentRegistrationRequest"] --> Identity["Host And Agent Identity"]
+    Request --> Organization["Organization And User Context"]
+    Request --> OperatingSystem["Operating-System Details"]
+    Request --> Tags["Device Tags"]
+    Identity --> Hostname["hostname"]
+    Identity --> AgentVersion["agentVersion"]
+    Organization --> OrganizationId["organizationId"]
+    Organization --> UserId["userId"]
+    OperatingSystem --> OsType["osType"]
+    OperatingSystem --> OsVersion["osVersion"]
+    OperatingSystem --> OsBuild["osBuild"]
+    Tags --> DeviceTag["DeviceTag Values"]

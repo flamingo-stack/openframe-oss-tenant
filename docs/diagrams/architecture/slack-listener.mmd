@@ -1,0 +1,5 @@
+flowchart LR
+    Runner["JUnit Platform Runner"] -->|"Lifecycle callbacks"| Listener["Slack Integration/Slack Listener"]
+    Plan["TestPlan"] -->|"Descendant case counts"| Listener
+    Listener -->|"postThreadedReport"| Client["SlackClient"]
+    Client -->|"Threaded report"| Slack["Slack"]

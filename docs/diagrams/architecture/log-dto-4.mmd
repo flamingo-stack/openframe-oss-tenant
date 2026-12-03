@@ -1,0 +1,8 @@
+sequenceDiagram
+    participant Test as Log Test
+    participant Dto as OrganizationFilterOption
+    participant Operation as Log Operation
+    Test->>Dto: Build organization filter option
+    Test->>Operation: Supply filter option
+    Operation->>Dto: Read id and name
+    Operation-->>Test: Return or assert log results

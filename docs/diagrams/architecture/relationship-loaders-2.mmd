@@ -1,0 +1,11 @@
+sequenceDiagram
+    participant Query as GraphQL Query
+    participant Registry as DGS Registry
+    participant Loader as Relationship Loader
+    participant Service as Domain Service
+    Query->>Registry: Request related field for parent records
+    Registry->>Loader: Provide batched identifiers
+    Loader->>Service: Invoke one relationship lookup
+    Service-->>Loader: Return grouped related records
+    Loader-->>Registry: Complete CompletionStage
+    Registry-->>Query: Resolve relationship field values

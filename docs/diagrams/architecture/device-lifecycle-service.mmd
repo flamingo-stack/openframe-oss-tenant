@@ -1,0 +1,11 @@
+flowchart LR
+    Registration["Device Registration"] --> MachineState["Machine Repository"]
+    Heartbeat["Heartbeat Reporting"] --> MachineState
+    ToolListeners["Tool Connection Listeners"] --> ToolState["Tool Connection Repository"]
+    Trigger["Promotion Trigger"] --> Lifecycle["Device Lifecycle Service"]
+    MachineState --> Lifecycle
+    ToolState --> Lifecycle
+    OsSupport["Tool OS Support Service"] --> Lifecycle
+    Lifecycle --> Writer["Machine Writer"]
+    Writer --> MachineState
+    Lifecycle --> Event["Device First Connected Event"]

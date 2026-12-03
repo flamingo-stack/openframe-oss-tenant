@@ -1,0 +1,26 @@
+sequenceDiagram
+    participant Runtime as Client Runtime
+    participant Manager as Timezone Run Manager
+    participant NatsManager as NATS Connection Manager
+    participant Fetcher as Device Data Fetcher
+    participant Publisher as Timezone Publisher
+    participant Nats as NATS
+
+    Runtime->>Manager: start()
+    Manager->>Manager: Spawn asynchronous run loop
+    Manager->>NatsManager: get_client()
+    NatsManager-->>Manager: Connection state
+    loop Until Connected
+        Manager->>Manager: Sleep 500 milliseconds
+        Manager->>NatsManager: get_client()
+        NatsManager-->>Manager: Connection state
+    end
+    loop Every five minutes or after reconnect
+        NatsManager-->>Manager: Reconnect notification or timer tick
+        Manager->>Fetcher: get_timezone()
+        Fetcher-->>Manager: Optional timezone
+        Manager->>Publisher: publish_timezone(timezone)
+        Publisher->>Nats: Publish timezone report
+        Nats-->>Publisher: Publish result
+        Publisher-->>Manager: Success or error
+    end

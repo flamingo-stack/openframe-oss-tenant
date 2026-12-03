@@ -1,0 +1,11 @@
+flowchart TD
+    Update["Windows Update"] --> Category["Inspect Category Identifiers"]
+    Update --> Kb["Inspect KB Article Identifiers"]
+    Category --> DefinitionCategory{{"Definition Category?"}}
+    Kb --> DefenderKb{{"Known Defender KB?"}}
+    DefinitionCategory -->|"yes"| Definition["Definition Update"]
+    DefenderKb -->|"yes"| Definition
+    DefinitionCategory -->|"no"| Other["Other Update"]
+    DefenderKb -->|"no"| Other
+    Category --> Upgrade{{"Upgrade Category?"}}
+    Upgrade -->|"yes"| FeatureUpgrade["Operating-System Upgrade"]

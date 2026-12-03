@@ -1,0 +1,11 @@
+flowchart TD
+    Prepare["Prepare Existing Tool"] --> Backup["Create Optional Backup"]
+    Backup --> Stop["Stop Tool"]
+    Stop --> Survivor{"Process Still Running?"}
+    Survivor -->|"Yes"| Warn["Log Old Process Visibility"]
+    Survivor -->|"No"| Apply["Apply New Artifact"]
+    Warn --> Apply
+    Apply --> Success{"Apply Successful?"}
+    Success -->|"Yes"| Cleanup["Finalize and Clean Backup"]
+    Success -->|"No"| Restore["Restore Backup When Available"]
+    Restore --> Failure["Return Update Error"]

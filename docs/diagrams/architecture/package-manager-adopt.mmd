@@ -1,0 +1,11 @@
+flowchart LR
+    Listener["Command Listener"] --> Runner["PackageAdoptRunner"]
+    Runner --> Queue["FIFO Job Queue"]
+    Queue --> Gate["Install Gate"]
+    Gate --> Platform["Platform Adoption Logic"]
+    Platform --> Brew["Homebrew Cask on macOS"]
+    Runner --> Outbox["Status Outbox"]
+    Outbox --> Nats["NATS Status Subject"]
+    Runner --> Store["Result Store"]
+    Signals["Restart Signals"] --> Gate
+    PackageModels["Package Adoption Models"] --> Runner

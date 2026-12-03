@@ -1,0 +1,11 @@
+sequenceDiagram
+    participant API as "Assignment GraphQL API"
+    participant Jackson as "Jackson mapper"
+    participant Edge as "ItemAssignmentEdge"
+    participant Consumer as "Test service consumer"
+
+    API->>Jackson: Return assignment connection payload
+    Jackson->>Edge: Deserialize node and cursor
+    Jackson->>Edge: Map target __typename to typename
+    Edge->>Consumer: Expose assignment edge data
+    Consumer->>Consumer: Interpret target fields by typename

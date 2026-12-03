@@ -1,0 +1,14 @@
+sequenceDiagram
+    participant Client as "OpenFrame Client"
+    participant Launcher as "Windows Launcher"
+    participant PowerShell as "PowerShell Updater"
+    participant Output as "Updater Output Log"
+
+    Client->>Launcher: launch_updater(params)
+    Launcher->>Output: Create .out.log
+    Launcher->>PowerShell: Spawn hidden process
+    Launcher-->>Client: LaunchedUpdater with exit watcher
+    PowerShell-->>PowerShell: Stop service and perform update
+    PowerShell-->>Launcher: Exit status if client remains alive
+    Launcher->>Output: Read up to final 2048 bytes
+    Launcher-->>Client: ExitStatus from watcher

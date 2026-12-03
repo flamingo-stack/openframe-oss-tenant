@@ -1,0 +1,13 @@
+classDiagram
+    class NotificationEdge {
+        +Notification node
+        +String cursor
+        +getNode() Notification
+        +setNode(Notification) void
+        +getCursor() String
+        +setCursor(String) void
+    }
+    class Notification {
+        <<payload type>>
+    }
+    NotificationEdge --> Notification : contains

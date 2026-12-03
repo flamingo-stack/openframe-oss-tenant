@@ -1,0 +1,38 @@
+classDiagram
+    class LogsTest {
+        +testGetLogFilters()
+        +testListLogs()
+        +testGetLogDetails()
+        +testSearchLogs()
+        +testFilterLogs()
+        +testSortLogsByTimestampAscending()
+        +testFilterLogsByTimestampRange()
+    }
+    class NotificationsTest {
+        +testListAndCounts()
+        +testMarkReadAndDelete()
+        +testMarkReadForTicket()
+        +testBulkReadAndDelete()
+        +testReadSettings()
+        +testFlipOneGroup()
+        +testEnabledAloneKeepsGroups()
+        +testRestoreSettings()
+    }
+    class LogsApi
+    class NotificationApi
+    class TicketApi
+    class LogEvent
+    class LogDetails
+    class LogFilters
+    class Notification
+    class NotificationSettings
+    class Ticket
+    LogsTest --> LogsApi
+    LogsTest --> LogEvent
+    LogsTest --> LogDetails
+    LogsTest --> LogFilters
+    NotificationsTest --> NotificationApi
+    NotificationsTest --> TicketApi
+    NotificationsTest --> Notification
+    NotificationsTest --> NotificationSettings
+    NotificationsTest --> Ticket

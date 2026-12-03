@@ -1,0 +1,9 @@
+flowchart LR
+    Sources["Log sources"] --> Raw["Raw lines"]
+    Raw --> Parse["Logging Parser"]
+    Parse --> Normalize["LogEntry values"]
+    Normalize --> Compact["Optional deduplication"]
+    Compact --> Batch["LogBatchMessage"]
+    Batch --> Ship["Downstream logging transport"]
+    Rotate["Log rotation"] -.-> Sources
+    Metrics["Logging metrics"] -.-> Ship

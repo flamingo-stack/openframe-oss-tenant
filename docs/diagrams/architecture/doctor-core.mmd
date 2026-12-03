@@ -1,0 +1,9 @@
+flowchart LR
+    Entry["Install, Auth, or Health Check Entry Point"] --> Core["Doctor Core"]
+    Core --> Checks["Diagnostic Checks"]
+    Checks --> Report["Doctor Report"]
+    Report --> Output["Human-Readable Output"]
+    Report --> Healing["Doctor Healing"]
+    Healing --> Runtime["WebView2 Installer"]
+    Core --> Local["Directories, Permissions, Config, Machine ID"]
+    Core --> Network["DNS, TCP, TLS, WebSocket"]

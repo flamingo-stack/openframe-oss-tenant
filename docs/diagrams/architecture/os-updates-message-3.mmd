@@ -1,0 +1,9 @@
+flowchart TD
+    Set["Update Set"] --> Confidence["List Confidence"]
+    Set --> Items["Optional Update Items"]
+    Items --> Item["Update Item"]
+    Item --> Identity["Identifier And Display Name"]
+    Item --> Details["Windows Update Details"]
+    Details --> Security["Severity And CVE Data"]
+    Details --> Install["Download And Install Flags"]
+    Details --> Reboot["Reboot Requirements"]

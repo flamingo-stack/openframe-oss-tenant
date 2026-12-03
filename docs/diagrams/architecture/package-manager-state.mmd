@@ -1,0 +1,7 @@
+flowchart LR
+    ManagerId["Manager Identifier"] --> Presence["Presence Detection"]
+    ManagerId --> Support["Platform Support Check"]
+    Console["Console User Signal"] --> State["Package Manager State"]
+    Presence --> State
+    Support --> State
+    State --> Consumers["Package Reporting And Package Workflows"]

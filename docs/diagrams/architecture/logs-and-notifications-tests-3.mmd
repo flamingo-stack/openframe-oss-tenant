@@ -1,0 +1,10 @@
+stateDiagram-v2
+    [*] --> ReadOriginal
+    ReadOriginal --> FlipGroup
+    FlipGroup --> VerifyOmittedGroups
+    VerifyOmittedGroups --> RestoreOriginal
+    RestoreOriginal --> [*]
+    ReadOriginal --> CleanupRestore: later case skipped or fails
+    FlipGroup --> CleanupRestore: later case skipped or fails
+    VerifyOmittedGroups --> CleanupRestore: later case skipped or fails
+    CleanupRestore --> [*]

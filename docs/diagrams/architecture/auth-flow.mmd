@@ -1,0 +1,12 @@
+flowchart LR
+    Test["Authentication Test"] --> Contract["IAuthFlow"]
+    Contract --> Oss["AuthFlowOSS"]
+    Contract --> Saas["AuthFlowSAAS"]
+    Oss --> Tenant["TenantApi"]
+    Saas --> Tenant
+    Oss --> OssApi["OSS Auth API Helpers"]
+    Saas --> AuthServer["SaaS Authorization Server"]
+    OssApi --> State["OAuth State and Cookies"]
+    AuthServer --> State
+    State --> Code["Authorization Code"]
+    Code --> Tokens["Access and Refresh Tokens"]

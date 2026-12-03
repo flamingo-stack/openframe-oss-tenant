@@ -1,0 +1,17 @@
+sequenceDiagram
+    participant Command as Command Handler
+    participant Install as Installation Service
+    participant Model as InstalledTool Model
+    participant Store as Installed Tools Service
+    participant Run as Tool Run Manager
+    participant Report as Version Publisher
+    Command->>Install: Request tool installation
+    Install->>Model: Create record with Installing state
+    Install->>Store: Save record
+    Install->>Model: Set assets and installation metadata
+    Install->>Model: Set Installed state
+    Install->>Store: Save completed record
+    Run->>Store: Read installed tool
+    Store-->>Run: Return tool record
+    Report->>Store: Read installed tools
+    Store-->>Report: Return versions and assets

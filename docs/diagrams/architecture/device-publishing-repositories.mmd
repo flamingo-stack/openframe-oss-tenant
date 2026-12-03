@@ -1,0 +1,13 @@
+flowchart LR
+    Machine["Machine Change"] --> Event["MachineEvent"]
+    Event --> Record["PublishedRecord<MachineEvent>"]
+    Record --> NameProjection["MachineOnTicketsProjection"]
+    Record --> OwnerProjection["MachineOnClientTicketsProjection"]
+    NameProjection --> TicketRepository["TicketProjectionRepository"]
+    OwnerProjection --> TicketRepository
+    NameProjection --> MachineRepository["MachineRepository"]
+    OwnerProjection --> MachineRepository
+    TicketRepository --> TicketData["Ticket Documents"]
+    MachineRepository --> MachineData["Machine Documents"]
+    TicketData --> DeviceView["TicketDeviceView"]
+    TicketData --> OwnerView["TicketClientOwnerView"]

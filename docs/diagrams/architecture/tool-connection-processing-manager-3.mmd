@@ -1,0 +1,17 @@
+sequenceDiagram
+    participant AgentLoop as Tool Loop
+    participant Resolver as Parameter Resolver
+    participant Directory as Directory Manager
+    participant Process as Agent Identifier Process
+    participant Config as Configuration Service
+    participant Publisher as Connection Publisher
+    AgentLoop->>Resolver: Resolve command arguments
+    Resolver-->>AgentLoop: Processed arguments
+    AgentLoop->>Directory: Resolve executable path
+    Directory-->>AgentLoop: Executable path
+    AgentLoop->>Process: Execute with timeout
+    Process-->>AgentLoop: Exit status and output
+    AgentLoop->>Config: Read machine identifier
+    Config-->>AgentLoop: Machine identifier
+    AgentLoop->>Publisher: Publish machine, tool, and type
+    Publisher-->>AgentLoop: Publish result

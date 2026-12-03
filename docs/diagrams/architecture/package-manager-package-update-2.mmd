@@ -1,0 +1,12 @@
+flowchart TD
+    Receive["Receive PackageUpdateMessage"] --> Identify["Resolve machine identifier"]
+    Identify --> Submit["Submit request to OrderStore"]
+    Submit --> Decision{{"Existing request or package order?"}}
+    Decision -->|"New request"| Queue["Append pending order"]
+    Decision -->|"Same request"| Revise["Attach delivery or revise order"]
+    Decision -->|"Older completed sequence"| Stale["Mark stale"]
+    Decision -->|"Previously failed dispatch"| Failed["Return already failed"]
+    Queue --> Wake["Notify worker"]
+    Revise --> Wake
+    Wake --> Process["Process pending order"]
+    Process --> End["Settle deliveries"]

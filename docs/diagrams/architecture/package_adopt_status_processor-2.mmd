@@ -1,0 +1,8 @@
+flowchart TD
+    Start["Status Event"] --> Resolve["Resolve Machine"]
+    Resolve -->|"Unknown machine"| Ignore["Log and Ignore"]
+    Resolve -->|"Known machine"| Lookup["Find Request by Tenant and Request ID"]
+    Lookup -->|"Missing or non-ADOPT request"| Ignore
+    Lookup -->|"ADOPT request"| StateCheck{"DONE?"}
+    StateCheck -->|"Yes"| Complete["Complete Adoption"]
+    StateCheck -->|"No"| Fail["Fail Adoption"]

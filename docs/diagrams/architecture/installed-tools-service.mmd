@@ -1,0 +1,9 @@
+flowchart LR
+    ClientRuntime["OpenFrame Client Runtime"] --> Service["Installed Tools Service"]
+    Service --> Model["InstalledTool Records"]
+    Service --> Directory["Directory Manager"]
+    Directory --> Secured["Secured Client Directory"]
+    Service --> ReadJson["read_json"]
+    Service --> AtomicWrite["atomic_write"]
+    ReadJson --> File["installed_tools.json"]
+    AtomicWrite --> File

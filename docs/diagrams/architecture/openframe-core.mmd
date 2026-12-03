@@ -1,0 +1,10 @@
+flowchart LR
+    TenantApps["OpenFrame Tenant Services"] --> Core["Openframe Core"]
+    Core --> Email["Email Policy"]
+    Core --> Jackson["Jackson Compatibility"]
+    Core --> Utilities["Shared Utilities"]
+    Core --> Validation["Validation"]
+    Core -.-> Assets["Asset URL Provider"]
+    Api["API and Domain Services"] --> Core
+    Client["Client and Agent Services"] --> Core
+    Gateway["Gateway and Stream Services"] --> Core

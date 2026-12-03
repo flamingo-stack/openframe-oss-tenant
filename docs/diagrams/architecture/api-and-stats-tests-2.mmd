@@ -1,0 +1,26 @@
+sequenceDiagram
+    participant JUnit as "JUnit Runner"
+    participant Test as "ApiKeysTest"
+    participant API as "ApiKeyApi"
+    participant Service as "OpenFrame API"
+
+    JUnit->>Test: Create API key
+    Test->>API: createApiKey(request)
+    API->>Service: POST API key
+    Service-->>API: Key metadata and one-time full secret
+    API-->>Test: CreateApiKeyResponse
+    Test->>API: List and get key
+    API->>Service: Read API key state
+    Service-->>Test: Current key metadata
+    Test->>API: Update name, description, and expiry
+    API->>Service: Update API key
+    Service-->>Test: Updated metadata
+    Test->>API: Disable and re-enable key
+    API->>Service: Update enabled flag
+    Service-->>Test: Updated enabled state
+    Test->>API: Regenerate key
+    API->>Service: Replace identifier and secret
+    Service-->>Test: New key and one-time secret
+    Test->>API: Delete current key
+    API->>Service: Delete API key
+    Service-->>Test: Deleted

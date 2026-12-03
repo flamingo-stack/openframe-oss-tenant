@@ -1,0 +1,12 @@
+flowchart TD
+    Installer["Installer or CLI"] --> Params["InstallConfigParams"]
+    Params --> Service["InstallationInitialConfigService"]
+    Service --> Validate["Required-parameter validation"]
+    Service --> LocalMode{{"Local mode?"}}
+    LocalMode -->|"Yes"| Mkcert["mkcert -CAROOT"]
+    Mkcert --> Cert["rootCA.pem validation"]
+    Cert --> Model["InitialConfiguration"]
+    LocalMode -->|"No"| Model
+    Validate --> Model
+    Model --> Persistence["InitialConfigurationService.save"]
+    Persistence --> ConfigFile["Persisted initial configuration"]

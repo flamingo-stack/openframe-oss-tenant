@@ -1,0 +1,6 @@
+flowchart LR
+    Services["Onboarding Services"] --> Repositories["Onboarding Repositories"]
+    Repositories --> SpringData["Spring Data MongoDB"]
+    SpringData --> MongoDB[("MongoDB")]
+    Repositories --> TenantRecord["Tenant Onboarding Progress"]
+    Repositories --> UserRecord["User Onboarding Progress"]

@@ -1,0 +1,16 @@
+flowchart TD
+    Start["Listing Request"] --> Position{"Cursor Position"}
+    Position --> None["No Cursor"]
+    Position --> Keyset["Keyset Cursor"]
+    Position --> RowId["Row Identifier"]
+    Position --> Invalid["Unrecognised Cursor"]
+    None --> Query["Build Base Query"]
+    Keyset --> Validate["Require Matching Sort"]
+    Validate --> Anchor["Build Keyset Anchor"]
+    RowId --> LoadRow["Load Anchor Row"]
+    LoadRow --> Anchor
+    Invalid --> Error["Throw InvalidCursorException"]
+    Anchor --> Query
+    Query --> Sort["Sort With Identifier Tie-Breaker"]
+    Sort --> Limit["Apply Limit"]
+    Limit --> Results["Return Assignment Page"]

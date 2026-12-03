@@ -1,0 +1,15 @@
+sequenceDiagram
+    participant Caller
+    participant Comparator
+    participant Semver
+    Caller->>Comparator: compare_versions(from, to)
+    Comparator->>Comparator: trim and remove one v or V prefix
+    Comparator->>Semver: parse from and to
+    alt either value is invalid
+        Semver-->>Comparator: parse failure
+        Comparator-->>Caller: None
+    else both values are valid
+        Semver-->>Comparator: Version values
+        Comparator->>Comparator: compare to against from
+        Comparator-->>Caller: Ordering
+    end

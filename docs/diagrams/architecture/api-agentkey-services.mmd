@@ -1,0 +1,10 @@
+flowchart LR
+    ApiLayer["API Layer"] --> ProviderContract["AgentKeyProvider"]
+    ProviderContract --> LogProvider["LogAgentKeyProvider"]
+    ProviderContract --> RegistrationProvider["RegistrationAgentKeyProvider"]
+    LogProvider --> LogService["AgentLogKeyService"]
+    RegistrationProvider --> SecretService["AgentRegistrationSecretService"]
+    LogService --> LogResponse["AgentKeyResponse"]
+    SecretService --> RegistrationResponse["AgentRegistrationSecretResponse"]
+    RegistrationResponse --> ResponseMapper["Response Mapping"]
+    ResponseMapper --> RegistrationKeyResponse["AgentKeyResponse"]

@@ -1,0 +1,11 @@
+sequenceDiagram
+    participant Parent as Client service
+    participant Helper as Platform Detached Process
+    participant OS as Operating system
+    participant Child as Detached client child
+    Parent->>Helper: spawn_detached(install_path, subcommand)
+    Helper->>OS: Create executable with subcommand
+    OS-->>Helper: Child handle or spawn error
+    Helper-->>Parent: Result<Child>
+    Parent->>Parent: Continue shutdown or lifecycle transition
+    Child->>Child: Execute subcommand independently

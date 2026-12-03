@@ -1,0 +1,5 @@
+flowchart LR
+    Lifecycle["Client installation or update"] --> Writable["ensure_writable"]
+    Writable --> Replace["Write or replace executable"]
+    Replace --> Harden["harden_executable"]
+    Harden --> Protected["Executable with controlled Windows ACLs"]

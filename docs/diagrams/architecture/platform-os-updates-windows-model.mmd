@@ -1,0 +1,9 @@
+flowchart LR
+    Reader["Windows Inventory Reader"] --> Model["Platform Os Updates Windows Model"]
+    Registry["Windows Registry"] --> Reader
+    Wua["Windows Update Agent"] --> Reader
+    Services["Windows Services"] --> Reader
+    Security["Defender and BitLocker"] --> Reader
+    Model --> Gate["Windows Manageability Gate"]
+    Model --> Report["Operating-System Update Report"]
+    Report --> Publisher["Operating-System Update Publisher"]

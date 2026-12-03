@@ -1,0 +1,8 @@
+flowchart TD
+    WrongSchedule["Create schedule for another platform"] --> Attempt["Attempt to assign selected device"]
+    Attempt --> Error["Return GraphQL error"]
+    Attempt --> NoMutation["Keep deviceCount at zero"]
+    Attempt --> Filter["Exclude wrong-platform device from picker"]
+    Error --> Verify["Assert rejection contract"]
+    NoMutation --> Verify
+    Filter --> Verify

@@ -1,0 +1,7 @@
+flowchart LR
+    Reader["Windows Inventory Reader"] --> Inventory["WindowsInventory"]
+    Inventory --> Gate["Platform Os Updates Windows Gate"]
+    Gate --> Decision["Manageability Decision"]
+    Decision --> Report["OS Updates Report"]
+    Decision --> Authorization["OS Update Authorization"]
+    Gate --> Model["Windows OS Update Model"]

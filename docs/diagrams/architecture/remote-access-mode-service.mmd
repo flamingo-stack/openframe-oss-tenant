@@ -1,0 +1,7 @@
+flowchart LR
+    InstallConfig["Initial Configuration Service"] --> ModeService["Remote Access Mode Service"]
+    ModeService --> ModeModel["Remote Access Mode"]
+    ModeService --> RemoteClient["Remote Access Client"]
+    ModeService --> Retry["Backend Retry Policy"]
+    Retry --> Deactivation["Deactivation Service"]
+    RemoteClient --> Backend["OpenFrame Backend"]

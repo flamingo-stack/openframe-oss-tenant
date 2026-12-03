@@ -1,0 +1,7 @@
+stateDiagram-v2
+    [*] --> Installed
+    Installed --> Installing: Missing binary or interrupted record
+    Installing --> Installed: Repair and required restart succeed
+    Installed --> Installing: Service restart fails
+    Installing --> Installing: Asset or migration remains incomplete
+    Installing --> Installed: Repaired tool is usable and retryable asset remains

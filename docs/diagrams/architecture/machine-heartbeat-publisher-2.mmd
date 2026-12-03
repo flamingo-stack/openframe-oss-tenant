@@ -1,0 +1,19 @@
+sequenceDiagram
+    participant R as Machine Heartbeat Run Manager
+    participant P as Machine Heartbeat Publisher
+    participant C as Agent Configuration Service
+    participant M as Machine Heartbeat Message
+    participant N as NATS Message Publisher
+    participant B as NATS Server
+    R->>P: publish_heartbeat()
+    P->>C: get_machine_id()
+    C-->>P: machine_id
+    P->>M: new()
+    M-->>P: session_id payload
+    P->>P: serialize payload and build subject
+    P->>N: publish(subject, message_json)
+    N->>B: publish and flush
+    B-->>N: transport result
+    N-->>P: success or error
+    P->>P: log heartbeat after successful publish
+    P-->>R: Result

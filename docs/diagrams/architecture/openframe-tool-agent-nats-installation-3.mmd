@@ -1,0 +1,15 @@
+sequenceDiagram
+    participant Resolver as "Command resolver"
+    participant Retriever as "Fleet secret retriever"
+    participant ToolService as "Integrated tool service"
+    participant UrlService as "Tool URL service"
+    participant Fleet as "Fleet MDM client"
+
+    Resolver->>Retriever: Request secret for fleetmdm-server
+    Retriever->>ToolService: Find integrated tool
+    ToolService-->>Retriever: Tool configuration
+    Retriever->>UrlService: Find API URL
+    UrlService-->>Retriever: URL and port
+    Retriever->>Fleet: Create client with API key and tenant
+    Fleet-->>Retriever: Enrollment secret
+    Retriever-->>Resolver: Return secret

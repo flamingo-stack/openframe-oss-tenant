@@ -1,0 +1,9 @@
+flowchart LR
+    MachineRepo["Machine Repository"] -->|"save or saveAll"| Aspect["MachineTagEventAspect"]
+    MachineWriter["Machine Writer"] -->|"update"| Aspect
+    TagRepo["Tag Repository"] -->|"save or saveAll"| Aspect
+    AssignmentRepo["Tag Assignment Repository"] -->|"save, saveAll, or delete"| Aspect
+    Aspect -->|"delegates"| Service["MachineTagEventServiceImpl"]
+    Service -->|"reads machine, tags, and assignments"| Data["Device and Tag Data"]
+    Service -->|"publishes keyed event"| Kafka["Kafka Devices Topic"]
+    Kafka --> Pinot["Pinot Device Read Model"]

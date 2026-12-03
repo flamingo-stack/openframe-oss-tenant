@@ -1,0 +1,16 @@
+sequenceDiagram
+    participant Caller
+    participant Client as Registration Client
+    participant Platform
+    Caller->>Client: deregister(machine_info)
+    Client->>Client: Build machine identity headers
+    Client->>Client: Create deletedAt timestamp body
+    Client->>Platform: POST agents/uninstall
+    Platform-->>Client: HTTP response
+    alt Success status
+        Client-->>Caller: Deregistered
+    else 401, 403, 404, or 410
+        Client-->>Caller: AlreadyGone(status)
+    else Other failure
+        Client-->>Caller: Error with status and body
+    end

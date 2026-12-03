@@ -1,0 +1,7 @@
+flowchart TD
+    Installation["Installed Tool Installation"] --> Kind{"Installation Type?"}
+    Kind -->|"Standard"| Standard["Standard Tool Updater"]
+    Kind -->|"Service"| Service["Service Tool Updater"]
+    Kind -->|"GUI App"| Platform{"Target Platform?"}
+    Platform -->|"macOS"| MacGui["GUI App Tool Updater"]
+    Platform -->|"Other"| Fallback["Standard Tool Updater Fallback"]

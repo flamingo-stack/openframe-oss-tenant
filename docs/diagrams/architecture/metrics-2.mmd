@@ -1,0 +1,8 @@
+flowchart TD
+    Start["Scheduled Refresh"] --> Query["Count NEW Dispatch Records"]
+    Query --> Repository["Device Online Dispatch Repository"]
+    Repository --> Count["Pending Record Count"]
+    Count --> AtomicValue["Atomic Pending Value"]
+    AtomicValue --> PendingGauge["openframe.rmm.device_online.pending"]
+    PendingGauge --> Registry["Micrometer Meter Registry"]
+    Registry --> Monitoring["Monitoring Backend"]

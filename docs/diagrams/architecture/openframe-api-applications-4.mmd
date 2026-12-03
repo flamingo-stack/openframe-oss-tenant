@@ -1,0 +1,13 @@
+flowchart LR
+    Client["API client"] --> Security["Authentication and security"]
+    Security --> Controller["Discovered API controller or data fetcher"]
+    Controller --> Validation["Domain validation and DTO mapping"]
+    Validation --> Service["API service and processor layer"]
+    Service --> Loader["Entity, relationship, or count loader"]
+    Loader --> Repository["Tenant-aware repository"]
+    Repository --> Mongo["MongoDB"]
+    Service --> Cache["Redis cache"]
+    Service --> Integration["Fleet MDM, tools, or notification integration"]
+    Integration --> Response["API response"]
+    Mongo --> Response
+    Cache --> Response

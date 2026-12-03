@@ -1,0 +1,13 @@
+flowchart TD
+    Start["Tracing Event"] --> Visit["MetricVisitor Records Fields"]
+    Visit --> Counter{{"Field Is counter u64?"}}
+    Counter -->|"Yes"| CounterMetric["Create Counter Metric"]
+    Counter -->|"No"| Gauge{{"Field Is gauge f64?"}}
+    Gauge -->|"Yes"| GaugeMetric["Create Gauge Metric"]
+    Gauge -->|"No"| Histogram{{"Field Is histogram f64?"}}
+    Histogram -->|"Yes"| HistogramMetric["Create Histogram Metric"]
+    Histogram -->|"No"| Label["If Metric Exists, Add Debug Field As Label"]
+    CounterMetric --> Label
+    GaugeMetric --> Label
+    HistogramMetric --> Label
+    Label --> Finish["Layer Writes Metric"]

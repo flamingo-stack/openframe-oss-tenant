@@ -1,0 +1,16 @@
+sequenceDiagram
+    participant Handler as Update Handler
+    participant Updater as Updater Process
+    participant Client as OpenFrame Client
+    participant Cleanup as Update Cleanup Service
+    participant FS as Filesystem
+    Handler->>Updater: Launch replacement workflow
+    Updater->>FS: Stage and swap executable
+    Updater-->>Client: Start replacement client
+    Client->>Handler: Record boot attempt
+    Handler->>Handler: Verify successful boot
+    Handler->>Cleanup: Run routine cleanup
+    Cleanup->>FS: Remove old backups
+    Cleanup->>FS: Sweep aged updater artifacts
+    Handler->>Cleanup: Remove pre-swap copy after promotion
+    Cleanup->>FS: Remove executable.prev

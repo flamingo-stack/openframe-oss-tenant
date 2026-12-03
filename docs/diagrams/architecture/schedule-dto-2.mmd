@@ -1,0 +1,11 @@
+sequenceDiagram
+    participant TestService as "OpenFrame Test Service"
+    participant EdgeDto as "ScriptScheduleEdge"
+    participant CriteriaDto as "ScheduleDeviceCriteria"
+    participant JsonMapper as "Jackson Mapper"
+
+    TestService->>EdgeDto: Build schedule edge
+    TestService->>CriteriaDto: Attach selection criteria when needed
+    EdgeDto->>JsonMapper: Serialize node and cursor
+    CriteriaDto->>JsonMapper: Serialize criteria lists
+    JsonMapper-->>TestService: JSON schedule payload

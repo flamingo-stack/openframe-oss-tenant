@@ -1,0 +1,13 @@
+sequenceDiagram
+    participant Store as User store
+    participant Spec as Aggregate specification
+    participant Bus as Publication pipeline
+    participant Projection as Ticket projection
+    participant Tickets as Ticket repository
+
+    Store->>Spec: Read changed user
+    Spec->>Bus: Publish UserEvent for users
+    Bus->>Projection: Deliver tenant-scoped event
+    Projection->>Projection: Build normalized full name
+    Projection->>Tickets: Update assigned and resolved name copies
+    Tickets-->>Projection: Return updated count or next cursor

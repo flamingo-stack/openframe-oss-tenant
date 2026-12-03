@@ -1,0 +1,9 @@
+flowchart TD
+    Request["External ticket request"] --> Response["External API response"]
+    Response --> Decode["Jackson decodes JSON"]
+    Decode --> Count["StatusDefinitionCount for status aggregates"]
+    Decode --> File["TicketAttachmentResponse for attachment metadata"]
+    Decode --> Ownership["TicketOwnerResponse for ownership"]
+    Count --> Verify["Test assertions and reporting"]
+    File --> Verify
+    Ownership --> Verify

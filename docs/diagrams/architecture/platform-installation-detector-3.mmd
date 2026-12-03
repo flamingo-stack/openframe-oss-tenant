@@ -1,0 +1,16 @@
+sequenceDiagram
+    participant Caller
+    participant Detector
+    participant OS
+    participant Dirs
+    Caller->>Detector: detect_actual_installation(tool_id, config, directories)
+    Detector->>Detector: Inspect installation type
+    Detector->>OS: Check service registration or LaunchDaemon plist
+    OS-->>Detector: Exists or does not exist
+    alt Service exists
+        Detector->>Dirs: Resolve tool executable path
+        Dirs-->>Detector: Executable path
+        Detector-->>Caller: Installation::Service
+    else Service is absent
+        Detector-->>Caller: None
+    end

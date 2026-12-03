@@ -1,0 +1,13 @@
+flowchart TD
+    Start["Start collectStats"] --> ReadTenants["Read tenant domains from JSON"]
+    ReadTenants --> CreateWorkers["Create fixed pool of 15 workers"]
+    CreateWorkers --> DomainWork["Process one domain per task"]
+    DomainWork --> SetUrl["Set tenant base URL"]
+    SetUrl --> FindDevices["Get devices using statDevicesFilter"]
+    FindDevices --> DeviceLoop["Query each fleet OS version"]
+    DeviceLoop --> Normalize["Normalize OS version"]
+    Normalize --> Merge["Merge count in concurrent map"]
+    Merge --> Wait["Wait for all futures"]
+    Wait --> Sort["Sort counts descending"]
+    Sort --> Print["Print tab-separated totals"]
+    Print --> Write["Write stats.txt"]

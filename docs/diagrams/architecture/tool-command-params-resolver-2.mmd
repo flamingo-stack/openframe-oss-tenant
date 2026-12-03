@@ -1,0 +1,12 @@
+flowchart TD
+    Start["Receive Tool Agent ID And Command Arguments"] --> Scan["Scan Arguments For Fixed Placeholders"]
+    Scan --> ServerCheck{{"Server URL Used?"}}
+    ServerCheck -->|"Yes"| ReadServer["Read Server Host And Prefix HTTPS"]
+    ServerCheck -->|"No"| TokenPath["Build Shared Token Path"]
+    ReadServer --> TokenPath
+    TokenPath --> MachineCheck{{"Machine ID Used?"}}
+    MachineCheck -->|"Yes"| ReadMachine["Read Machine ID"]
+    MachineCheck -->|"No"| ReplaceFixed["Replace Fixed Placeholders"]
+    ReadMachine --> ReplaceFixed
+    ReplaceFixed --> ReplaceAssets["Resolve Asset Paths For Tool Agent"]
+    ReplaceAssets --> Finish["Return Resolved Arguments"]

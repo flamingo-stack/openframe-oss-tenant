@@ -1,0 +1,10 @@
+sequenceDiagram
+    participant Caller as Caller
+    participant Module as Platform App Bundle
+    participant File as Info.plist
+    Caller->>Module: Request bundle identity or short version
+    Module->>Module: Build Contents/Info.plist path
+    Module->>File: Read and parse property list
+    File-->>Module: Property-list value
+    Module->>Module: Require dictionary and string key
+    Module-->>Caller: Result<String> or contextual error

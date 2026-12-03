@@ -1,0 +1,25 @@
+sequenceDiagram
+    participant Agent as Agent
+    participant Channel as Platform Chat Channel Macos
+    participant Chat as Chat Application
+    participant Sec as macOS Security APIs
+
+    Agent->>Channel: bind(endpoint)
+    Channel->>Channel: Prepare owned directory
+    Channel->>Channel: Remove stale socket and bind listener
+    Chat->>Channel: Connect to Unix socket
+    Agent->>Channel: accept()
+    Channel-->>Agent: Connection
+    Agent->>Channel: caller()
+    Channel->>Sec: Read LOCAL_PEERTOKEN
+    Sec-->>Channel: Audit token
+    Channel-->>Agent: Caller
+    Agent->>Channel: check_session()
+    Channel->>Sec: SessionGetInfo(audit session)
+    Sec-->>Channel: Graphical-session attributes
+    Agent->>Channel: check_binary()
+    Channel->>Sec: Validate peer code signature
+    Sec-->>Channel: Signature result
+    Agent->>Channel: answer(payload)
+    Channel-->>Chat: Response bytes
+    Channel->>Chat: Shutdown write stream

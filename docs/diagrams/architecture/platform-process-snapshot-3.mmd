@@ -1,0 +1,22 @@
+sequenceDiagram
+    participant Caller as Client Caller
+    participant Snapshot as Process Snapshot
+    participant System as sysinfo System
+    participant OS as Operating System
+
+    Caller->>Snapshot: snapshot()
+    Snapshot->>System: Create process view
+    Snapshot->>System: Refresh executable details
+    System-->>Snapshot: Process table
+    loop Each process
+        Snapshot->>System: Read executable image
+        alt Image is readable
+            Snapshot->>System: Resolve parent and parent image
+            Snapshot->>OS: Resolve session when supported
+            OS-->>Snapshot: Optional session identifier
+            Snapshot-->>Snapshot: Build RunningProcess
+        else Image is unavailable
+            Snapshot-->>Snapshot: Exclude process
+        end
+    end
+    Snapshot-->>Caller: Vec<RunningProcess>

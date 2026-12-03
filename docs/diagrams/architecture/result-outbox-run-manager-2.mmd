@@ -1,0 +1,8 @@
+stateDiagram-v2
+    [*] --> NotStarted
+    NotStarted --> Disabled: store is not durable
+    NotStarted --> Waiting: start and store is durable
+    Waiting --> Flushing: interval tick or notification
+    Flushing --> Waiting: batch processing complete
+    Flushing --> Waiting: pending-key read fails
+    Disabled --> [*]

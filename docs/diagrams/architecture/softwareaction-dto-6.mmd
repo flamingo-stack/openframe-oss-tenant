@@ -1,0 +1,7 @@
+stateDiagram-v2
+    [*] --> Created
+    Created --> Populated: builder, constructor, or Jackson
+    Populated --> Consumed: caller reads node or cursor
+    Consumed --> Reserialized: response or diagnostic output
+    Reserialized --> [*]
+    Consumed --> [*]

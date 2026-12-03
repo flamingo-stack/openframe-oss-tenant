@@ -1,0 +1,14 @@
+flowchart TD
+    Start["Receive timezone string"] --> Identity["Read machine ID"]
+    Identity --> IdentityCheck{{"Machine ID available?"}}
+    IdentityCheck -->|"No"| ConfigError["Return configuration error"]
+    IdentityCheck -->|"Yes"| Build["Build timezone message"]
+    Build --> Encode["Serialize message as JSON"]
+    Encode --> EncodeCheck{{"Serialization succeeds?"}}
+    EncodeCheck -->|"No"| SerializationError["Return serialization error"]
+    EncodeCheck -->|"Yes"| Subject["Create machine-scoped subject"]
+    Subject --> Publish["Publish with acknowledgement"]
+    Publish --> PublishCheck{{"Acknowledgement succeeds?"}}
+    PublishCheck -->|"No"| PublishError["Return NATS error"]
+    PublishCheck -->|"Yes"| Log["Write informational log"]
+    Log --> Done["Return success"]

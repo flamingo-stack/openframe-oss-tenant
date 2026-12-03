@@ -1,0 +1,8 @@
+flowchart TD
+    Request["Package Search Request"] --> Service["Package Search Test Flow"]
+    Service --> Response["Search Response"]
+    Response --> EdgeList["List of PackageSearchEdge"]
+    EdgeList --> EdgeNode["PackageSearchEdge.node"]
+    EdgeList --> EdgeCursor["PackageSearchEdge.cursor"]
+    EdgeCursor --> NextRequest["Next Page Request"]
+    EdgeNode --> Assertions["Test Assertions"]

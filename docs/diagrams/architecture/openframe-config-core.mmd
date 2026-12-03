@@ -1,0 +1,10 @@
+flowchart TD
+    App["Openframe Config Server Application"] --> Config["ConfigServerConfiguration"]
+    Config --> Cloud["Spring Cloud Config Server"]
+    Cloud --> Git["Git-backed configuration repository"]
+    Startup["Application startup"] --> Repair["ConfigGitCacheRepair"]
+    Repair --> Cache["Persistent JGit cache"]
+    Cache --> Cloud
+    Client["Configuration client"] --> Logging["LoggingConfigController"]
+    Logging --> Resource["Classpath logging XML"]
+    Logging --> Client

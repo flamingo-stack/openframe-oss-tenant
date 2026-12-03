@@ -1,0 +1,8 @@
+flowchart TD
+    AssetStart["Receive Installed Tool"] --> Collect["Collect Asset Placeholders From Both Argument Lists"]
+    Collect --> Build["Build A Local Path For Each Asset"]
+    Build --> Present{{"Artifact Present?"}}
+    Present -->|"No"| Missing["Return First Missing Path"]
+    Present -->|"Yes"| More{{"More Assets?"}}
+    More -->|"Yes"| Build
+    More -->|"No"| Complete["Return None"]

@@ -1,0 +1,8 @@
+flowchart LR
+    Client["API or GraphQL Client"] --> Gateway["API Boundary"]
+    Gateway --> Contracts["Api Dto And Contracts"]
+    Contracts --> Controllers["Controllers and Data Fetchers"]
+    Controllers --> Services["Application Services"]
+    Services --> Responses["Response Contracts"]
+    Responses --> Client
+    Contracts --> Serialization["Jackson and GraphQL Serialization"]

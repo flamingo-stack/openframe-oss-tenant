@@ -1,0 +1,14 @@
+flowchart LR
+    Schedules["Persisted RMM Schedules"] --> Local["Device-Local Schedule Services"]
+    Bundles["Software Bundles"] --> Online["Online Dispatchers"]
+    Reports["Package-Manager Reports"] --> Bootstrap["Package-Manager Bootstrap"]
+    Devices["Machine State and Timezone"] --> Eligibility["Eligibility and Time Resolution"]
+    Eligibility --> Local
+    Local --> Fire["Schedule Fire Dispatchers"]
+    Online --> Fire
+    Bootstrap --> Records["Execution Records"]
+    Fire --> Records
+    Fire --> Retry["Retry State"]
+    Fire --> Router["Delivery Router"]
+    Bootstrap --> Nats["NATS Agent Messages"]
+    Router --> Nats

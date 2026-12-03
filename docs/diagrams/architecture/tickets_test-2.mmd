@@ -1,0 +1,6 @@
+flowchart TD
+    Initial["New Live Ticket"] --> Resolved["RESOLVED"]
+    Resolved --> Archived["ARCHIVED"]
+    Initial -.->|"Invalid direct archive"| Archived
+    Initial --> TakeOver["Take Over to TECH_REQUIRED"]
+    TakeOver --> Resolved

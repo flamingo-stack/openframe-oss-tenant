@@ -1,0 +1,14 @@
+sequenceDiagram
+    participant Caller
+    participant Service as Update State Service
+    participant Helper as Atomic Write Helper
+    participant Disk
+    Caller->>Service: save(state)
+    Service->>Service: Serialize UpdateState
+    Service->>Helper: atomic_write(path, JSON)
+    Helper->>Disk: Create temporary file
+    Helper->>Disk: Write and sync contents
+    Helper->>Disk: Atomically replace update_state.json
+    Disk-->>Helper: Result
+    Helper-->>Service: Result
+    Service-->>Caller: Success or contextual error

@@ -1,0 +1,29 @@
+sequenceDiagram
+    participant Runner as "Test Runner"
+    participant PCreate as "CreatePolicyTest"
+    participant Monitor as "MonitoringApi"
+    participant Device as "DeviceApi"
+    participant Fleet as "Fleet"
+    participant PTrigger as "TriggerPolicyTest"
+    participant PDelete as "DeletePolicyTest"
+
+    Runner->>PCreate: Create Empty policy
+    PCreate->>Monitor: createPolicy(request)
+    Monitor->>Fleet: Create policy
+    Fleet-->>PCreate: Policy with id
+    Runner->>PCreate: Create Windows version policy
+    PCreate->>Device: Find online Windows device
+    Device->>Fleet: Query devices and Fleet metadata
+    Fleet-->>PCreate: Device and Fleet id
+    PCreate->>Monitor: selectPolicyDevices(policyId, fleetId)
+    Runner->>PTrigger: Re-evaluate seeded policies
+    PTrigger->>Device: Refetch each assigned host
+    Device->>Fleet: Request host policy evaluation
+    Fleet-->>PTrigger: Updated host policy timestamp
+    PTrigger->>Monitor: Trigger cleanup and aggregation
+    Monitor->>Fleet: Start accepted cron run
+    Fleet-->>PTrigger: Updated host count timestamp and counts
+    Runner->>PDelete: Delete seeded policies
+    PDelete->>Monitor: deletePolicy(policyId)
+    Monitor->>Fleet: Remove policy
+    Fleet-->>PDelete: Deleted policy ids

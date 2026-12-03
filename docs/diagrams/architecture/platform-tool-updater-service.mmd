@@ -1,0 +1,12 @@
+flowchart LR
+    Orchestrator["Tool updater orchestrator"] --> Factory["Updater factory"]
+    Factory --> Service["ServiceToolUpdater"]
+    Factory --> Standard["Standard updater"]
+    Factory --> Gui["GUI application updater"]
+    Service --> Contract["ToolUpdater lifecycle"]
+    Standard --> Contract
+    Gui --> Contract
+    Contract --> Download["Download service"]
+    Contract --> Process["Tool kill service"]
+    Contract --> Files["Binary writer and directories"]
+    Contract --> System["System service adapter"]

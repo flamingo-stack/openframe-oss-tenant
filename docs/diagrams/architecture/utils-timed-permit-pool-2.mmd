@@ -1,0 +1,26 @@
+sequenceDiagram
+    participant C as Caller
+    participant P as TimedPermitPool
+    participant S as Semaphore
+    participant B as Blocking task
+    C->>P: call(what, timeout, closure)
+    P->>S: acquire_owned with timeout
+    alt permit unavailable
+        S-->>P: acquisition timeout
+        P-->>C: Busy
+    else permit acquired
+        S-->>P: owned permit
+        P->>B: spawn_blocking closure with permit
+        alt closure completes in time
+            B-->>P: value
+            P-->>C: Ok(value)
+            Note over B: Permit is dropped after the closure returns
+        else execution timeout
+            P-->>C: TimedOut
+            Note over B: Task may continue and retains the permit
+            B-->>S: Permit is released when the task finally returns
+        else task join fails
+            B-->>P: JoinError
+            P-->>C: TaskFailed
+        end
+    end

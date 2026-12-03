@@ -1,0 +1,21 @@
+sequenceDiagram
+    participant S as Tool Uninstall Service
+    participant K as Tool Kill Service
+    participant R as Parameter Resolver
+    participant A as Tool Agent
+    participant L as Logger
+
+    S->>K: Stop installed tool
+    K-->>S: Process stopped
+    S->>R: Resolve uninstall arguments
+    R-->>S: Processed arguments
+    S->>A: Spawn executable with arguments
+    A-->>L: Stream stdout and stderr
+    S->>A: Wait up to 90 seconds
+    alt command succeeds
+        A-->>S: Zero exit status
+        S->>K: Clean up remaining processes
+    else command fails or times out
+        A-->>S: Non-zero status or timeout
+        S-->>S: Return error with recent output
+    end

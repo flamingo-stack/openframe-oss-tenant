@@ -1,0 +1,11 @@
+flowchart TD
+    Start["uninstall_reserved"] --> Lookup["Find installed tool by agent ID"]
+    Lookup -->|"Missing"| Noop["Log no-op and return success"]
+    Lookup -->|"Found"| CommandFlow["Run uninstall and service cleanup"]
+    CommandFlow --> Folder["Stop processes under tool folder"]
+    Folder --> RemoveFolder["Remove tool folder with retries"]
+    RemoveFolder --> Orbit["Remove Fleet Orbit state when applicable"]
+    Orbit --> Connection["Delete tool connection, best effort"]
+    Connection --> Record["Delete installed-tool record"]
+    Record --> Running["Clear running-tool state"]
+    Running --> Done["Return success"]

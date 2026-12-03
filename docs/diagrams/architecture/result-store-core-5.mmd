@@ -1,0 +1,17 @@
+flowchart TD
+    Batch["Execution batch"] --> JournalBatch["journal_batch"]
+    JournalBatch --> Mark["journal_mark_started"]
+    Mark --> Execute["Run script"]
+    Execute --> Result["Build RmmResult"]
+    Result --> Limit["payload_limit"]
+    Limit --> Encode["encode_result"]
+    Encode --> Complete["complete"]
+    Complete --> Pending["Pending outbox"]
+    Pending --> Discover["pending_keys"]
+    Discover --> Load["load_payload"]
+    Load --> Publish["ResultPublisher"]
+    Publish --> Settle["Ledger settlement"]
+    Settle --> Remove["remove"]
+    Mark --> Restart["Agent restart"]
+    Restart --> Recover["recover"]
+    Recover --> Complete

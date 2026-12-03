@@ -1,0 +1,6 @@
+flowchart TD
+    Keys["Compound update-count keys"] --> Group["Group identifiers by device scope"]
+    Group --> Count["Count devices once per scope"]
+    Count --> Index["Index counts by update identifier"]
+    Index --> Restore["Restore original key order"]
+    Restore --> Response["GraphQL count fields"]

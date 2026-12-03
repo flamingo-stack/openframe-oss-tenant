@@ -1,0 +1,10 @@
+flowchart TD
+    Tick["Interval tick"] --> Timestamp["Record current timestamp"]
+    Timestamp --> Validate["Perform directory health check"]
+    Validate -->|"Success"| Complete["Log completion"]
+    Validate -->|"Failure"| ErrorCount["Increment error counter"]
+    ErrorCount --> Attempt["Attempt to fix permissions"]
+    Attempt -->|"Success"| FixCount["Increment fix counter"]
+    Attempt -->|"Failure"| RepairError["Log repair failure"]
+    FixCount --> Complete
+    RepairError --> Complete

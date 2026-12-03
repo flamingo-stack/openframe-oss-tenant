@@ -1,0 +1,14 @@
+sequenceDiagram
+    participant Repository as Mongo Repository
+    participant Events as Spring Data Events
+    participant Listener as Integrated Tool Agent Logger
+    participant Logs as Application Logs
+    Repository->>Events: Begin save of Integrated Tool Agent
+    Events->>Listener: BeforeSaveEvent
+    Listener->>Listener: Read metadata and format publish state
+    Listener->>Logs: INFO save-before
+    Events->>Repository: Continue persistence
+    Repository-->>Events: Save completed
+    Events->>Listener: AfterSaveEvent
+    Listener->>Listener: Read metadata and format publish state
+    Listener->>Logs: INFO save-after

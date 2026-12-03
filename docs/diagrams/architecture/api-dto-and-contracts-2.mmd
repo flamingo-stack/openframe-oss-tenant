@@ -1,0 +1,13 @@
+flowchart TD
+    Audit["Audit Contracts"] --> LogQuery["Audit Log Query"]
+    Force["Force Update Contracts"] --> UpdateFlow["Update Request and Result"]
+    Invitation["Invitation Contract"] --> InvitationFlow["Invitation Status Mutation"]
+    OAuth["OAuth Contracts"] --> AuthFlow["Authorization Code and Token Flow"]
+    OIDC["OpenID Connect Contracts"] --> IdentityFlow["Discovery and User Info"]
+    Organization["Organization Contract"] --> OrganizationQuery["Organization Query"]
+    LogQuery --> ApiService["API Service"]
+    UpdateFlow --> ApiService
+    InvitationFlow --> ApiService
+    AuthFlow --> ApiService
+    IdentityFlow --> ApiService
+    OrganizationQuery --> ApiService

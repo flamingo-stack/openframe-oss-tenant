@@ -1,0 +1,11 @@
+sequenceDiagram
+    participant Source as "Organization source"
+    participant Spec as "Aggregate specification"
+    participant Stream as "Organization event stream"
+    participant Projection as "Ticket projection"
+
+    Source->>Spec: Organization changed
+    Spec->>Spec: Map source fields
+    Spec->>Stream: Publish OrganizationEvent
+    Stream->>Projection: Deliver tenant-scoped event
+    Projection->>Projection: Update copied ticket names

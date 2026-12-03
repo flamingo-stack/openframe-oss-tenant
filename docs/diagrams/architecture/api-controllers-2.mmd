@@ -1,0 +1,16 @@
+sequenceDiagram
+    participant Client as "API Client"
+    participant MVC as "Spring MVC"
+    participant Controller as "Controller"
+    participant Service as "Application Service"
+    participant Store as "Data or Storage"
+
+    Client->>MVC: HTTP request
+    MVC->>Controller: Bind path, query, principal, and body
+    MVC->>Controller: Validate request and authorize method
+    Controller->>Service: Delegate operation
+    Service->>Store: Read or mutate state
+    Store-->>Service: Domain result
+    Service-->>Controller: DTO or operation result
+    Controller-->>MVC: HTTP status and response body
+    MVC-->>Client: HTTP response

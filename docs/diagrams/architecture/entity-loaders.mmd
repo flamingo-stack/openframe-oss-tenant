@@ -1,0 +1,13 @@
+flowchart LR
+    GraphQL["GraphQL field resolver"] --> DGS["Netflix DGS DataLoader registry"]
+    DGS --> Entity["Entity Loaders"]
+    Entity --> Machine["MachineDataLoader"]
+    Entity --> Ticket["TicketDataLoader"]
+    Entity --> Article["KnowledgeBaseItemDataLoader"]
+    Entity --> Script["ScriptDataLoader"]
+    Entity --> User["UserDataLoader"]
+    Machine --> MachineRepo["MachineRepository"]
+    Ticket --> TicketRepo["TicketRepository"]
+    Article --> ArticleRepo["KnowledgeBaseItemRepository"]
+    Script --> ScriptService["ScriptService"]
+    User --> UserService["UserService"]

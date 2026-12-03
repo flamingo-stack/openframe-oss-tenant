@@ -1,0 +1,16 @@
+sequenceDiagram
+    participant Config as Initial Configuration
+    participant Service as Remote Access Mode Service
+    participant Retry as Retry Helper
+    participant Client as Remote Access Client
+    participant Backend as OpenFrame Backend
+
+    Service->>Config: Read pending wire name
+    Config-->>Service: Valid mode name
+    Service->>Retry: Submit operation with retry timing
+    Retry->>Client: set_device_mode(mode)
+    Client->>Backend: Apply device override
+    Backend-->>Client: Terminal device mode outcome
+    Client-->>Retry: DeviceModeOutcome
+    Retry-->>Service: Settled outcome
+    Service->>Config: Clear pending wire name

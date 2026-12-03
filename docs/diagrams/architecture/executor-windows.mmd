@@ -1,0 +1,8 @@
+flowchart LR
+    Request["Execution request"] --> Core["Executor Core"]
+    Core -->|"Windows build"| Windows["Executor Windows"]
+    Core -->|"Unix build"| Unix["Executor Unix"]
+    Windows --> PowerShell["PowerShell or cmd.exe"]
+    Windows --> Interactive["Interactive-user runner"]
+    Windows --> Result["ExecResult"]
+    Unix --> Result

@@ -1,0 +1,12 @@
+flowchart TD
+    Start["Promote version"] --> Copy["Copy running executable to temporary reserve"]
+    Copy --> Flush["Flush temporary reserve"]
+    Flush --> Install["Rename temporary reserve to .lkg"]
+    Install --> Serialize["Serialize accepted version"]
+    Serialize --> AnchorWrite["Atomically write anchor JSON"]
+    AnchorWrite --> Complete["Promotion complete"]
+    Copy --> Failure["Return error"]
+    Flush --> Failure
+    Install --> Failure
+    Serialize --> Failure
+    AnchorWrite --> Failure

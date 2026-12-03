@@ -1,0 +1,11 @@
+flowchart LR
+    ReportedPrograms["Reported Installed Programs"] --> MatcherContract["PackageMatcher Contract"]
+    MatcherContract --> WingetInstalled["Winget Installed Package Matcher"]
+    MatcherContract --> Winget["Winget Package Matcher"]
+    MatcherContract --> Choco["Choco Adoption Matcher"]
+    WingetInstalled --> CatalogRepository["Package Catalog Repository"]
+    Winget --> Correlator["Program Package Correlator"]
+    Choco --> Correlator
+    CatalogRepository --> Catalog["Package Catalog Entries"]
+    Correlator --> Matches["Package Match Results"]
+    Catalog --> Matches

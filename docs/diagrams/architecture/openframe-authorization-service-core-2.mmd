@@ -1,0 +1,13 @@
+flowchart TD
+    Request["Incoming Request"] --> Tenant["Resolve Tenant Context"]
+    Tenant --> Session["Load Redis Session"]
+    Session --> Unknown["Reject Unknown Tenant as Not Found"]
+    Unknown --> Prefix["Add Tenant Forwarded Prefix When Needed"]
+    Prefix --> Headers["Apply Forwarded Headers"]
+    Headers --> Match{{"Authorization Endpoint?"}}
+    Match -->|"Yes"| AuthChain["Order 1 Authorization Server Chain"]
+    Match -->|"No"| LoginChain["Order 2 Login and SSO Chain"]
+    AuthChain --> OAuth["OAuth and OIDC Processing"]
+    LoginChain --> Password["Password or External OIDC Login"]
+    OAuth --> Claims["Tenant-Keyed Token Claims"]
+    Password --> SessionPrincipal["Authenticated Session Principal"]

@@ -1,0 +1,8 @@
+flowchart TD
+    Start["OS information is available"] --> BuildModel["Construct OsInfoReportMessage"]
+    BuildModel --> CheckBuild{{"Is os_build empty?"}}
+    CheckBuild -->|"Yes"| OmitBuild["Omit osBuild during serialization"]
+    CheckBuild -->|"No"| IncludeBuild["Serialize osBuild"]
+    OmitBuild --> Serialize["Serialize osVersion and available fields"]
+    IncludeBuild --> Serialize
+    Serialize --> Publish["Pass encoded payload to publisher"]

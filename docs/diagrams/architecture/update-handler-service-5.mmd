@@ -1,0 +1,8 @@
+flowchart LR
+    Start["Startup"] --> Machine["Resolve machine identifier"]
+    Machine -->|"Unavailable"| Log["Log warning and stop"]
+    Machine -->|"Available"| Attempt["Publish running version"]
+    Attempt -->|"Success"| Complete["Log success"]
+    Attempt -->|"Failure and attempts remain"| Wait["Wait one second"]
+    Wait --> Attempt
+    Attempt -->|"Failure after five attempts"| Exhausted["Log final warning"]

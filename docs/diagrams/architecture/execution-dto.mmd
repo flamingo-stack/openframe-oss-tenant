@@ -1,0 +1,9 @@
+flowchart TD
+    Response["GraphQL response"] --> ScheduleEdge["ScheduleRunEdge"]
+    Response --> ScriptEdge["ScriptExecutionEdge"]
+    ScheduleEdge --> ScheduleNode["ScheduleRun"]
+    ScriptEdge --> ScriptNode["ScriptExecution"]
+    ScheduleEdge --> ScheduleCursor["Cursor metadata"]
+    ScriptEdge --> ScriptCursor["Cursor metadata"]
+    ScheduleNode --> ScheduleData["Schedule identity, status, timing, and machine counts"]
+    ScriptNode --> ScriptData["Script identity, machine, status, timing, output, and result"]

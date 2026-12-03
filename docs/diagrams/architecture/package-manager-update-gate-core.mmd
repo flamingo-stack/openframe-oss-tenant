@@ -1,0 +1,10 @@
+flowchart LR
+    PackageRef["Package Reference"] --> Resolve["resolve"]
+    Resolve --> Identity["App Identity"]
+    ProcessSource["Operating System Process Table"] --> Snapshot["snapshot"]
+    Snapshot --> Processes["Running Processes"]
+    Identity --> Check["check"]
+    Processes --> Check
+    Check --> Decision["Gate Decision"]
+    Decision --> Clear["Clear"]
+    Decision --> Blocked["Blocked"]

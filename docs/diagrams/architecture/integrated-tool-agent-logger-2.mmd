@@ -1,0 +1,25 @@
+classDiagram
+    class AbstractMongoEventListener~IntegratedToolAgent~ {
+        onBeforeSave(BeforeSaveEvent)
+        onAfterSave(AfterSaveEvent)
+    }
+    class IntegratedToolAgentChangeLogger {
+        onBeforeSave(BeforeSaveEvent)
+        onAfterSave(AfterSaveEvent)
+        log(String, IntegratedToolAgent)
+        formatPublishState(PublishState)
+    }
+    class IntegratedToolAgent {
+        getId()
+        getDocumentVersion()
+        getVersion()
+        isReleaseVersion()
+        getPublishState()
+    }
+    class PublishState {
+        isPublished()
+        getAttempts()
+    }
+    AbstractMongoEventListener~IntegratedToolAgent~ <|-- IntegratedToolAgentChangeLogger
+    IntegratedToolAgentChangeLogger --> IntegratedToolAgent
+    IntegratedToolAgent --> PublishState

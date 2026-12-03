@@ -1,0 +1,18 @@
+sequenceDiagram
+    participant Report as "OS Update Report"
+    participant Context as "Reporting Device"
+    participant State as "Device OS State Parser"
+    participant History as "Device OS Update History Parser"
+    participant Enum as "Reported Enum Parser"
+    participant Store as "OS Update Data Consumers"
+
+    Report->>State: Parse current OS update state
+    Context->>State: Provide machine and ingestion context
+    State->>Enum: Convert reported state values
+    Enum-->>State: Return typed enum values
+    State-->>Store: Device OS State
+    Report->>History: Parse Windows history
+    Context->>History: Provide tenant and machine identity
+    History->>Enum: Convert operation and result values
+    Enum-->>History: Return typed enum values
+    History-->>Store: Unique ordered history entries

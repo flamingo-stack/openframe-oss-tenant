@@ -1,0 +1,10 @@
+flowchart TD
+    Receive["Receive JetStream Message"] --> Decode["Decode UTF-8 Payload"]
+    Decode --> Identity["Extract Machine ID From Subject"]
+    Identity --> Deserialize["Deserialize Message Model"]
+    Deserialize --> Validate["Validate Required Inventory Field"]
+    Validate -->|"Missing or malformed"| Discard["Warn and Acknowledge"]
+    Validate -->|"Valid"| Update["Invoke Inventory Update Service"]
+    Update -->|"Success"| Ack["Acknowledge Message"]
+    Update -->|"Processing Failure"| Retry["Leave Message Unacknowledged"]
+    Retry --> Redelivery["JetStream Redelivery"]

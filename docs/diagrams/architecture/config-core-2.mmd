@@ -1,0 +1,10 @@
+flowchart TD
+    Operation["Stop or Restart Request"] --> Poll["Poll State"]
+    Poll --> Graceful["Allow Graceful Shutdown"]
+    Graceful -->|"State Reached"| Complete["Complete Operation"]
+    Graceful -->|"Timeout"| ForceKill["Force Kill"]
+    ForceKill --> ExitCheck["Check Process or Service Exit"]
+    ExitCheck -->|"Exited"| Complete
+    ExitCheck -->|"Still Running"| RetryGate{{"Retries Remaining?"}}
+    RetryGate -->|"Yes"| ForceKill
+    RetryGate -->|"No"| Failure["Escalate or Report Failure"]

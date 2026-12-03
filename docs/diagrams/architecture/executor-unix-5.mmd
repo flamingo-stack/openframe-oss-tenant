@@ -1,0 +1,16 @@
+flowchart TD
+    Start["Receive ScriptParams"] --> RunAs["Resolve requested identity"]
+    RunAs -->|"Failure"| Error["Return retcode 85"]
+    RunAs -->|"Success"| Lines["Convert CRLF to LF"]
+    Lines --> Write["Write temporary script"]
+    Write --> Mode["Set 0700 permissions"]
+    Mode --> Owner["Set user ownership when applicable"]
+    Owner --> Build["Build executable command and args"]
+    Build --> Env["Apply environment variables"]
+    Env --> Preexec["Configure pre-execution context"]
+    Preexec -->|"Failure"| Error
+    Preexec --> Execute["Execute with timeout"]
+    Execute --> Return["Return process ExecResult"]
+    Write -->|"Failure"| Error
+    Return --> Cleanup["Guard removes temporary file"]
+    Error --> Cleanup

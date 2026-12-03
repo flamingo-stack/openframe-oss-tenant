@@ -1,0 +1,18 @@
+sequenceDiagram
+    participant Scheduler as "Client Scheduler"
+    participant Local as "Device-Local Service"
+    participant Repo as "RMM Repositories"
+    participant Fire as "Fire Dispatcher"
+    participant Router as "Delivery Router"
+    participant Agent as "RMM Agent"
+
+    Scheduler->>Local: Evaluate active schedule at now
+    Local->>Repo: Load targets, machines, and sentinel
+    Repo-->>Local: Schedule state and device state
+    Local->>Local: Resolve local occurrence and offline rule
+    Local->>Repo: Save FIRED, MISSED, or reconnect state
+    Local->>Fire: Dispatch one schedule fire
+    Fire->>Repo: Save execution header and leaf rows
+    Fire->>Router: Route delivery seed per machine
+    Router-->>Agent: Deliver script or software message
+    Agent-->>Router: Agent result and delivery outcome

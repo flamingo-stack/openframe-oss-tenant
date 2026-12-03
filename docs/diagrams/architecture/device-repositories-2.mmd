@@ -1,0 +1,17 @@
+flowchart TD
+    Request["Tenant and Machine Query Filter"] --> Base["Build Device Predicate"]
+    Base --> Status["Apply Status and Deleted Rules"]
+    Base --> Inventory["Apply Connectivity, OS, Type, and Organization"]
+    Base --> Names["Apply Names and Text Search"]
+    Base --> Directory["Apply Directory Filters"]
+    Base --> Software["Apply Package Manager and Version Rules"]
+    Request --> Tags["Resolve Tenant Device Tags"]
+    Tags --> MachineIds["Constrain Machine IDs"]
+    Status --> Tenant["Add Tenant Criterion"]
+    Inventory --> Tenant
+    Names --> Tenant
+    Directory --> Tenant
+    Software --> Tenant
+    MachineIds --> Tenant
+    Tenant --> Mongo["MongoDB Machine Query"]
+    Mongo --> Result["Machine Results or Counts"]

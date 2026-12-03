@@ -1,0 +1,8 @@
+flowchart TD
+    Joined["Joined Activity Record"] --> Classify["Classify Activity Type"]
+    Classify --> Policy["Policy Activity Message Type"]
+    Classify --> Fleet["Fleet Activity Message Type"]
+    Policy --> Headers["Add Kafka Headers"]
+    Fleet --> Headers
+    Headers --> TypeId["Add Common Debezium Type ID"]
+    TypeId --> Publish["Publish to Enriched Events Topic"]

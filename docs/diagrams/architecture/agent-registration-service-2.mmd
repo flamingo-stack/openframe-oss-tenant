@@ -1,0 +1,15 @@
+flowchart TD
+    Start["register_agent called"] --> InitialKey["Read initial key"]
+    InitialKey --> KeyValid{"Initial key present?"}
+    KeyValid -->|"No"| Fail["Return validation error"]
+    KeyValid -->|"Yes"| ReadCredentials["Read persisted credentials"]
+    ReadCredentials --> CredentialsFound{"Credentials found?"}
+    CredentialsFound -->|"No"| Fresh["Perform fresh registration"]
+    CredentialsFound -->|"Yes"| Reinstall["Attempt reinstall registration"]
+    Reinstall --> SecretValid{"Saved secret accepted?"}
+    SecretValid -->|"Yes"| Persist["Persist returned identity"]
+    SecretValid -->|"No"| Renew["Renew restored local machine ID"]
+    Renew --> Fresh
+    Fresh --> Persist
+    Persist --> SaveConfig["Save registration data"]
+    SaveConfig --> ReturnResponse["Return registration response"]

@@ -1,0 +1,13 @@
+sequenceDiagram
+    participant Caller as Client Service
+    participant Service as Machine Id Service
+    participant File as Identity File
+    participant Info as Persisted Machine Information
+    Caller->>Service: get_or_create()
+    Service->>File: Read and validate
+    File-->>Service: Missing or invalid
+    Service->>Info: Read recovery copy
+    Info-->>Service: Valid UUID or no usable value
+    Service->>File: Atomic write restored or generated UUID
+    Service->>Info: Save active UUID
+    Service-->>Caller: Active UUID

@@ -1,0 +1,8 @@
+flowchart TD
+    Challenge["NATS Authentication Challenge"] --> Suspended{{"Client Suspended?"}}
+    Suspended -->|"Yes"| LocalFailure["Return Authentication Error"]
+    Suspended -->|"No"| Reauth["Run Reauthentication With 10 Second Timeout"]
+    Reauth --> Outcome{{"Reauthentication Succeeds?"}}
+    Outcome -->|"Yes"| RetryURL["Return NATS Connection URL"]
+    Outcome -->|"No"| AuthFailure["Return Authentication Error"]
+    Outcome -->|"Timeout"| TimeoutFailure["Return Timeout Authentication Error"]

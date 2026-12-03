@@ -1,0 +1,13 @@
+flowchart TD
+    Start["RmmResult"] --> Encode["Serialize JSON"]
+    Encode --> Fits{"Fits transport limit?"}
+    Fits -->|"yes"| Full["Return complete bytes"]
+    Fits -->|"no"| Mark["Set truncation error marker"]
+    Mark --> Stdout{"stdout has content?"}
+    Stdout -->|"yes"| ShrinkOut["Shrink stdout at UTF-8 boundary"]
+    ShrinkOut --> Reencode["Serialize again"]
+    Reencode --> Fits
+    Stdout -->|"no"| Stderr{"stderr has content?"}
+    Stderr -->|"yes"| ShrinkErr["Shrink stderr at UTF-8 boundary"]
+    ShrinkErr --> Reencode
+    Stderr -->|"no"| ReturnSmall["Return smallest available bytes"]

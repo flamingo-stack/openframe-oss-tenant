@@ -1,0 +1,10 @@
+flowchart TD
+    Constructor["new(directory_manager)"] --> Ensure["Ensure Secured Directories"]
+    Ensure --> Path["Derive initial_config.json Path"]
+    Path --> State["Store Path And Shared Write Lock"]
+    State --> Readers["Read Accessors"]
+    State --> Writers["Locked Mutators"]
+    Readers --> JsonRead["read_json"]
+    Writers --> JsonRead
+    Writers --> Serialize["Serialize Pretty JSON"]
+    Serialize --> Atomic["atomic_write"]

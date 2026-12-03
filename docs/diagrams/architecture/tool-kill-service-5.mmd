@@ -1,0 +1,7 @@
+flowchart LR
+    Request["Update or uninstall request"] --> Load["Load installed tool"]
+    Load --> Stop["Tool Kill Service"]
+    Stop --> Verify["Verify process absence"]
+    Verify --> Operation["Continue lifecycle operation"]
+    Stop --> Failure["Return termination error"]
+    Failure --> Recovery["Caller decides retry or recovery"]

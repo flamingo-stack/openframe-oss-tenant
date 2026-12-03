@@ -1,0 +1,9 @@
+flowchart TD
+    Service["FeatureFlagsService"] --> Path["State File Path"]
+    Service --> Version["Running Client Version"]
+    Service --> Running["Effective Running Flags"]
+    Service --> State["Mutex-Protected Feature Flags State"]
+    State --> Identity["Machine Identity"]
+    State --> Sequence["Applied Sequence"]
+    State --> Definitions["Raw Flag Definitions"]
+    State --> Pending["Awaiting Restart Delivery"]

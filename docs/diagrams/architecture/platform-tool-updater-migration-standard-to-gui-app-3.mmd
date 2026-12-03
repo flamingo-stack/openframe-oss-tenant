@@ -1,0 +1,12 @@
+sequenceDiagram
+    participant U as "Updater"
+    participant M as "Migrator"
+    participant K as "Tool Kill Service"
+    participant T as "Existing Tool"
+    U->>M: prepare(installed tool)
+    M->>K: stop_tool(tool agent id)
+    K->>T: request shutdown
+    T-->>K: stopped or failed
+    K-->>M: result
+    M->>M: wait two seconds
+    M-->>U: MigrationContext

@@ -1,0 +1,15 @@
+sequenceDiagram
+    participant L as Execution Listener
+    participant S as Execution Service
+    participant E as Platform Executor
+    participant R as Result Store
+    participant P as NATS Publisher
+    L->>S: Receive ExecutionRequest
+    S->>S: Increment running counter
+    S->>S: Normalize timeout and privilege
+    S->>E: Execute ScriptParams
+    E-->>S: Return ExecResult
+    S->>S: Measure elapsed time
+    S-->>L: Return RmmResult
+    L->>R: Enqueue execution result
+    R->>P: Publish when delivery is available

@@ -1,0 +1,14 @@
+flowchart LR
+    Client["OpenFrame Client"] --> Service["Mesh Self Heal Service"]
+    Service --> Log["MeshCentral Agent Log"]
+    Service --> Config["Initial Configuration Service"]
+    Service --> AgentConfig["Agent Configuration Service"]
+    Service --> Installed["Installed Tools Service"]
+    Service --> Ops["Tool Operations"]
+    Service --> Restart["Tool Restart Service"]
+    Service --> Kill["Tool Kill Service"]
+    Service --> Deactivation["Deactivation Service"]
+    Service --> Server["MeshCentral Server"]
+    Restart --> MeshAgent["meshcentral-agent"]
+    Kill --> MeshAgent
+    MeshAgent --> Log

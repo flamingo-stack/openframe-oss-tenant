@@ -1,0 +1,8 @@
+flowchart LR
+    Listener["Execution Listener"] -->|"ExecutionRequest"| Service["Execution Service"]
+    Service -->|"ScriptParams"| Unix["Unix Executor"]
+    Service -->|"ScriptParams"| Windows["Windows Executor"]
+    Unix -->|"ExecResult"| Service
+    Windows -->|"ExecResult"| Service
+    Service -->|"RmmResult"| Store["Result Store"]
+    Store --> Publisher["NATS Result Publisher"]

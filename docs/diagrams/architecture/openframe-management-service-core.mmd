@@ -1,0 +1,9 @@
+flowchart LR
+    Client["Management API clients"] --> Management["Openframe Management Service"]
+    Management --> Mongo["MongoDB repositories"]
+    Management --> Redis["Redis locks and statistics"]
+    Management --> Nats["NATS JetStream"]
+    Management --> Pinot["Pinot device index"]
+    Management --> Vendors["CISA, MSRC, Homebrew, and winget"]
+    Management --> Publishers["NATS update publishers"]
+    Publishers --> Agents["OpenFrame clients and integrated tool agents"]

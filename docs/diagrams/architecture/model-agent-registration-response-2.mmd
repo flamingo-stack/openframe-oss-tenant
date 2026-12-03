@@ -1,0 +1,14 @@
+sequenceDiagram
+    participant Client as OpenFrame Client
+    participant Registration as Registration Client
+    participant Service as Registration Service
+    participant Server as Registration API
+    participant Config as Configuration Service
+    Client->>Service: Start agent registration
+    Service->>Registration: Build registration request
+    Registration->>Server: Send registration request
+    Server-->>Registration: JSON registration response
+    Registration->>Registration: Deserialize Agent Registration Response
+    Registration-->>Service: Return response model
+    Service->>Config: Save machine and client credentials
+    Config-->>Client: Registration state available

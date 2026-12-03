@@ -1,0 +1,7 @@
+flowchart LR
+    Active["Active Order"] --> Result{{"Execution Result"}}
+    Result -->|"Done"| Completed["Remember Request and Sequence"]
+    Result -->|"Retry"| Failed["Remember Dispatch IDs as Failed"]
+    Completed --> LateDone["Late Same-or-Older Sequence Becomes Stale"]
+    Failed --> Repeat["Repeated Failed Dispatch Does Not Run"]
+    Failed --> NewDispatch["New Dispatch May Submit a Retry"]

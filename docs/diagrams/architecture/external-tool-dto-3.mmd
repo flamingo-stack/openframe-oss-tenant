@@ -1,0 +1,7 @@
+flowchart TD
+    Response["External Tool Response"] --> Address["ToolUrlResponse"]
+    Response --> Auth["ToolCredentialsResponse"]
+    Address --> Endpoint["URL, Port, and Type"]
+    Auth --> Basic["Username and Password"]
+    Auth --> Key["ToolApiKeyResponse"]
+    Key --> KeyDetails["Key, Type, and Key Name"]

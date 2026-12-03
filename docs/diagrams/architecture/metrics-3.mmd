@@ -1,0 +1,11 @@
+sequenceDiagram
+    participant Spring as Spring Container
+    participant Metrics as Device Online Dispatch Metrics
+    participant Registry as Meter Registry
+    participant Config as Application Configuration
+
+    Spring->>Config: Resolve batch size and refresh interval
+    Spring->>Metrics: Construct component with dependencies
+    Metrics->>Registry: Register pending gauge
+    Metrics->>Registry: Register batch size gauge
+    Spring-->>Metrics: Schedule fixed-delay refreshes

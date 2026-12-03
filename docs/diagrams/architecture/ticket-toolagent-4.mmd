@@ -1,0 +1,11 @@
+flowchart TD
+    TicketEmail["Incoming ticket email"] --> Owner["EmailTicketOwner"]
+    TicketEmail --> Match["TicketRequesterMatch"]
+    Owner --> TicketRecord["Ticket record"]
+    Match --> TicketRecord
+    TicketRecord --> Activity["TicketActivityState"]
+    Asset["Agent asset"] --> Source["ToolAgentAssetSource"]
+    Asset --> Filename["LocalFilenameConfiguration"]
+    Install["Installation task"] --> Status["IntegratedToolInstallationTaskStatus"]
+    Session["Agent runtime"] --> SessionClass["SessionType"]
+    Incident["OS update incident"] --> Severity["OsUpdateIncidentSeverity"]

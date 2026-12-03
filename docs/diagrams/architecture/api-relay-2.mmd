@@ -1,0 +1,11 @@
+flowchart TD
+    Request["Relay Node Request"] --> Loader["Select NodeLoader by NodeType"]
+    Loader --> Required["Required Provider"]
+    Loader --> Optional["Optional Provider"]
+    Required --> Lookup["Service Lookup"]
+    Optional --> Available{"Provider Available?"}
+    Available -->|"Yes"| Lookup
+    Available -->|"No"| Empty["Empty Optional"]
+    Lookup --> Found{"Entity Found?"}
+    Found -->|"Yes"| Result["Resolved Node"]
+    Found -->|"No"| Empty

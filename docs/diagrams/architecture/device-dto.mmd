@@ -1,0 +1,8 @@
+flowchart LR
+    Consumer["OpenFrame Test Service"] --> Models["Device Dto Models"]
+    Models --> Categories["Connection Status and Device Type"]
+    Models --> Filters["Device and Tag Filter Options"]
+    Models --> Inventory["Installed Agent"]
+    Models --> Tags["Tag"]
+    Models --> Connections["Device With Connections"]
+    Connections --> ToolConnection["Tool Connection Type"]

@@ -1,0 +1,16 @@
+flowchart TD
+    Start["Start Tool Loop"] --> Sweep["Reap Orphaned Helpers"]
+    Sweep --> Registry["Read Installed Tool Registry"]
+    Registry -->|"Missing"| Stop["Stop And Remove Coordination State"]
+    Registry -->|"Read Error"| RegistryWait["Wait 15 Seconds"]
+    RegistryWait --> Registry
+    Registry -->|"Present"| Busy{"Tool Busy?"}
+    Busy -->|"Yes"| BusyWait["Wait 15 Seconds"]
+    BusyWait --> Registry
+    Busy -->|"No"| Resolve["Resolve Agent Identifier"]
+    Resolve --> Publish["Publish Tool Connection"]
+    Publish --> Save["Save Local Connection Record"]
+    Save --> Cleanup["Reap Orphaned Helpers"]
+    Cleanup --> Cadence{"Hourly Refresh Or Wake Signal?"}
+    Cadence -->|"Hourly"| Registry
+    Cadence -->|"Wake Signal"| Registry

@@ -1,0 +1,7 @@
+stateDiagram-v2
+    [*] --> Unconfigured
+    Unconfigured --> Registered: identity and client credentials received
+    Registered --> Authenticated: access and refresh tokens received
+    Authenticated --> Authenticated: token refresh updates token fields
+    Authenticated --> Unconfigured: configuration replaced or removed
+    Registered --> Unconfigured: registration data rejected or reset

@@ -1,0 +1,13 @@
+flowchart LR
+    ClientRuntime["OpenFrame Client Runtime"] --> Manager["Nats Connection Manager"]
+    Manager --> Nats["NATS WebSocket Endpoint"]
+    Manager --> Config["Agent Configuration Service"]
+    Manager --> Auth["Agent Auth Service"]
+    Manager --> TLS["Local TLS Config Provider"]
+    Manager --> Initial["Initial Configuration Service"]
+    Manager --> Deactivation["Deactivation Service"]
+    Manager --> Machine["Machine ID Service"]
+    Manager --> Current["Current Client Watch Channel"]
+    Manager --> Reconnect["Reconnect Broadcast Channel"]
+    Current --> Consumers["NATS Consumers"]
+    Reconnect --> Consumers

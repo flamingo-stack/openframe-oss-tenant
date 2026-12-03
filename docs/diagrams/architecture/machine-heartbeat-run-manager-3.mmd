@@ -1,0 +1,10 @@
+flowchart TD
+    Tick["Interval tick"] --> Attempt["Run publish_heartbeat() with 30-second timeout"]
+    Attempt --> Outcome{{"Completed before timeout?"}}
+    Outcome -->|"No"| Timeout["Log NATS timeout"]
+    Outcome -->|"Yes"| Result{{"Publisher returned success?"}}
+    Result -->|"Yes"| Continue["Wait for next 60-second tick"]
+    Result -->|"No"| Failure["Log publish error"]
+    Timeout --> Continue
+    Failure --> Continue
+    Continue --> Tick

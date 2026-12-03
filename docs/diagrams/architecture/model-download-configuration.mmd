@@ -1,0 +1,6 @@
+flowchart LR
+    ConfigSource["Serialized download metadata"] --> Model["DownloadConfiguration"]
+    Model --> Selection["OS and version selection"]
+    Model --> Download["Download and extraction service"]
+    Model --> Install["Tool or client installation"]
+    OsModel["OsVersionNumber"] --> Model

@@ -1,0 +1,9 @@
+flowchart TD
+    Target["Rust Build Target"] --> Decision{{"Supported Platform?"}}
+    Decision -->|"Linux"| Linux["Compile Linux Launcher"]
+    Decision -->|"macOS"| MacOS["Compile macOS Launcher"]
+    Decision -->|"Windows"| Windows["Compile Windows Launcher"]
+    Decision -->|"Other"| Unsupported["No Launcher Re-export"]
+    Linux --> Api["Expose launch_updater"]
+    MacOS --> Api
+    Windows --> Api

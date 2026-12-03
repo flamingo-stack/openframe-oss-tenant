@@ -1,0 +1,5 @@
+flowchart TD
+    Check["Call existsAny()"] --> Query["Run empty MongoDB filter"]
+    Query --> Match{{"At least one document?"}}
+    Match -->|"Yes"| True["Return true"]
+    Match -->|"No"| False["Return false"]

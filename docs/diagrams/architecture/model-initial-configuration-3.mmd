@@ -1,0 +1,9 @@
+stateDiagram-v2
+    [*] --> InstallationInput
+    InstallationInput --> Bootstrapped: server_host and initial_key available
+    Bootstrapped --> Registered: organization and user data available
+    Registered --> LogStreamingReady: log_key available
+    Registered --> PendingRemoteAccess: remote_access_mode set
+    PendingRemoteAccess --> LogStreamingReady: backend acknowledgement
+    LogStreamingReady --> Runtime: initial_key no longer needed
+    Runtime --> [*]

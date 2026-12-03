@@ -1,0 +1,4 @@
+flowchart LR
+    Fetcher["Device Data Fetcher"] -->|"hostname value"| Message["Hostname Report Message"]
+    Message -->|"Serde serialization"| Publisher["Hostname Report Publisher"]
+    Publisher -->|"client transport"| Backend["OpenFrame Backend"]

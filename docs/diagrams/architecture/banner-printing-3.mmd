@@ -1,0 +1,9 @@
+sequenceDiagram
+    participant Cli as OpenFrame Client CLI
+    participant Banner as Banner Printing
+    participant Terminal as Standard Output
+    Cli->>Banner: Call print()
+    Banner->>Terminal: Write leading newline
+    Banner->>Terminal: Write colorized ASCII-art lines
+    Banner->>Terminal: Write formatting reset and trailing newline
+    Banner-->>Cli: Return unit value

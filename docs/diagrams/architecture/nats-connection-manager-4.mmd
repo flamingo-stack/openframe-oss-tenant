@@ -1,0 +1,22 @@
+flowchart TD
+    Tick["Probe Every 15 Seconds"] --> Gap["Measure Scheduler Gap"]
+    Gap --> GapCheck{{"Gap Greater Than 45 Seconds?"}}
+    GapCheck -->|"Yes"| Rearm["Re-arm Health State"]
+    GapCheck -->|"No"| Suspension["Check Suspension Grace"]
+    Rearm --> Tick
+    Suspension --> Grace{{"Within Grace Period?"}}
+    Grace -->|"Yes"| MarkActive["Record Activity"]
+    Grace -->|"No"| Client["Get Current NATS Client"]
+    MarkActive --> Tick
+    Client --> Available{{"Client Available?"}}
+    Available -->|"No"| Tick
+    Available -->|"Yes"| Stats["Read Inbound And Outbound Bytes"]
+    Stats --> Changed{{"Counters Changed?"}}
+    Changed -->|"Yes"| Healthy["Record Activity And Continue"]
+    Changed -->|"No"| Idle["Measure Idle Duration"]
+    Healthy --> Tick
+    Idle --> Stall{{"Idle Reaches Stall Window?"}}
+    Stall -->|"No"| Tick
+    Stall -->|"Yes"| Replace["Connect And Replace Client"]
+    Replace --> Window["Widen Stall Window After Success"]
+    Window --> Tick

@@ -1,0 +1,11 @@
+flowchart LR
+    Services["OpenFrame Services"] --> Contracts["Repository Contracts"]
+    Contracts --> Standard["Spring Data MongoDB Repositories"]
+    Contracts --> Custom["Custom Repository Implementations"]
+    Custom --> Tenant["Tenant-Aware Mongo Template"]
+    Standard --> Mongo["MongoDB"]
+    Tenant --> Mongo
+    Config["Mongo Sync Configuration"] --> Standard
+    Config --> Custom
+    Publishing["Publishing and Projection Components"] --> Mongo
+    Retry["Retry Listener"] --> Custom

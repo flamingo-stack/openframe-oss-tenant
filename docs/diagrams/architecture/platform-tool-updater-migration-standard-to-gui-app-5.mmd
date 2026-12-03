@@ -1,0 +1,18 @@
+flowchart TD
+    Finalize["Finalize GUI App"] --> StartNeeded{"Startup Required?"}
+    StartNeeded -->|"No"| Done["Return Successfully"]
+    StartNeeded -->|"Yes"| Platform{"Target Platform"}
+    Platform -->|"macOS"| Preferences["Write Bundle Preferences When Possible"]
+    Preferences --> Console["Find Console User"]
+    Console --> UserFound{"Console User Found?"}
+    UserFound -->|"No"| WarnMac["Warn And Finish"]
+    UserFound -->|"Yes"| LaunchMac["Launch As Console User"]
+    Platform -->|"Windows"| ResolveArgs["Resolve Launch Arguments"]
+    ResolveArgs --> Chat{"Chat Tool?"}
+    Chat -->|"Yes"| Background["Append Background Flag"]
+    Chat -->|"No"| LaunchWin["Launch In User Session"]
+    Background --> LaunchWin
+    LaunchMac --> Finish["Log Outcome And Finish"]
+    WarnMac --> Finish
+    LaunchWin --> Finish
+    Done --> Finish

@@ -1,0 +1,8 @@
+flowchart LR
+    Dispatch["Dispatched operation"] --> DeliveryRef["DeliveryRef"]
+    DeliveryRef --> Handler["Operation handler"]
+    Handler --> ResultMessage["DeliveryResultMessage"]
+    ResultMessage --> Serializer["Serde JSON serialization"]
+    Serializer --> Subject["Machine delivery-result subject"]
+    Subject --> Publisher["Result publisher"]
+    ResultMessage --> Ledger["Result ledger or outbox"]

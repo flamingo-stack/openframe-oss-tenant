@@ -1,0 +1,7 @@
+flowchart LR
+    Consumer["OpenFrame Consumer"] --> Email["ValidEmailValidator"]
+    Consumer --> Predicates["ToolArgumentValuePatterns"]
+    Consumer --> Normalization["ToolArgumentNormalizationPatterns"]
+    Email --> Jakarta["Jakarta Validation"]
+    Predicates --> Spring["Spring StringUtils"]
+    Normalization --> Regex["Java Regex Engine"]

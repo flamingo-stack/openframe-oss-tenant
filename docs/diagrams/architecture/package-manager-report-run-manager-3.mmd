@@ -1,0 +1,19 @@
+sequenceDiagram
+    participant Timer as Scheduler
+    participant Run as Run Manager
+    participant Pub as Report Publisher
+    participant Probe as Manager Presence Checks
+    participant Config as Agent Configuration
+    participant Bus as NATS
+
+    Timer->>Run: Timer tick or wake notification
+    Run->>Run: Calculate report timeout
+    Run->>Pub: publish()
+    Pub->>Probe: Inspect configured package managers
+    Probe-->>Pub: Presence and state results
+    Pub->>Config: Read reporting identity or credentials
+    Config-->>Pub: Configuration data
+    Pub->>Bus: Publish package-manager report
+    Bus-->>Pub: Publish result
+    Pub-->>Run: Ok or error
+    Run-->>Timer: Continue waiting

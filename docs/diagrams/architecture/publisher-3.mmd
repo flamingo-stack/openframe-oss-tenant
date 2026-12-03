@@ -1,0 +1,8 @@
+flowchart TD
+    Startup["Spring Application Startup"] --> FindPublisher["Look for EventLogsPublisher Bean"]
+    FindPublisher --> HasOverride{{"Custom Publisher Exists?"}}
+    HasOverride -->|"Yes"| CustomPublisher["Use Custom EventLogsPublisher"]
+    HasOverride -->|"No"| DefaultPublisher["Register DefaultEventLogsPublisher"]
+    DefaultPublisher --> ConfigTopic["Resolve Logs Events Topic"]
+    CustomPublisher --> RuntimeFlow["Application Event Flow"]
+    ConfigTopic --> RuntimeFlow

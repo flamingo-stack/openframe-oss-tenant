@@ -1,0 +1,8 @@
+flowchart TD
+    Runner["JUnit 5 Test Runner"] --> Base["Shared BaseTest Context"]
+    Base --> Fixtures["Tenant Fixtures and Test Helpers"]
+    Base --> ApiClients["Domain API Clients"]
+    ApiClients --> GraphQL["OpenFrame GraphQL and API Surfaces"]
+    GraphQL --> Services["Tenant Services and Data Stores"]
+    Services --> Results["Assertions, Cleanup, and Test Reports"]
+    Fixtures --> Results

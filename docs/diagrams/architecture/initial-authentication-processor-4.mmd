@@ -1,0 +1,6 @@
+flowchart TD
+    Construct["Construct client services"] --> BuildProcessor["Construct Initial Authentication Processor"]
+    BuildProcessor --> Authenticate["Run process"]
+    Authenticate --> Authenticated["Authenticated client lifecycle"]
+    Authenticated --> Refresh["Token refresh and ongoing services"]
+    Authenticated --> Registration["Registration and agent operations"]

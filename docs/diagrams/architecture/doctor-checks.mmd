@@ -1,0 +1,10 @@
+flowchart LR
+    Inputs["Install configuration and server URL"] --> Checks["Doctor Checks"]
+    Checks --> Local["Local system probes"]
+    Checks --> Network["Network probes"]
+    Checks --> Runtime["Platform runtime probes"]
+    Local --> Result["CheckResult"]
+    Network --> Result
+    Runtime --> Result
+    Result --> Report["Doctor report and presentation"]
+    Result --> Healing["Optional Doctor healing"]

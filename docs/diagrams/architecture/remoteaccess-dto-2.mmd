@@ -1,0 +1,9 @@
+flowchart TD
+    Start["Remote-access request history returned"] --> Deserialize["Deserialize connection edges"]
+    Deserialize --> Edge["Create RemoteAccessRequestEdge"]
+    Edge --> ReadNode["Read audit node"]
+    ReadNode --> ReadTechnician["Read embedded RemoteAccessTechnician"]
+    Edge --> ReadCursor["Read cursor"]
+    ReadCursor --> NextPage["Use cursor for the next page"]
+    ReadTechnician --> Assertions["Assert technician identity or audit details"]
+    ReadNode --> Assertions

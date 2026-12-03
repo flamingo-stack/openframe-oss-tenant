@@ -1,0 +1,6 @@
+flowchart LR
+    Startup["OpenFrame Client Startup"] --> Processor["Initial Authentication Processor"]
+    Processor --> Config["Agent Configuration Service"]
+    Processor --> Auth["Agent Authentication Service"]
+    Config --> Stored["Persisted Client Configuration"]
+    Auth --> Credentials["Authentication Mechanism"]

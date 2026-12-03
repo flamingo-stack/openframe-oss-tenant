@@ -1,0 +1,15 @@
+stateDiagram-v2
+    [*] --> ArgumentsReceived
+    ArgumentsReceived --> DeferredAuth : no meaningful arguments
+    ArgumentsReceived --> ParameterValidation : any argument supplied
+    ParameterValidation --> BuildConfiguration : required values present
+    ParameterValidation --> Failed : required value missing
+    BuildConfiguration --> LocalCertificateResolution : local mode enabled
+    BuildConfiguration --> Persisting : local mode disabled
+    LocalCertificateResolution --> Persisting : certificate found
+    LocalCertificateResolution --> Failed : command or certificate error
+    Persisting --> Ready : save succeeds
+    Persisting --> Failed : save fails
+    DeferredAuth --> [*]
+    Ready --> [*]
+    Failed --> [*]

@@ -1,0 +1,7 @@
+flowchart LR
+    TestService["OpenFrame Test Service"] --> DtoPackage["Knowledgebase DTO Package"]
+    DtoPackage --> Author["KnowledgeBaseAuthor"]
+    Author --> Image["KnowledgeBaseImage"]
+    DtoPackage --> EntityType["TagEntityType"]
+    DtoPackage --> Jackson["Jackson JSON Mapping"]
+    DtoPackage --> Lombok["Lombok Generated API"]

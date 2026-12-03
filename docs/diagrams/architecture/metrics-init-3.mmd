@@ -1,0 +1,5 @@
+flowchart LR
+    Input["No Input Parameters"] --> Function["init()"]
+    Function --> Event["Informational Tracing Event"]
+    Function --> Success["Result<()>: Ok"]
+    Function -.-> NoState["No Persistent State"]

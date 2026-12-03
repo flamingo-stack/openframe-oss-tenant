@@ -1,0 +1,7 @@
+flowchart LR
+    Request["Execution request"] --> Service["Client execution service"]
+    Service --> Params["ScriptParams"]
+    Params --> Unix["Executor Unix"]
+    Unix --> Process["Unix child process"]
+    Process --> Result["ExecResult"]
+    Result --> Service

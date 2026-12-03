@@ -1,0 +1,10 @@
+flowchart TD
+    Start["Reauthenticate"] --> ReadRefresh["Read Stored Refresh Token"]
+    ReadRefresh --> RefreshRequest["Request Token With Refresh Token"]
+    RefreshRequest --> RefreshSuccess{"Refresh Succeeds?"}
+    RefreshSuccess -->|"Yes"| SaveRefresh["Persist Tokens and Update Shared Token"]
+    RefreshSuccess -->|"No"| Credentials["Read Client Credentials"]
+    Credentials --> CredentialRequest["Request Token With Client Credentials"]
+    CredentialRequest --> CredentialSuccess{"Credentials Succeed?"}
+    CredentialSuccess -->|"Yes"| SaveCredentials["Persist Tokens and Update Shared Token"]
+    CredentialSuccess -->|"No"| Failure["Return Error"]

@@ -1,0 +1,10 @@
+flowchart LR
+    App["OpenFrame Tenant Services"] --> Common["Openframe Data Mongo Common"]
+    Common --> Documents["Shared Documents and Value Objects"]
+    Common --> Conversion["Audit JSON Conversion"]
+    Common --> Catalog["Package Catalog Repository"]
+    Common --> Tenant["Default Tenant Provider"]
+    Sync["Openframe Data Mongo Sync"] --> Common
+    Reactive["Openframe Data Mongo Reactive"] --> Common
+    Sync --> Mongo["MongoDB"]
+    Reactive --> Mongo

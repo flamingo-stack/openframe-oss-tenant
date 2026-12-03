@@ -1,0 +1,9 @@
+flowchart LR
+    Caller["Application notification caller"] --> Contract["EmailService contract"]
+    Contract --> Provider{{"Configured provider?"}}
+    Provider -->|"smtp or missing"| SMTP["SmtpEmailService"]
+    Provider -->|"hubspot-api"| HubSpot["HubspotApiEmailService"]
+    SMTP --> MailSender["Spring JavaMailSender"]
+    MailSender --> SMTPServer["Configured SMTP server"]
+    HubSpot --> WebClient["Spring WebClient"]
+    WebClient --> HubSpotAPI["HubSpot single-send API"]

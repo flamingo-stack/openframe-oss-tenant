@@ -1,0 +1,6 @@
+flowchart LR
+    RegistrationFlow["Agent Registration Flow"] -->|"Machine and AgentRegistrationRequest"| ProcessorContract["AgentRegistrationProcessor"]
+    ProcessorContract -->|"Default bean when no custom bean exists"| DefaultProcessor["DefaultAgentRegistrationProcessor"]
+    ProcessorContract -->|"Application-specific replacement"| CustomProcessor["Custom Agent Registration Processor"]
+    DefaultProcessor -->|"Debug event only"| ClientLog["OpenFrame Client Logs"]
+    CustomProcessor -->|"Deployment-specific actions"| RegistrationExtensions["Registration Extensions"]

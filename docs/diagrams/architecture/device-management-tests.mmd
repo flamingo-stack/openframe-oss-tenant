@@ -1,0 +1,12 @@
+flowchart LR
+    Runner["openframe-test runner"] --> Suite["Device Management Tests"]
+    Suite --> DeviceApi["DeviceApi"]
+    Suite --> DeviceLogApi["DeviceLogApi"]
+    Suite --> TagApi["TagApi"]
+    DeviceApi --> GraphQL["OpenFrame GraphQL API"]
+    DeviceLogApi --> GraphQL
+    TagApi --> GraphQL
+    GraphQL --> DeviceData["Device and tag data"]
+    DeviceApi --> Fleet["Fleet integration"]
+    DeviceApi --> Mesh["MeshCentral integration"]
+    Suite --> Assertions["JUnit and AssertJ assertions"]

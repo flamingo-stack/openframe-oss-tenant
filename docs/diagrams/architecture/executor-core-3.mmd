@@ -1,0 +1,7 @@
+flowchart TD
+    Call["Call execute_script"] --> Target{{"Supported Target?"}}
+    Target -->|"Unix"| Unix["unix::execute_script"]
+    Target -->|"Windows"| Windows["windows::execute_script"]
+    Unix --> Normalize["Return ExecResult"]
+    Windows --> Normalize
+    Target -->|"Other Target"| Unsupported["Higher Layer Reports Unsupported Execution"]

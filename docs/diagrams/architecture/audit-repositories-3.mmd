@@ -1,0 +1,4 @@
+flowchart TD
+    Event["AuditEvent Object"] --> Converter["Spring Data Mapping Converter"]
+    Converter --> Document["MongoDB Document"]
+    Document --> Collection["Audit Event Collection"]

@@ -1,0 +1,10 @@
+flowchart LR
+    Lifecycle["Tool lifecycle workflows"] --> Kill["Tool Kill Service"]
+    Kill --> Models["InstalledTool and Installation models"]
+    Kill --> Discovery["sysinfo process discovery"]
+    Kill --> Process["Platform process termination"]
+    Kill --> Services["Platform service manager"]
+    Kill --> Paths["Path normalization and aside-copy handling"]
+    Process --> Result["Verified stopped or error"]
+    Services --> Result
+    Discovery --> Result

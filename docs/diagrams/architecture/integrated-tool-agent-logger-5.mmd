@@ -1,0 +1,12 @@
+flowchart TD
+    Event["MongoDB Save Event"] --> Source["Event Source"]
+    Source --> Identity["Read Identity And Versions"]
+    Source --> Release["Read Release Flag"]
+    Source --> Publication["Read Publication State"]
+    Publication --> Normalize["Normalize Publication State"]
+    Identity --> Message["Build Structured Log Arguments"]
+    Release --> Message
+    Normalize --> Message
+    Message --> Info["Emit INFO Log"]
+    Info --> NoMutation["No Entity Mutation"]
+    Info --> NoPublish["No External Publication"]

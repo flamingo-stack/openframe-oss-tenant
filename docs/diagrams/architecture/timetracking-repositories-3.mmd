@@ -1,0 +1,10 @@
+flowchart LR
+    Scope["Tenant and reporting scope"] --> Match["Match completed TimeEntry records"]
+    Match --> Duration["Sum duration seconds"]
+    Match --> Count["Count completed entries"]
+    Match --> Days["Group UTC start dates"]
+    Match --> Tickets["Group by ticket identifier"]
+    Duration --> Summary["Reporting results"]
+    Count --> Summary
+    Days --> Summary
+    Tickets --> Summary

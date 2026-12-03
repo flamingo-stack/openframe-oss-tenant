@@ -1,0 +1,12 @@
+flowchart TD
+    PackageMatcher["Package Matcher Interface"] --> ChocoMatcher["Choco Adoption Matcher"]
+    PackageMatcher --> WingetMatcher["Winget Package Matcher"]
+    PackageMatcher --> InstalledMatcher["Winget Installed Package Matcher"]
+    ChocoMatcher --> Correlator["Program Package Correlator"]
+    WingetMatcher --> Correlator
+    InstalledMatcher --> Repository["Package Catalog Repository"]
+    Repository --> Entry["Package Catalog Entry"]
+    Correlator --> PackageType["Package Manager Type"]
+    ChocoMatcher --> ChocoType["CHOCO"]
+    WingetMatcher --> WingetType["WINGET"]
+    InstalledMatcher --> WingetType

@@ -1,0 +1,15 @@
+flowchart TD
+    Response["Device API Response"] --> Jackson["Jackson Deserialization"]
+    Jackson --> DeviceModel["Device Dto Object"]
+    DeviceModel --> Status["Connection Status"]
+    DeviceModel --> Type["Device Type"]
+    DeviceModel --> Agent["Installed Agent"]
+    DeviceModel --> TagData["Tag and Tag Filter Option"]
+    DeviceModel --> DeviceFilter["Device Filter Option"]
+    DeviceModel --> ToolData["Device With Connections"]
+    Status --> Assertions["Service or Test Assertions"]
+    Type --> Assertions
+    Agent --> Assertions
+    TagData --> Assertions
+    DeviceFilter --> Assertions
+    ToolData --> Assertions

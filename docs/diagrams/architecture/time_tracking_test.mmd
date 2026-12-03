@@ -1,0 +1,7 @@
+flowchart LR
+    Test["Time Tracking Test"] --> API["Time Tracking API"]
+    API --> GraphQL["GraphQL Time Tracking Operations"]
+    GraphQL --> Entries["Time Entries"]
+    GraphQL --> Employee["Employee Identity and Stats"]
+    Test --> DTO["Time Entry DTOs and Inputs"]
+    DTO --> API

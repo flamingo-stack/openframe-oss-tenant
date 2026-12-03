@@ -1,0 +1,6 @@
+flowchart TD
+    RequestModel["Model Agent Registration Request"] --> RegistrationEndpoint["Registration Endpoint"]
+    RegistrationEndpoint --> ResponseModel["Model Agent Registration Response"]
+    ResponseModel --> CredentialStore["Registration Credential State"]
+    CredentialStore --> Authentication["Agent Authentication"]
+    Authentication --> TokenModel["Model Agent Token Response"]

@@ -1,0 +1,11 @@
+flowchart TD
+    Config["External API Configuration"] --> Contract["OpenAPI and JSON Contract"]
+    Web["API Caller Web Binding"] --> Controllers["REST Controllers"]
+    Controllers --> Mappers["External Mappers and DTOs"]
+    Controllers --> SharedApi["openframe-api-lib Services"]
+    SharedApi --> Mongo["Mongo Data Services"]
+    Controllers --> Proxy["Rest Proxy Service"]
+    Proxy --> Guard["Fleet Proxy Guard"]
+    Guard --> Fleet["Tenant-Scoped Fleet Endpoints"]
+    Config --> Web
+    Config --> Proxy

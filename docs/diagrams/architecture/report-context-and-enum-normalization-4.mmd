@@ -1,0 +1,12 @@
+flowchart TD
+    Start["Reported string"] --> Blank{"Blank?"}
+    Blank -->|"Yes"| Missing["Return null"]
+    Blank -->|"No"| Trim["Trim whitespace"]
+    Trim --> Upper["Uppercase with Locale.ROOT"]
+    Upper --> Separators["Convert spaces and hyphens to underscores"]
+    Separators --> Lookup["Enum.valueOf"]
+    Lookup --> Known{"Known constant?"}
+    Known -->|"Yes"| ReturnEnum["Return enum constant"]
+    Known -->|"No"| Debug["Debug log unknown value"]
+    Debug --> Record["Record unknown-value metric"]
+    Record --> Unknown["Return null"]

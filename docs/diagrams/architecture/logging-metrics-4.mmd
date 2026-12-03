@@ -1,0 +1,8 @@
+flowchart TD
+    Construct["Call MetricsLayer::new"] --> Pair["Receive Layer And Shared Store"]
+    Pair --> Install["Install Layer In Tracing Subscriber"]
+    Install --> Emit["Client Emits Tracing Event"]
+    Emit --> Capture["Visitor Captures Recognized Metric"]
+    Capture --> Write["Layer Writes To Store"]
+    Write --> Inspect["Caller Reads get_metrics"]
+    Inspect --> Export["Caller May Export Or Report Values"]

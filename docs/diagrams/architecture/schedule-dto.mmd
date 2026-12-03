@@ -1,0 +1,8 @@
+flowchart TD
+    ScheduleData["Schedule Data"] --> Selection["ScheduleDeviceCriteria"]
+    ScheduleData --> Edge["ScriptScheduleEdge"]
+    Selection --> CriteriaLists["Organization, device type, and OS lists"]
+    Edge --> Node["ScriptSchedule node"]
+    Edge --> Cursor["Pagination cursor"]
+    Edge --> Json["JSON test-service boundary"]
+    Selection --> Json

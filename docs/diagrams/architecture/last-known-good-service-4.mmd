@@ -1,0 +1,7 @@
+sequenceDiagram
+    participant Service as Last Known Good Service
+    participant Temp as Temporary marker
+    participant Marker as Boot marker
+    Service->>Temp: Write build version
+    Service->>Marker: Rename temporary marker
+    Marker-->>Service: Marker available

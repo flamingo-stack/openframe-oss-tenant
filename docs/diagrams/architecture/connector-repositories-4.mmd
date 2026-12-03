@@ -1,0 +1,6 @@
+flowchart TD
+    RecreationService["Connector Recreation Consumer"] --> RecreationRepo["ConnectorRecreationEventRepository"]
+    RecreationRepo --> RecentEvents["Count Recent Events"]
+    RecreationRepo --> OldEvents["Delete Expired Events"]
+    RecentEvents --> RecreationDocument["ConnectorRecreationEvent documents"]
+    OldEvents --> RecreationDocument

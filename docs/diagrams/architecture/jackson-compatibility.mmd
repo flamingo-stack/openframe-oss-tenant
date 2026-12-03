@@ -1,0 +1,13 @@
+flowchart TD
+    App["OpenFrame Service"] --> Auto["Jackson2CompatibilityAutoConfiguration"]
+    App --> Web["WebClient Codec Configuration"]
+    App --> Rest["RestClient Converter Configuration"]
+    App --> Plain["Standalone JsonMapper Factory"]
+    Auto --> Apply["Jackson2Compatibility.apply"]
+    Web --> Plain
+    Rest --> Plain
+    Plain --> Apply
+    Apply --> Settings["Jackson 2 Compatibility Settings"]
+    Apply --> Introspector["PreferNoArgsConstructorIntrospector"]
+    Settings --> Mapper["Configured JsonMapper"]
+    Introspector --> Mapper

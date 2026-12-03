@@ -1,0 +1,11 @@
+sequenceDiagram
+    participant Caller as Client Operation
+    participant Policy as Config Core
+    participant Platform as Platform Adapter
+    participant Target as Process or Service
+    Caller->>Policy: Read stop or restart budget
+    Policy-->>Caller: Return timeout, retry, or polling constant
+    Caller->>Platform: Execute bounded operation
+    Platform->>Target: Stop, start, replace, or query state
+    Target-->>Platform: State or operation result
+    Platform-->>Caller: Success, retryable state, or failure

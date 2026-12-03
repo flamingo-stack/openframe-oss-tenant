@@ -1,0 +1,10 @@
+flowchart LR
+    ClientRuntime["OpenFrame Client Runtime"] --> DeviceDataFetcher["Device Data Fetcher"]
+    DeviceDataFetcher --> Hostname["Hostname"]
+    DeviceDataFetcher --> Timezone["IANA Timezone"]
+    DeviceDataFetcher --> Version["Agent Version"]
+    DeviceDataFetcher --> OsType["Operating System Type"]
+    Hostname --> Reporting["Registration And Reporting Workflows"]
+    Timezone --> Reporting
+    Version --> Reporting
+    OsType --> Reporting

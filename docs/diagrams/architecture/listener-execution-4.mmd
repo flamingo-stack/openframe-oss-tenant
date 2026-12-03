@@ -1,0 +1,11 @@
+flowchart TD
+    ResultReady["Acknowledgement or result ready"] --> StoreEnabled{{"Result store enabled?"}}
+    StoreEnabled -->|"Yes"| Enqueue["Enqueue subject and bytes"]
+    Enqueue --> Wake["Notify flush worker"]
+    StoreEnabled -->|"No"| AckNeeded{{"Subject requires stream ack?"}}
+    AckNeeded -->|"Yes"| AckPublish["Publish with acknowledgement"]
+    AckNeeded -->|"No"| RawPublish["Publish raw"]
+    AckPublish --> Retry["Retry with bounded backoff"]
+    RawPublish --> Retry
+    Retry --> Published["Published"]
+    Retry --> Lost["Log loss after retry limit"]

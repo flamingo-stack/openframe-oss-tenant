@@ -1,0 +1,12 @@
+flowchart TD
+    Start["Ticket projection view"] --> HasRelation{"Has assignee or resolver?"}
+    HasRelation -->|"No"| Match["All match"]
+    HasRelation -->|"Yes"| Load["Load users by tenant and identifier"]
+    Load --> SourceExists{"Source user exists?"}
+    SourceExists -->|"No"| Match
+    SourceExists -->|"Yes"| NameAvailable{"Source name is non-empty?"}
+    NameAvailable -->|"No"| Match
+    NameAvailable -->|"Yes"| Compare["Compare copied and source names"]
+    Compare --> Equal{"Names equal?"}
+    Equal -->|"Yes"| Match
+    Equal -->|"No"| Mismatch["Return mismatch"]

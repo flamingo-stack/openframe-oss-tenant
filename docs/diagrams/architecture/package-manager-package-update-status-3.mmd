@@ -1,0 +1,16 @@
+sequenceDiagram
+    participant Runner as Package Update Run Manager
+    participant Reporter as Status Reporter
+    participant Builder as Status Event Builder
+    participant Outbox as Status Outbox
+    participant Store as Result Store
+    participant NATS as NATS
+    Runner->>Reporter: report status outcome
+    Reporter->>Builder: create event envelope
+    Builder-->>Reporter: Package Update Status Message
+    Reporter->>Reporter: log request and state
+    Reporter->>Reporter: compute machine subject
+    Reporter->>Reporter: serialize event as JSON
+    Reporter->>Outbox: publish kind, subject, event id, bytes
+    Outbox->>Store: persist delivery work
+    Outbox->>NATS: publish when flushed

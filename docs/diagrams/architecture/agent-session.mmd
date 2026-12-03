@@ -1,0 +1,5 @@
+flowchart LR
+    ClientRuntime["OpenFrame Client Runtime"] --> SessionAccessor["session_id()"]
+    SessionAccessor --> SessionStore["SESSION_ID: OnceLock<String>"]
+    SessionStore --> UuidGenerator["Uuid::new_v4()"]
+    SessionStore --> SessionValue["Process-local session identifier"]

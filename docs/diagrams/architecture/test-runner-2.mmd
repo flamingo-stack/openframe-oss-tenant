@@ -1,0 +1,19 @@
+sequenceDiagram
+    participant Caller
+    participant Runner as "TestRunner"
+    participant Classpath
+    participant JUnit as "JUnit Platform Launcher"
+    participant Listener as "TestExecutionListener"
+
+    Caller->>Runner: Construct with TestRunnerConfig
+    Runner->>JUnit: Create launcher
+    Runner->>JUnit: Register configured listeners
+    Caller->>Runner: discover(includeTags, excludeTags, parallelism)
+    Runner->>Classpath: Scan configured package
+    Classpath-->>Runner: Class selectors or no selectors
+    Runner->>JUnit: Build LauncherDiscoveryRequest
+    Runner->>JUnit: Discover TestPlan
+    JUnit-->>Runner: Return TestPlan
+    Caller->>Runner: run(TestPlan)
+    Runner->>JUnit: Execute plan
+    JUnit->>Listener: Publish execution events

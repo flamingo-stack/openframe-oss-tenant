@@ -1,0 +1,11 @@
+flowchart LR
+    Exec["Execution Service"] -->|"journal batch"| Store["Result Store Core"]
+    Store -->|"persist unfinished work"| Journal["Execution Journal"]
+    Exec -->|"complete result"| Store
+    Store -->|"store subject and payload"| Outbox["Durable Outbox"]
+    Outbox --> Manager["Result Outbox Run Manager"]
+    Manager --> Publisher["Result Publisher"]
+    Publisher -->|"publish and acknowledge"| Nats["NATS Delivery"]
+    Manager -->|"settle or retry"| Ledger["Result Store Ledger"]
+    Store -->|"recover after restart"| Recovery["Recovery Outcomes"]
+    Recovery --> Outbox

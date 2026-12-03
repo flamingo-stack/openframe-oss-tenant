@@ -1,0 +1,18 @@
+sequenceDiagram
+    participant Workflow as Update Workflow
+    participant Resolver as Identity Resolver
+    participant Snapshotter as Process Snapshotter
+    participant Gate as Gate Core
+    participant Decision as Decision Logic
+    Workflow->>Resolver: Resolve package reference
+    Workflow->>Snapshotter: Capture current processes
+    Resolver-->>Gate: Identity result
+    Snapshotter-->>Gate: Process result
+    Gate->>Gate: Check both results
+    alt Either discovery result failed
+        Gate-->>Workflow: Blocked with Undetermined reason
+    else Both results succeeded
+        Gate->>Decision: Evaluate identity and processes
+        Decision-->>Gate: Clear or Running holders
+        Gate-->>Workflow: Return gate decision
+    end

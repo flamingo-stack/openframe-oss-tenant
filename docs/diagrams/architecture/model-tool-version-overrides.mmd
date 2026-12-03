@@ -1,0 +1,6 @@
+flowchart LR
+    Caller["OpenFrame Client Caller"] --> Lookup["lookup(tool_key)"]
+    Lookup --> Features["Cargo Feature Gates"]
+    Features --> Embedded["Compile-Time Environment Versions"]
+    Lookup --> Result["Option of Static Version"]
+    Embedded --> Result

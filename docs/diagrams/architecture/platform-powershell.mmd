@@ -1,0 +1,6 @@
+flowchart LR
+    Client["OpenFrame Client"] --> Platform["Platform Powershell"]
+    Platform --> Resolver["System32 Executable Resolver"]
+    Resolver --> Environment["WINDIR or SystemRoot"]
+    Resolver --> FileSystem["Windows File System"]
+    Platform --> Result["PowerShell Executable Path"]

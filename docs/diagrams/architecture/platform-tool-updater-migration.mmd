@@ -1,0 +1,10 @@
+flowchart LR
+    ToolUpdater["Tool Updater"] --> MigrationRunner["run_migration"]
+    MigrationRunner --> Factory["create_migrator"]
+    Factory --> Decision{{"Installation Types Differ?"}}
+    Decision -->|"No"| NoMigration["No Migrator"]
+    Decision -->|"Yes"| Strategy["Concrete ToolMigrator"]
+    Strategy --> Prepare["prepare"]
+    Prepare --> Migrate["migrate"]
+    Migrate --> Finalize["finalize"]
+    Migrate -->|"Failure"| Rollback["rollback"]

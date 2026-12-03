@@ -1,0 +1,14 @@
+sequenceDiagram
+    participant Workflow as "API Workflow"
+    participant Validator as "DomainExistenceValidator"
+    participant Default as "Default Validator"
+    participant Custom as "Tenant Validator"
+
+    Workflow->>Validator: anyExists(domains)
+    alt Custom bean is registered
+        Validator->>Custom: Evaluate candidate domains
+        Custom-->>Workflow: Return policy result
+    else No custom bean is registered
+        Validator->>Default: anyExists(domains)
+        Default-->>Workflow: Return false
+    end

@@ -1,0 +1,6 @@
+flowchart LR
+    Fetcher["Device Data Fetcher"] -->|"IANA timezone string"| Runner["Machine Timezone Run Manager"]
+    Runner -->|"publish_timezone(timezone)"| Publisher["Machine Timezone Publisher"]
+    Config["Agent Configuration Service"] -->|"machine ID"| Publisher
+    Publisher -->|"MachineTimezoneMessage JSON"| Nats["NATS Message Publisher"]
+    Nats -->|"acknowledged publish"| Subject["machine.<machine-id>.timezone"]

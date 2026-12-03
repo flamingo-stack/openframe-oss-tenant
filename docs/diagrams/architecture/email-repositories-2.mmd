@@ -1,0 +1,12 @@
+sequenceDiagram
+    participant Policy as "Registration Policy"
+    participant Source as "Address Source"
+    participant Repository as "Address Repository"
+    participant Mongo as "MongoDB"
+
+    Policy->>Source: Check canonical email address
+    Source->>Repository: existsById(canonical address)
+    Repository->>Mongo: Query address document
+    Mongo-->>Repository: Existence result
+    Repository-->>Source: true or false
+    Source-->>Policy: Block decision

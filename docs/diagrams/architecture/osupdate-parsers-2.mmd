@@ -1,0 +1,16 @@
+sequenceDiagram
+    participant Agent as "OpenFrame client agent"
+    participant Report as "OS update report handler"
+    participant Gate as "ReportedPendingUpdatesParser"
+    participant Parsers as "OS update parsers"
+    participant Services as "OS update services"
+
+    Agent->>Report: Send MachineOsUpdatesMessage
+    Report->>Report: Build ReportingDevice context
+    Report->>Gate: Check update-set readability
+    Gate-->>Report: Confirmed items, or empty list
+    Report->>Parsers: Parse state, updates, pending items, and history
+    Parsers->>Parsers: Normalize enums and platform-specific fields
+    Parsers->>Parsers: Filter invalid entries and remove duplicates
+    Parsers-->>Report: Normalized OS update documents
+    Report->>Services: Hand documents to OS update processing

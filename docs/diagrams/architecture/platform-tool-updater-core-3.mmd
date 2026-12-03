@@ -1,0 +1,28 @@
+sequenceDiagram
+    participant Caller as Client Update Caller
+    participant Core as Platform Tool Updater Core
+    participant Updater as Selected Tool Updater
+    participant Download as Download Service
+    participant Host as Host Services
+    Caller->>Core: run_update(tool, config, deps)
+    Core->>Core: create_updater(installation, deps)
+    Core->>Updater: fetch(tool, config)
+    Updater->>Download: Download and extract asset
+    Download-->>Updater: Fetched bytes
+    Updater-->>Core: Bytes
+    Core->>Updater: prepare(tool)
+    Updater->>Host: Stop or prepare installation
+    Host-->>Updater: Update context
+    Updater-->>Core: Update context
+    Core->>Updater: apply(tool, config, bytes)
+    Updater->>Host: Write or install replacement
+    Host-->>Updater: Optional new installation
+    Updater-->>Core: Success or error
+    alt Application fails
+        Core->>Updater: rollback(tool, context)
+        Updater-->>Core: Rollback result
+    else Application succeeds
+        Core->>Updater: finalize(tool, context)
+        Updater-->>Core: Finalization result
+    end
+    Core-->>Caller: Optional installation or error

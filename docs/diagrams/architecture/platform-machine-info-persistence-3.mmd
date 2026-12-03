@@ -1,0 +1,10 @@
+sequenceDiagram
+    participant Caller
+    participant API as Persistence API
+    participant Platform as Platform Store
+    Caller->>API: write(machine_info)
+    API->>API: Validate machine_id and client_secret
+    API->>API: Serialize one JSON record
+    API->>Platform: Replace existing record atomically where supported
+    Platform-->>API: Success or contextual error
+    API-->>Caller: Ok or Err

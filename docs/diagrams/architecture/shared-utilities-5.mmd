@@ -1,0 +1,11 @@
+flowchart TD
+    Library["OpenFrame OSS Library"] --> CoreArtifact["com.openframe.oss:openframe-core"]
+    CoreArtifact --> Shared["Shared Utilities"]
+    Shared --> Contract["Asset URL contract"]
+    Shared --> Classification["Disconnect classification"]
+    Shared --> Formatting["Text formatting"]
+    Shared --> Normalization["String normalization"]
+    Contract --> Deployment["Deployment-specific implementation"]
+    Classification --> ReactiveStack["Reactor and Netty stack"]
+    Formatting --> NotificationSurface["Notification and push surfaces"]
+    Normalization --> DomainServices["Higher-level domain services"]

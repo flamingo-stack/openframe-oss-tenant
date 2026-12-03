@@ -1,0 +1,5 @@
+flowchart LR
+    CliEntryPoint["OpenFrame Client CLI"] -->|"invokes print()"| BannerPrinting["Banner Printing"]
+    BannerPrinting -->|"writes ANSI text"| StandardOutput["Standard Output"]
+    BannerPrinting -->|"uses local constants"| ColorConstants["Color Constants"]
+    ColorConstants -->|"magenta, white, reset"| StandardOutput

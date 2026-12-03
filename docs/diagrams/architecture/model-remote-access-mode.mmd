@@ -1,0 +1,9 @@
+flowchart LR
+    Install["Install Command"] --> Mode["RemoteAccessMode"]
+    Config["Initial Configuration"] --> Mode
+    Mode --> Serialize["Serde Wire Conversion"]
+    Serialize --> Backend["Backend Configuration"]
+    Backend --> Deserialize["from_wire_name"]
+    Deserialize --> Mode
+    Mode --> RemoteClient["Remote Access Client"]
+    Mode --> Listener["Remote Access Message Listener"]

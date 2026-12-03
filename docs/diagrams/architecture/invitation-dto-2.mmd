@@ -1,0 +1,12 @@
+sequenceDiagram
+    participant Consumer as Test Consumer
+    participant Endpoint as Invitations API
+    participant Service as Invitation Service
+    participant Mapper as DTO Mapper
+    Consumer->>Endpoint: Request a page of invitations
+    Endpoint->>Service: Apply invitation visibility and status rules
+    Service-->>Endpoint: Matching invitation records
+    Endpoint->>Mapper: Build page metadata and items
+    Mapper-->>Endpoint: InvitationPageResponse
+    Endpoint-->>Consumer: Serialized JSON response
+    Consumer->>Consumer: Read items and pagination metadata

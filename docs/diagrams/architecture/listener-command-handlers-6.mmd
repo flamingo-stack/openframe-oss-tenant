@@ -1,0 +1,13 @@
+flowchart TD
+    HandlerSet["Handler Set"] --> Models["Command Models"]
+    HandlerSet --> Framework["Command Framework"]
+    HandlerSet --> FeatureService["Feature Flags Service"]
+    HandlerSet --> InstallationService["Tool Installation Service"]
+    HandlerSet --> UpdateService["Tool Agent Update Service"]
+    HandlerSet --> UninstallService["Tool Uninstall Service"]
+    HandlerSet --> ClientService["OpenFrame Client Update Service"]
+    HandlerSet --> DeactivationService["Deactivation Service"]
+    InstallationService --> Coordination["ToolOps and ClientUpdatePending"]
+    UpdateService --> Coordination
+    UninstallService --> Coordination
+    ClientService --> RunManager["Tool Run Manager"]

@@ -1,0 +1,9 @@
+flowchart LR
+    UpdateService["Client Update Orchestration"] -->|"binary bytes and target path"| Replace["replace_executable"]
+    Replace --> Write["write_executable"]
+    Write --> Recovery["ACL and lock recovery"]
+    Write --> Durable["flush, sync, close"]
+    Durable --> Permissions["set_executable_permissions"]
+    Permissions --> Executable["Updated executable"]
+    Executable --> Unlock["wait_until_executable_unlocked on Windows"]
+    Unlock --> Startup["Client or updater startup"]

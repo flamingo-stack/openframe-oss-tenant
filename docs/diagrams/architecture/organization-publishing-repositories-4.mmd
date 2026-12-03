@@ -1,0 +1,12 @@
+flowchart TD
+    Views["Ticket organization views"] --> Filter["Keep views with organization IDs"]
+    Filter --> Empty{{"Any referenced tickets?"}}
+    Empty -->|"no"| Match["Return all match"]
+    Empty -->|"yes"| Load["Load organizations by tenant and organization ID"]
+    Load --> Index["Index sources by TenantScopedId"]
+    Index --> Compare["Compare source and copied names"]
+    Compare --> Missing{{"Source organization exists?"}}
+    Missing -->|"no"| Ignore["Ignore deleted source"]
+    Missing -->|"yes"| Equal{{"Names equal?"}}
+    Equal -->|"yes"| Ignore
+    Equal -->|"no"| Mismatch["Record mismatch"]

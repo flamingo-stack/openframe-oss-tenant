@@ -1,0 +1,11 @@
+flowchart TD
+    App["ClientApplication"] -->|"Scans"| ClientPkg["Client Runtime Components"]
+    App -->|"Scans"| DataPkg["Data Components"]
+    App -->|"Scans"| CorePkg["Core Components"]
+    App -->|"Scans"| SecurityPkg["Security Components"]
+    App -->|"Scans"| KafkaPkg["Kafka Producer Components"]
+    App -->|"Filters"| Health["CassandraHealthIndicator"]
+    ClientPkg --> Runtime["Controllers, Listeners, Services, Schedulers"]
+    DataPkg --> Persistence["Repositories And Data Services"]
+    SecurityPkg --> Auth["Authentication And Security"]
+    KafkaPkg --> Events["Client Event Publishing"]

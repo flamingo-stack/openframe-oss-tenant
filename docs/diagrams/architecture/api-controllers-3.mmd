@@ -1,0 +1,11 @@
+flowchart TD
+    Routes["HTTP Routes"] --> Controllers["Api Controllers"]
+    Controllers --> Principal["AuthPrincipal and Method Security"]
+    Controllers --> ApiServices["API Application Services"]
+    Controllers --> CoreServices["OpenFrame Core Services"]
+    Controllers --> AuditServices["Audit Services"]
+    Controllers --> StorageServices["Storage URL Services"]
+    ApiServices --> Domain["Domain and Data Services"]
+    ApiServices --> AgentOps["Agent and Messaging Operations"]
+    StorageServices --> ObjectStore["Object Storage"]
+    AuditServices --> AuditStore["Audit Records"]

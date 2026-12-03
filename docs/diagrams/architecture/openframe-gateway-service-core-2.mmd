@@ -1,0 +1,13 @@
+flowchart TD
+    Start["Incoming HTTP or WebSocket request"] --> Origin["Remove unsafe null Origin"]
+    Origin --> ClientMetrics["Record client build metrics"]
+    ClientMetrics --> Upgrade["Apply mobile upgrade gate"]
+    Upgrade --> Security["Resolve JWT and authorities"]
+    Security --> ApiKey["Authenticate external API key when applicable"]
+    ApiKey --> Route["Select gateway route and upstream"]
+    Route --> HttpOrWs{"HTTP or WebSocket?"}
+    HttpOrWs -->|"HTTP"| Proxy["Proxy request"]
+    HttpOrWs -->|"WebSocket"| WsPolicy["Decorate, authorize, and relay session"]
+    Proxy --> Audit["Audit and traffic observations"]
+    WsPolicy --> Audit
+    Audit --> End["Return response or close session"]

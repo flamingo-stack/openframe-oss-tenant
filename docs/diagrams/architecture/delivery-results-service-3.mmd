@@ -1,0 +1,15 @@
+sequenceDiagram
+    participant Caller
+    participant Service as Delivery Results Service
+    participant Store as Result Store
+    participant Worker as Outbox Worker
+    participant Publisher as NATS Publisher
+    participant Stream as Tenant Stream
+    Caller->>Service: settle(machine_id, message)
+    Service->>Store: delivery_settle(subject, message)
+    Store-->>Service: Stored
+    Service->>Worker: notify_one()
+    Service-->>Caller: true
+    Worker->>Store: Load pending result
+    Worker->>Publisher: Publish result
+    Publisher->>Stream: Send to machine subject

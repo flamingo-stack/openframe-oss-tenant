@@ -1,0 +1,10 @@
+flowchart TD
+    Start["Background Task Starts"] --> Bind["Bind Shared Endpoint"]
+    Bind -->|"Success"| Listen["Log Listening State"]
+    Listen --> Serve["Accept Callers"]
+    Serve -->|"Accept Succeeds"| Handle["Spawn Caller Task"]
+    Handle --> Serve
+    Serve -->|"Accept Fails"| Retry["Record Failure"]
+    Bind -->|"Bind Fails"| Retry
+    Retry --> Wait["Wait 3 Seconds"]
+    Wait --> Bind

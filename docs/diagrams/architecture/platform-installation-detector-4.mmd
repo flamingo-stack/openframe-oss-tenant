@@ -1,0 +1,8 @@
+flowchart TD
+    Request["Tool Installation Request"] --> Config["Read Download Configuration"]
+    Config --> Detect["Detect Actual Installation"]
+    Detect --> Existing{"Existing Service Detected?"}
+    Existing -->|"Yes"| Reconcile["Reconcile Existing Installation"]
+    Existing -->|"No"| Install["Use Installation Workflow"]
+    Reconcile --> Verify["Continue With Tool State Handling"]
+    Install --> Verify

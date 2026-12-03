@@ -1,0 +1,14 @@
+sequenceDiagram
+    participant Context as "Spring Context"
+    participant Config as "JwtSecurityConfig"
+    participant Keys as "JwtConfig"
+    participant Nimbus as "Nimbus JWT Components"
+
+    Context->>Config: Create security configuration
+    Config->>Keys: loadPublicKey()
+    Keys-->>Config: RSAPublicKey
+    Config->>Keys: loadPrivateKey()
+    Keys-->>Config: RSAPrivateKey
+    Config->>Nimbus: Build JwtEncoder from RSA JWK
+    Config->>Nimbus: Build JwtDecoder from public key
+    Nimbus-->>Context: Register JWT beans

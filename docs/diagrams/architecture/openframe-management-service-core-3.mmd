@@ -1,0 +1,9 @@
+flowchart TD
+    Schedule["UTC enrichment schedule"] --> Batch["Find stale OS updates"]
+    Batch --> Windows["Windows enricher"]
+    Windows --> Msrc["Read MSRC CVRF bulletin"]
+    Windows --> Kev["Read CISA KEV catalog"]
+    Msrc --> Merge["Merge KB, CVE, severity, and exploited state"]
+    Kev --> Merge
+    Merge --> Save["Save unless changed concurrently"]
+    Save --> Metrics["Record metrics"]

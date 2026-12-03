@@ -1,0 +1,22 @@
+classDiagram
+    class MachineHeartbeatPublisher {
+        -NatsMessagePublisher nats_publisher
+        -AgentConfigurationService config_service
+        -Arc~AtomicU64~ heartbeat_count
+        +new(nats_publisher, config_service) MachineHeartbeatPublisher
+        +publish_heartbeat() Result
+        -log_heartbeat(machine_id)
+    }
+    class MachineHeartbeatMessage {
+        +String session_id
+        +new() MachineHeartbeatMessage
+    }
+    class AgentConfigurationService {
+        +get_machine_id() Result~String~
+    }
+    class NatsMessagePublisher {
+        +publish(subject, payload) Future~Result~
+    }
+    MachineHeartbeatPublisher --> AgentConfigurationService
+    MachineHeartbeatPublisher --> NatsMessagePublisher
+    MachineHeartbeatPublisher ..> MachineHeartbeatMessage : creates

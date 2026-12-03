@@ -1,0 +1,24 @@
+flowchart TD
+    Start["start_service"] --> Platform{{"Target platform?"}}
+    Platform -->|"macOS"| LoadMac["Validate plist and run launchctl load"]
+    Platform -->|"Linux"| StartLinux["Run systemctl start"]
+    Platform -->|"Windows"| StartScm["Run bounded SCM start call"]
+    LoadMac --> MacResult{{"Command succeeded?"}}
+    StartLinux --> LinuxResult{{"Command succeeded?"}}
+    MacResult -->|"Yes"| Started["Return success"]
+    LinuxResult -->|"Yes"| Started
+    MacResult -->|"No"| RetryUnix["Wait configured delay and retry once"]
+    LinuxResult -->|"No"| RetryUnix
+    RetryUnix --> LoadMac
+    RetryUnix --> StartLinux
+    StartScm --> Confirm["Poll for RUNNING"]
+    Confirm --> Running{{"RUNNING confirmed?"}}
+    Running -->|"Yes"| Started
+    Running -->|"No"| Classify["Classify failure"]
+    Classify --> Permanent["Permanent SCM error"]
+    Classify --> Unresponsive["SCM unresponsive"]
+    Classify --> Transient["Transient failure"]
+    Transient --> Backoff["Back off and retry"]
+    Backoff --> StartScm
+    Permanent --> Failure["Return error"]
+    Unresponsive --> Failure

@@ -1,0 +1,12 @@
+flowchart TD
+    Request["Save Or Delete Request"] --> Lock["Acquire Writer Mutex"]
+    Lock --> Load["Load Current JSON List"]
+    Load --> Decision{{"Matching Tool Agent ID?"}}
+    Decision -->|"Yes"| Change["Replace Or Remove Matching Record"]
+    Decision -->|"No On Save"| Append["Append New Record"]
+    Decision -->|"No On Delete"| Noop["Return False Without Writing"]
+    Change --> Encode["Serialize Complete List"]
+    Append --> Encode
+    Encode --> Temp["Write And Flush Temporary File"]
+    Temp --> Replace["Atomically Replace Target File"]
+    Replace --> Success["Return Success"]

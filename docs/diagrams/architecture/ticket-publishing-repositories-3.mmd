@@ -1,0 +1,7 @@
+flowchart TD
+    Start["Ticket event available"] --> Count["Count pending title changes"]
+    Count --> HasWork{"Pending records?"}
+    HasWork -->|"No"| Complete["Projection complete"]
+    HasWork -->|"Yes"| Batch["Apply bounded batch"]
+    Batch --> Cursor["Receive continuation ID"]
+    Cursor --> Count

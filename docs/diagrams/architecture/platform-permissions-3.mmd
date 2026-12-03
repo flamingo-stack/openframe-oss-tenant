@@ -1,0 +1,20 @@
+sequenceDiagram
+    participant Caller
+    participant Utils as PermissionUtils
+    participant OS as Operating System
+    participant Command as Privileged Helper
+    Caller->>Utils: ensure_admin()
+    Utils->>Utils: Check cached flag and current privilege
+    alt Already privileged
+        Utils-->>Caller: Ok
+    else Needs elevation
+        Utils->>OS: Request administrator authorization
+        OS->>Command: Run elevation probe
+        Command-->>OS: Exit status
+        alt Probe succeeds
+            Utils->>Utils: Set process-local granted flag
+            Utils-->>Caller: Ok
+        else Probe fails
+            Utils-->>Caller: PermissionError
+        end
+    end

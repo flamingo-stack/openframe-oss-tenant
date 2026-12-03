@@ -1,0 +1,9 @@
+flowchart TD
+    Message["Model Tool Installation Message"] --> Handler["Tool Installation Handler"]
+    Handler --> Installation["Tool Installation Service"]
+    Installation --> AssetClient["Tool API Client"]
+    Installation --> InstalledTools["Installed Tools Service"]
+    Installation --> ResultModel["ToolInstallationResult"]
+    ResultModel --> ResultStore["Result Store Core"]
+    ResultStore --> Ledger["Result Store Ledger"]
+    Ledger --> Delivery["Delivery Results Service"]

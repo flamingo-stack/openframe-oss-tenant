@@ -1,0 +1,7 @@
+flowchart LR
+    LogFile["openframe.log"] --> Sources["Log Sources"]
+    Sources --> Parser["Log Parser"]
+    Parser --> Batch["Log Batch"]
+    Batch --> Shipper["LogShipper"]
+    Shipper --> Endpoint["Configured Log Endpoint"]
+    Rotation["Log Rotation Manager"] -.-> Sources

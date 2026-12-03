@@ -1,0 +1,10 @@
+flowchart TD
+    Start["Management Application Startup"] --> Boot["Spring Boot Application Context"]
+    Boot --> Management["Management Components"]
+    Boot --> Data["Shared Data Components"]
+    Boot --> Core["Shared Core Components"]
+    Boot --> Initializer["Management Service Initializers"]
+    Initializer --> Provider["No Additional Stream Configuration Provider"]
+    Provider --> Empty["No Extra JetStream Streams"]
+    Initializer --> Standard["Standard NATS Stream Configuration"]
+    Standard --> Streams["Management Service Streams"]

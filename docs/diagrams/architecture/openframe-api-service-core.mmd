@@ -1,0 +1,14 @@
+flowchart LR
+    Client["REST or GraphQL Client"] --> Gateway["OpenFrame Gateway"]
+    Gateway --> ApiApp["openframe-api Service"]
+    ApiApp --> Config["API Configuration"]
+    ApiApp --> Controllers["API Controllers"]
+    ApiApp --> Fetchers["GraphQL Data Fetchers"]
+    Controllers --> Contracts["API DTOs and Contracts"]
+    Fetchers --> Contracts
+    Fetchers --> Loaders["API DataLoaders"]
+    Fetchers --> Relay["API Relay"]
+    Controllers --> Services["Application Services"]
+    Fetchers --> Services
+    Services --> Data["Data and Repository Modules"]
+    Services --> Messaging["Messaging and Integration Services"]

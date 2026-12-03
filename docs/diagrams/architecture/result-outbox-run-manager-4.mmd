@@ -1,0 +1,17 @@
+sequenceDiagram
+    participant Run as Result Outbox Run Manager
+    participant Store as Result Store
+    participant Pub as Result Publisher
+    participant Bus as Result Transport
+
+    Run->>Store: pending_keys()
+    Store-->>Run: key and subject pairs
+    Run->>Pub: max_payload()
+    Pub-->>Run: transport limit
+    Run->>Store: load_payload(key)
+    Store-->>Run: payload bytes
+    Run->>Pub: publish_raw or publish_acked
+    Pub->>Bus: publish subject and bytes
+    Bus-->>Pub: success or failure
+    Pub-->>Run: publish outcome
+    Run->>Store: remove(key) after success

@@ -1,0 +1,4 @@
+flowchart TD
+    Call["Call init()"] --> Log["Emit info event"]
+    Log --> Return["Return Ok(())"]
+    Return --> Continue["Caller Continues"]

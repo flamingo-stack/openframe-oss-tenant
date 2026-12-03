@@ -1,0 +1,11 @@
+sequenceDiagram
+    participant Consumer as "RMM Software Consumer"
+    participant Matcher as "Manager Matcher"
+    participant Correlator as "Program Package Correlator"
+    participant Catalog as "Package Catalog"
+    Consumer->>Matcher: "match(installed programs)"
+    Matcher->>Correlator: "correlate(manager type, programs)"
+    Correlator->>Catalog: "Resolve manager-specific package data"
+    Catalog-->>Correlator: "Catalog candidates"
+    Correlator-->>Matcher: "Ordered package matches"
+    Matcher-->>Consumer: "One result per program"

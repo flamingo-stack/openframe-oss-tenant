@@ -1,0 +1,13 @@
+sequenceDiagram
+    participant Caller
+    participant Parser
+    participant Version
+    Caller->>Parser: Parse "10.15.0.0"
+    Parser->>Parser: Trim and split segments
+    Parser->>Parser: Parse numeric values
+    Parser->>Parser: Remove trailing zero segments
+    Parser-->>Caller: OsVersionNumber
+    Caller->>Version: Display
+    Version-->>Caller: "10.15.0.0"
+    Caller->>Version: Compare with "10.15"
+    Version-->>Caller: Equal

@@ -1,0 +1,15 @@
+flowchart LR
+    Message["OpenFrame Client Update Message"] --> Reserve["reserve()"]
+    Reserve --> Apply["apply()"]
+    Apply --> Download["Github Download Service"]
+    Apply --> Info["Client Info Service"]
+    Apply --> Lkg["Last Known Good Service"]
+    Apply --> State["Update State Service"]
+    Apply --> Tools["Tool Run Manager"]
+    Apply --> Ops["Tool Operations And Package Upgrades"]
+    Download --> Stage["Update Staging Directory"]
+    Stage --> Verify["Staged Binary Version Probe"]
+    Verify --> Launcher["Platform Updater Launcher"]
+    Launcher --> State
+    Launcher --> Handler["Update Handler Service"]
+    Handler --> Lkg

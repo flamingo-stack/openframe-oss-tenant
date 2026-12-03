@@ -1,0 +1,13 @@
+flowchart TD
+    Process["Operating System Process"] --> Console["Platform Console Configuration"]
+    Console --> Parser["Clap Argument Parser"]
+    Parser --> Runtime["Tokio Runtime"]
+    Runtime --> Dispatcher["CLI Dispatcher"]
+    Dispatcher --> Install["Install Handler"]
+    Dispatcher --> Auth["Auth Handler"]
+    Dispatcher --> Doctor["Healthcheck Handler"]
+    Dispatcher --> Uninstall["Uninstall Handler"]
+    Dispatcher --> Service["Service Runner"]
+    Dispatcher --> Permissions["Permission Handler"]
+    Dispatcher --> Restart["Restart Handler"]
+    Dispatcher --> Legacy["Legacy Agent Runner"]

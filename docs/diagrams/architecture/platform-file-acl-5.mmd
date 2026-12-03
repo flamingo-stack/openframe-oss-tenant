@@ -1,0 +1,7 @@
+stateDiagram-v2
+    [*] --> ExistingPath
+    ExistingPath --> WritableAttempt: ensure_writable
+    WritableAttempt --> WriteAttempt: permission repair attempted
+    WriteAttempt --> HardenAttempt: executable written or replaced
+    HardenAttempt --> Protected: restrictive ACL attempted
+    Protected --> [*]

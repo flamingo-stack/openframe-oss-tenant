@@ -1,0 +1,9 @@
+flowchart TD
+    Request["Execution Request"] --> Platform{"Platform"}
+    Platform -->|"Unix"| UnixLevel["Map User or Admin to User or Agent"]
+    Platform -->|"Windows"| Policy{"Interactive Elevated?"}
+    Policy -->|"Yes"| Elevated["Use Elevated User"]
+    Policy -->|"No"| WindowsLevel["Map User or Admin to User or Agent"]
+    UnixLevel --> Params["Build Script Parameters"]
+    Elevated --> Params
+    WindowsLevel --> Params

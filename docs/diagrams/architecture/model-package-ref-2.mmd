@@ -1,0 +1,6 @@
+flowchart TD
+    Start["Receive two PackageRef values"] --> SameWinget{{"Both are Winget?"}}
+    SameWinget -->|"Yes"| Fold["Compare ids case-insensitively"]
+    SameWinget -->|"No"| Equality["Use enum equality"]
+    Fold --> Result["Return match result"]
+    Equality --> Result

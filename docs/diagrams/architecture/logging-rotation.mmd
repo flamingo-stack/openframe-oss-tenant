@@ -1,0 +1,7 @@
+flowchart LR
+    ClientLogging["OpenFrame Client Logging"] --> Rotation["LogRotationManager"]
+    Rotation --> ActiveLog["Active Log File"]
+    Rotation --> OffsetFile["Persisted Offset File"]
+    Rotation --> Archive["Compressed Archive"]
+    Streamer["Log Streaming Workflow"] --> Rotation
+    Streamer -->|"updates current offset"| Rotation

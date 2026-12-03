@@ -1,0 +1,6 @@
+flowchart LR
+    Owner["Latch"] --> Shared["Shared Atomic Boolean"]
+    View["LatchView"] --> Shared
+    WorkerA["Client Task A"] --> Owner
+    WorkerB["Client Task B"] --> View
+    WorkerC["Client Task C"] --> View

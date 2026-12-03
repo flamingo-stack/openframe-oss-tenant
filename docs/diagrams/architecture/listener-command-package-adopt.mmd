@@ -1,0 +1,6 @@
+flowchart LR
+    CommandBus["Command Delivery"] --> CommandListener["Command Listener"]
+    CommandListener --> PackageAdoptHandler["PackageAdoptHandler"]
+    PackageAdoptHandler --> PackageAdoptRunner["PackageAdoptRunner"]
+    PackageAdoptRunner --> PackageManager["Package Manager Adoption Workflow"]
+    PackageAdoptRunner --> StatusFlow["Deferred Result and Status Flow"]

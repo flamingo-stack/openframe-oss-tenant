@@ -1,0 +1,12 @@
+sequenceDiagram
+    participant Intake as Ticket intake
+    participant Owner as Ticket owner model
+    participant Match as Requester matching
+    participant Activity as Activity workflow
+    participant Store as MongoDB persistence
+    Intake->>Owner: Create email owner
+    Owner-->>Intake: Validate address and set EMAIL type
+    Intake->>Match: Resolve sender identity
+    Match-->>Intake: Record EMAIL, ALIAS, or MANUAL
+    Intake->>Activity: Set ticket activity state
+    Activity->>Store: Persist ticket document

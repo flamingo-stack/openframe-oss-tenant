@@ -1,0 +1,14 @@
+flowchart TD
+    Start["Service starts"] --> Missing{"Usable log key missing?"}
+    Missing -->|"Yes"| Fetch["Fetch log key"]
+    Missing -->|"No"| Clear["Clear initial enrollment key"]
+    Clear --> WaitFailure["Wait for log-stream connection failure"]
+    WaitFailure --> Fetch
+    Fetch --> Retry["Retry through backend retry policy"]
+    Retry --> Compare{"Returned key differs?"}
+    Compare -->|"No"| Delay["Wait up to 10 minutes"]
+    Delay --> WaitNext["Wait for connection-failure notification"]
+    WaitNext --> Fetch
+    Compare -->|"Yes"| Save["Save log key"]
+    Save --> ClearSaved["Clear initial enrollment key"]
+    ClearSaved --> Restart["Request client restart"]

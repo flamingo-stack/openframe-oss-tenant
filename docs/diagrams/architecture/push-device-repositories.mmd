@@ -1,0 +1,7 @@
+flowchart LR
+    Service["Push Registration Service"] --> Repository["Push Device Repository"]
+    Repository --> Custom["Custom Push Device Repository"]
+    Custom --> Template["Tenant-Aware Mongo Template"]
+    Template --> Mongo["MongoDB Push Device Collection"]
+    Tenant["Tenant Context"] --> Template
+    Index["Unique Tenant and Token Index"] --> Mongo

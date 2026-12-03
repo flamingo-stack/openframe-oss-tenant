@@ -1,0 +1,10 @@
+stateDiagram-v2
+    [*] --> Uninitialized
+    Uninitialized --> Ready: new succeeds
+    Ready --> Ready: get_all
+    Ready --> Ready: save
+    Ready --> Ready: delete existing record
+    Ready --> Ready: delete missing record
+    Ready --> Failed: directory or file operation fails
+    Failed --> [*]
+    Ready --> [*]

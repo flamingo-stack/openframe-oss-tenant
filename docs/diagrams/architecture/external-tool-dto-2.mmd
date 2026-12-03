@@ -1,0 +1,17 @@
+classDiagram
+    class ToolUrlResponse {
+        String url
+        String port
+        String type
+    }
+    class ToolCredentialsResponse {
+        String username
+        String password
+        ToolApiKeyResponse apiKey
+    }
+    class ToolApiKeyResponse {
+        String key
+        String type
+        String keyName
+    }
+    ToolCredentialsResponse *-- ToolApiKeyResponse : contains

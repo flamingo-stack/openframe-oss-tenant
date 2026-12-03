@@ -1,0 +1,7 @@
+flowchart LR
+    ClientWorkflows["Client Workflows"] -->|"read and update identity"| Service["Agent Configuration Service"]
+    Service -->|"serializes"| Model["AgentConfiguration"]
+    Service -->|"locates secured directory"| Directories["DirectoryManager"]
+    Service -->|"reads, quarantines, and atomically writes"| Files["File Utilities"]
+    Service -->|"rebuild input when corrupt"| MachineInfo["PersistedMachineInfo"]
+    Files --> ConfigFile["agent_config.json"]

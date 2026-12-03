@@ -1,0 +1,12 @@
+flowchart TD
+    Start["Installation or Configuration Input"] --> Cli["CLI Value Parsing"]
+    Cli --> Typed["Typed RemoteAccessMode"]
+    Typed --> Persist["Persist Canonical Wire Name"]
+    Persist --> Startup["Client Startup or Reconfiguration"]
+    Startup --> Read["Read Stored Name"]
+    Read --> Convert["from_wire_name"]
+    Convert --> Valid{"Conversion Succeeded?"}
+    Valid -->|"Yes"| Apply["Pass Mode to Remote-Access Logic"]
+    Valid -->|"No"| Handle["Handle Unknown Configuration"]
+    Apply --> End["Mode Available to Runtime"]
+    Handle --> End

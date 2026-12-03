@@ -1,0 +1,9 @@
+flowchart LR
+    Report["Machine OS Updates Report"] --> Read["Readability Check"]
+    Read -->|"Confirmed list"| Dedupe["Identifier Deduplication"]
+    Read -->|"Absent or unconfirmed"| Empty["Empty Result"]
+    Dedupe --> Items["Normalized Update Items"]
+    Items --> Update["OsUpdateParser"]
+    Items --> Pending["DeviceOsPendingUpdateParser"]
+    Update --> Catalog["OsUpdate Records"]
+    Pending --> Device["Device Pending Update Records"]

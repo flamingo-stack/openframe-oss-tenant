@@ -1,0 +1,29 @@
+sequenceDiagram
+    participant Runtime as Client Runtime
+    participant Monitor as Permission Monitor
+    participant Timer as Tokio Timer
+    participant Directories as Directory Manager
+    participant Metrics as Metrics Store
+
+    Runtime->>Monitor: Create with shared directory manager
+    Runtime->>Monitor: Configure optional interval
+    Runtime->>Monitor: Start monitoring
+    Monitor->>Timer: Create interval
+    Timer-->>Monitor: Tick
+    Monitor->>Metrics: Record last check timestamp
+    Monitor->>Directories: Perform health check
+    alt Health check succeeds
+        Directories-->>Monitor: Success
+        Monitor-->>Runtime: Log successful check
+    else Health check fails
+        Directories-->>Monitor: Error
+        Monitor->>Metrics: Increment permission error counter
+        Monitor->>Directories: Fix permissions
+        alt Repair succeeds
+            Directories-->>Monitor: Success
+            Monitor->>Metrics: Increment permission fix counter
+        else Repair fails
+            Directories-->>Monitor: Error
+            Monitor-->>Runtime: Log repair failure
+        end
+    end

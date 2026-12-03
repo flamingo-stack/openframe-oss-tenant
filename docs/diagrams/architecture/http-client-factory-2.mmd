@@ -1,0 +1,20 @@
+sequenceDiagram
+    participant Caller as Client Module
+    participant Factory as Http Client Factory
+    participant Headers as Header Map
+    participant Builder as reqwest Client Builder
+    participant Server as OpenFrame Server
+    Caller->>Factory: build_agent_http_client(machine_id, timeout, TLS flag)
+    Factory->>Headers: Convert machine ID to HeaderValue
+    alt Machine ID is invalid
+        Headers-->>Factory: Header conversion error
+        Factory-->>Caller: Err with invalid header context
+    else Machine ID is valid
+        Headers-->>Factory: Header map with machine identity
+        Factory->>Builder: Apply timeout and default headers
+        Factory->>Builder: Apply TLS, proxy, and pool policy
+        Builder-->>Factory: Built HTTP client
+        Factory-->>Caller: Ok(Client)
+        Caller->>Server: Send request with default machine header
+        Server-->>Caller: Return HTTP response
+    end

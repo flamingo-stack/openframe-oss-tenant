@@ -1,0 +1,10 @@
+flowchart LR
+    Services["Application Services"] --> Contracts["Repository Contracts"]
+    Contracts --> UserRepo["Custom User Repository"]
+    Contracts --> InvitationRepo["Custom Invitation Repository"]
+    UserRepo --> UserImpl["Custom User Repository Implementation"]
+    InvitationRepo --> InvitationImpl["Custom Invitation Repository Implementation"]
+    UserImpl --> Template["Tenant-Aware Mongo Template"]
+    InvitationImpl --> Template
+    Template --> Mongo["MongoDB User and Invitation Documents"]
+    SortKey["User Sort Key"] --> UserImpl

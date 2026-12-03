@@ -1,0 +1,10 @@
+flowchart LR
+    FailureEvent["Failure event"] --> FailureCount["Increment failure count"]
+    FailureCount --> FirstClock["Measure from first failure"]
+    FailureCount --> LastClock["Measure from last emitted log"]
+    FirstClock --> Phase["Select policy phase"]
+    LastClock --> Interval["Check active interval"]
+    Phase --> Interval
+    Interval --> Allowed{{"Interval expired?"}}
+    Allowed -->|"Yes"| Logged["Emit and record log"]
+    Allowed -->|"No"| Deferred["Suppress this failure log"]

@@ -1,0 +1,14 @@
+sequenceDiagram
+    participant Bus as Command Transport
+    participant Client as OpenFrame Client
+    participant Handler as Tool Uninstall Handler
+    participant Service as Tool Uninstall Service
+    participant Store as Installed Tools Service
+    participant Results as Delivery And Result Services
+    Bus->>Client: Payload with toolAgentId
+    Client->>Client: Deserialize into ToolUninstallMessage
+    Client->>Handler: Dispatch typed uninstall message
+    Handler->>Service: Request uninstall for tool agent
+    Service->>Store: Read or update installed-tool state
+    Service->>Results: Record operation outcome
+    Results-->>Bus: Publish acknowledgement or result

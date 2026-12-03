@@ -1,0 +1,15 @@
+classDiagram
+    class OsInfoReportMessage {
+        +OsVersionNumber os_version
+        +String os_build
+        +Serialize serialize()
+    }
+    class OsVersionNumber {
+        -String text
+        -Vec~u32~ parts
+    }
+    class OsInfoReportPublisher {
+        +publish()
+    }
+    OsInfoReportMessage *-- OsVersionNumber : contains
+    OsInfoReportPublisher --> OsInfoReportMessage : publishes

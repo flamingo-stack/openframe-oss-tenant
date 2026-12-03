@@ -1,0 +1,10 @@
+flowchart LR
+    Caller["Client Installation Or Update Workflow"] --> Service["Github Download Service"]
+    Config["Download Configuration"] --> Service
+    Service --> Http["Injected HTTP Client"]
+    Http --> Archive["Downloaded Archive Bytes"]
+    Service --> Extract["Platform Archive Extraction"]
+    Extract --> Validate["Size And Target Validation"]
+    Validate --> Writer["Platform Binary Writer"]
+    Validate --> Folder["Extracted Tool Folder"]
+    Service --> Dmg["macOS DMG Extractor"]

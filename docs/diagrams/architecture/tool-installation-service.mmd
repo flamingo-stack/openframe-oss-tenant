@@ -1,0 +1,9 @@
+flowchart LR
+    CommandListener["Command Listener"] --> Handler["Tool Installation Handler"]
+    Handler --> Service["Tool Installation Service"]
+    Service --> Download["Download Services"]
+    Service --> Platform["Platform Process And Service Controls"]
+    Service --> Registry["Installed Tools Registry"]
+    Service --> Runtime["Tool Runtime And Connection Processing"]
+    Service --> Publisher["Installed Agent Publisher"]
+    Service --> Result["Command Outcome And Delivery Handling"]

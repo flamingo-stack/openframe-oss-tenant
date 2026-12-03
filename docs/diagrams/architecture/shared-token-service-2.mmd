@@ -1,0 +1,9 @@
+flowchart TD
+    Service["Shared Token Service"] --> State["Directory Manager Handle"]
+    Service --> Path["Secured Directory plus FILE_NAME"]
+    Service --> Encrypt["shared_token::encrypt"]
+    Encrypt --> Key["shared_token::KEY"]
+    Encrypt --> Plaintext["Caller Supplied Token"]
+    Path --> Write["atomic_write"]
+    Encrypt --> Write
+    Write --> Result["Encrypted Token File"]

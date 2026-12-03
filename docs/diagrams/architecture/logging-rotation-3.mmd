@@ -1,0 +1,16 @@
+sequenceDiagram
+    participant Streamer as Log Streaming Workflow
+    participant Manager as LogRotationManager
+    participant Log as Active Log
+    participant Offset as Offset File
+    participant Archive as Gzip Archive
+    Streamer->>Manager: load_offset()
+    Manager->>Offset: read persisted decimal offset
+    Offset-->>Manager: offset or fallback zero
+    Streamer->>Manager: rotate_if_ready(current_offset)
+    Manager->>Log: read metadata
+    Manager->>Log: read complete file bytes
+    Manager->>Archive: write openframe.log.gz
+    Manager->>Log: truncate active file
+    Manager->>Offset: save_offset(0)
+    Manager-->>Streamer: current offset reset to zero

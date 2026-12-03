@@ -1,0 +1,25 @@
+sequenceDiagram
+    participant Test as UI Test
+    participant Flow as UILoginFlow
+    participant Auth as AuthEntryPage
+    participant Sso as OpenFrame SSO
+    participant Dash as DashboardPage
+    participant Playwright as Playwright Page
+
+    Test->>Flow: login(email, password)
+    Flow->>Auth: navigate()
+    Auth-->>Flow: login entry state
+    Flow->>Auth: switchToLogin()
+    Auth-->>Flow: login form state
+    Flow->>Auth: submitEmail(email)
+    Auth-->>Flow: email submitted
+    Flow->>Auth: clickSignInWithOpenFrameSso()
+    Auth-->>Sso: open SSO login
+    Flow->>Sso: login(email, password)
+    Sso-->>Flow: DashboardPage
+    Flow->>Playwright: waitForCondition(isLoaded)
+    Playwright->>Dash: evaluate dashboard readiness
+    Dash-->>Playwright: loaded or not loaded
+    Playwright-->>Flow: readiness completed
+    Flow->>Flow: create NavigationSidebar(page)
+    Flow-->>Test: NavigationSidebar

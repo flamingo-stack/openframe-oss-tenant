@@ -1,0 +1,8 @@
+flowchart TD
+    Timer["60-second timer"] --> Manager["Machine Heartbeat Run Manager"]
+    Manager --> Publish["Machine Heartbeat Publisher"]
+    Publish --> Session["Session and agent configuration"]
+    Publish --> Message["Machine Heartbeat Message"]
+    Message --> NatsPublish["NATS Message Publisher"]
+    NatsPublish --> Connection["NATS Connection Manager"]
+    Connection --> Server["NATS Server"]

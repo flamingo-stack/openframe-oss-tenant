@@ -1,0 +1,13 @@
+sequenceDiagram
+    participant Caller
+    participant Publisher
+    participant Manager
+    participant JetStream
+    Caller->>Publisher: publish_acked(subject, bytes)
+    Publisher->>Manager: get_client()
+    Manager-->>Publisher: current client
+    Publisher->>JetStream: publish(subject, bytes)
+    JetStream-->>Publisher: publish acknowledgement future
+    Publisher->>JetStream: await acknowledgement
+    JetStream-->>Publisher: acknowledgement result
+    Publisher-->>Caller: success or contextual error

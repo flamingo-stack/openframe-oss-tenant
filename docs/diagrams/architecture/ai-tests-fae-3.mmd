@@ -1,0 +1,9 @@
+flowchart TD
+    Prompt["User Prompt"] --> Dialog["CLIENT_CHAT Dialog"]
+    Dialog --> Identity["AGENT machine_id Claim"]
+    Identity --> Tool["Machine-Scoped Tool"]
+    Tool --> Action["Read, Write, Query, or Delete"]
+    Action --> GroundTruth["SSH or Tenant Store"]
+    GroundTruth --> Assertion["JUnit Assertion"]
+    Dialog --> Result["Run Result"]
+    Result --> Assertion

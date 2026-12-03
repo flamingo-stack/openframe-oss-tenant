@@ -1,0 +1,9 @@
+sequenceDiagram
+    participant GraphQL as "GraphQL Runtime"
+    participant Resolver as "AssignableTargetTypeResolver"
+    participant Schema as "GraphQL Schema"
+
+    GraphQL->>Resolver: Resolve runtime target type
+    Resolver->>Resolver: Check supported Java types
+    Resolver-->>GraphQL: Return concrete GraphQL type name
+    GraphQL->>Schema: Serialize concrete fields

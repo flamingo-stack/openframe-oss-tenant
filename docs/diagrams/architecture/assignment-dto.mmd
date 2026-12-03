@@ -1,0 +1,7 @@
+flowchart LR
+    GraphQL["Assignment GraphQL response"] --> Edge["ItemAssignmentEdge"]
+    Edge --> Node["ItemAssignment node"]
+    Node --> Target["AssignmentTarget"]
+    Edge --> Cursor["Cursor string"]
+    Target --> Type["__typename discriminator"]
+    Target --> Identity["Target identity and display fields"]

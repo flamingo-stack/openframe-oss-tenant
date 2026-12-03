@@ -1,0 +1,7 @@
+flowchart TD
+    Begin["Saved machine information available"] --> Submit["Submit machine ID and client secret"]
+    Submit --> Result{"Registration result"}
+    Result -->|"Success"| Existing["Keep returned identity"]
+    Result -->|"Client secret invalid"| RenewLocal["Renew restored local machine ID"]
+    RenewLocal --> NewRegistration["Run fresh registration"]
+    Result -->|"Other error"| ReinstallError["Return reinstall error"]

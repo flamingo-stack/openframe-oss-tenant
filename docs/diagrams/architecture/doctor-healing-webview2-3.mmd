@@ -1,0 +1,8 @@
+flowchart LR
+    CheckState["Existing WebView2 Check State"] --> Installer["Doctor Healing Webview2"]
+    PlatformDirs["Secured Directory"] --> Installer
+    PowerShellPath["System PowerShell Path"] --> Installer
+    Network["Microsoft HTTPS Endpoint"] --> Installer
+    Installer --> StagedFile["Temporary Signed Installer"]
+    Installer --> RuntimeRegistry["Machine-Wide WebView2 Registration"]
+    Installer --> Outcome["HealOutcome"]

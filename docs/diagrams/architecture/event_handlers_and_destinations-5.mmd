@@ -1,0 +1,18 @@
+sequenceDiagram
+    participant Result as RMM Result Event
+    participant Handler as Script Handler
+    participant Store as Script Execution Repository
+    participant Classifier as Outcome Classifier
+    participant Schedule as Schedule Aggregator
+    participant Dispatch as Device Online Dispatch Repository
+    participant Metrics as RMM Metrics
+
+    Result->>Handler: handle(result)
+    Handler->>Store: find(machineId, executionId, scriptId)
+    Store-->>Handler: execution row
+    Handler->>Classifier: classify(agent result, ownership)
+    Classifier-->>Handler: terminal outcome
+    Handler->>Store: save(updated execution)
+    Handler->>Schedule: aggregate(schedule execution)
+    Handler->>Dispatch: mark dispatched row processed
+    Handler->>Metrics: record script completion

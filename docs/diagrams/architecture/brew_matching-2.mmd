@@ -1,0 +1,8 @@
+flowchart TD
+    App["Discovered Application"] --> Bundle["Normalize Bundle ID"]
+    Bundle --> Safe{{"Safe application?"}}
+    Safe -->|"No"| None["No package"]
+    Safe -->|"Yes"| Evidence["Combine ID and name evidence"]
+    Evidence --> Variants["Collapse base and variant casks"]
+    Variants --> Rank["Rank candidates"]
+    Rank --> Result["Match or ambiguous result"]

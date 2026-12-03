@@ -1,0 +1,9 @@
+flowchart TD
+    Start["Organization event received"] --> Count["Count tickets needing the new name"]
+    Count --> Decision{{"Changes within processing policy?"}}
+    Decision -->|"yes"| Apply["Apply tenant-scoped update"]
+    Decision -->|"no"| Batch["Apply bounded batches"]
+    Batch --> Cursor["Return next ticket cursor"]
+    Cursor --> Batch
+    Apply --> Complete["Projection update complete"]
+    Batch --> Complete

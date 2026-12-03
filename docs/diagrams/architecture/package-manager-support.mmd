@@ -1,0 +1,10 @@
+flowchart LR
+    Caller["Package manager caller"] --> Support["Package Manager Support"]
+    Support --> ManagerId["ManagerId"]
+    Support --> Detect["Cached platform detection"]
+    Detect --> Policy["Manager policy"]
+    Policy --> Verdict["Supported or unsupported"]
+    Verdict --> Caller
+    Support -.-> Adopt["Package adoption"]
+    Support -.-> Update["Package updates"]
+    Support -.-> Report["Package manager reporting"]

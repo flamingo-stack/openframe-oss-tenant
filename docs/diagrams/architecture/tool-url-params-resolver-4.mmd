@@ -1,0 +1,4 @@
+flowchart LR
+    Producer["URL-Producing Client Logic"] -->|"URL path with placeholder"| Resolver["Tool Url Params Resolver"]
+    Config["Initial Configuration Service"] -->|"Configured server URL"| Resolver
+    Resolver -->|"Resolved string"| Consumer["Tool Operation or Request Builder"]

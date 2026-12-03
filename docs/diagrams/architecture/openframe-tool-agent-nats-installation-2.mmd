@@ -1,0 +1,13 @@
+flowchart TD
+    Start["Process command arguments"] --> HasArgs{{"Argument list is null?"}}
+    HasArgs -->|"yes"| NullResult["Return null"]
+    HasArgs -->|"no"| EachArg["Process each argument"]
+    EachArg --> IsNull{{"Argument is null?"}}
+    IsNull -->|"yes"| KeepNull["Keep null"]
+    IsNull -->|"no"| HasPlaceholder{{"Contains registration-secret placeholder?"}}
+    HasPlaceholder -->|"no"| KeepArg["Keep argument unchanged"]
+    HasPlaceholder -->|"yes"| Resolve["Resolve secret for tool identifier"]
+    Resolve --> Replace["Replace placeholder"]
+    KeepNull --> Result["Return processed list"]
+    KeepArg --> Result
+    Replace --> Result

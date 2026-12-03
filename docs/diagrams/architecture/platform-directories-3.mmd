@@ -1,0 +1,14 @@
+sequenceDiagram
+    participant Caller
+    participant Manager as DirectoryManager
+    participant FS as Filesystem
+    participant Perm as Permission Layer
+    Caller->>Manager: perform_health_check()
+    Manager->>Manager: ensure_directories()
+    Manager->>FS: Create logs and application directories
+    Manager->>Perm: Apply ordinary directory permissions
+    Manager->>FS: Create secured directory
+    Manager->>Perm: Apply secured permissions
+    Manager->>Manager: validate_permissions()
+    Manager->>FS: Check metadata and temporary write access
+    Manager-->>Caller: Success or DirectoryError

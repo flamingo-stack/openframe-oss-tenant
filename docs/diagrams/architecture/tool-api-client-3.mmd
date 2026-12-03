@@ -1,0 +1,13 @@
+flowchart TD
+    Start["Asset request begins"] --> Token["Request access token"]
+    Token -->|"Lookup fails"| TokenError["Return token lookup error"]
+    Token -->|"Token available"| Build["Build Tool API asset URL"]
+    Build --> Send["Send authenticated GET request"]
+    Send -->|"Transport fails"| TransportError["Return request error"]
+    Send --> Response["Inspect HTTP status"]
+    Response -->|"Non-success"| ReadText["Read response as text"]
+    ReadText -->|"Read fails"| TextError["Return response text error"]
+    ReadText -->|"Read succeeds"| StatusError["Return status and body error"]
+    Response -->|"Success"| ReadBytes["Read response bytes"]
+    ReadBytes -->|"Read fails"| BytesError["Return bytes error"]
+    ReadBytes -->|"Read succeeds"| Done["Return bytes::Bytes"]

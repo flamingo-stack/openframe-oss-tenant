@@ -1,0 +1,9 @@
+flowchart TD
+    Start["Resolve service executable path"] --> HasPath{"Service has explicit path?"}
+    HasPath -->|"No"| Agent["Use agent path"]
+    HasPath -->|"Yes"| Absolute{"Starts with slash or contains colon?"}
+    Absolute -->|"Yes"| Direct["Use configured path directly"]
+    Absolute -->|"No"| Relative["Join path to agent parent"]
+    Agent --> Result["Resolved executable path"]
+    Direct --> Result
+    Relative --> Result

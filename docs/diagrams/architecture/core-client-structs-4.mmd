@@ -1,0 +1,14 @@
+flowchart TD
+    Persisted["Persisted Configuration and Identity"] --> Build["Client::new"]
+    Build --> Auth["Registration and Authentication"]
+    Auth --> Token["Agent Token and Shared Token State"]
+    Token --> Nats["NATS Connection"]
+    Nats --> Commands["Command and Execution Listeners"]
+    Commands --> Operations["Tool, Package, and Update Operations"]
+    Operations --> Results["Result Store"]
+    Results --> Outbox["Result Outbox"]
+    Outbox --> Publish["NATS Result Publication"]
+    Nats --> Reports["Heartbeat and Device Reports"]
+    Reports --> Publish
+    Local["Local Logs and Metrics"] --> Stream["Log Streaming"]
+    Stream --> Publish

@@ -1,0 +1,8 @@
+flowchart LR
+    Request["HTTP Request"] --> Client["Configured reqwest Client"]
+    Client --> Header["Add Machine ID Header"]
+    Header --> Timeout["Enforce Request Timeout"]
+    Timeout --> Proxy["Bypass Proxy"]
+    Proxy --> DNS["Resolve Target for Request"]
+    DNS --> TLS["Apply Certificate Policy"]
+    TLS --> Endpoint["Connect to OpenFrame Endpoint"]

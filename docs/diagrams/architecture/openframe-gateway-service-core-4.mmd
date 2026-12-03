@@ -1,0 +1,17 @@
+sequenceDiagram
+    participant Client
+    participant Gateway
+    participant Validator
+    participant Nats
+    Client->>Gateway: WebSocket NATS frame
+    Gateway->>Gateway: Copy frame and assemble commands
+    Gateway->>Validator: Validate command in order
+    alt command allowed
+        Validator-->>Gateway: Allowed
+        Gateway->>Nats: Relay original command bytes
+        Nats-->>Gateway: NATS response
+        Gateway-->>Client: Relay response
+    else command refused
+        Validator-->>Gateway: Refused or protocol violation
+        Gateway-->>Client: Permission error or close
+    end

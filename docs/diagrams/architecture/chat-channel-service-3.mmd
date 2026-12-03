@@ -1,0 +1,14 @@
+sequenceDiagram
+    participant App as Chat Application
+    participant Listener as Platform Listener
+    participant Service as Chat Channel Service
+    participant Config as Configuration Services
+
+    App->>Listener: Open local caller connection
+    Listener->>Service: Accept connection
+    Service->>Service: Acquire one of 8 caller slots
+    Service->>Listener: Read caller identity
+    Service->>Service: Check session and binary
+    Service->>Config: Read token, machine ID, and server host
+    Config-->>Service: Return configuration values
+    Service-->>App: Send serialized ChatSettings

@@ -1,0 +1,7 @@
+flowchart TD
+    Entries["Package Catalog Entries"] --> Bulk["Unordered Bulk Operation"]
+    Bulk --> Key["Match by Entry ID"]
+    Key --> Replace["Replace Existing Document"]
+    Key --> Insert["Insert When Missing"]
+    Replace --> Stored["Catalog Collection"]
+    Insert --> Stored

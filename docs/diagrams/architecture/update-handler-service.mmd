@@ -1,0 +1,14 @@
+flowchart LR
+    Startup["Client Startup"] --> Handler["Update Handler Service"]
+    Handler --> State["Update State Service"]
+    Handler --> Info["OpenFrame Client Info Service"]
+    Handler --> Cleanup["Update Cleanup Service"]
+    Handler --> Lkg["Last-Known-Good Service"]
+    Handler --> Result["Result Store"]
+    Handler --> Publisher["Installed Agent Message Publisher"]
+    Handler --> Config["Agent Configuration Service"]
+    Handler --> Launcher["Platform Updater Launcher"]
+    Result --> Backend["Backend Delivery Tracking"]
+    Publisher --> Messaging["Installed-Agent Message Channel"]
+    Launcher --> Restart["Client Restart"]
+    Restart --> Startup

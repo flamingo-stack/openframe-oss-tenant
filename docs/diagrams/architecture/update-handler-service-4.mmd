@@ -1,0 +1,8 @@
+flowchart TD
+    Start["Failed or invalid update state"] --> Log["Log target, phase, and last error"]
+    Log --> Status["Set client status to Failed"]
+    Status --> Delivery["Settle awaiting client-update delivery as Failed"]
+    Delivery --> Cleanup["Clean update artifacts"]
+    Cleanup --> Transcripts["Prune updater transcripts"]
+    Transcripts --> Clear["Clear persisted update state"]
+    Clear --> Done["Failure handling complete"]

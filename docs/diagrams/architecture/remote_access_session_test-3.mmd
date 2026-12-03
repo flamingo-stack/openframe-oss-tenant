@@ -1,0 +1,17 @@
+sequenceDiagram
+    participant Test as Remote Access Session Test
+    participant SSH as SSH Machine Verifier
+    participant Agent as Enrolled Device
+    participant Auth as Agent Auth API
+    participant Machine as Remote Access Machine API
+
+    Test->>SSH: Read agent identity
+    SSH->>Agent: Inspect client credentials
+    Agent-->>SSH: Machine and client identity
+    SSH-->>Test: Verified identity
+    Test->>Auth: Exchange client credentials
+    Auth-->>Test: Agent token
+    Test->>Machine: Acknowledge request
+    Machine-->>Test: HTTP 200
+    Test->>Machine: Approve request
+    Machine-->>Test: Approved status

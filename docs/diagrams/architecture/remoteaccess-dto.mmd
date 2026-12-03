@@ -1,0 +1,7 @@
+flowchart LR
+    TestFlow["Remote-access test flow"] --> Response["Serialized remote-access response"]
+    Response --> Jackson["Jackson deserialization"]
+    Jackson --> Edge["RemoteAccessRequestEdge"]
+    Edge --> Audit["RemoteAccessRequestAudit"]
+    Audit --> Technician["RemoteAccessTechnician"]
+    Edge --> Cursor["Pagination cursor"]

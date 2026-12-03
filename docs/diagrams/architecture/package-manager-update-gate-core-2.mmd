@@ -1,0 +1,10 @@
+flowchart TD
+    Start["Package Reference"] --> Kind{{"Supported Gate Variant?"}}
+    Kind -->|"Homebrew formula"| NoApp["AppIdentity::NoApp"]
+    Kind -->|"Windows winget"| Winget["Resolve with Windows Resolver"]
+    Kind -->|"macOS Homebrew cask"| Brew["Resolve with macOS Resolver"]
+    Kind -->|"Other variant"| Unsupported["ManagerUnsupported"]
+    Winget --> App["AppIdentity::App"]
+    Brew --> App
+    NoApp --> Clear["Clear During Decision"]
+    Unsupported --> Held["Blocked as Undetermined"]

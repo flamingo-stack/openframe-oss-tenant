@@ -1,0 +1,11 @@
+flowchart TD
+    Request["Authentication Request"] --> Service["OAuth-Aware Service"]
+    Service --> Choice{{"Lookup Type"}}
+    Choice -->|"Access token"| Access["findByAccessToken"]
+    Choice -->|"Refresh token"| Refresh["findByRefreshToken"]
+    Access --> Query["Spring Data Derived Query"]
+    Refresh --> Query
+    Query --> Mongo["MongoDB"]
+    Mongo --> Result["Optional OAuthToken"]
+    Result --> Service
+    Service --> Response["Authentication Workflow Result"]

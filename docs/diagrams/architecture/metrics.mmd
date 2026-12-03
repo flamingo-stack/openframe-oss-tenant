@@ -1,0 +1,6 @@
+flowchart LR
+    Config["Application Configuration"] --> Metrics["Device Online Dispatch Metrics"]
+    Repository["Device Online Dispatch Repository"] --> Metrics
+    Metrics --> Registry["Micrometer Meter Registry"]
+    Registry --> Exporter["Configured Metrics Exporter"]
+    Scheduler["Spring Scheduled Task"] --> Metrics

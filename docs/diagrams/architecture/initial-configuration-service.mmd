@@ -1,0 +1,8 @@
+flowchart LR
+    Install["Installation And Authentication Workflows"] --> Initial["Initial Configuration Service"]
+    Runtime["Client Runtime Services"] --> Initial
+    Initial --> Model["Initial Configuration Model"]
+    Initial --> Directories["Directory Manager"]
+    Initial --> Filesystem["JSON Read And Atomic Write"]
+    Directories --> Secured["Secured Application Directory"]
+    Filesystem --> ConfigFile["initial_config.json"]

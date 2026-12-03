@@ -1,0 +1,6 @@
+flowchart LR
+    Boot["Spring Boot startup"] --> Discover["Discover module configuration"]
+    Discover --> Enable["Enable Spring Cloud Config Server"]
+    Enable --> Repair["Repair persistent Git cache"]
+    Repair --> Web["Start web server"]
+    Web --> Requests["Serve configuration requests"]

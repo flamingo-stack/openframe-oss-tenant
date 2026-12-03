@@ -1,0 +1,7 @@
+flowchart LR
+    Config["openframe.mail.provider"] --> Decision{{"Provider configured?"}}
+    Decision -->|"missing or smtp"| Plain["Plain-text SMTP notifications"]
+    Decision -->|"hubspot-api"| Templates["HubSpot template notifications"]
+    Plain --> SupportedSMTP["Invitation, reset, ownership, deletion"]
+    Plain --> UnsupportedSMTP["Verification and download link rejected"]
+    Templates --> SupportedHubSpot["Invitation, reset, verification, ownership, deletion, download link"]

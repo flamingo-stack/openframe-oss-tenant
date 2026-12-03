@@ -1,0 +1,17 @@
+flowchart TD
+    Start["Start Detection"] --> Type{"Installation Type?"}
+    Type -->|"Service"| Service["Detect Service"]
+    Type -->|"GUI App"| NoGui["Return None"]
+    Type -->|"Standard"| NoStandard["Return None"]
+    Service --> Name{"Service Name Present?"}
+    Name -->|"No"| NoName["Return None"]
+    Name -->|"Yes"| Platform{"Target Platform"}
+    Platform -->|"macOS"| Plist["Check LaunchDaemon Plist"]
+    Platform -->|"Windows"| WindowsService["Check Windows Service"]
+    Platform -->|"Other Unix"| OtherUnix["No Service Lookup"]
+    Plist --> Found{"Service Found?"}
+    WindowsService --> Found
+    OtherUnix --> NoMatch["Return None"]
+    Found -->|"No"| NoMatch
+    Found -->|"Yes"| Path["Resolve Tool Executable Path"]
+    Path --> Result["Return Installation::Service"]

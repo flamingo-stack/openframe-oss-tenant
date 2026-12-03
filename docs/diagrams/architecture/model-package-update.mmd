@@ -1,0 +1,7 @@
+flowchart LR
+    Backend["Backend"] -->|"package-update order"| Envelope["Delivery envelope"]
+    Envelope --> Decode["Deserialize PackageUpdateMessage"]
+    Decode --> Handler["Package update command handler"]
+    Handler --> Manager["Package update run manager"]
+    Manager --> Installer["Package installation workflow"]
+    Manager --> Status["Package update status"]
