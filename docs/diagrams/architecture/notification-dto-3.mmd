@@ -1,0 +1,9 @@
+sequenceDiagram
+    participant Service as "Test Service"
+    participant Jackson as "Jackson"
+    participant Edge as "NotificationEdge"
+    participant Test as "Notification Test"
+    Service->>Jackson: Deserialize notification edge
+    Jackson->>Edge: Set node and cursor
+    Edge-->>Test: Provide notification payload
+    Edge-->>Test: Provide pagination cursor

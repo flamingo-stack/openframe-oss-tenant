@@ -1,0 +1,11 @@
+sequenceDiagram
+    participant Bus as Message Source
+    participant Handler as Package Adopt Handler
+    participant Model as PackageAdoptMessage
+    participant Runner as Package Adopt Runner
+    Bus->>Handler: Receive package-adopt command
+    Handler->>Model: Deserialize request payload
+    Model-->>Handler: Return typed message
+    Handler->>Runner: Submit package adoption
+    Runner-->>Handler: Report adoption outcome
+    Handler-->>Bus: Complete command handling

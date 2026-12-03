@@ -1,0 +1,10 @@
+flowchart LR
+    Core["Platform Tool Updater Core"] --> Factory["GuiAppToolUpdater::new"]
+    Factory --> Updater["GuiAppToolUpdater"]
+    Updater --> Download["GitHub Download Service"]
+    Updater --> Kill["Tool Kill Service"]
+    Updater --> Directories["Directory Manager"]
+    Updater --> Resolver["Tool Command Params Resolver"]
+    Updater --> Preferences["Preferences Writer"]
+    Updater --> Session["Console User and User Session"]
+    Updater --> Files["Application Bundle Files"]

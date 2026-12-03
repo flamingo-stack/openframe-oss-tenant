@@ -1,0 +1,10 @@
+flowchart TD
+    Request["Incoming Request"] --> Filter["Gateway Filters"]
+    Filter --> Decision{{"Allowed?"}}
+    Decision -->|"No"| Reject["Reject Request"]
+    Decision -->|"Yes"| Route["Resolve Gateway Route"]
+    Route --> HttpTarget["Forward HTTP Request"]
+    Route --> SocketTarget["Open or Relay WebSocket"]
+    SocketTarget --> Policy["Apply NATS and Session Policy"]
+    Policy -->|"Allowed"| Relay["Relay Traffic"]
+    Policy -->|"Denied"| Close["Close Session"]

@@ -1,0 +1,18 @@
+sequenceDiagram
+    participant Chat as OpenFrame Chat
+    participant Listener as Listener
+    participant Connection as Connection
+    participant Caller as Caller
+    participant MacOS as macOS Security APIs
+    Chat->>Listener: Connect to Unix socket
+    Listener->>Connection: Accept Unix stream
+    Connection->>MacOS: Read LOCAL_PEERTOKEN
+    MacOS-->>Connection: Return audit token
+    Connection->>Caller: Create caller context
+    Caller->>MacOS: Check graphical audit session
+    MacOS-->>Caller: Return session attributes
+    Caller->>MacOS: Check guest code signature
+    MacOS-->>Caller: Return signature result
+    Caller-->>Connection: Authorization result
+    Connection->>Chat: Write response payload
+    Connection->>Chat: Shut down response stream

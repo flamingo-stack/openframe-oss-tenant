@@ -1,0 +1,7 @@
+flowchart LR
+    Producers["Client Services"] --> Publisher["Nats Message Publisher"]
+    ResultStore["Result Store"] --> Publisher
+    Publisher --> Manager["NATS Connection Manager"]
+    Manager --> Client["Current NATS Client"]
+    Client --> Core["NATS Core"]
+    Client --> JetStream["NATS JetStream"]

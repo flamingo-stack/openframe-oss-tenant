@@ -1,0 +1,9 @@
+flowchart TD
+    Replace["replace_executable"] --> Mac{{"Running on macOS?"}}
+    Mac -->|"Yes"| Stage["Write hidden .new sibling"]
+    Stage --> Rename["Rename staged file over target"]
+    Rename --> RenameResult{{"Replacement succeeded?"}}
+    RenameResult -->|"No"| Cleanup["Remove staged file best effort"]
+    RenameResult -->|"Yes"| MacDone["Return success"]
+    Mac -->|"No"| Direct["Call write_executable"]
+    Direct --> DirectDone["Return write result"]

@@ -1,0 +1,11 @@
+flowchart TD
+    Request["Requested organization ID"] --> Present{{"Has text?"}}
+    Present -->|"No"| Default["Resolve default organization"]
+    Present -->|"Yes"| Exists["Look up requested organization"]
+    Exists --> Valid{{"Organization exists?"}}
+    Valid -->|"Yes"| ReturnRequested["Return requested ID"]
+    Valid -->|"No"| Warn["Log fallback warning"]
+    Warn --> Default
+    Default --> Found{{"Default exists?"}}
+    Found -->|"Yes"| ReturnDefault["Return default ID"]
+    Found -->|"No"| Fail["Throw configuration error"]

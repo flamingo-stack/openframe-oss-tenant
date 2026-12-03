@@ -1,0 +1,25 @@
+sequenceDiagram
+    participant Run as "Client Run Loop"
+    participant Manager as "LogRotationManager"
+    participant Active as "Active Log File"
+    participant Offset as "Offset File"
+    participant Archive as "Gzip Archive"
+
+    Run->>Manager: load_offset()
+    Manager->>Offset: read and parse text
+    Offset-->>Manager: persisted offset or zero fallback
+    Run->>Manager: rotate_if_ready(current_offset)
+    Manager->>Active: read metadata
+    Active-->>Manager: file size
+    alt file is small or streaming is behind
+        Manager-->>Run: no changes
+    else file is large and fully streamed
+        Manager->>Active: read complete contents
+        Active-->>Manager: log bytes
+        Manager->>Archive: write compressed bytes
+        Manager->>Active: truncate active file
+        Manager->>Offset: write zero offset
+        Manager-->>Run: current offset reset to zero
+    else rotation fails
+        Manager-->>Run: log error and preserve offset
+    end

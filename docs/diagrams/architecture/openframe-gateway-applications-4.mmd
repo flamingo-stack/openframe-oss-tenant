@@ -1,0 +1,13 @@
+flowchart TD
+    App["GatewayApplication"] --> Scan["Explicit Component Scan"]
+    Scan --> GatewayCore["Gateway Service Core"]
+    GatewayCore --> Http["HTTP Proxy and WebClient"]
+    GatewayCore --> Filters["Authentication and Upgrade Filters"]
+    GatewayCore --> WebSocket["WebSocket Relay and Tool Routing"]
+    GatewayCore --> Nats["NATS WebSocket Policy"]
+    Scan --> Shared["Shared Core, Data, and Security"]
+    Shared --> Context["Unified Spring Context"]
+    Http --> Context
+    Filters --> Context
+    WebSocket --> Context
+    Nats --> Context

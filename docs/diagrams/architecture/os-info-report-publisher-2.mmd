@@ -1,0 +1,14 @@
+flowchart TD
+    Start["publish called"] --> Detect["Read current OS information"]
+    Detect --> HasVersion{"OS version available?"}
+    HasVersion -->|"No"| Skip["Warn and skip report"]
+    HasVersion -->|"Yes"| Machine["Read machine identifier"]
+    Machine --> Subject["Build machine-scoped subject"]
+    Subject --> Build["Create OsInfoReportMessage"]
+    Build --> Send["Publish through NATS"]
+    Send --> Sent["Log successful report"]
+    Machine -->|"Error"| Failure["Warn and finish"]
+    Send -->|"Error"| Failure
+    Skip --> Finish["Return to caller"]
+    Sent --> Finish
+    Failure --> Finish

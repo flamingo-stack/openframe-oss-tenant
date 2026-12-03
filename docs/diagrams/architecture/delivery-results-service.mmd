@@ -1,0 +1,10 @@
+flowchart LR
+    Producer["Delivery Or Execution Producer"] --> Facade["Delivery Results Service"]
+    Facade --> Decision{{"Result Store Enabled?"}}
+    Decision -->|"Yes"| Store["Result Store Delivery Ledger"]
+    Store --> Wake["Flush Notification"]
+    Wake --> Outbox["Result Outbox Run Manager"]
+    Outbox --> Publisher["NATS Message Publisher"]
+    Decision -->|"No"| Publisher
+    Publisher --> NATS["NATS Or JetStream"]
+    NATS --> Backend["OpenFrame Backend"]

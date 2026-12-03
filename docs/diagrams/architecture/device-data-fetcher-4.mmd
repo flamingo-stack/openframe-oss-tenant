@@ -1,0 +1,13 @@
+flowchart TD
+    Begin["Begin hostname resolution"] --> Kernel["Read kernel hostname"]
+    Kernel --> KernelValid{{"Valid non-IP hostname?"}}
+    KernelValid -->|"yes"| ReturnKernel["Return kernel hostname"]
+    KernelValid -->|"no"| MacOSCheck{{"macOS build?"}}
+    MacOSCheck -->|"no"| ReturnNone["Return None"]
+    MacOSCheck -->|"yes"| LocalName["Read LocalHostName"]
+    LocalName --> LocalValid{{"Valid value?"}}
+    LocalValid -->|"yes"| ReturnLocal["Append .local and return"]
+    LocalValid -->|"no"| ComputerName["Read ComputerName"]
+    ComputerName --> ComputerValid{{"Valid value?"}}
+    ComputerValid -->|"yes"| ReturnComputer["Return ComputerName"]
+    ComputerValid -->|"no"| ReturnNone

@@ -1,0 +1,14 @@
+sequenceDiagram
+    participant Updater as Tool Or Update Workflow
+    participant Dirs as Platform Directories
+    participant FS as Filesystem
+    Updater->>Dirs: Resolve executable or asset path
+    Dirs->>FS: Read metadata or inspect ancestors
+    FS-->>Dirs: Path metadata
+    alt macOS application bundle found
+        Dirs->>FS: Remove enclosing app bundle
+        FS-->>Dirs: Removal result
+    else ordinary executable
+        Dirs-->>Updater: Return resolved path
+    end
+    Dirs-->>Updater: Return success or filesystem error

@@ -1,0 +1,20 @@
+sequenceDiagram
+    participant Caller
+    participant Adapter as Service Adapter
+    participant Native as Native Service Manager
+    participant OS as Operating System
+
+    Caller->>Adapter: Configure service
+    Caller->>Adapter: install()
+    Adapter->>Adapter: Build service label
+    Adapter->>Native: Detect native manager
+    Adapter->>Adapter: Resolve working directory and identity
+    Adapter->>Adapter: Build installation context
+    Adapter->>Adapter: Apply platform-specific options
+    Adapter->>Adapter: Create log directories
+    Adapter->>Native: Install service
+    Native->>OS: Register service
+    Adapter->>Native: Apply Windows recovery when configured
+    Adapter->>Native: Start service
+    Native->>OS: Launch executable with run-as-service
+    Native-->>Caller: Installation result

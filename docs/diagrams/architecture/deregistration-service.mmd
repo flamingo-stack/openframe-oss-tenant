@@ -1,0 +1,10 @@
+flowchart LR
+    DirectoryManager["Directory Manager"] --> InitialConfig["Initial Configuration Service"]
+    DirectoryManager --> AgentConfig["Agent Configuration Service"]
+    InitialConfig --> HttpClient["Configured HTTP Client"]
+    InitialConfig --> RegistrationClient["Registration Client"]
+    AgentConfig --> CredentialLoader["Credential Loader"]
+    CredentialLoader --> PersistedInfo["Persisted Machine Info"]
+    PersistedInfo --> DeregistrationService["Deregistration Service"]
+    RegistrationClient --> DeregistrationService
+    DeregistrationService --> Platform["OpenFrame Platform"]

@@ -1,0 +1,7 @@
+flowchart LR
+    ClientBootstrap["OpenFrame Client Bootstrap"] --> RegistrationService["Agent Registration Service"]
+    RegistrationService --> RegistrationRequest["Agent Registration Request"]
+    RegistrationRequest --> JsonSerializer["Serde JSON Serialization"]
+    JsonSerializer --> RegistrationEndpoint["Registration Endpoint"]
+    RegistrationRequest -.-> OsVersion["Os Version Number"]
+    RegistrationRequest -.-> DeviceTags["Device Tags"]

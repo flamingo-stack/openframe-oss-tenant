@@ -1,0 +1,7 @@
+flowchart TD
+    Begin["Load persisted client info"] --> Compare{{"Stored version matches running version?"}}
+    Compare -->|"yes"| NoWrite["Return without writing"]
+    Compare -->|"no"| Replace["Replace current_version"]
+    Replace --> Timestamp["Set last_updated to current UTC time"]
+    Timestamp --> Save["Save atomically"]
+    Save --> Done["Return success"]

@@ -1,0 +1,12 @@
+sequenceDiagram
+    participant Request as Update Request
+    participant Runner as Package Update Runner
+    participant Model as Status Model
+    participant Bus as Message Publisher
+    participant Consumer as Status Consumer
+    Request->>Runner: Start package update
+    Runner->>Model: Create WAITING, DONE, or FAILED event
+    Model-->>Runner: Serialized event contract
+    Runner->>Bus: Publish on machine-scoped subject
+    Bus->>Consumer: Deliver package update status
+    Consumer-->>Consumer: Reconcile request and display status

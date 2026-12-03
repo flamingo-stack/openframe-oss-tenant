@@ -1,0 +1,10 @@
+flowchart TD
+    History["Windows history"] --> Available{"History available?"}
+    Available -->|"No"| NoHistory["Return empty list"]
+    Available -->|"Yes"| Valid["Require update ID and installed time"]
+    Valid --> Identifier["Build update identifier"]
+    Identifier --> Operation["Normalize operation"]
+    Operation --> Error["Format nonzero HRESULT"]
+    Error --> Key["Build stable entry key"]
+    Key --> Deduplicate["Keep first entry per key"]
+    Deduplicate --> Result["Return immutable history list"]

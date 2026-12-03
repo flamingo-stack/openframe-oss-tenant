@@ -1,0 +1,17 @@
+flowchart TD
+    Start["Post-Swap Failure or Rollback Request"] --> Uninstalled{"Update State File Gone?"}
+    Uninstalled -->|"Yes, not rollback-only"| StandDown["Stand Down Without Touching Service"]
+    Uninstalled -->|"No"| Stop["Stop Target Service"]
+    Stop --> Reserve["Choose Last-Known-Good, Then .prev"]
+    Reserve --> Restore{"Restore Succeeds?"}
+    Restore -->|"No"| Retry{"Three Attempts Used?"}
+    Retry -->|"No"| Reserve
+    Retry -->|"Yes"| Failed["Stamp failed and Try Service Load"]
+    Restore -->|"Yes"| RolledBack["Stamp rolled_back"]
+    RolledBack --> Reload["Load Service and Wait Up to 30 Seconds"]
+    Reload --> Running{"Service Loaded?"}
+    Running -->|"Yes"| Done["Log Rollback Complete"]
+    Running -->|"No"| Failed
+    StandDown --> Cleanup["Remove Temporary Artifacts"]
+    Done --> Cleanup
+    Failed --> Cleanup

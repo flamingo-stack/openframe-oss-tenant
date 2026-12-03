@@ -1,0 +1,7 @@
+stateDiagram-v2
+    [*] --> Binding
+    Binding --> Serving: bind succeeds
+    Binding --> Waiting: bind fails
+    Serving --> Binding: listener or accept fails
+    Waiting --> Binding: three-second delay expires
+    Serving --> Serving: caller handled

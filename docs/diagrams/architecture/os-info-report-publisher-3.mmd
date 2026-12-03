@@ -1,0 +1,15 @@
+sequenceDiagram
+    participant Runtime as OpenFrame Client Runtime
+    participant Publisher as Os Info Report Publisher
+    participant OS as OS Version Provider
+    participant Config as Agent Configuration Service
+    participant NATS as NATS Message Publisher
+    participant Server as Downstream Consumer
+    Runtime->>Publisher: publish()
+    Publisher->>OS: current()
+    OS-->>Publisher: version and build
+    Publisher->>Config: get_machine_id()
+    Config-->>Publisher: machine identifier
+    Publisher->>NATS: publish(subject, message)
+    NATS-->>Server: machine-scoped OS report
+    Publisher-->>Runtime: complete, including contained failures

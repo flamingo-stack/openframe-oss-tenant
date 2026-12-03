@@ -1,0 +1,8 @@
+flowchart TD
+    Outcome["Container Outcome"] --> IsTest{{"Is a Test?"}}
+    IsTest -->|"Yes"| One["Count One Case"]
+    IsTest -->|"No"| Plan["Read Stored Test Plan"]
+    Plan --> Descendants["Find Descendant Test Identifiers"]
+    Descendants --> Count["Count Test Descendants"]
+    One --> Total["Update Skipped Counter"]
+    Count --> Total

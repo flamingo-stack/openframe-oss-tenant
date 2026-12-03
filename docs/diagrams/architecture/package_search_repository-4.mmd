@@ -1,0 +1,9 @@
+flowchart TD
+    PageRequest["Page request with afterCursor"] --> CursorPresent{{"Cursor present?"}}
+    CursorPresent -->|"no"| FirstPage["Start at first matching record"]
+    CursorPresent -->|"yes"| Parse["Parse score, package ID, and secondary"]
+    Parse --> Valid{{"Cursor valid?"}}
+    Valid -->|"no"| FirstPage
+    Valid -->|"yes"| Boundary["Add compound after-key filter"]
+    Boundary --> NextPage["Read next page"]
+    FirstPage --> NextPage

@@ -1,0 +1,10 @@
+flowchart TD
+    ReadPolicy["Read Policy and Previous Aggregation Time"] --> Hosts["Enumerate Assigned Hosts"]
+    Hosts --> Refetch["Request Host Refetch"]
+    Refetch --> HostWait["Wait for Host Policy Timestamp"]
+    HostWait --> Trigger["Trigger Cleanup and Aggregation"]
+    Trigger --> Accepted{{"Trigger Accepted?"}}
+    Accepted -->|"No"| Retry["Retry Until Trigger Timeout"]
+    Retry --> Trigger
+    Accepted -->|"Yes"| AggregateWait["Wait for New host_count_updated_at"]
+    AggregateWait --> Counts["Assert Passing and Failing Counts"]

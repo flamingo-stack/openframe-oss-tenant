@@ -1,0 +1,16 @@
+flowchart TD
+    Request["Start Service"] --> Platform["Select Host Platform"]
+    Platform --> UnixStart["Run launchctl or systemctl"]
+    Platform --> WindowsStart["Run Timed SCM Start"]
+    UnixStart --> UnixResult{{"Command Succeeded?"}}
+    UnixResult -->|"yes"| Started["Started"]
+    UnixResult -->|"no"| Retry["Wait Configured Delay"]
+    Retry --> UnixStart
+    WindowsStart --> WindowsResult{{"SCM Result"}}
+    WindowsResult -->|"permanent error"| Failed["Fail Without Retry"]
+    WindowsResult -->|"transient error"| RetryWindows["Back Off"]
+    RetryWindows --> WindowsStart
+    WindowsResult -->|"start accepted"| Poll["Poll Service Status"]
+    Poll --> Running{{"RUNNING?"}}
+    Running -->|"yes"| Started
+    Running -->|"no"| RetryWindows

@@ -1,0 +1,7 @@
+flowchart LR
+    Caller["Reactive service or WebFlux gateway"] --> Repository["Reactive repository interfaces"]
+    Repository --> Spring["Spring Data Reactive MongoDB"]
+    Spring --> Mongo["MongoDB"]
+    Repository --> Documents["Mongo document models"]
+    Documents --> Common["Openframe Data Mongo Common"]
+    Sync["Openframe Data Mongo Sync"] -.->|"blocking counterpart for selected repositories"| Documents

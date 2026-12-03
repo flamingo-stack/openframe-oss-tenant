@@ -1,0 +1,5 @@
+flowchart TD
+    Start["Audit event is ready"] --> Save["Call inherited save operation"]
+    Save --> Mapping["Map AuditEvent to MongoDB document"]
+    Mapping --> Write["Write document to MongoDB"]
+    Write --> Result["Return persisted entity"]

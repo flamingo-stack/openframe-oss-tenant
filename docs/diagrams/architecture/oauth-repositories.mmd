@@ -1,0 +1,12 @@
+flowchart TD
+    subgraph lib["openframe-data-mongo-sync (OpenFrame OSS Library)"]
+        MongoConfig["mongo-config"]
+        AuthRepos["auth-repositories"]
+        OAuthRepos["Oauth Repositories"]
+        UserRepos["user-repositories"]
+        OnboardingRepos["onboarding-repositories"]
+        ToolRepos["tool-repositories"]
+        OtherRepos["... other domain repositories"]
+    end
+    MongoConfig -->|"configures MongoTemplate"| OAuthRepos
+    OAuthRepos -->|"persists"| OAuthTokenDoc["OAuthToken document"]

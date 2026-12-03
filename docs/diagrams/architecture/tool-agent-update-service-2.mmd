@@ -1,0 +1,15 @@
+flowchart TD
+    Start["Receive Tool Agent Update Message"] --> OsGate{{"Current OS Supported?"}}
+    OsGate -->|"No"| NotSupported["Return Not Supported"]
+    OsGate -->|"Yes"| LoadRecord["Load Installed Tool Record"]
+    LoadRecord --> RecordExists{{"Record Exists?"}}
+    RecordExists -->|"No"| Skip["Log Orphaned Tool and Skip"]
+    RecordExists -->|"Yes"| Inspect["Inspect State, Binary, and Versions"]
+    Inspect --> Decide["Decide Repair, Tool Update, and Asset Updates"]
+    Decide --> Nothing{{"Any Work Required?"}}
+    Nothing -->|"No"| Publish["Publish Recorded Versions"]
+    Nothing -->|"Yes"| Download["Download Required Assets"]
+    Download --> ToolUpdate["Update or Migrate Tool"]
+    ToolUpdate --> Assets["Stop Tool and Replace Assets"]
+    Assets --> Restart["Restart or Relaunch When Required"]
+    Restart --> Persist["Persist State and Publish Versions"]

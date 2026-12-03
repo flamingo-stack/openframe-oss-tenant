@@ -1,0 +1,17 @@
+flowchart TD
+    Install["Installation Inputs"] --> Initial["Initial Configuration Service"]
+    Initial --> Registration["Agent Registration Service"]
+    Registration --> Auth["Agent Auth Service"]
+    Auth --> Nats["NATS Connection Manager"]
+
+    Nats --> Commands["Command and Execution Listeners"]
+    Commands --> Tools["Tool and Package Services"]
+    Commands --> Scripts["Execution Service"]
+
+    Tools --> Platform["Platform Adapters"]
+    Scripts --> Platform
+    Platform --> Host["Managed Endpoint"]
+
+    Host --> Reports["Logs, Heartbeats, and Device Reports"]
+    Reports --> Nats
+    Nats --> Backend["OpenFrame Control Plane"]

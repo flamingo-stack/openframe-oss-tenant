@@ -1,0 +1,6 @@
+flowchart TD
+    Tenant["OpenFrame OSS Tenant"] --> Artifact["openframe-data-mongo-common 7.0.11"]
+    Artifact --> TicketVocabulary["Ticket Vocabulary"]
+    Artifact --> ToolVocabulary["Tool-Agent Vocabulary"]
+    TicketVocabulary --> MongoDocuments["Mongo Ticket Documents"]
+    ToolVocabulary --> AgentDocuments["Mongo Tool-Agent Documents"]

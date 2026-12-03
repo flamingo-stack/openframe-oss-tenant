@@ -1,0 +1,16 @@
+sequenceDiagram
+    participant Trigger as Scheduler or event
+    participant Rmm as Rmm Services
+    participant Store as Repositories
+    participant Route as Delivery router or NATS
+    participant Agent as Client agent
+
+    Trigger->>Rmm: Evaluate due work
+    Rmm->>Store: Load targets, device state, and sentinels
+    Store-->>Rmm: Return current state
+    Rmm->>Rmm: Validate eligibility and occurrence
+    Rmm->>Store: Persist sentinel and execution records
+    Rmm->>Route: Publish script, software, or bootstrap work
+    Route-->>Agent: Deliver executable message
+    Agent-->>Route: Return execution or delivery result
+    Route-->>Store: Persist result state

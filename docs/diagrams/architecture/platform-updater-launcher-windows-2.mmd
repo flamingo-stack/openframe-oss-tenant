@@ -1,0 +1,13 @@
+flowchart TD
+    Start["Receive Updater Parameters"] --> Stage["Create Update Staging Directory"]
+    Stage --> Name["Generate Unique PowerShell Script Name"]
+    Name --> Write["Write UTF-8 BOM And Script Content"]
+    Write --> Output["Create Companion Output Log"]
+    Output --> Resolve["Resolve PowerShell Executable"]
+    Resolve --> Build["Build Noninteractive PowerShell Command"]
+    Build --> Rollback{{"Rollback Only?"}}
+    Rollback -->|"Yes"| AddSwitch["Add Rollback Switch"]
+    Rollback -->|"No"| Spawn["Spawn Detached Process"]
+    AddSwitch --> Spawn
+    Spawn --> Watch["Start Exit Watcher"]
+    Watch --> Return["Return Launched Updater"]

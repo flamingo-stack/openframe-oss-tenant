@@ -1,0 +1,10 @@
+sequenceDiagram
+    participant Handler as Reactive handler
+    participant Classifier as ClientDisconnectClassifier
+    participant Formatter as PlainText
+    participant Sink as Notification or log sink
+    Handler->>Classifier: Classify throwable
+    Classifier-->>Handler: Disconnect or server fault
+    Handler->>Formatter: Sanitize and excerpt content
+    Formatter-->>Handler: Bounded plain text
+    Handler->>Sink: Emit appropriate result

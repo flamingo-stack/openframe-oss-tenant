@@ -1,0 +1,9 @@
+flowchart TD
+    ReadResult["Inventory And Manageability"] --> ManageabilityLog["Log Manageability If Changed"]
+    ManageabilityLog --> Build["Build Machine OS Updates Message"]
+    Build --> SizeCheck{"Payload Within Limit?"}
+    SizeCheck -->|"Yes"| AckPublish["Acknowledged NATS Publish"]
+    SizeCheck -->|"No"| Trim["Omit Update List And Mark Too Large"]
+    Trim --> AckPublish
+    AckPublish -->|"Success"| Schedule["Schedule Next Run"]
+    AckPublish -->|"Failure Or Timeout"| Retry["Schedule Retry"]

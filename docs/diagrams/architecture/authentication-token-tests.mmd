@@ -1,0 +1,13 @@
+flowchart LR
+    TestSuite["AuthTokensTest"] --> UserConfig["UserConfig"]
+    TestSuite --> TenantApi["TenantApi"]
+    TestSuite --> AuthFlow["AuthFlow"]
+    TestSuite --> AuthApi["AuthApi"]
+    TestSuite --> AuthHelper["AuthHelper"]
+    TestSuite --> UserApi["UserApi"]
+    TestSuite --> AuthGenerator["AuthGenerator"]
+    AuthFlow --> AuthApi
+    AuthApi --> AuthService["Authentication Service"]
+    UserApi --> AuthService
+    TenantApi --> TenantService["Tenant Service"]
+    AuthHelper --> SharedContext["Shared Cookie Context"]

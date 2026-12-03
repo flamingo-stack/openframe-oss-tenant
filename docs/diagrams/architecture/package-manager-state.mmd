@@ -1,0 +1,8 @@
+flowchart LR
+    ManagerId["Manager Identifier"] --> StateOf["state_of()"]
+    Presence["Presence Detection"] --> StateOf
+    Support["Platform Support Check"] --> StateOf
+    Console["Console User Signal"] --> StateOf
+    StateOf --> ManagerState["Manager State"]
+    ManagerState --> Report["Package Manager Reporting"]
+    ManagerState --> Update["Package Manager Operations"]

@@ -1,0 +1,15 @@
+flowchart TD
+    Message["Machine OS Updates Message"] --> Gate["Reported Pending Updates Parser"]
+    Message --> State["Device OS State Parser"]
+    Message --> History["Device OS Update History Parser"]
+    Gate --> Update["Os Update Parser"]
+    Gate --> Pending["Device OS Pending Update Parser"]
+    Context["Reporting Device"] --> Update
+    Context --> Pending
+    Context --> State
+    Context --> History
+    Enum["Reported Enum Parser"] --> Gate
+    Enum --> Update
+    Enum --> Pending
+    Enum --> State
+    Enum --> History

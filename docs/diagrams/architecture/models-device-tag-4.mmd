@@ -1,0 +1,7 @@
+classDiagram
+    class DeviceTag {
+        +String key
+        +Vec~String~ values
+        +parse_from_cli(Vec~String~ raw_tags) Vec~DeviceTag
+    }
+    DeviceTag ..> DeviceTag : creates grouped values

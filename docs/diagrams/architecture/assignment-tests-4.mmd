@@ -1,0 +1,12 @@
+flowchart TD
+    Case1["1. Verify New Article Is Empty"] --> Case2["2. Assign Ticket"]
+    Case2 --> Case3["3. Assign Two Articles"]
+    Case3 --> Case4["4. Assign Optional Windows Device"]
+    Case4 --> Case5["5. List By Target Type"]
+    Case5 --> Case6["6. Search Sort And Page"]
+    Case6 --> Case7["7. Compare Counts And Lists"]
+    Case7 --> Case8["8. Unassign Ticket"]
+    Case8 --> Case9["9. Repeat Ticket Unassign"]
+    Case9 --> Case10["10. Unassign All Articles"]
+    Case10 --> Case11["11. Unassign Device"]
+    Case11 --> Cleanup["After All Cleanup"]

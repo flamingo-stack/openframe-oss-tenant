@@ -1,0 +1,11 @@
+flowchart TD
+    Start["Read next raw tag"] --> Split{"Contains first equals sign?"}
+    Split -->|"No"| Skip["Ignore input"]
+    Split -->|"Yes"| Trim["Split and trim key and value"]
+    Trim --> Valid{"Key and value are non-empty?"}
+    Valid -->|"No"| Skip
+    Valid -->|"Yes"| Group["Append value under key"]
+    Skip --> More{"More inputs?"}
+    Group --> More
+    More -->|"Yes"| Start
+    More -->|"No"| Result["Return grouped DeviceTag values"]

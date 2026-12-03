@@ -1,0 +1,10 @@
+flowchart TD
+    Start["Receive ToolConnection"] --> Lock["Acquire Writer Lock"]
+    Lock --> Read["Read Existing Collection"]
+    Read --> Match{"Matching tool_agent_id?"}
+    Match -->|"Yes"| Replace["Replace Existing Record"]
+    Match -->|"No"| Append["Append New Record"]
+    Replace --> Serialize["Serialize JSON Array"]
+    Append --> Serialize
+    Serialize --> Write["Atomically Replace File"]
+    Write --> Result["Return Result"]

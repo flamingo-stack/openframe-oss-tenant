@@ -1,0 +1,16 @@
+sequenceDiagram
+    participant R as Run Manager
+    participant P as Publisher
+    participant C as Configuration Service
+    participant N as NATS Publisher
+    participant B as NATS Broker
+    R->>P: publish_heartbeat()
+    P->>C: get_machine_id()
+    C-->>P: machine ID
+    P->>P: Create and serialize message
+    P->>N: publish(machine subject, JSON payload)
+    N->>B: Send heartbeat
+    B-->>N: Publish result
+    N-->>P: Success or error
+    P->>P: Increment counter and log
+    P-->>R: Result

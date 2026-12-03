@@ -1,0 +1,12 @@
+sequenceDiagram
+    participant Test as "Test Flow"
+    participant Jackson as "Jackson Mapper"
+    participant DTO as "Ticket Dto"
+    participant Consumer as "Assertion Or Fixture Consumer"
+
+    Test->>Jackson: Deserialize ticket response
+    Jackson->>DTO: Create DTOs with no-arg constructors
+    DTO-->>Jackson: Populate recognized fields
+    Jackson-->>Test: Return typed ticket structure
+    Test->>Consumer: Read ownership, content, pagination, or usage
+    Consumer-->>Test: Perform assertions or build next request

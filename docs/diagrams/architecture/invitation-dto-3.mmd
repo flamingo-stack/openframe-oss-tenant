@@ -1,0 +1,11 @@
+sequenceDiagram
+    participant Api as Invitations API
+    participant Mapper as Jackson mapper
+    participant Dto as InvitationPageResponse
+    participant Test as Test service flow
+
+    Api-->>Mapper: JSON page of invitations
+    Mapper->>Dto: Bind items and pagination fields
+    Note over Mapper,Dto: Unknown JSON properties are ignored
+    Dto-->>Test: Typed page response
+    Test->>Test: Inspect records and pagination metadata

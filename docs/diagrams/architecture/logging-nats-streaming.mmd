@@ -1,0 +1,10 @@
+flowchart LR
+    Config["Configuration Services"] --> Manager["Log Streaming Run Manager"]
+    Identity["Machine Identity"] --> Manager
+    Tools["Installed Tools Service"] --> Discovery["Source Discovery"]
+    Directories["Directory Manager"] --> Sources["Log Sources"]
+    Manager --> Connection["NATS Log Connection"]
+    Sources --> Parser["Log Parsing And Batching"]
+    Parser --> Connection
+    Rotation["Log Rotation Manager"] --> Sources
+    Connection --> Endpoint["Tenant NATS Logs Endpoint"]

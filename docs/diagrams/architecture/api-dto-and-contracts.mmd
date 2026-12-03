@@ -1,0 +1,7 @@
+flowchart LR
+    Client["API Client"] --> Adapter["Controller or GraphQL Adapter"]
+    Adapter --> Contract["Api Dto And Contracts"]
+    Contract --> Service["Application Services"]
+    Service --> Data["Repositories and External Services"]
+    Contract --> Codec["Jackson and GraphQL Serialization"]
+    Contract --> Validation["Bean Validation"]

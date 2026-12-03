@@ -1,0 +1,9 @@
+flowchart TD
+    Start["Build tool query"] --> FilterCheck{"Structured filter present?"}
+    FilterCheck -->|"yes"| AddFilters["Add non-null equality criteria"]
+    FilterCheck -->|"no"| SearchCheck{"Search text non-blank?"}
+    AddFilters --> SearchCheck
+    SearchCheck -->|"yes"| Quote["Quote search text"]
+    SearchCheck -->|"no"| Ready["Return query"]
+    Quote --> TextCriteria["Match name OR description, case-insensitively"]
+    TextCriteria --> Ready

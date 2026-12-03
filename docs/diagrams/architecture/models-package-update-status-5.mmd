@@ -1,0 +1,39 @@
+classDiagram
+    class PackageUpdateStatusMessage {
+        +String eventId
+        +String requestId
+        +String machineId
+        +String at
+        +UpdateSource source
+        +PackageRef package
+        +UpdateStatus state
+        +Waiting waiting
+        +Done done
+        +Failed failed
+    }
+    class Waiting {
+        +WaitReason reason
+        +WaitPhase phase
+        +HolderInfo[] holders
+        +String closesAt
+    }
+    class HolderInfo {
+        +String app
+        +String user
+    }
+    class Done {
+        +DoneResult result
+        +bool rebootRequired
+        +bool relaunched
+    }
+    class Failed {
+        +FailReason reason
+        +int exitCode
+        +String message
+        +retryable()
+        +name()
+    }
+    PackageUpdateStatusMessage --> Waiting
+    PackageUpdateStatusMessage --> Done
+    PackageUpdateStatusMessage --> Failed
+    Waiting --> HolderInfo

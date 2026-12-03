@@ -1,0 +1,17 @@
+sequenceDiagram
+    participant Test as User Invitations Test
+    participant Invitation as Invitation API
+    participant User as User API
+    participant Store as User Persistence
+    Test->>Invitation: Create invitation
+    Invitation-->>Test: Pending invitation
+    Test->>Invitation: Accept invitation
+    Invitation-->>Test: Active user
+    Test->>User: Update first and last names
+    User->>Store: Persist editable fields
+    Store-->>User: Updated user
+    User-->>Test: Updated response
+    Test->>User: Fetch user
+    User->>Store: Read user
+    Store-->>User: Current user
+    User-->>Test: Verify persisted names

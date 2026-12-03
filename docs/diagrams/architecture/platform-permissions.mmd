@@ -1,0 +1,16 @@
+flowchart TD
+    ClientRuntime["OpenFrame Client Runtime"] --> PermissionUtils["PermissionUtils"]
+    ClientRuntime --> Permissions["Permissions"]
+    PermissionUtils --> AdminCheck["Administrator Or Root Check"]
+    PermissionUtils --> Elevation["Platform Elevation"]
+    PermissionUtils --> CommandExecution["Command Execution"]
+    PermissionUtils --> CapabilityChecks["Capability Checks"]
+    Permissions --> FileMetadata["Filesystem Metadata"]
+    AdminCheck --> Unix["Unix And Linux"]
+    AdminCheck --> Windows["Windows"]
+    Elevation --> UnixElevation["pkexec Or sudo"]
+    Elevation --> MacElevation["osascript"]
+    Elevation --> WindowsElevation["ShellExecute runas"]
+    FileMetadata --> PermissionError["PermissionError"]
+    CommandExecution --> PermissionError
+    Elevation --> PermissionError

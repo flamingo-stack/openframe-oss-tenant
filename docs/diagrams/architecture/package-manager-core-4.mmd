@@ -1,0 +1,8 @@
+stateDiagram-v2
+    [*] --> Unknown
+    Unknown --> Present: Probe confirms capability
+    Unknown --> Absent: Probe completes without capability
+    Present --> Present: Recheck succeeds
+    Present --> Unknown: Probe times out or is indeterminate
+    Absent --> Present: Manager or dependency becomes available
+    Absent --> Unknown: Probe becomes indeterminate

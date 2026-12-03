@@ -1,0 +1,6 @@
+flowchart TD
+    MachineId["Persisted Machine ID"] --> SubjectBuilder["remote_access_subject"]
+    SubjectBuilder --> Subject["machine.<machine-id>.remote-access.>"]
+    Subject --> Subscription["NATS Subscription"]
+    Event["Remote Access Event"] --> Subscription
+    Subscription --> Handler["Message Handler"]

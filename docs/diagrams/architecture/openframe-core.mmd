@@ -1,0 +1,10 @@
+flowchart LR
+    Apps["OpenFrame Services"] --> Core["Openframe Core"]
+    Core --> Email["Email Domain Policy"]
+    Core --> Jackson["Jackson Compatibility"]
+    Core --> Service["Shared Service Contracts"]
+    Core --> Utilities["Text and Network Utilities"]
+    Core --> Validation["Validation Primitives"]
+    Email --> External["Disposable Domain Provider"]
+    Service --> Assets["Asset URL Resolver"]
+    Jackson --> Payloads["Service Payloads"]

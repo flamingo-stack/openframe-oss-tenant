@@ -1,0 +1,16 @@
+sequenceDiagram
+    participant Resolver as GraphQL Resolver
+    participant Dgs as DGS DataLoader
+    participant Loader as Entity Loader
+    participant Boundary as Service or Repository
+    participant Store as Data Store
+    Resolver->>Dgs: Queue entity identifier
+    Dgs->>Loader: Invoke one batch
+    Loader->>Loader: Filter nulls and prepare lookup
+    Loader->>Boundary: Execute batched lookup asynchronously
+    Boundary->>Store: Read entities
+    Store-->>Boundary: Return matching entities
+    Boundary-->>Loader: Return service or repository result
+    Loader->>Loader: Restore request order
+    Loader-->>Dgs: Complete CompletionStage
+    Dgs-->>Resolver: Resolve GraphQL field values

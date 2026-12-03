@@ -1,0 +1,11 @@
+flowchart LR
+    Client["OpenFrame Client or Frontend"] --> Gateway["OpenFrame Gateway"]
+    Gateway --> ApiApp["Openframe Api Applications"]
+    ApiApp --> MongoDb["MongoDB"]
+    ApiApp --> RedisDb["Redis Cluster"]
+    ApiApp --> CassandraDb["Cassandra"]
+    ApiApp --> PinotDb["Pinot"]
+    ApiApp --> KafkaBus["Kafka"]
+    ApiApp --> NatsBus["NATS"]
+    KafkaBus --> Stream["OpenFrame Stream"]
+    NatsBus --> ClientAgent["OpenFrame Client"]

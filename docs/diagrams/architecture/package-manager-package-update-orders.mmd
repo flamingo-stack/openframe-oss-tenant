@@ -1,0 +1,7 @@
+flowchart LR
+    MessageBus["Package Update Delivery"] -->|"PackageUpdateMessage and DeliveryRef"| Store["OrderStore"]
+    Store -->|"persisted pending orders"| Disk["Atomic JSON File"]
+    Store -->|"changed notification"| Worker["Package Update Worker"]
+    Worker -->|"pending, get, start_installing"| Store
+    Worker -->|"finish with terminal outcome"| Store
+    Store -->|"delivery references"| Results["Delivery Result Handling"]

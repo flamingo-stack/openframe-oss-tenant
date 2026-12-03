@@ -1,0 +1,9 @@
+flowchart LR
+    Api["Package Search API Layer"] --> Contract["PackageManagerClient"]
+    Contract --> Brew["BrewPackageClient"]
+    Contract --> Choco["ChocoPackageClient"]
+    Contract --> Winget["WingetPackageClient"]
+    Brew --> Catalog["Package Catalog Repository"]
+    Winget --> Catalog
+    Choco --> ChocoFeed["Chocolatey Community Feed"]
+    Winget --> WingetCdn["WinGet CDN"]

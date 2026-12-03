@@ -1,0 +1,9 @@
+flowchart LR
+    CommandListener["Command Listener"] -->|"admit()"| Gate["RestartGate"]
+    Gate -->|"read guard"| CommandWork["Admitted Command Work"]
+    RestartRequest["Restart Request"] -->|"drain_and_request()"| Gate
+    Gate -->|"checks"| ToolOps["Busy Tools"]
+    Gate -->|"checks"| Scripts["Running Scripts"]
+    Gate -->|"checks"| Packages["Package Upgrades"]
+    Gate -->|"checks"| ClientUpdate["Client Update Pending"]
+    Gate -->|"requested()"| Lifecycle["Client Lifecycle Restart Handler"]

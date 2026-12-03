@@ -1,0 +1,11 @@
+flowchart TD
+    Start["Inspect candidate constructor"] --> Explicit{{"Explicit creator annotation?"}}
+    Explicit -->|"Yes"| Preserve["Preserve explicit Jackson decision"]
+    Explicit -->|"No"| NoArgsCandidate{{"Candidate has zero parameters?"}}
+    NoArgsCandidate -->|"Yes"| DefaultDetection["Use normal Jackson detection"]
+    NoArgsCandidate -->|"No"| Record{{"Declaring type is a record?"}}
+    Record -->|"Yes"| DefaultDetection
+    Record -->|"No"| HasNoArgs{{"Declaring type has a no-args constructor?"}}
+    HasNoArgs -->|"No"| DefaultDetection
+    HasNoArgs -->|"Yes"| Disable["Disable implicit argument-bearing creator"]
+    Disable --> SetterPath["Use no-args construction and property population"]

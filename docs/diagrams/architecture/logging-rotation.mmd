@@ -1,0 +1,10 @@
+flowchart LR
+    Writer["Client Log Writer"] --> LogFile["Active Log File"]
+    LogFile --> Source["Log Source"]
+    Source --> Parser["Logging Parser"]
+    Parser --> Shipping["Log Shipping or NATS Streaming"]
+    Shipping --> Offset["Current Stream Offset"]
+    Offset --> Rotation["Logging Rotation"]
+    LogFile --> Rotation
+    Rotation --> Archive["openframe.log.gz"]
+    Rotation --> Reset["Truncated Active Log and Offset 0"]

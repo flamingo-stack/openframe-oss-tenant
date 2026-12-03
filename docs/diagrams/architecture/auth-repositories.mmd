@@ -1,0 +1,6 @@
+flowchart LR
+    Service["Authentication Service"] --> Repository["CustomAuthUserRepository"]
+    Repository --> Implementation["CustomAuthUserRepositoryImpl"]
+    Implementation --> Template["MongoTemplate"]
+    Template --> Document["AuthUser Document"]
+    Document --> Mongo["MongoDB"]

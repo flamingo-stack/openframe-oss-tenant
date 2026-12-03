@@ -1,0 +1,13 @@
+sequenceDiagram
+    participant Source as "Organization source"
+    participant Aggregate as "Aggregate specification"
+    participant Publisher as "Publishing infrastructure"
+    participant Projection as "Ticket projection"
+    participant Tickets as "Ticket repository"
+
+    Source->>Aggregate: Organization changed
+    Aggregate->>Publisher: OrganizationEvent
+    Publisher->>Projection: PublishedRecord with tenant
+    Projection->>Tickets: Update organization name
+    Tickets-->>Projection: Number of updated tickets
+    Projection-->>Publisher: Projection applied

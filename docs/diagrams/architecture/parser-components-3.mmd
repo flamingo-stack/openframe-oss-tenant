@@ -1,0 +1,9 @@
+flowchart TD
+    UpdateSet["Reported Update Set"] --> Present{"List Present?"}
+    Present -->|"No"| Empty["Return Empty Result"]
+    Present -->|"Yes"| Confidence["Parse Confidence"]
+    Confidence --> Confirmed{"Confidence Confirmed?"}
+    Confirmed -->|"No"| Empty
+    Confirmed -->|"Yes"| Filter["Discard Null Or Unidentified Items"]
+    Filter --> Deduplicate["Keep First Item Per Identifier"]
+    Deduplicate --> Items["Unique Pending Update Items"]

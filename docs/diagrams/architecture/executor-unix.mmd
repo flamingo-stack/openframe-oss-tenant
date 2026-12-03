@@ -1,0 +1,8 @@
+flowchart TD
+    Request["Script execution request"] --> Core["Executor Core"]
+    Core --> Unix["Executor Unix"]
+    Core --> Windows["Executor Windows"]
+    Unix --> Script["Temporary shell script"]
+    Unix --> Process["Timeout-aware Unix process"]
+    Process --> Result["ExecResult"]
+    Windows --> Result

@@ -1,0 +1,7 @@
+flowchart LR
+    Producer["OpenFrame Service"] -->|"Execution payload"| Transport["Client Message Transport"]
+    Transport --> Models["Models Execution"]
+    Models -->|"ExecutionRequest"| Executor["Client Execution Service"]
+    Executor -->|"RmmResult"| Publisher["Result Publisher"]
+    Models -->|"ExecutionAck"| Publisher
+    Publisher -->|"Result or acknowledgement"| Producer

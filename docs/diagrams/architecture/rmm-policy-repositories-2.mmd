@@ -1,0 +1,13 @@
+sequenceDiagram
+    participant UI as "Admin UI"
+    participant Catalog as "Script/Schedule Catalog"
+    participant Dispatcher as "Schedule Dispatcher"
+    participant ExecRepo as "Execution Repositories"
+    participant Agent as "Device Agent"
+
+    UI->>Catalog: Create script, create schedule
+    Catalog-->>UI: Script and schedule page results, facets
+    Dispatcher->>ExecRepo: saveQueued / saveRunning leaf rows per machine
+    Agent->>ExecRepo: Report terminal status (SUCCESS, FAILED, SCRIPT_ERROR)
+    UI->>ExecRepo: Fetch Execution History page, facets, device-responded counts
+    UI->>Catalog: Fetch Schedule Runs page (per-fire header rollup)

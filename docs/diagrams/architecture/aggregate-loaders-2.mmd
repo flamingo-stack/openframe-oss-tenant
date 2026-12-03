@@ -1,0 +1,10 @@
+flowchart TD
+    Registry["DGS DataLoader Registry"] --> OsLoader["osUpdateDeviceCountsDataLoader"]
+    Registry --> ScheduleLoader["scriptScheduleDeviceCountDataLoader"]
+    OsLoader -->|"countDevices(ids, scope)"| OsService["OsUpdateService"]
+    ScheduleLoader -->|"getMachineCountsByScheduleIds(ids)"| ScheduleService["ScheduleScriptDeviceService"]
+    OsLoader --> OsKey["OsUpdateDeviceCountsKey"]
+    OsLoader --> OsValue["OsUpdateDeviceCounts"]
+    OsLoader --> OsScope["OsUpdateDeviceScope"]
+    ScheduleLoader --> ScheduleId["Schedule Identifier"]
+    ScheduleLoader --> Count["Integer Machine Count"]

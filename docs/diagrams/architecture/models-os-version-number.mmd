@@ -1,0 +1,7 @@
+flowchart LR
+    Input["Textual OS Version"] --> Parse["FromStr Parser"]
+    Parse --> Validate["Validate Dotted Digits"]
+    Validate --> Store["OsVersionNumber"]
+    Store --> Display["Display And String Conversion"]
+    Store --> Compare["Numeric Ordering"]
+    Store --> Serde["Serde String Representation"]

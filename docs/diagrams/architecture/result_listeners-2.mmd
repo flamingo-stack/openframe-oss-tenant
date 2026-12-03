@@ -1,0 +1,14 @@
+flowchart TD
+    Ready["Application ready"] --> Subscribe["Create dispatcher and subscribe"]
+    Subscribe --> Message["Receive NATS message"]
+    Message --> Subject["Read subject and payload bytes"]
+    Subject --> Machine["Extract machine identifier"]
+    Machine --> Parse["Parse typed result message"]
+    Parse --> Log["Log result metadata"]
+    Log --> Process["Call RmmResultService.processResult"]
+    Process --> Complete["Message handling complete"]
+    Machine --> Failure["Handle processing failure"]
+    Parse --> Failure
+    Log --> Failure
+    Process --> Failure
+    Failure --> ErrorLog["Log subject and payload size"]

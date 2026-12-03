@@ -1,0 +1,5 @@
+flowchart TD
+    ScriptDtoArea["Script DTO Area"] --> AuthorProjection["Author Projection"]
+    AuthorProjection --> ScriptAuthor["ScriptAuthor DTO"]
+    ScriptAuthor --> ScriptResponse["Script-related response data"]
+    ScriptResponse --> TestService["OpenFrame test service"]

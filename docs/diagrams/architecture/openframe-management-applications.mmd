@@ -1,0 +1,10 @@
+flowchart LR
+    launcher["ManagementApplication.main()"] --> boot["Spring Boot application context"]
+    boot --> management["com.openframe.management components"]
+    boot --> data["com.openframe.data components"]
+    boot --> core["com.openframe.core components"]
+    boot --> stream["NATS stream initialization"]
+    stream --> provider["NoAdditionalStreamConfigurationProvider"]
+    provider --> empty["No additional stream configurations"]
+    management --> service["Management service capabilities"]
+    data --> persistence["MongoDB, Redis, Cassandra, and related data infrastructure"]

@@ -1,0 +1,14 @@
+sequenceDiagram
+    participant Runner as Tool Runner
+    participant Resolver as Params Resolver
+    participant Directory as Directory Manager
+    participant Config as Configuration Services
+
+    Runner->>Resolver: process(tool_agent_id, command_args)
+    Resolver->>Config: Read server URL or machine ID when referenced
+    Config-->>Resolver: Configuration value
+    Resolver->>Directory: secured_dir()
+    Directory-->>Resolver: Secured directory
+    Resolver->>Directory: get_asset_path(tool_agent_id, asset_name, true)
+    Directory-->>Resolver: Local asset path
+    Resolver-->>Runner: Resolved command arguments

@@ -1,0 +1,7 @@
+flowchart TD
+    Start["Registration completes initial setup"] --> Async["Submit tool installation task"]
+    Async --> Catalog["Load enabled integrated tool agents"]
+    Catalog --> Each["Process each enabled tool agent"]
+    Each --> Install["Tool Installation Service"]
+    Each --> AuditContext["Run with registration audit context"]
+    Install --> Result["Tool installation result"]

@@ -1,0 +1,13 @@
+flowchart TD
+    Start["Service starts"] --> HasKey{{"Initial key present?"}}
+    HasKey -->|"No"| Fetch["Fetch log key"]
+    HasKey -->|"Yes"| RemoveInitial["Clear enrollment key"]
+    RemoveInitial --> WaitFailure["Wait for log-stream connection failure"]
+    WaitFailure --> Fetch
+    Fetch --> Retry["Retry until settled with deactivation awareness"]
+    Retry --> Compare["Compare fetched key with saved key"]
+    Compare -->|"Different"| Save["Save new log key"]
+    Compare -->|"Same"| WaitBackoff["Wait up to 600 seconds"]
+    WaitBackoff --> WaitFailure
+    Save --> RemoveInitialAfterSave["Clear enrollment key"]
+    RemoveInitialAfterSave --> Restart["Request client restart"]

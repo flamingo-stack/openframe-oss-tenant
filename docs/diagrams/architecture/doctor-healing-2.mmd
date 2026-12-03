@@ -1,0 +1,9 @@
+flowchart TD
+    CheckResult["CheckResult"] -->|"remediation: Option<Remediation>"| Pending["pending"]
+    Remediation["Remediation"] --> Pending
+    Pending -->|"deduplicated actions"| Heal["heal"]
+    Heal --> RunAction["run_action"]
+    RunAction --> InstallWebview2["InstallWebview2"]
+    InstallWebview2 --> Webview2Installer["webview2_installer::install"]
+    Webview2Installer --> HealOutcome["HealOutcome"]
+    HealOutcome --> HealResult["HealResult"]

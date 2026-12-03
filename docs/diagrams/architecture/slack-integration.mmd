@@ -1,0 +1,9 @@
+flowchart LR
+    JUnit["JUnit Platform"] --> Listener["SlackListener"]
+    Listener --> Counters["Atomic counters"]
+    Listener --> Details["Concurrent result details"]
+    Listener --> Client["SlackClient"]
+    Client --> Decision{"Delivery configured?"}
+    Decision -->|"Bot token and channel"| WebAPI["Slack Web API"]
+    Decision -->|"Webhook URL"| Webhook["Slack incoming webhook"]
+    Decision -->|"Neither"| Logs["Application logs"]

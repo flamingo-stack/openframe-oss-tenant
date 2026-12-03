@@ -1,0 +1,5 @@
+flowchart LR
+    Owner["Latch owner"] -->|"set()"| Shared["Shared AtomicBool"]
+    Owner -->|"view()"| Observer["LatchView"]
+    Observer -->|"is_set()"| Shared
+    Owner -->|"is_set()"| Shared

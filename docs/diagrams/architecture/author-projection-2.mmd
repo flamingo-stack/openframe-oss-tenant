@@ -1,0 +1,15 @@
+classDiagram
+    class ScriptAuthor {
+        +String id
+        +String firstName
+        +String lastName
+        +String email
+        +Image image
+    }
+
+    class Image {
+        +String imageUrl
+        +String hash
+    }
+
+    ScriptAuthor "1" *-- "0..1" Image : contains

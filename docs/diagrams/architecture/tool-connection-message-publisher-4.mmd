@@ -1,0 +1,7 @@
+flowchart TD
+    Processing["Tool Connection Processing"] --> Publisher["Tool Connection Message Publisher"]
+    Processing --> State["Tool Connection State"]
+    Publisher --> NatsService["NatsMessagePublisher"]
+    NatsService --> Connection["NATS Connection Management"]
+    Connection --> Broker["NATS Broker"]
+    Broker --> Consumers["Tool Connection Consumers"]

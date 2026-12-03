@@ -1,0 +1,8 @@
+flowchart LR
+    Api["GET /invitations"] --> Response["InvitationPageResponse"]
+    Response --> Items["items: List<Invitation>"]
+    Response --> Metadata["Pagination metadata"]
+    Items --> TestFlow["OpenFrame test-service flow"]
+    Metadata --> TestFlow
+    Library["OpenFrame OSS Library"] --> Response
+    TestService["OpenFrame test service"] --> Response

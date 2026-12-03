@@ -1,0 +1,20 @@
+sequenceDiagram
+    participant Test as Fae Test
+    participant Agent as Agent Session
+    participant Chat as Client Chat API
+    participant Fae as Fae Assistant
+    participant Tool as Device Tool
+    participant Host as Target Machine
+    participant Ssh as SSH Verifier
+    Test->>Agent: Open machine-bound identity
+    Test->>Chat: Open client dialog
+    Test->>Fae: Send prompt without machine identifier
+    Fae->>Tool: Resolve target from agent machine claim
+    Tool->>Host: Read or mutate device state
+    Host-->>Tool: Operation result
+    Tool-->>Fae: Tool result
+    Fae-->>Test: Run result and final text
+    Test->>Ssh: Verify independent machine state
+    Ssh->>Host: Read state over SSH
+    Host-->>Ssh: Ground-truth state
+    Ssh-->>Test: Verification result

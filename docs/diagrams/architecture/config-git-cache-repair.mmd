@@ -1,0 +1,10 @@
+flowchart TD
+    Start["Bean Initialization"] --> Active{"Git basedir property present?"}
+    Active -->|"No"| Skip["Component not created"]
+    Active -->|"Yes"| Inspect["Inspect cache directory"]
+    Inspect --> GitDir{".git directory exists?"}
+    GitDir -->|"No"| Continue["Continue startup"]
+    GitDir -->|"Yes"| Repair["Remove locks and repair worktree"]
+    Repair --> Continue
+    Repair --> Failure["Repair failed"]
+    Failure --> Wipe["Delete cache for later re-clone"]

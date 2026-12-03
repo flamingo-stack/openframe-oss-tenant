@@ -1,0 +1,15 @@
+sequenceDiagram
+    participant Flow as Client installation or update flow
+    participant Model as Models Tool Version Overrides
+    participant Asset as Tool asset selection
+    participant Installer as Tool installer
+    Flow->>Model: lookup(tool key)
+    alt Override exists
+        Model-->>Flow: Some(static version)
+        Flow->>Asset: Select or validate overridden version
+    else No override
+        Model-->>Flow: None
+        Flow->>Asset: Continue with ordinary asset version resolution
+    end
+    Asset-->>Flow: Resolved asset
+    Flow->>Installer: Install or update selected asset

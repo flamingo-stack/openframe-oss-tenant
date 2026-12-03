@@ -1,0 +1,9 @@
+flowchart TD
+    Start["Configured server URL"] --> Dns["DNS resolution"]
+    Dns --> DnsDecision{{"DNS passes?"}}
+    DnsDecision -->|"No"| Stop["Record failure and stop network checks"]
+    DnsDecision -->|"Yes"| Tcp["TCP connectivity"]
+    Tcp --> Tls["TLS handshake"]
+    Tls --> WebSocket["WebSocket upgrade"]
+    WebSocket --> Proxy["Proxy environment check"]
+    Proxy --> Complete["Append network results to report"]

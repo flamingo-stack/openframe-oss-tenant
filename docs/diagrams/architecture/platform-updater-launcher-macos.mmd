@@ -1,0 +1,9 @@
+flowchart LR
+    UpdateService["Client update service"] --> LauncherCore["Updater launcher core"]
+    LauncherCore --> MacosLauncher["Platform Updater Launcher Macos"]
+    MacosLauncher --> Staging["Update staging directory"]
+    MacosLauncher --> Script["macOS updater script"]
+    MacosLauncher --> Plist["Temporary launchd plist"]
+    Plist --> Launchctl["launchctl"]
+    Launchctl --> Job["One-shot updater job"]
+    Job --> State["Update state and boot markers"]

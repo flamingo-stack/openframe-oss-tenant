@@ -1,0 +1,8 @@
+flowchart TD
+    Input["Latest INSTALL Entry"] --> Exists{"Entry Is Present?"}
+    Exists -->|"No"| Preserve["Preserve Stored Failure Timestamp"]
+    Exists -->|"Yes"| Later{"Entry Is At Or After Stored Failure?"}
+    Later -->|"No"| Preserve
+    Later -->|"Yes"| Failed{"Result Is FAILED Or ABORTED?"}
+    Failed -->|"Yes"| SetFailure["Set Timestamp To installedAt"]
+    Failed -->|"No"| ClearFailure["Clear Failure Timestamp"]

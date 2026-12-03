@@ -1,0 +1,11 @@
+flowchart TD
+    SchedulePayload["Schedule Request Payload"] --> ScheduleDto["CreateScriptScheduleRequest"]
+    ScheduleDto --> ValidateSchedule["Consumer Validation"]
+    ValidateSchedule --> StoreSchedule["Schedule Registration or Persistence"]
+    StoreSchedule --> Trigger["Scheduled Trigger"]
+    Trigger --> Action["Nested Action Values"]
+    Action --> Execute["Script Execution"]
+    RunPayload["Run Request Payload"] --> RunDto["RunScriptRequest"]
+    RunDto --> ValidateRun["Consumer Validation"]
+    ValidateRun --> Select["Target and Agent Selection"]
+    Select --> Execute

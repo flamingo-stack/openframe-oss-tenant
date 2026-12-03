@@ -1,0 +1,7 @@
+flowchart TD
+    Start["Feature flag map entry"] --> Name["Read map key as name"]
+    Name --> Value["Read ClientFeatureFlag value"]
+    Value --> Enabled["Read enabled"]
+    Enabled --> Version["Read minVersion"]
+    Version --> Create["Create ClientFeatureFlagResponse"]
+    Create --> Append["Append to result list"]

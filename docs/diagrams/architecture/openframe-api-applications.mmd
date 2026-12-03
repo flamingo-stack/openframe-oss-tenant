@@ -1,0 +1,12 @@
+flowchart LR
+    Entry["ApiApplication"] --> Boot["Spring Boot Runtime"]
+    Boot --> Api["com.openframe.api"]
+    Boot --> Data["com.openframe.data"]
+    Boot --> Core["com.openframe.core"]
+    Boot --> Notification["com.openframe.notification"]
+    Boot --> Kafka["com.openframe.kafka"]
+    Api --> Services["API Controllers and Data Fetchers"]
+    Data --> Persistence["MongoDB, Redis, Cassandra, and Pinot Access"]
+    Core --> Shared["Shared Services and Validation"]
+    Notification --> Messaging["Notification Services"]
+    Kafka --> Events["Kafka Integration"]

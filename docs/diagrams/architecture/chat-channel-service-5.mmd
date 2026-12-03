@@ -1,0 +1,9 @@
+flowchart TD
+    Start["Answer Request"] --> Token["Read Access Token"]
+    Token --> Machine["Read Machine ID"]
+    Machine --> Complete{"Credentials complete?"}
+    Complete -->|"No"| Empty["Return no answer"]
+    Complete -->|"Yes"| Host["Read server host"]
+    Host --> Settings["Build ChatSettings"]
+    Settings --> Serialize["Serialize as JSON bytes"]
+    Serialize --> Send["Send through Connection"]

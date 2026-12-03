@@ -1,0 +1,7 @@
+flowchart TD
+    Request["Notification Page Request"] --> Response["Connection Response"]
+    Response --> EdgeOne["NotificationEdge 1"]
+    Response --> EdgeTwo["NotificationEdge 2"]
+    EdgeOne --> CursorOne["Cursor 1"]
+    EdgeTwo --> CursorTwo["Cursor 2"]
+    CursorTwo --> Next["Next Page Request"]

@@ -1,0 +1,5 @@
+flowchart LR
+    ToolOperation["Tool Operation"] --> Resolver["Tool Url Params Resolver"]
+    Resolver --> InitialConfig["Initial Configuration Service"]
+    InitialConfig --> ServerUrl["Configured Server URL"]
+    Resolver --> ResolvedUrl["Resolved URL Path"]

@@ -1,0 +1,6 @@
+flowchart TD
+    Tenant["OpenFrame OSS Tenant"] --> Service["openframe-client service"]
+    Service --> Library["OpenFrame OSS Library: openframe-client-core"]
+    Library --> Handler["ClientFeatureFlagsDataFetcher"]
+    Handler --> Config["Client configuration service"]
+    Handler --> Model["ClientFeatureFlagResponse"]

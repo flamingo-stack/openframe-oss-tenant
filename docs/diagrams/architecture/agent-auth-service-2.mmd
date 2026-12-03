@@ -1,0 +1,18 @@
+sequenceDiagram
+    participant Runtime as Client Runtime
+    participant Service as Agent Auth Service
+    participant Config as Agent Configuration Service
+    participant Auth as Auth Client
+    participant Endpoint as Authorization Endpoint
+    participant Shared as Shared Token Service
+
+    Runtime->>Service: authenticate_initial()
+    Service->>Config: get_client_credentials()
+    Config-->>Service: client_id and client_secret
+    Service->>Auth: authenticate_with_secret(credentials)
+    Auth->>Endpoint: POST /clients/oauth/token
+    Endpoint-->>Auth: AgentTokenResponse
+    Auth-->>Service: AgentTokenResponse
+    Service->>Config: update_tokens(access_token, refresh_token)
+    Service->>Shared: update(access_token)
+    Service-->>Runtime: AgentTokenResponse

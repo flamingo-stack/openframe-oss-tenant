@@ -1,0 +1,14 @@
+flowchart LR
+    Runner["JUnit Test Runner"] --> Base["MingoBaseTest"]
+    Base --> Dialog["DialogFixture and AssistantRunner"]
+    Dialog --> Assistant["Mingo Administrative Assistant"]
+    Assistant --> Product["OpenFrame Product APIs"]
+    Assistant --> Agent["Device Agent and Fleet Tools"]
+    Assistant --> Research["Web Research Tool"]
+    Product --> Records["Tickets Scripts KB and MDM Records"]
+    Agent --> Machines["Target and Control Machines"]
+    Runner --> Verify["Independent Verification"]
+    Verify --> Product
+    Verify --> Machines
+    Verify --> Results["Assertions and Cleanup"]
+    Research --> Results

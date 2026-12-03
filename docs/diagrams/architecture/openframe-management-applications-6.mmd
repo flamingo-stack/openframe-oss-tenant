@@ -1,0 +1,9 @@
+flowchart TD
+    deploy["Deploy management service"] --> start["Start JVM"]
+    start --> context["Build Spring application context"]
+    context --> exclusions["Apply component exclusions"]
+    exclusions --> beans["Instantiate management, data, and core beans"]
+    beans --> standard["Initialize standard streams and service configuration"]
+    standard --> optional["Query additional stream provider"]
+    optional --> none["No additional streams for this distribution"]
+    none --> serve["Run management controllers and scheduled jobs"]

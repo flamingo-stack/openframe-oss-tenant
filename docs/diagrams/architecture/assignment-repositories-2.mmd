@@ -1,0 +1,9 @@
+flowchart TD
+    Start["Receive Page Request"] --> Validate["Validate Sort And Cursor"]
+    Validate --> Anchor["Resolve Cursor Anchor"]
+    Anchor --> Filter["Build Item And Target Filters"]
+    Filter --> Boundary["Apply Keyset Boundary"]
+    Boundary --> Order["Sort By Field And Mongo ID"]
+    Order --> Limit["Apply Page Limit"]
+    Limit --> Results["Return Assignment Rows"]
+    Results --> NextCursor["Create Cursor From Last Row"]

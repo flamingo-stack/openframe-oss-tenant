@@ -1,0 +1,7 @@
+flowchart LR
+    Config["Download Configuration"] --> Detector["Platform Installation Detector"]
+    Tool["Tool Identifier"] --> Detector
+    Directories["Directory Manager"] --> Detector
+    Detector --> Installation["Installation Service Value"]
+    Detector --> NoMatch["No Detection"]
+    Detector -.-> Logging["Tracing Information"]

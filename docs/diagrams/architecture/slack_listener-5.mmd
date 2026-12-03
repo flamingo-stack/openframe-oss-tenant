@@ -1,0 +1,8 @@
+flowchart TD
+    Inputs["Tag, Domain, Base URL"] --> Summary["Build Summary"]
+    Counters["Passed, Failed, Skipped Counters"] --> Summary
+    Details["Collected Detail Lines"] --> Rank["Sort by Severity Rank"]
+    Rank --> DetailText["Build Detail Text"]
+    Summary --> Delivery["postThreadedReport"]
+    DetailText --> Delivery
+    Delivery --> SlackClient["Slack Client"]

@@ -1,0 +1,20 @@
+sequenceDiagram
+    participant Processor as "Registration Processor"
+    participant Transformer as "Selected Transformer"
+    participant Fleet as "Fleet MDM Client"
+    participant Facts as "Host Facts Writer"
+    participant State as "Registration State"
+
+    Processor->>Transformer: transform(machine ID, reported ID, last attempt)
+    alt Fleet MDM transformation
+        Transformer->>Fleet: Search by UUID
+        Fleet-->>Transformer: Candidate hosts
+        Transformer->>Fleet: Fallback lookup by identifier when needed
+        Fleet-->>Transformer: Enrolled host or not found
+        Transformer->>Facts: Fill host facts on successful match
+        Facts-->>Transformer: Best-effort result
+    else MeshCentral transformation
+        Transformer->>Transformer: Apply configured node namespace
+    end
+    Transformer-->>Processor: Canonical tool ID or failure
+    Processor->>State: Persist registration outcome

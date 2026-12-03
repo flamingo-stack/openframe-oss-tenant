@@ -1,0 +1,12 @@
+sequenceDiagram
+    participant Scheduler as Spring scheduler
+    participant Metrics as Metrics component
+    participant Repository as Dispatch repository
+    participant State as Pending state
+    participant Registry as Meter registry
+
+    Scheduler->>Metrics: Invoke refreshPending at fixed delay
+    Metrics->>Repository: Count records with status NEW
+    Repository-->>Metrics: Return pending count
+    Metrics->>State: Store count in AtomicLong
+    Registry-->>State: Read value when gauge is observed

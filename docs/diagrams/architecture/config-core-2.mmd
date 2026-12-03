@@ -1,0 +1,12 @@
+flowchart TD
+    Start["Start Stop or Restart"] --> Graceful["Request Graceful Stop"]
+    Graceful --> WaitGrace["Wait Up to Graceful Shutdown Timeout"]
+    WaitGrace --> Running{{"Still Running?"}}
+    Running -->|"No"| Ready["Continue Lifecycle"]
+    Running -->|"Yes"| Force["Force-Kill Process or Escalate Service"]
+    Force --> WaitForce["Wait Up to Force-Kill Timeout"]
+    WaitForce --> Exited{{"Exited?"}}
+    Exited -->|"Yes"| Ready
+    Exited -->|"No"| Retry{{"Retries Remain?"}}
+    Retry -->|"Yes"| Force
+    Retry -->|"No"| Fail["Report Bounded Failure"]

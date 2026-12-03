@@ -1,0 +1,6 @@
+flowchart TD
+    Start["Machine event received"] --> Name["Resolve preferred machine name"]
+    Name --> Count["Count tickets needing an update"]
+    Count --> Batch["Update tickets in batches"]
+    Batch --> Cursor["Return next ticket cursor"]
+    Cursor --> Done["Projection complete"]

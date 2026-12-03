@@ -1,0 +1,11 @@
+flowchart LR
+    Caller["Client Workflow"] --> Service["Tool Uninstall Service"]
+    Service --> Records["Installed Tools Service"]
+    Service --> Params["Tool Command Params Resolver"]
+    Service --> Kill["Tool Kill Service"]
+    Service --> Dirs["Directory Manager"]
+    Service --> Connections["Tool Connection Service"]
+    Service --> Runs["Tool Run Manager"]
+    Service --> Platform["Platform Cleanup"]
+    Service --> Command["Tool Uninstall Command"]
+    Command --> Logs["Structured Logs"]

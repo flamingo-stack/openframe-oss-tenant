@@ -1,0 +1,7 @@
+flowchart LR
+    TestService["OpenFrame Test Service"] --> TestCore["openframe-test-service-core"]
+    TestCore --> ExternalDtos["External Tool Dto"]
+    ExternalDtos --> ToolUrl["ToolUrlResponse"]
+    ExternalDtos --> ToolCredentials["ToolCredentialsResponse"]
+    ToolCredentials --> ToolApiKey["ToolApiKeyResponse"]
+    ExternalApi["OpenFrame External API"] --> TestService

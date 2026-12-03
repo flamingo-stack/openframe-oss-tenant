@@ -1,0 +1,9 @@
+flowchart TD
+    Start["Installer Creates Configuration"] --> Bootstrap["Populate Server Host And Initial Key"]
+    Bootstrap --> Optional["Add Log Key, Identity, Tags, And Local Trust Data"]
+    Optional --> Mode["Set Local Mode And Pending Remote Access Mode"]
+    Mode --> Persist["Serialize Or Persist Configuration"]
+    Persist --> Auth["Authenticate And Register Client"]
+    Auth --> LogState["Use Log Key For Log Streaming"]
+    LogState --> KeyState["Drop Or Stop Relying On Initial Key"]
+    KeyState --> Ready["Run With Client Configuration"]

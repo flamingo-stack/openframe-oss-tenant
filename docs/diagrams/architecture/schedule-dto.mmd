@@ -1,0 +1,8 @@
+flowchart LR
+    ApiResponse["Schedule API Response"] --> Edge["ScriptScheduleEdge"]
+    Edge --> Node["ScriptSchedule node"]
+    Node --> Criteria["ScheduleDeviceCriteria"]
+    Criteria --> Organizations["organizationIds"]
+    Criteria --> Devices["deviceTypes"]
+    Criteria --> OperatingSystems["osTypes"]
+    Edge --> Cursor["cursor"]

@@ -1,0 +1,8 @@
+flowchart LR
+    Consumer["Tool catalog consumer"] --> Contract["CustomIntegratedToolRepository"]
+    Contract --> Implementation["CustomIntegratedToolRepositoryImpl"]
+    Implementation --> Query["MongoDB Query"]
+    Query --> Mongo["MongoTemplate"]
+    Mongo --> Documents["IntegratedTool documents"]
+    Filter["ToolQueryFilter and search text"] --> Implementation
+    Sort["Sort field and direction"] --> Implementation

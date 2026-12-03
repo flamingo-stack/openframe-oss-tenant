@@ -1,0 +1,9 @@
+flowchart TD
+    Read["Read Windows Inventory"] --> Facts["Extract System Facts"]
+    Facts --> Manageability["Evaluate Manageability"]
+    Manageability --> Decision{{"Manageable and System Facts Available?"}}
+    Decision -->|"Yes"| State["Build Update State"]
+    Decision -->|"No"| NoState["Omit Update State"]
+    State --> Envelope["Build Machine OS Updates Message"]
+    NoState --> Envelope
+    Envelope --> Publish["Publish Report"]

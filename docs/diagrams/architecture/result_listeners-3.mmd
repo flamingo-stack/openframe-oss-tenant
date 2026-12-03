@@ -1,0 +1,8 @@
+stateDiagram-v2
+    [*] --> Constructed
+    Constructed --> Subscribed: Application ready
+    Subscribed --> Processing: Result message received
+    Processing --> Subscribed: Handler returns
+    Subscribed --> Draining: Bean destruction
+    Draining --> Stopped: Drain succeeds or fails
+    Stopped --> [*]

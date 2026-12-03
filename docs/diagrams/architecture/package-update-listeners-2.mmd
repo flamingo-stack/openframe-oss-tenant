@@ -1,0 +1,19 @@
+sequenceDiagram
+    participant Agent as "OpenFrame Agent"
+    participant Nats as "NATS JetStream"
+    participant Listener as "Status Listener"
+    participant Processor as "Status Processor"
+    participant Repos as "Package Update Repositories"
+    participant Dispatcher as "Delivery Dispatcher"
+
+    Agent->>Nats: Publish package-update status
+    Nats->>Listener: Deliver status message
+    Listener->>Processor: Process machine and event
+    Processor->>Repos: Load machine and device state
+    Processor->>Processor: Drop duplicate or stale event when applicable
+    Processor->>Repos: Load package-update request
+    Processor->>Processor: Apply state reduction and schedule next action
+    Processor->>Dispatcher: Schedule prompt or deadline force when required
+    Processor->>Repos: Record state and execution outcome
+    Processor->>Repos: Roll up device status to request status
+    Listener->>Nats: Acknowledge message

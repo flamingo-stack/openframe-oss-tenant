@@ -1,0 +1,19 @@
+flowchart TD
+    Start["start()"] --> Spawn["Spawn asynchronous loop"]
+    Spawn --> State{{"Deactivation active?"}}
+    State -->|"Yes"| ProbeDelay["Read next probe delay"]
+    ProbeDelay --> ProbeSleep["Sleep"]
+    ProbeSleep --> ProbeAuth["Timed reauthentication"]
+    ProbeAuth --> ProbeResult{{"Authentication succeeds?"}}
+    ProbeResult -->|"Yes"| Derive["Derive lifetime and schedule"]
+    ProbeResult -->|"No"| ProbeDelay
+    State -->|"No"| Wait["Wait until boot-clock deadline"]
+    Wait --> WaitState{{"Suspended while waiting?"}}
+    WaitState -->|"Yes"| ProbeDelay
+    WaitState -->|"No"| Refresh["Timed reauthentication"]
+    Refresh --> Result{{"Authentication succeeds?"}}
+    Result -->|"Yes"| Derive
+    Result -->|"No"| Retry["Wait retry interval"]
+    Retry --> State
+    Derive --> Shared["Agent Auth Service updates shared token"]
+    Shared --> State

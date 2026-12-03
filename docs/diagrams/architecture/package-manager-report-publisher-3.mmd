@@ -1,0 +1,26 @@
+sequenceDiagram
+    participant Scheduler as Package Manager Report Run Manager
+    participant Publisher as Package Manager Report Publisher
+    participant Config as Agent Configuration Service
+    participant Executor as Client Executor
+    participant State as Package Manager State
+    participant Nats as NATS Message Publisher
+    participant Backend as OpenFrame Backend
+    Scheduler->>Publisher: publish()
+    Publisher->>Config: get_machine_id()
+    Config-->>Publisher: machine ID
+    Publisher->>Executor: console_user_present()
+    Executor-->>Publisher: console-user status
+    loop Each supported manager
+        Publisher->>State: state_of(manager, console-user status)
+        State-->>Publisher: ManagerState
+    end
+    opt Dependency reporting enabled
+        Publisher->>State: inspect eligible dependencies
+        State-->>Publisher: dependency presence values
+    end
+    Publisher->>Nats: publish(machine subject, report)
+    Nats->>Backend: package-manager report
+    Backend-->>Nats: transport result
+    Nats-->>Publisher: Result
+    Publisher-->>Scheduler: Result

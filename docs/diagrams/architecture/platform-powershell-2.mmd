@@ -1,0 +1,5 @@
+flowchart TD
+    Tenant["OpenFrame OSS Tenant"] --> Client["OpenFrame Client"]
+    Client --> Artifact["openframe_agent_lib"]
+    Artifact --> Module["Platform Powershell"]
+    Module --> Windows["Windows Runtime"]

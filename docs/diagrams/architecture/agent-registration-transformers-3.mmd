@@ -1,0 +1,9 @@
+flowchart TD
+    Input["MeshCentral Agent ID"] --> Blank{"Identifier blank?"}
+    Blank -->|"yes"| Preserve["Log warning and preserve input"]
+    Blank -->|"no"| Scope{"Tenant scoped mode?"}
+    Scope -->|"yes"| Scoped["Build node/node ID/agent ID"]
+    Scope -->|"no"| Legacy["Build node/agent ID"]
+    Preserve --> Output["Return transformed value"]
+    Scoped --> Output
+    Legacy --> Output

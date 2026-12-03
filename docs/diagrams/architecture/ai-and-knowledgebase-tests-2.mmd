@@ -1,0 +1,7 @@
+flowchart TD
+    Start["Start Test Suite"] --> Fixture["Create or Locate Fixture"]
+    Fixture --> Read["Read and Validate Current State"]
+    Read --> Mutate["Apply Configuration or Content Mutation"]
+    Mutate --> Verify["Read Back and Verify Persistence"]
+    Verify --> Reset["Reset, Archive, or Delete Temporary State"]
+    Reset --> Finish["Finish Suite"]

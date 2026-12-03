@@ -1,0 +1,17 @@
+flowchart TD
+    Start["Receive Binary Path and Timeout"] --> Permissions["Set Executable Permissions"]
+    Permissions --> PermissionCheck{{"Permissions Ready?"}}
+    PermissionCheck -->|"No"| Failure["Warn and Return None"]
+    PermissionCheck -->|"Yes"| PlatformCheck{{"Windows Build?"}}
+    PlatformCheck -->|"Yes"| Unlock["Wait for Executable Unlock"]
+    PlatformCheck -->|"No"| BuildCommand["Build --version Command"]
+    Unlock --> BuildCommand
+    BuildCommand --> Run["Run with Timeout"]
+    Run --> RunCheck{{"Completed Without I/O Error or Timeout?"}}
+    RunCheck -->|"No"| Failure
+    RunCheck -->|"Yes"| ExitCheck{{"Process Exited Successfully?"}}
+    ExitCheck -->|"No"| Failure
+    ExitCheck -->|"Yes"| Parse["Parse First Non-Empty Output Line"]
+    Parse --> FormatCheck{{"Name Is openframe-client and Version Is Valid?"}}
+    FormatCheck -->|"No"| Failure
+    FormatCheck -->|"Yes"| Success["Return Some Version"]

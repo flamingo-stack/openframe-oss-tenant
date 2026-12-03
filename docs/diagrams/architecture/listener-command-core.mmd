@@ -1,0 +1,12 @@
+flowchart LR
+    Nats["NATS command subject"] --> Listener["CommandListener<H>"]
+    Listener --> Recovery["Delivery recovery"]
+    Listener --> Dispatch["Core NATS dispatch"]
+    Dispatch --> Handler["CommandHandler implementation"]
+    Handler --> Context["CommandContext"]
+    Context --> Delivery["Delivery and result store"]
+    Context --> Config["Agent configuration service"]
+    Context --> Restart["Restart gate"]
+    Delivery --> Results["Delivery results"]
+    Results --> Nats
+    Restart --> Listener

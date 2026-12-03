@@ -1,0 +1,10 @@
+flowchart TD
+    Start["start"] --> Read["Read pending remote-access mode"]
+    Read --> HasValue{{"Value present?"}}
+    HasValue -->|"No"| NoOp["Return None"]
+    HasValue -->|"Read error"| ReadError["Log error and return None"]
+    HasValue -->|"Yes"| Parse["Convert wire name to RemoteAccessMode"]
+    Parse --> Known{{"Known mode?"}}
+    Known -->|"No"| DropUnknown["Log warning, clear pending value, return None"]
+    Known -->|"Yes"| Spawn["Spawn background apply task"]
+    Spawn --> ReturnHandle["Return Some JoinHandle"]

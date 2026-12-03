@@ -1,0 +1,6 @@
+stateDiagram-v2
+    [*] --> Unpublished
+    Unpublished --> Published: Set published to true
+    Published --> Unpublished: Reset publication state
+    Published --> [*]
+    Unpublished --> [*]

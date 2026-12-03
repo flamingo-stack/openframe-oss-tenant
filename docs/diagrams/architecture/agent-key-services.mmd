@@ -1,0 +1,8 @@
+flowchart LR
+    Api["OpenFrame API"] --> Provider["Agent Key Provider"]
+    Provider --> Registration["Registration Agent Key Provider"]
+    Provider --> Log["Log Agent Key Provider"]
+    Registration --> Secret["Agent Registration Secret Service"]
+    Log --> LogService["Agent Log Key Service"]
+    Secret --> RegistrationResponse["Agent Key Response"]
+    LogService --> LogResponse["Agent Key Response"]

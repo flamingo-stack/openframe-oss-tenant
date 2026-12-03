@@ -1,0 +1,8 @@
+flowchart TD
+    InvalidRequest["Build Invalid Schedule Request"] --> Send["Submit Through GraphQL Client"]
+    Send --> Decision{{"Validation Error Returned?"}}
+    Decision -->|"No"| Fail["Test Failure"]
+    Decision -->|"Yes"| Count["Compare Schedule Count"]
+    Count --> CountDecision{{"Count Unchanged?"}}
+    CountDecision -->|"No"| Persisted["Test Failure: Record Persisted"]
+    CountDecision -->|"Yes"| Pass["Validation and Atomicity Verified"]

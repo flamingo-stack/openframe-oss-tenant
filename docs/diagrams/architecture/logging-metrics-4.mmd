@@ -1,0 +1,10 @@
+sequenceDiagram
+    participant Client as "Client initialization"
+    participant Layer as "Metrics Layer"
+    participant Store as "Shared metrics store"
+    participant Sub as "Tracing subscriber"
+    Client->>Layer: new()
+    Layer->>Store: Create empty MetricsStore
+    Layer-->>Client: Return layer and shared store handle
+    Client->>Sub: Install layer
+    Sub-->>Layer: Deliver tracing events

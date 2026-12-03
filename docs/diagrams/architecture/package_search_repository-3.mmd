@@ -1,0 +1,9 @@
+flowchart TD
+    Query["Name query"] --> LowerQuery["Lowercase with Locale.ROOT"]
+    LowerQuery --> Exact{{"Exact match?"}}
+    Exact -->|"yes"| ExactScore["Score 3"]
+    Exact -->|"no"| Prefix{{"Prefix match?"}}
+    Prefix -->|"yes"| PrefixScore["Score 2"]
+    Prefix -->|"no"| Contains{{"Contains query?"}}
+    Contains -->|"yes"| ContainsScore["Score 1"]
+    Contains -->|"no"| NoScore["Score 0"]

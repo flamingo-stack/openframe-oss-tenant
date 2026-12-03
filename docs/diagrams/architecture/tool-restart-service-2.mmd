@@ -1,0 +1,17 @@
+flowchart TD
+    Start["Receive tool agent ID"] --> Lock["Try to acquire tool lock"]
+    Lock -->|"Lock unavailable"| Busy["Return Busy"]
+    Lock -->|"Lock acquired"| Mark["Mark operation busy"]
+    Mark --> Deadline["Run restart under timeout"]
+    Deadline --> Lookup["Look up installed tool"]
+    Lookup -->|"No record"| Missing["Return NotInstalled"]
+    Lookup -->|"Record found"| Stop["Stop installed tool"]
+    Stop -->|"Stop fails"| RecoverService["Attempt service recovery when applicable"]
+    RecoverService --> StopError["Return stop error"]
+    Stop -->|"Stop succeeds"| Kind{"Service installation?"}
+    Kind -->|"Yes"| StartService["Start operating-system service"]
+    Kind -->|"No"| Relaunch["Ask run manager to relaunch tool"]
+    StartService --> Success["Return Restarted"]
+    Relaunch --> Success
+    Deadline -->|"Timeout"| Timeout["Return timeout error"]
+    Deadline -->|"Panic"| Panic["Return panic error"]

@@ -1,0 +1,9 @@
+flowchart TD
+    Input["LogFilterInput"] --> DateRange["Calendar Date Range"]
+    Input --> TimeRange["Instant Time Range"]
+    Input --> Categories["Event, Tool, And Severity Lists"]
+    Input --> Scope["Organization And Device Scope"]
+    DateRange --> Criteria["Audit Query Criteria"]
+    TimeRange --> Criteria
+    Categories --> Criteria
+    Scope --> Criteria

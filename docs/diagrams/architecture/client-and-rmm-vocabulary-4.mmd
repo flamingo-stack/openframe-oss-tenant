@@ -1,0 +1,12 @@
+sequenceDiagram
+    participant Client as Client Lifecycle
+    participant Type as Installation Type
+    participant Rmm as RMM OS Update Flow
+    participant Severity as OS Update Severity
+    participant Store as Document Persistence
+    Client->>Type: Read or assign installation mode
+    Type-->>Client: STANDARD, GUI_APP, or SERVICE
+    Client->>Store: Store client configuration state
+    Rmm->>Severity: Classify update incident
+    Severity-->>Rmm: LOW, MEDIUM, HIGH, or CRITICAL
+    Rmm->>Store: Store or publish incident state

@@ -1,0 +1,12 @@
+flowchart TD
+    Start["Start Recovery"] --> Read["Read agent_config.json"]
+    Read --> Valid{{"Configuration valid?"}}
+    Valid -->|"Yes"| Done["Return successfully"]
+    Valid -->|"No, non-JSON error"| Error["Return error"]
+    Valid -->|"No, corrupt JSON"| Quarantine["Copy to agent_config.json.corrupt"]
+    Quarantine --> Saved{{"Persisted machine record available?"}}
+    Saved -->|"Yes"| Rebuild["Rebuild identity and clear tokens"]
+    Saved -->|"No"| Empty["Write default configuration"]
+    Rebuild --> DoneRepair["Log repair and return"]
+    Empty --> Register["Log that registration is required"]
+    Register --> DoneRepair

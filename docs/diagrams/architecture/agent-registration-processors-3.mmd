@@ -1,0 +1,10 @@
+sequenceDiagram
+    participant Flow as Registration Flow
+    participant Processor as AgentRegistrationProcessor
+    participant Default as DefaultAgentRegistrationProcessor
+    participant Log as Client Logger
+    Flow->>Processor: postProcessAgentRegistration(machine, request)
+    Processor->>Default: Dispatch to selected Spring bean
+    Default->>Default: Read machine identifier and hostname
+    Default->>Log: Write debug registration message
+    Default-->>Flow: Return without a result

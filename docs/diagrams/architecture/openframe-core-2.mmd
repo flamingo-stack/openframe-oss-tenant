@@ -1,0 +1,12 @@
+sequenceDiagram
+    participant Flow as "Registration or Invitation Flow"
+    participant Policy as "Disposable Domain Checker"
+    participant Client as "External Domain API"
+    participant Mapper as "Jackson Mapper"
+
+    Flow->>Policy: Check normalized email domain
+    Policy->>Client: GET configured domain path
+    Client-->>Policy: Disposable response or failure
+    Policy-->>Flow: Disposable or fail-open result
+    Flow->>Mapper: Deserialize service payloads
+    Mapper-->>Flow: Jackson-compatible object

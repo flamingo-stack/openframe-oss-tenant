@@ -1,0 +1,21 @@
+sequenceDiagram
+    participant Test as Test
+    participant Device as Device API
+    participant Script as Script API
+    participant Agent as Online Agent
+    participant History as Execution History
+
+    Test->>Device: Find online Windows device
+    Device-->>Test: Device list
+    Test->>Script: Create owned script
+    Script-->>Test: Script identifier
+    Test->>Script: Dispatch script with ADMIN privilege
+    Script-->>Test: Dispatch accepted
+    Script->>Agent: Deliver script
+    Agent-->>History: Report execution
+    loop Until history row appears or timeout
+        Test->>History: Read script execution connection
+        History-->>Test: Count and execution rows
+    end
+    Test->>History: Read execution facets
+    History-->>Test: Initiator, status, and machine facets

@@ -1,0 +1,21 @@
+sequenceDiagram
+    participant Caller as Update Caller
+    participant Core as Platform Tool Updater Core
+    participant Updater as Selected Tool Updater
+    participant Download as GitHub Download Service
+    participant Tool as Installed Tool
+
+    Caller->>Core: run_update(tool, config, deps)
+    Core->>Core: create_updater(installation, deps)
+    Core->>Updater: fetch(tool, config)
+    Updater->>Download: Download update asset
+    Download-->>Updater: Fetched bytes
+    Updater-->>Core: Bytes
+    Core->>Updater: prepare(tool)
+    Updater->>Tool: Stop or prepare installation
+    Updater-->>Core: UpdateContext
+    Core->>Updater: apply(tool, config, bytes)
+    Updater-->>Core: Optional new Installation
+    Core->>Updater: finalize(tool, context)
+    Updater-->>Core: Success
+    Core-->>Caller: Optional new Installation

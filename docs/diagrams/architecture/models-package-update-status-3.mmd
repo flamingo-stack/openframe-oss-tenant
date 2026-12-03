@@ -1,0 +1,6 @@
+flowchart TD
+    MachineId["Machine Identifier"] --> SubjectFunction["package_update_status_subject"]
+    StatusKind["package-update.status"] --> SubjectFunction
+    SubjectFunction --> Subject["machine.machine-id.package-update.status"]
+    StatusMessage["PackageUpdateStatusMessage"] --> Publisher["Status Publisher"]
+    Subject --> Publisher

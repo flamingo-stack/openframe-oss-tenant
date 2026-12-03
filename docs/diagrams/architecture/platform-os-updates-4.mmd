@@ -1,0 +1,17 @@
+sequenceDiagram
+    participant Run as OS Update Report Run
+    participant Read as Platform Os Updates
+    participant Win as Windows Reader
+    participant Gate as Manageability Gate
+    participant Publish as Report Publisher
+    Run->>Read: read()
+    alt Windows target
+        Read->>Win: read_inventory()
+        Win-->>Read: WindowsInventory
+        Read->>Gate: manageability(inventory)
+        Gate-->>Read: Manageability
+        Read-->>Run: Some(inventory, decision)
+        Run->>Publish: transform and publish report
+    else Non-Windows target
+        Read-->>Run: None
+    end

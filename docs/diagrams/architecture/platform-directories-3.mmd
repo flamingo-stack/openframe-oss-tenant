@@ -1,0 +1,6 @@
+flowchart TD
+    ToolId["Tool Agent ID"] --> ToolFolder["Application Support / Tool ID"]
+    ToolFolder --> DefaultAgent["Default Agent Executable"]
+    ToolFolder --> Asset["Named Asset"]
+    ExecutableInput{{"Executable Path Absolute?"}} -->|"Yes"| Absolute["Use Supplied Absolute Path"]
+    ExecutableInput -->|"No"| ToolFolder

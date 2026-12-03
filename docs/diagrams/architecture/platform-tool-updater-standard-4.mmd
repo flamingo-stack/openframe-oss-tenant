@@ -1,0 +1,15 @@
+flowchart LR
+    Config["DownloadConfiguration"] --> Fetch["download_and_extract"]
+    Fetch --> Bytes["Fetched executable bytes"]
+    Tool["InstalledTool"] --> Id["Tool agent identifier"]
+    Tool --> Install["Installation metadata"]
+    Id --> Stop["Stop tool"]
+    Id --> Path["Resolve executable path"]
+    Install --> Path
+    Path --> Backup["Backup current executable"]
+    Backup --> Context["UpdateContext"]
+    Bytes --> Write["write_executable"]
+    Path --> Write
+    Context --> Finalize["Finalize or rollback"]
+    Write --> Finalize
+    Finalize --> Result["Restart normally or restore on failure"]

@@ -1,0 +1,10 @@
+flowchart TD
+    WStart["Windows execute_script"] --> WShell["Resolve PowerShell or cmd"]
+    WShell --> WPrivilege["Map privilege to elevation"]
+    WPrivilege --> WTemp["Create temporary script"]
+    WTemp --> WReadable["Wait until script is readable"]
+    WReadable --> WMode{{"Interactive elevation?"}}
+    WMode -->|"No"| WNormal["Run normal process"]
+    WMode -->|"Yes"| WInteractive["Run as logged-on user"]
+    WNormal --> WResult["Return ExecResult"]
+    WInteractive --> WResult

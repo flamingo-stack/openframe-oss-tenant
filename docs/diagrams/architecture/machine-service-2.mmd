@@ -1,0 +1,5 @@
+flowchart TD
+    Tenant["OpenFrame OSS Tenant"] --> DataArtifact["openframe-data-mongo-sync 7.0.11"]
+    DataArtifact --> MachinePackage["com.openframe.data.service.machine"]
+    MachinePackage --> AgentVersion["AgentVersion"]
+    AgentVersion --> SpringUtility["Spring StringUtils.hasText"]

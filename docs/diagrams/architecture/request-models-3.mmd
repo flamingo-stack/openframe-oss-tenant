@@ -1,0 +1,41 @@
+classDiagram
+    class CreateScriptScheduleRequest {
+        +String name
+        +String taskType
+        +String runTimeDate
+        +List~String~ taskSupportedPlatforms
+        +Boolean enabled
+        +List~Action~ actions
+        +Integer dailyInterval
+    }
+    class Action {
+        +String type
+        +Integer script
+        +String name
+        +Integer timeout
+        +List~String~ scriptArgs
+        +List~String~ envVars
+    }
+    class RunScriptRequest {
+        +String mode
+        +String target
+        +String monType
+        +String osType
+        +String cmd
+        +String shell
+        +String customShell
+        +String customField
+        +Boolean collectorAllOutput
+        +Boolean saveToAgentNote
+        +String patchMode
+        +Boolean offlineAgents
+        +String client
+        +String site
+        +List~String~ agents
+        +Integer script
+        +Integer timeout
+        +List~String~ args
+        +List~String~ envVars
+        +Boolean runAsUser
+    }
+    CreateScriptScheduleRequest "1" *-- "0..*" Action : contains

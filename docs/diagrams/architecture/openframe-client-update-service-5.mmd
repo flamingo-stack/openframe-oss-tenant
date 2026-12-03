@@ -1,0 +1,20 @@
+sequenceDiagram
+    participant Bus as Update Delivery
+    participant Service as Update Service
+    participant Download as Download Service
+    participant State as State Service
+    participant Launcher as Updater Launcher
+    participant Handler as Update Handler
+    participant Tools as Tool Run Manager
+
+    Bus->>Service: reserve(message)
+    Service->>Service: acquire update guard
+    Service->>Download: select and download asset
+    Download-->>Service: extracted binary
+    Service->>State: save UpdaterLaunched state
+    Service->>Launcher: launch updater parameters
+    Launcher-->>Service: launched process and exit watch
+    Service->>Tools: signal shutdown
+    Launcher-->>Service: early failure exit
+    Service->>Handler: handle failed update state
+    Service->>Tools: clear pending and resume supervision

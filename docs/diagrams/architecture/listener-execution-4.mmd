@@ -1,0 +1,9 @@
+flowchart TD
+    Request["Execution request"] --> Run["ExecutionService execute"]
+    Run --> Encode["Encode result within payload limit"]
+    Encode --> StoreEnabled{{"Result store enabled?"}}
+    StoreEnabled -->|"Yes"| Enqueue["Enqueue outbound result"]
+    StoreEnabled -->|"No"| Fallback["Spawn fallback publisher"]
+    Fallback --> Retry["Retry with bounded backoff"]
+    Enqueue --> Flush["Notify result flush"]
+    Retry --> Published["Publish or report loss"]

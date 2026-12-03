@@ -1,0 +1,6 @@
+flowchart LR
+    Producer["Update Producer"] -->|"serializes camelCase JSON"| Envelope["ToolAgentUpdateMessage"]
+    Envelope -->|"contains"| DownloadConfig["DownloadConfiguration"]
+    Envelope -->|"optionally contains"| AssetList["AssetUpdate List"]
+    AssetList -->|"may contain"| AssetConfig["Asset DownloadConfiguration List"]
+    Envelope -->|"consumed by"| UpdateService["Tool Agent Update Service"]

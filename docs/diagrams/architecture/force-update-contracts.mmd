@@ -1,0 +1,9 @@
+flowchart LR
+    Caller["API Caller"] --> Api["OpenFrame API Service"]
+    Api --> ClientRequest["Force Client Update Request"]
+    Api --> ToolRequest["Force Tool Update Request"]
+    ClientRequest --> ClientFlow["Client Update Orchestration"]
+    ToolRequest --> ToolFlow["Tool Update Orchestration"]
+    ToolFlow --> ToolResponse["Force Tool Agent Update Response"]
+    ToolResponse --> Api
+    Api --> Caller

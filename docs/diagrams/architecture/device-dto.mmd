@@ -1,0 +1,8 @@
+flowchart LR
+    TestService["OpenFrame Test Service"] --> TestFlows["API And UI Test Flows"]
+    TestFlows --> DeviceDto["Device Dto"]
+    DeviceDto --> Enums["ConnectionStatus And DeviceType"]
+    DeviceDto --> Records["Device, Agent, Tag And Filter Records"]
+    Records --> Jackson["Jackson JSON Mapping"]
+    Records --> ToolConnection["ToolConnection Dependency"]
+    Jackson --> Responses["Device API Responses"]

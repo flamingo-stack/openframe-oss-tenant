@@ -1,0 +1,9 @@
+flowchart LR
+    Annotation["ValidEmail Constraint"] --> EmailValidator["ValidEmailValidator"]
+    EmailValidator --> EmailPattern["Compiled Email Pattern"]
+    ValueKind["ToolArgumentValueKind"] --> ValuePatterns["ToolArgumentValuePatterns"]
+    ValuePatterns --> CachedPatterns["Concurrent Pattern Cache"]
+    Normalization["ToolArgumentNormalizationPatterns"] --> GeneratedRegex["Generated Normalization Regex"]
+    ValuePatterns --> GeneratedRegex
+    ToolInput["Tool Argument Input"] --> ValuePatterns
+    EmailInput["Email Input"] --> EmailValidator

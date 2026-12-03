@@ -1,0 +1,12 @@
+sequenceDiagram
+    participant JVM as JVM
+    participant App as Application entry point
+    participant Boot as Spring Boot
+    participant Context as Spring application context
+    participant Service as Authorization server
+    JVM->>App: Invoke main(args)
+    App->>Boot: Run application class with args
+    Boot->>Context: Create and configure context
+    Context->>Context: Scan declared package roots
+    Context->>Service: Register authorization and infrastructure beans
+    Service-->>JVM: Continue as running service

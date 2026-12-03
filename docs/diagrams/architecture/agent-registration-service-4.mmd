@@ -1,0 +1,5 @@
+flowchart LR
+    Response["Registration response"] --> MachineRecord["Persist machine ID and secret"]
+    Response --> ActiveConfig["Save machine ID, client ID, and secret"]
+    MachineRecord --> Future["Future reinstall recovery"]
+    ActiveConfig --> Authentication["Subsequent client authentication"]

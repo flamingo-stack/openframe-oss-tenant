@@ -1,0 +1,12 @@
+flowchart TD
+    Entry["Application bootstrap"] --> AuthConfig["Authorization configuration"]
+    AuthConfig --> Security["Security filter chain"]
+    AuthConfig --> Tenant["Tenant request filters"]
+    AuthConfig --> Clients["Dynamic client registration"]
+    AuthConfig --> Sessions["Session configuration"]
+    Security --> Controllers["Login and registration controllers"]
+    Tenant --> Controllers
+    Clients --> Persistence["Registered-client persistence"]
+    Sessions --> Controllers
+    Controllers --> Tokens["OAuth and OpenID Connect processing"]
+    Persistence --> Tokens

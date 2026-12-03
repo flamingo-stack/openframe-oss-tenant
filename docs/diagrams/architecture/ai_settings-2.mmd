@@ -1,0 +1,12 @@
+flowchart TD
+    TenantDefaults["Tenant Defaults"] --> ClientInheritance["Organization Inherits Client AI Config"]
+    TenantDefaults --> GuardrailInheritance["Organization Inherits Guardrails"]
+    ClientInheritance --> ClientOverride["Organization Client Override"]
+    ClientOverride --> QuickActionReset["Reset Quick Actions Only"]
+    ClientOverride --> ClientConfigReset["Reset Client AI Config"]
+    GuardrailInheritance --> GuardrailTemplate["Materialize Guardrail Template"]
+    GuardrailTemplate --> RuleOverride["Override Approval Level"]
+    RuleOverride --> GuardrailReset["Reset Organization Guardrails"]
+    QuickActionReset --> ClientOverride
+    ClientConfigReset --> ClientInheritance
+    GuardrailReset --> GuardrailInheritance

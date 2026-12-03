@@ -1,0 +1,20 @@
+classDiagram
+    class ExecutionMessage {
+        <<trait>>
+        +KIND
+        +RESULT_KIND
+        +DURABLE
+        +PRIVILEGE_POLICY
+        +from_payload(payload)
+        +execution_id()
+        +to_requests()
+        +schedule_id()
+    }
+    class CommandMessage
+    class ScriptMessage
+    class ScriptScheduleExecutionMessage
+    class RoutedScriptMessage
+    ExecutionMessage <|.. CommandMessage
+    ExecutionMessage <|.. ScriptMessage
+    ExecutionMessage <|.. ScriptScheduleExecutionMessage
+    ExecutionMessage <|.. RoutedScriptMessage

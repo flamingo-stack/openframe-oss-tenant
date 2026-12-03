@@ -1,0 +1,9 @@
+flowchart TD
+    Start["API Operation Completes"] --> Payload["Domain Object or API Response Is Available"]
+    Payload --> Resolve["Spring Resolves Processor Bean"]
+    Resolve --> Existing{{"Custom Implementation Available?"}}
+    Existing -->|"Yes"| Custom["Invoke Custom Processor"]
+    Existing -->|"No"| Default["Invoke Default Processor"]
+    Default --> Debug["Write Debug-Level Lifecycle Message"]
+    Custom --> End["Processing Hook Returns"]
+    Debug --> End

@@ -1,0 +1,11 @@
+sequenceDiagram
+    participant Test as "Test service flow"
+    participant Request as "Script Dto request"
+    participant API as "Script API"
+    participant Response as "Script Dto response"
+
+    Test->>Request: Build schedule or run request
+    Request->>API: Serialize snake_case JSON
+    API-->>Response: Return schedule, assignment, or history data
+    Response-->>Test: Deserialize typed DTO
+    Test->>Test: Assert domain results

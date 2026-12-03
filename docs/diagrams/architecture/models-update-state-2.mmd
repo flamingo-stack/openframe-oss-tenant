@@ -1,0 +1,7 @@
+flowchart TD
+    Input["Target Version"] --> Construct["UpdateState::new"]
+    Construct --> Version["target_version = input"]
+    Construct --> Phase["phase = Validating"]
+    Construct --> Attempts["boot_attempts = 0"]
+    Construct --> Started["started_at = current UTC RFC 3339"]
+    Construct --> Error["last_error = None"]

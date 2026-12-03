@@ -1,0 +1,6 @@
+flowchart TD
+    TicketCreation["Create Ticket"] --> RawIdentifier["Extract Raw Or Existing Identifier"]
+    RawIdentifier --> GlobalIdentifier["Build Ticket Global Identifier"]
+    GlobalIdentifier --> AssignmentMutation["Assign Ticket"]
+    AssignmentMutation --> ResolvedTarget["Resolve Ticket Target"]
+    ResolvedTarget --> IdentifierAssertion["Assert Global Identifier"]

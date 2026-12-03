@@ -1,0 +1,31 @@
+sequenceDiagram
+    participant Suite as RemoteAccessPolicyTest
+    participant Org as OrganizationApi
+    participant Policy as RemoteAccessPolicyApi
+    participant Device as DeviceApi
+    participant GraphQL as Remote-access API
+
+    Suite->>Policy: Read tenant mode
+    Suite->>Org: Create throwaway organization
+    Org-->>Suite: Organization identifier
+    Suite->>Policy: Query organization policy
+    Policy->>GraphQL: Read inherited policy
+    GraphQL-->>Policy: No override, effective tenant mode
+    Policy-->>Suite: Organization policy
+    Suite->>Policy: Set organization override
+    Policy-->>Suite: Stored override with audit fields
+    Suite->>Policy: Clear organization override
+    Policy-->>Suite: Inherited tenant mode restored
+    Suite->>Policy: Mutate unknown organization
+    Policy-->>Suite: ORGANIZATION_NOT_FOUND
+    Suite->>Org: Archive throwaway organization
+    Suite->>Device: Find enrolled Windows device
+    Device-->>Suite: Candidate machine or no device
+    Suite->>Policy: Read device policy
+    Policy-->>Suite: Inherited organization or tenant result
+    Suite->>Policy: Set device override
+    Policy-->>Suite: DEVICE scope result
+    Suite->>Policy: Clear device override
+    Policy-->>Suite: Previous inherited scope restored
+    Suite->>Policy: Mutate unknown device
+    Policy-->>Suite: DEVICE_NOT_FOUND

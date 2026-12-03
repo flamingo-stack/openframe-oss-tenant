@@ -1,0 +1,8 @@
+flowchart TD
+    Start["WindowsInventory And Manageability"] --> ReadSystem["Read System Facts"]
+    ReadSystem --> Identity["Build Platform And OS Identity"]
+    Identity --> Manageable{"Manageable And System Facts Present?"}
+    Manageable -->|"Yes"| State["Build UpdateState"]
+    Manageable -->|"No"| NoState["Leave Detailed State Empty"]
+    State --> Result["MachineOsUpdatesMessage"]
+    NoState --> Result

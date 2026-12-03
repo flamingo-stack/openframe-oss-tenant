@@ -1,0 +1,8 @@
+sequenceDiagram
+    participant App as Application Service
+    participant Repo as Repository Proxy
+    participant Mongo as MongoDB
+    App->>Repo: Query events by user and time range
+    Repo->>Mongo: Derived MongoDB query
+    Mongo-->>Repo: Matching event documents
+    Repo-->>App: List of ExternalApplicationEvent

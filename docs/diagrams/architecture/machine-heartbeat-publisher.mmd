@@ -1,0 +1,6 @@
+flowchart LR
+    RunManager["Machine Heartbeat Run Manager"] -->|"invokes publish_heartbeat()"| Publisher["Machine Heartbeat Publisher"]
+    Config["Agent Configuration Service"] -->|"get_machine_id()"| Publisher
+    Message["Machine Heartbeat Message"] -->|"new()"| Publisher
+    Publisher -->|"publish(subject, JSON)"| Nats["NATS Message Publisher"]
+    Nats -->|"machine.<machine-id>.heartbeat"| Broker["NATS Broker"]

@@ -1,0 +1,13 @@
+flowchart TD
+    Start["Save user notification settings"] --> Scope["Build tenant-scoped user query"]
+    Scope --> Update["Set enabled and updatedAt"]
+    Update --> Muted{"Muted groups supplied?"}
+    Muted -->|"Yes"| SetMuted["Set mutedGroups"]
+    Muted -->|"No"| Preserve["Preserve stored mutedGroups"]
+    SetMuted --> Upsert["Atomic upsert"]
+    Preserve --> Upsert
+    Upsert --> Success["Write succeeds"]
+    Upsert --> Duplicate{"Duplicate-key race?"}
+    Duplicate -->|"Yes"| Retry["Run updateFirst"]
+    Duplicate -->|"No"| Failure["Propagate database failure"]
+    Retry --> Success

@@ -1,0 +1,12 @@
+flowchart TD
+    Start["start() called"] --> Spawn["Spawn Tokio task"]
+    Spawn --> Wait["Wait for ticker tick or wake notification"]
+    Wait --> Trigger{"Periodic or early trigger?"}
+    Trigger -->|"Either trigger"| TimedPublish["Run publisher.publish() with report timeout"]
+    TimedPublish --> Outcome{"Publish outcome"}
+    Outcome -->|"Success"| Next["Return to scheduler wait"]
+    Outcome -->|"Publisher error"| LogError["Log publish failure"]
+    Outcome -->|"Timeout"| LogTimeout["Log timeout failure"]
+    LogError --> Next
+    LogTimeout --> Next
+    Next --> Wait

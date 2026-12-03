@@ -1,0 +1,9 @@
+flowchart LR
+    Files["Log Files"] --> Sources["File Log Sources"]
+    Sources --> Registry["Log Source Registry"]
+    Registry --> Parser["Logging Parser"]
+    Parser --> Entries["Parsed Log Entries"]
+    Entries --> Shipping["Logging Shipping"]
+    Entries --> Streaming["Logging NATS Streaming"]
+    Registry --> Offsets["Persisted Offsets"]
+    Rotation["Logging Rotation"] -.-> Files

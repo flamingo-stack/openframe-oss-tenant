@@ -1,0 +1,8 @@
+flowchart LR
+    Browser["Browser or Mobile BFF"] --> Gateway["OpenFrame Gateway"]
+    Gateway --> AuthServer["Authorization Server"]
+    AuthServer --> Redis["Redis Session Store"]
+    AuthServer --> Mongo["MongoDB Auth Data"]
+    AuthServer --> Providers["Google, Microsoft, or Apple"]
+    AuthServer --> Clients["OpenFrame API and Client Services"]
+    AuthServer --> Tokens["Tenant Scoped JWTs"]

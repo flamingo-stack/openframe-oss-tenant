@@ -1,0 +1,10 @@
+sequenceDiagram
+    participant Test as "AI test"
+    participant Service as "OpenFrame test service"
+    participant API as "Dialog API"
+
+    Test->>Service: Build context references and ask expectations
+    Service->>API: Request or read dialog data
+    API-->>Service: Dialog response with owner and context
+    Service-->>Test: DialogEdge with cursor and node
+    Test->>Test: Inspect AskOption values and MessageOwner metadata

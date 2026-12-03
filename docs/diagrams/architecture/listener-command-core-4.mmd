@@ -1,0 +1,11 @@
+flowchart TD
+    App["OpenFrame client process"] --> Context["CommandContext"]
+    Context --> Nats["NATS connection manager"]
+    Context --> Config["Agent configuration service"]
+    Context --> Gate["Restart gate"]
+    Context --> Delivery["Delivery coordinator"]
+    Delivery --> Results["Delivery results"]
+    Delivery --> Store["Result store"]
+    App --> Listeners["Command listeners"]
+    Listeners --> Handlers["Command handler families"]
+    Handlers --> Domain["Tool, package, update, and feature services"]

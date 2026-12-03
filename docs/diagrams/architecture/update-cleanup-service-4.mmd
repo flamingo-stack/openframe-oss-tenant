@@ -1,0 +1,14 @@
+flowchart LR
+    Directory["Candidate Directory"] --> Entry["Read Direct Entry"]
+    Entry --> Match{{"Recognized updater name?"}}
+    Match -->|"No"| Next["Inspect next entry"]
+    Match -->|"Yes"| Mode{{"Age filter enabled?"}}
+    Mode -->|"Yes"| Fresh{{"Artifact is too young or age unknown?"}}
+    Fresh -->|"Yes"| Next
+    Fresh -->|"No"| Kind{{"Directory?"}}
+    Mode -->|"No"| Kind
+    Kind -->|"Yes"| RemoveDir["Remove recursively"]
+    Kind -->|"No"| RemoveFile["Remove file"]
+    RemoveDir --> Count["Count success or log warning"]
+    RemoveFile --> Count
+    Count --> Next

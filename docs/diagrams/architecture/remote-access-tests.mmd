@@ -1,0 +1,11 @@
+flowchart LR
+    Runner["OpenFrame Test Service"] --> Policy["Remote Access Policy Tests"]
+    Runner --> Session["Remote Access Session Tests"]
+    Policy --> PolicyApi["Remote Access Policy API"]
+    Session --> SessionApi["Remote Access API"]
+    Session --> MachineApi["Remote Access Machine API"]
+    PolicyApi --> GraphQL["OpenFrame GraphQL API"]
+    SessionApi --> GraphQL
+    MachineApi --> Agent["Enrolled Device Agent"]
+    GraphQL --> Tenant["Tenant, Organization, and Device State"]
+    Agent --> Device["Windows Device"]

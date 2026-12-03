@@ -1,0 +1,15 @@
+flowchart TD
+    Start["Receive Device OS State"] --> Lookup["Find by tenant ID and machine ID"]
+    Lookup --> Found{{"Stored state exists?"}}
+    Found -->|"No"| First["Initialize reboot timestamp"]
+    First --> SaveFirst["Save first state"]
+    SaveFirst --> FirstMetric["Record first-report metric"]
+    FirstMetric --> Accepted["Return true"]
+    Found -->|"Yes"| Compare["Compare receivedAt timestamps"]
+    Compare --> Older{{"Reported state is older?"}}
+    Older -->|"Yes"| Rejected["Do not persist report"]
+    Rejected --> RejectedResult["Return false"]
+    Older -->|"No"| Replace["Prepare replacement state"]
+    Replace --> SaveReplacement["Save with stored ID and version"]
+    SaveReplacement --> IntervalMetric["Record report interval metric"]
+    IntervalMetric --> ReplacementResult["Return true"]

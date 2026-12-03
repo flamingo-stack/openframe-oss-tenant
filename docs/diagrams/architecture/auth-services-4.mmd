@@ -1,0 +1,32 @@
+sequenceDiagram
+    participant Agent as "OpenFrame Agent"
+    participant Endpoint as "Authentication Endpoint"
+    participant Guard as "Machine Token Guard"
+    participant Machine as "Machine Repository"
+    participant Tenant as "Tenant Repository"
+    participant Generator as "Access Token Generator"
+    participant JWT as "JWT Service"
+    participant Audit as "Agent Auth Audit"
+
+    Agent->>Endpoint: Request access token
+    Endpoint->>Guard: Check machine token policy
+    Guard->>Machine: Find machine by machine ID
+    Machine-->>Guard: Machine status and tenant ID
+    Guard->>Tenant: Find tenant when needed
+    Tenant-->>Guard: Tenant status
+    alt Machine is deleted
+        Guard-->>Endpoint: MachineDeletedException
+        Endpoint->>Audit: Record failed authentication
+        Endpoint-->>Agent: HTTP 410 Gone
+    else Tenant is blocked
+        Guard-->>Endpoint: TenantBlockedException
+        Endpoint->>Audit: Record failed authentication
+        Endpoint-->>Agent: HTTP 403 Forbidden
+    else Token is allowed
+        Guard-->>Endpoint: Allow request
+        Endpoint->>Generator: Generate access token
+        Generator->>JWT: Sign access-token claims
+        JWT-->>Generator: Signed token
+        Generator-->>Endpoint: Access token
+        Endpoint-->>Agent: Bearer access token
+    end

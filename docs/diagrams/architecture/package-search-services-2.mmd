@@ -1,0 +1,9 @@
+sequenceDiagram
+    participant Api as "API Layer"
+    participant Client as "Package Manager Client"
+    participant Source as "Catalog or Feed"
+    Api->>Client: Search query, cursor, and limit
+    Client->>Source: Request manager-specific page
+    Source-->>Client: Entries and pagination data
+    Client->>Client: Map entries to neutral search hits
+    Client-->>Api: PackageSearchResult

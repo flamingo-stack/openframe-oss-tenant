@@ -1,0 +1,9 @@
+flowchart LR
+    InstalledTool["Installed Tool"] --> PrepareContext["Migration Context"]
+    DownloadConfig["Download Configuration"] --> PlatformMigration["Platform Migration"]
+    InstalledTool --> PlatformMigration
+    PrepareContext --> PlatformMigration
+    PlatformMigration --> NewInstallation["GuiApp Installation"]
+    NewInstallation --> Finalization["Finalization"]
+    InstalledTool --> Finalization
+    Finalization --> UserProcess["Interactive User Process"]

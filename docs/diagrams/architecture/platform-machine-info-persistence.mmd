@@ -1,0 +1,8 @@
+flowchart LR
+    Install["Installation or Reinstallation"] --> Registration["Agent Registration Workflow"]
+    Registration --> Persistence["Platform Machine Info Persistence"]
+    Persistence --> Windows["Windows Registry"]
+    Persistence --> MacOS["macOS Preferences Plist"]
+    Persistence --> Linux["Linux Protected JSON File"]
+    Persistence --> Identity["Reusable Machine Identity"]
+    Identity --> Registration

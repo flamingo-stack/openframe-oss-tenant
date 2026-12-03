@@ -1,0 +1,14 @@
+sequenceDiagram
+    participant Caller
+    participant Service as ExecutionService
+    participant Core as Executor Core
+    participant Runner as Platform Executor
+    participant Result as RmmResult
+    Caller->>Service: Submit ExecutionRequest
+    Service->>Service: Resolve timeout and privilege
+    Service->>Core: Build ScriptParams
+    Core->>Runner: Dispatch execute_script
+    Runner-->>Core: Return ExecResult
+    Core-->>Service: Return normalized result
+    Service->>Result: Map output, status, and timing
+    Result-->>Caller: Return execution outcome

@@ -1,0 +1,7 @@
+flowchart TD
+    Request["Rollback Requested"] --> BackupCheck{{"Backup Available?"}}
+    BackupCheck -->|"No"| Warn["Warn That Reinstallation Is Needed"]
+    BackupCheck -->|"Yes"| Resolve["Resolve Current App Bundle"]
+    Resolve --> Remove["Remove Replacement Bundle"]
+    Remove --> Restore["Rename Backup Into Original Location"]
+    Restore --> Complete["Previous Bundle Restored"]

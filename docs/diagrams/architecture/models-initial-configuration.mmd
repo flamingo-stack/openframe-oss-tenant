@@ -1,0 +1,7 @@
+flowchart LR
+    Install["Installation Inputs"] --> Model["InitialConfiguration"]
+    Model --> Auth["Authentication And Registration"]
+    Model --> Logs["Log Streaming"]
+    Model --> Runtime["Client Runtime Configuration"]
+    Model --> Remote["Remote Access State"]
+    Tags["DeviceTag Values"] --> Model

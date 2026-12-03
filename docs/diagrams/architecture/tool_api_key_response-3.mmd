@@ -1,0 +1,9 @@
+sequenceDiagram
+    participant Api as External API contract
+    participant Jackson as Jackson mapper
+    participant Dto as Tool Api Key Response
+    participant Test as Test or integration consumer
+    Api->>Jackson: JSON response with tool key data
+    Jackson->>Dto: Populate key, type, and keyName
+    Jackson-->>Dto: Ignore unknown response properties
+    Dto->>Test: Expose typed response object

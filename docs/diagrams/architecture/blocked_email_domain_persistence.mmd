@@ -1,0 +1,6 @@
+flowchart LR
+    PolicyConsumer["Email Policy Consumer"] --> DomainSource["BlockedEmailDomainSource"]
+    DomainSource --> StoredSource["StoredBlockedEmailDomainSource"]
+    StoredSource --> Repository["BlockedEmailDomainRepository"]
+    Repository --> Mongo["MongoDB"]
+    Repository --> DomainDocument["BlockedEmailDomain Document"]

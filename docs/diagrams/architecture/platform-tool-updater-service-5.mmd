@@ -1,0 +1,14 @@
+stateDiagram-v2
+    [*] --> Prepared
+    Prepared --> Applied: payload written or bundle extracted
+    Applied --> Finalizing: finalize called
+    Finalizing --> Running: service started
+    Finalizing --> Failed: start or lock failure
+    Applied --> RollingBack: update failure
+    Finalizing --> RollingBack: update failure
+    RollingBack --> Restored: backup restored
+    RollingBack --> ReinstallRequired: no bundle backup
+    Restored --> Running: restart attempted
+    Running --> [*]
+    Failed --> [*]
+    ReinstallRequired --> [*]

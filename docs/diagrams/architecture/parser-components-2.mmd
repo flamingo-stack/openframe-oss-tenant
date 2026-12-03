@@ -1,0 +1,14 @@
+flowchart LR
+    Device["Reporting Device"] --> Identity["Tenant, Machine, Organization"]
+    Device --> Platform["OS Platform"]
+    Device --> Receipt["Received At"]
+    Identity --> StateDoc["Device OS State"]
+    Identity --> PendingDoc["Pending Update Documents"]
+    Identity --> UpdateDoc["OS Update Documents"]
+    Identity --> HistoryDoc["History Documents"]
+    Platform --> StateDoc
+    Platform --> PendingDoc
+    Platform --> UpdateDoc
+    Receipt --> StateDoc
+    Receipt --> PendingDoc
+    Receipt --> UpdateDoc

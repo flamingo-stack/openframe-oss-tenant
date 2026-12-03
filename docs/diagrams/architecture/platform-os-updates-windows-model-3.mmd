@@ -1,0 +1,10 @@
+flowchart TD
+    Start["Reboot Assessment"] --> Applicable["Check Applicable Updates"]
+    Applicable --> UpdateWait{"Update Requires Reboot?"}
+    UpdateWait -->|"yes"| Yes["YES"]
+    UpdateWait -->|"no"| Signals["Check Four OS Boolean Signals"]
+    Signals --> TrueSignal{"Any Signal True?"}
+    TrueSignal -->|"yes"| Yes
+    TrueSignal -->|"no"| AllFalse{"All Signals Read False?"}
+    AllFalse -->|"yes"| No["NO"]
+    AllFalse -->|"no"| Unknown["UNKNOWN"]

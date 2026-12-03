@@ -1,0 +1,14 @@
+sequenceDiagram
+    participant Resolver as Download Link Resolver
+    participant Provider as AssetsBaseUrlProvider
+    participant Config as Static Configuration
+    Resolver->>Provider: Request assets base URL
+    Provider-->>Resolver: Return URL, blank, or null
+    alt Usable provider URL
+        Resolver->>Resolver: Substitute provider URL into template
+    else Blank or null provider result
+        Resolver->>Config: Read openframe.assets.base-url
+        Config-->>Resolver: Return configured base URL
+        Resolver->>Resolver: Substitute configured URL into template
+    end
+    Resolver-->>Resolver: Produce final download link

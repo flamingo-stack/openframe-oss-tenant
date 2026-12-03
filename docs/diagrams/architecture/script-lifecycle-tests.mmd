@@ -1,0 +1,8 @@
+flowchart LR
+    Test["ScriptsTest"] --> Clients["ScriptApi and CommandApi"]
+    Test --> Generators["Request and device generators"]
+    Test --> Helpers["FleetWait and RelayIds"]
+    Clients --> Service["OpenFrame test service"]
+    Service --> Fleet["Fleet and enrolled device"]
+    Service --> History["Script execution history"]
+    History --> Clients

@@ -1,0 +1,23 @@
+sequenceDiagram
+    participant Controller as "Control Plane"
+    participant Handler as "Feature Flags Handler"
+    participant Service as "FeatureFlagsService"
+    participant Disk as "State File"
+    participant Client as "Client Process"
+
+    Controller->>Handler: "Deliver FeatureFlagsMessage"
+    Handler->>Service: "apply(machine, delivery, sequence, message)"
+    Service->>Service: "Validate and resolve flags"
+    Service->>Disk: "Persist state atomically"
+    Service-->>Handler: "Unchanged or RestartRequired"
+    alt "Restart required"
+        Handler-->>Client: "Schedule or request restart"
+        Client->>Service: "load(path, version)"
+        Service->>Disk: "Read persisted state"
+        Disk-->>Service: "FeatureFlagsState"
+        Service->>Service: "Resolve effective flags"
+        Client->>Service: "restart_reported()"
+        Service->>Disk: "Clear awaiting restart atomically"
+    else "No restart required"
+        Handler-->>Client: "Continue with current flags"
+    end

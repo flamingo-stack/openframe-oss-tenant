@@ -1,0 +1,12 @@
+flowchart LR
+    CommandListener["Command Listener"] --> UpdateService["Tool Agent Update Service"]
+    UpdateMessage["Tool Agent Update Message"] --> UpdateService
+    UpdateService --> VersionGate["OS and Version Gates"]
+    UpdateService --> Registry["Installed Tools Service"]
+    UpdateService --> Downloader["GitHub Download Service"]
+    UpdateService --> Updater["Platform Tool Updater"]
+    UpdateService --> ProcessControl["Tool Kill and Run Services"]
+    UpdateService --> Files["Directory Manager and Binary Writer"]
+    UpdateService --> Publisher["Installed Agent Publisher"]
+    Registry --> LocalState["Installed Tool Registry"]
+    Publisher --> Backend["Client Backend"]

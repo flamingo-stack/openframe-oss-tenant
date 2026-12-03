@@ -1,0 +1,13 @@
+stateDiagram-v2
+    [*] --> AuthEntry
+    AuthEntry --> LoginForm: navigate and switch to login
+    LoginForm --> ProviderPicker: submit email
+    ProviderPicker --> SsoAuthentication: choose OpenFrame SSO
+    SsoAuthentication --> DashboardLoading: credentials accepted
+    DashboardLoading --> AuthenticatedShell: dashboard readiness passes
+    AuthenticatedShell --> [*]: return NavigationSidebar
+    AuthEntry --> [*]: navigation failure
+    LoginForm --> [*]: form or email failure
+    ProviderPicker --> [*]: provider unavailable
+    SsoAuthentication --> [*]: authentication failure
+    DashboardLoading --> [*]: readiness timeout

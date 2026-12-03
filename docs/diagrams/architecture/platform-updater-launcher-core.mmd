@@ -1,0 +1,10 @@
+flowchart LR
+    UpdateService["OpenFrame Client Update Service"] -->|"builds update context"| Params["UpdaterParams"]
+    Params --> Launcher["Platform Updater Launcher Core"]
+    Launcher -->|"Linux"| Linux["Linux Launcher"]
+    Launcher -->|"macOS"| MacOS["macOS Launcher"]
+    Launcher -->|"Windows"| Windows["Windows Launcher"]
+    Linux --> Result["LaunchedUpdater"]
+    MacOS --> Result
+    Windows --> Result
+    Result -->|"optional child exit watch"| UpdateService

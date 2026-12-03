@@ -1,0 +1,17 @@
+sequenceDiagram
+    participant Client as "Browser or Mobile Client"
+    participant Gateway as "OpenFrame Gateway"
+    participant Auth as "Authorization Server"
+    participant Store as "Dev Ticket Store"
+
+    Client->>Gateway: Start OAuth flow
+    Gateway->>Auth: Redirect with state and PKCE data
+    Auth-->>Gateway: Callback with code and state
+    Gateway->>Auth: Exchange code for tokens
+    Auth-->>Gateway: Token response
+    Gateway->>Store: Create optional one-time ticket
+    Gateway-->>Client: Set cookies and redirect
+    Client->>Gateway: Refresh or exchange ticket
+    Gateway->>Store: Consume ticket when requested
+    Store-->>Gateway: Token response or empty result
+    Gateway-->>Client: Cookies, headers, or status

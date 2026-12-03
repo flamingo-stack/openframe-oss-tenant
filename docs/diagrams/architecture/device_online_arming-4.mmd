@@ -1,0 +1,6 @@
+stateDiagram-v2
+    [*] --> NEW: Matching device comes online
+    NEW --> Processing: Downstream dispatcher claims marker
+    Processing --> Completed: Scheduled action succeeds
+    Processing --> Failed: Scheduled action fails
+    NEW --> [*]: Marker remains available for dispatch workflow

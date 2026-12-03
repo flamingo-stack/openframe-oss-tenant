@@ -1,0 +1,18 @@
+sequenceDiagram
+    participant Client as "API Client"
+    participant Gateway as "OpenFrame Gateway"
+    participant Controller as "Api Controller"
+    participant Security as "Security Context"
+    participant Service as "Application Service"
+    participant Store as "Data or Messaging Layer"
+
+    Client->>Gateway: HTTP request under /api
+    Gateway->>Controller: Forward service-relative request
+    Controller->>Security: Resolve principal and authorities
+    Security-->>Controller: AuthPrincipal or access decision
+    Controller->>Controller: Bind path, query, and validated body
+    Controller->>Service: Invoke command or query
+    Service->>Store: Read data or publish operation
+    Store-->>Service: Domain result
+    Service-->>Controller: DTO or operation result
+    Controller-->>Client: HTTP status and response body

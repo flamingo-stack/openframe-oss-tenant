@@ -1,0 +1,12 @@
+sequenceDiagram
+    participant Client as OAuth Client
+    participant AuthServer as Authorization Server
+    participant Repo as OAuthTokenRepository
+    participant Mongo as MongoDB
+
+    Client->>AuthServer: Present access token or refresh token
+    AuthServer->>Repo: findByAccessToken or findByRefreshToken
+    Repo->>Mongo: Query oauth token collection
+    Mongo-->>Repo: Matching document, or empty
+    Repo-->>AuthServer: Optional of OAuthToken
+    AuthServer-->>Client: Validate, refresh, or reject

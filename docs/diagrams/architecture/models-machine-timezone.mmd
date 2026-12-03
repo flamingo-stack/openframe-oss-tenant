@@ -1,0 +1,9 @@
+flowchart TD
+    Fetcher["Device Data Fetcher"] -->|"timezone string"| RunManager["Machine Timezone Run Manager"]
+    RunManager -->|"publish request"| Publisher["Machine Timezone Publisher"]
+    Publisher -->|"construct"| Message["MachineTimezoneMessage"]
+    Message -->|"Serde JSON"| Payload["JSON Payload"]
+    Publisher -->|"machine ID"| Config["Agent Configuration Service"]
+    Publisher -->|"acked publish"| Nats["NATS Message Publisher"]
+    Payload --> Nats
+    Nats -->|"machine.<id>.timezone"| Backend["OpenFrame Backend"]

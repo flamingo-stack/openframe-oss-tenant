@@ -1,0 +1,14 @@
+sequenceDiagram
+    participant Resolver as GraphQL Resolver
+    participant Registry as DGS Registry
+    participant Loader as Aggregate Loader
+    participant Service as Domain Service
+
+    Resolver->>Registry: Queue aggregate keys
+    Registry->>Loader: Invoke one batch with queued keys
+    Loader->>Loader: Group or preserve incoming identifiers
+    Loader->>Service: Request aggregate counts
+    Service-->>Loader: Return map of aggregate values
+    Loader->>Loader: Apply defaults and restore input order
+    Loader-->>Registry: Return completed CompletionStage
+    Registry-->>Resolver: Resolve fields in key order

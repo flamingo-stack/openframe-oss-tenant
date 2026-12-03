@@ -1,0 +1,14 @@
+sequenceDiagram
+    participant Caller as Client Caller
+    participant Publisher as Installed Agent Message Publisher
+    participant Nats as NatsMessagePublisher
+    participant Broker as NATS Broker
+
+    Caller->>Publisher: publish(machine_id, agent_type, version)
+    Publisher->>Publisher: Build machine-specific subject
+    Publisher->>Publisher: Build InstalledAgentMessage
+    Publisher->>Nats: publish(subject, message)
+    Nats->>Broker: Send message
+    Broker-->>Nats: Publication result
+    Nats-->>Publisher: Success or error
+    Publisher-->>Caller: Result with contextual error

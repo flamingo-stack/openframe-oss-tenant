@@ -1,0 +1,8 @@
+flowchart LR
+    Jakarta["Jakarta Validation"] --> Email["ValidEmailValidator"]
+    JavaRegex["Java Regex API"] --> Email
+    JavaRegex --> ValuePatterns["ToolArgumentValuePatterns"]
+    Spring["Spring StringUtils"] --> ValuePatterns
+    JavaCollections["Java Collections And Streams"] --> Normalization["ToolArgumentNormalizationPatterns"]
+    Lombok["Lombok"] --> Normalization
+    ValueKind["ToolArgumentValueKind"] --> ValuePatterns

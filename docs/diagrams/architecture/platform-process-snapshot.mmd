@@ -1,0 +1,5 @@
+flowchart LR
+    Tenant["OpenFrame OSS Tenant"] -->|"consumes openframe_agent_lib"| Library["OpenFrame OSS Library"]
+    Library -->|"provides client platform code"| Client["OpenFrame Client"]
+    Client -->|"calls snapshot and alive"| Snapshot["Platform Process Snapshot"]
+    Snapshot -->|"reads process metadata"| OS["Operating System"]

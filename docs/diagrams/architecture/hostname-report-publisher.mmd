@@ -1,0 +1,9 @@
+flowchart LR
+    ClientStartup["OpenFrame Client Startup"] --> Publisher["Hostname Report Publisher"]
+    Publisher --> DeviceFetcher["Device Data Fetcher"]
+    Publisher --> ConfigService["Agent Configuration Service"]
+    Publisher --> NatsPublisher["NATS Message Publisher"]
+    DeviceFetcher --> Hostname["Current Hostname"]
+    ConfigService --> MachineId["Persisted Machine ID"]
+    NatsPublisher --> Nats["Core NATS"]
+    Nats --> Backend["OpenFrame Backend"]

@@ -1,0 +1,12 @@
+flowchart TD
+    Start["Complete Device Report"] --> History["Build Latest INSTALL Map"]
+    History --> Load["Load Stored Device Updates"]
+    Load --> Remove["Find Missing Identifiers"]
+    Load --> Continue["Continue Or Create Reported Updates"]
+    Continue --> Failure["Reconcile Last Install Failure"]
+    Failure --> Diff["Compare By Identifier"]
+    Remove --> Apply["Delete Stale Records"]
+    Diff --> Apply
+    Apply --> Save["Save New Or Changed Records"]
+    Save --> Measure["Record Added, Changed, And Removed Counts"]
+    Measure --> Return["Return Current Pending Updates"]

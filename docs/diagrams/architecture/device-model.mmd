@@ -1,0 +1,12 @@
+flowchart TD
+    Device["Device MongoDB Document"] --> Identity["Identity And Tenant Scope"]
+    Device --> Lifecycle["Lifecycle And Check In"]
+    Device --> Configuration["Device Configuration"]
+    Device --> Health["Device Health"]
+    Configuration --> Settings["Key Value Settings"]
+    Configuration --> Software["Installed Software"]
+    Configuration --> Network["Network Configuration"]
+    Configuration --> Security["Security Settings"]
+    Health --> Processes["Active Processes"]
+    Health --> Alerts["Operational Alerts"]
+    Security --> Policies["Security Policies"]

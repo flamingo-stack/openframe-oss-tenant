@@ -1,0 +1,15 @@
+sequenceDiagram
+    participant Service as Client lifecycle service
+    participant Client as Registration Client
+    participant API as Platform agent API
+    Service->>Client: deregister persisted machine information
+    Client->>Client: Build uninstall URL and deletedAt body
+    Client->>API: POST uninstall with machine ID and client secret
+    API-->>Client: HTTP response
+    alt Success status
+        Client-->>Service: Deregistered
+    else 401, 403, 404, or 410
+        Client-->>Service: AlreadyGone with status
+    else Other failure
+        Client-->>Service: Error with status and body
+    end

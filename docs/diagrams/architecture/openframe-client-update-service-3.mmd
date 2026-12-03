@@ -1,0 +1,12 @@
+stateDiagram-v2
+    [*] --> Available
+    Available --> Reserved: reserve succeeds
+    Available --> Rejected: another update is active
+    Reserved --> Deferred: tool or package work is busy
+    Reserved --> Applying: no conflicting work
+    Deferred --> [*]: delivery is retried
+    Applying --> UpdaterStarted: updater launch succeeds
+    Applying --> Failed: validation or preparation fails
+    UpdaterStarted --> Available: guard released after updater exit handling
+    Failed --> Available: guard dropped
+    Rejected --> [*]

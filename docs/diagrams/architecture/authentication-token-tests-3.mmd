@@ -1,0 +1,7 @@
+flowchart TD
+    Start["Logged-in user"] --> Logout["Call AuthApi.logout"]
+    Logout --> Cleared["Compare with cleared cookies"]
+    Cleared --> Retry["Attempt refresh with original cookies"]
+    Retry --> Unauthorized{{"HTTP 401?"}}
+    Unauthorized -->|"Yes"| Pass["Logout behavior verified"]
+    Unauthorized -->|"No"| Fail["Test failure"]

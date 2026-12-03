@@ -1,0 +1,7 @@
+flowchart LR
+    Startup["Client startup or recovery"] --> Check["has_incomplete_update"]
+    Check --> Load["load state"]
+    Load --> Present{{"Parsed state present?"}}
+    Present -->|"Yes"| Recover["Treat update recovery as needed"]
+    Present -->|"No"| Continue["Continue without persisted update"]
+    Recover --> ReadDetails["Use read_state when corruption detail matters"]

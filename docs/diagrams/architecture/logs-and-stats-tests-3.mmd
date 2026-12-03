@@ -1,0 +1,14 @@
+flowchart TD
+    Start["Enable StatsTest"] --> Load["Load tenant domains"]
+    Load --> Pool["Create 15-worker pool"]
+    Pool --> Domain["Process one tenant domain"]
+    Domain --> Base["Set tenant API base URL"]
+    Base --> Devices["List fleet IDs with page size 100"]
+    Devices --> Version["Read fleet OS version"]
+    Version --> Normalize["Normalize Windows version labels"]
+    Normalize --> Merge["Merge count in concurrent map"]
+    Merge --> More{{"More fleet IDs?"}}
+    More -->|"Yes"| Version
+    More -->|"No"| Wait["Wait for all tenant tasks"]
+    Wait --> Sort["Sort counts descending"]
+    Sort --> Write["Print and write stats.txt"]

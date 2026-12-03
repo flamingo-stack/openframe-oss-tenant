@@ -1,0 +1,13 @@
+flowchart TD
+    Common["Openframe Data Mongo Common"] --> Documents["Documents and embedded values"]
+    Common --> Enums["Persisted state enums"]
+    Common --> Converter["Audit JSON converter"]
+    Common --> Retention["Notification TTL constant"]
+    Documents --> SyncRepo["openframe-data-mongo-sync repositories"]
+    Enums --> Services["API and management services"]
+    Converter --> AuditRepo["Audit persistence"]
+    Retention --> IndexConfig["Mongo index configuration"]
+    SyncRepo --> Database["MongoDB"]
+    Services --> Database
+    AuditRepo --> Database
+    IndexConfig --> Database

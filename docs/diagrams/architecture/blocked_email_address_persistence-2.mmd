@@ -1,0 +1,9 @@
+flowchart TD
+    Request["Email policy request"] --> Canonicalize["Canonicalize email address"]
+    Canonicalize --> AddressSource["StoredBlockedEmailAddressSource.isBlocked"]
+    AddressSource --> Exists["BlockedEmailAddressRepository.existsById"]
+    Exists --> MongoLookup["Exact MongoDB ID lookup"]
+    MongoLookup -->|"record exists"| Blocked["Address is blocked"]
+    MongoLookup -->|"record absent"| NotBlocked["Address is not blocked"]
+    MongoLookup -->|"DataAccessException"| Warn["Log domain-only warning"]
+    Warn --> NotBlocked

@@ -1,0 +1,16 @@
+sequenceDiagram
+    participant TriggerA as Lifecycle Trigger A
+    participant TriggerB as Lifecycle Trigger B
+    participant Service as Device Lifecycle Service
+    participant Store as Machine Store
+    participant Events as Application Event Publisher
+
+    TriggerA->>Service: promoteIfReady(machineId)
+    TriggerB->>Service: promoteIfReady(machineId)
+    Service->>Store: Read machine and eligibility state
+    Service->>Store: Conditional update where status is PENDING
+    Store-->>Service: One update succeeds
+    Service->>Events: Publish DeviceFirstConnectedEvent
+    Service->>Store: Concurrent conditional update
+    Store-->>Service: No matching PENDING machine
+    Service-->>TriggerB: Log concurrent promotion and return

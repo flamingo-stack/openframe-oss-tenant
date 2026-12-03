@@ -1,0 +1,8 @@
+flowchart LR
+    Caller["Client Update Or Uninstall Workflow"] --> Cleanup["Platform Windows Cleanup"]
+    Cleanup --> Directory["Update Staging Directory"]
+    Cleanup --> Script["Generated PowerShell Script"]
+    Cleanup --> PowerShell["Detached PowerShell Process"]
+    PowerShell --> Process["Running OpenFrame Process"]
+    PowerShell --> Binary["OpenFrame Binary"]
+    PowerShell --> Folders["Empty Install And Staging Directories"]

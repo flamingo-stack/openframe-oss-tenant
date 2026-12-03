@@ -1,0 +1,5 @@
+flowchart LR
+    ClientRuntime["OpenFrame Client Runtime"] -->|"calls init()"| MetricsInit["Metrics Init"]
+    MetricsInit -->|"info! event"| Tracing["Tracing Subscriber"]
+    MetricsInit -->|"Ok(())"| ClientRuntime
+    MetricsInit -.->|"no current exporter or registry"| MetricsBackend["Metrics Backend"]

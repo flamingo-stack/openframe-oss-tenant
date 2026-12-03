@@ -1,0 +1,13 @@
+sequenceDiagram
+    participant Caller
+    participant Parser
+    participant Version
+    participant Decision
+    Caller->>Parser: Provide OS version text
+    Parser->>Version: Validate and construct
+    Version-->>Parser: OsVersionNumber or error
+    Parser-->>Caller: Parsed value or failure
+    Caller->>Decision: Compare against required version
+    Decision->>Version: Use Ord and Eq
+    Version-->>Decision: Numeric ordering result
+    Decision-->>Caller: Accept or reject version

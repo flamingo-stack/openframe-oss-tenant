@@ -1,0 +1,10 @@
+flowchart TD
+    Start["Start duplicate-registration test"] --> Query["Query users with OWNER role"]
+    Query --> HasUser{{"Existing owner available?"}}
+    HasUser -->|"No"| PreconditionFailure["Fail test precondition"]
+    HasUser -->|"Yes"| Generate["Generate request from existing user"]
+    Generate --> Attempt["Attempt registration"]
+    Attempt --> Status["Read HTTP status code"]
+    Status --> Rejected{{"Status is at least 400?"}}
+    Rejected -->|"Yes"| Pass["Pass test"]
+    Rejected -->|"No"| AssertionFailure["Fail rejection assertion"]

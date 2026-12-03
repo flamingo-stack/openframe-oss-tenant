@@ -1,0 +1,9 @@
+flowchart TD
+    WuaSignal["WUA Reboot Required"] --> Signals["RebootSignals"]
+    WuKey["Windows Update Reboot Key"] --> Signals
+    CbsPending["CBS Reboot Pending Key"] --> Signals
+    CbsProgress["CBS Reboot In Progress Key"] --> Signals
+    Rename["Pending File Rename Entries"] --> Signals
+    Applicable["Applicable Updates"] --> Derive["Derive RebootPending"]
+    Signals --> Derive
+    Derive --> Result["Yes, No, Or Unknown"]

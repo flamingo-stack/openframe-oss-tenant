@@ -1,0 +1,9 @@
+flowchart TD
+    Apply["Apply Update"] --> Applied{"Application Succeeded?"}
+    Applied -->|"Yes"| Finalize["Finalize Update"]
+    Applied -->|"No"| Rollback["Restore Backup or Platform State"]
+    Rollback --> RollbackResult{"Rollback Succeeded?"}
+    RollbackResult -->|"Yes"| ReturnError["Return Application Error"]
+    RollbackResult -->|"No"| LogBoth["Log Application and Rollback Errors"]
+    LogBoth --> ReturnError
+    Finalize --> Cleanup["Cleanup Optional Backup"]

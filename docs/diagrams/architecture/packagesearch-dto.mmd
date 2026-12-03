@@ -1,0 +1,7 @@
+flowchart LR
+    ApiResponse["Package Search API Response"] --> Connection["PackageSearchConnection"]
+    Connection --> Edge["PackageSearchEdge"]
+    Edge --> Item["PackageSearchItem"]
+    Edge --> Cursor["Pagination Cursor"]
+    Connection --> PageInfo["PageInfo"]
+    Connection --> Tests["Package Search Feature Tests"]

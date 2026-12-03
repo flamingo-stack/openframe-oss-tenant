@@ -1,0 +1,11 @@
+flowchart TD
+    Read["Read state"] --> Exists{{"File exists?"}}
+    Exists -->|"No"| Missing["Return Missing"]
+    Exists -->|"Yes"| Bytes["Read file bytes"]
+    Bytes --> ReadError{{"Read succeeds?"}}
+    ReadError -->|"No"| Error["Return filesystem error"]
+    ReadError -->|"Yes"| Parse["Parse JSON"]
+    Parse --> Valid{{"Valid JSON?"}}
+    Valid -->|"Yes"| Parsed["Return Parsed state"]
+    Valid -->|"No"| Quarantine["Move file to quarantine when possible"]
+    Quarantine --> Corrupt["Return Corrupt"]

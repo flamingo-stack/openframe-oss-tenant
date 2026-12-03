@@ -1,0 +1,6 @@
+flowchart TD
+    RetentionConstant["HISTORY_TTL_SECONDS: 2,592,000"] --> TTLConfiguration["MongoDB TTL Index Configuration"]
+    TTLConfiguration --> CreatedAt["Notification createdAt Field"]
+    CreatedAt --> AgeCheck["MongoDB Evaluates Document Age"]
+    AgeCheck -->|"Older than 30 days"| Expire["Document Eligible for Expiration"]
+    AgeCheck -->|"Within 30 days"| Keep["Document Retained"]

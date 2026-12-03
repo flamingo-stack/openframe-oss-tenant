@@ -1,0 +1,13 @@
+flowchart LR
+    TestRunner["JUnit Test Runner"] --> Create["CreatePolicyTest"]
+    TestRunner --> Trigger["TriggerPolicyTest"]
+    TestRunner --> Delete["DeletePolicyTest"]
+    Create --> Monitoring["MonitoringApi"]
+    Trigger --> Monitoring
+    Delete --> Monitoring
+    Create --> Devices["DeviceApi"]
+    Trigger --> Devices
+    Trigger --> Wait["FleetWait"]
+    Monitoring --> Fleet["Fleet Monitoring Service"]
+    Devices --> Fleet
+    Fleet --> PolicyStore["Policy State and Host Counts"]

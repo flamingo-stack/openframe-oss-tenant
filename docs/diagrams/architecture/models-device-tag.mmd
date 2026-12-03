@@ -1,0 +1,5 @@
+flowchart LR
+    CliArgs["Raw CLI tag arguments"] --> Parser["parse_from_cli"]
+    Parser --> Tags["Vec<DeviceTag>"]
+    Tags --> Config["Client configuration or registration flow"]
+    Config --> Services["Higher-level client services"]

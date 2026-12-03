@@ -1,0 +1,9 @@
+flowchart TD
+    Delete["Tag assignment delete"] --> Kind{"Device assignment?"}
+    Kind -->|"No"| Proceed["Proceed without device event"]
+    Kind -->|"Yes"| Load["Load machine and current assignments"]
+    Load --> Exclude["Exclude deleted tag assignment"]
+    Exclude --> Resolve["Resolve remaining tag definitions"]
+    Resolve --> Build["Build post-delete MachinePinotMessage"]
+    Build --> Publish["Publish with machine ID key"]
+    Publish --> Proceed

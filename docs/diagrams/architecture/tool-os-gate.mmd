@@ -1,0 +1,6 @@
+flowchart LR
+    ConfigSource["Tool Download Configurations"] --> Gate["Tool Os Gate"]
+    HostInfo["Current OS Version"] --> Gate
+    Gate --> Decision["Compatible or OS Version Shortfall"]
+    Decision --> Installer["Tool Installation or Update Flow"]
+    Decision --> Report["Unsupported Result or User-Facing Reason"]

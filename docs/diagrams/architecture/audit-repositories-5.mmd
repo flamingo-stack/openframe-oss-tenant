@@ -1,0 +1,8 @@
+flowchart TD
+    Request["Caller requests an audit event"] --> Lookup["Invoke inherited lookup operation"]
+    Lookup --> Query["Spring Data builds MongoDB query"]
+    Query --> Match{{"Matching document found?"}}
+    Match -->|"Yes"| Map["Map document to AuditEvent"]
+    Match -->|"No"| Empty["Return operation-specific empty result"]
+    Map --> Return["Return result to caller"]
+    Empty --> Return

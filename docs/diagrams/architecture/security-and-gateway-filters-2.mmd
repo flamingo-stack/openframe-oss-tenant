@@ -1,0 +1,6 @@
+flowchart TD
+    Start["Request enters gateway"] --> M["Order -210: Record client metrics"]
+    M --> U["Order -200: Check client upgrade policy"]
+    U --> K["Order -100: Authenticate external API key when applicable"]
+    K --> S["Spring Security authentication and authorization"]
+    S --> R["Route to upstream service"]

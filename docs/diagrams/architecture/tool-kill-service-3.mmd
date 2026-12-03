@@ -1,0 +1,14 @@
+sequenceDiagram
+    participant Caller as Client Lifecycle Caller
+    participant Kill as Tool Kill Service
+    participant Manager as Service Manager
+    participant Process as Process Operations
+    Caller->>Kill: stop_installed_tool(tool, allow_delete)
+    Kill->>Kill: Select installation strategy
+    Kill->>Manager: suspend_restart(service)
+    Kill->>Manager: stop_service(service, allow_delete)
+    Manager-->>Kill: Success or error
+    Kill->>Process: Stop remaining processes by path
+    Process-->>Kill: Verified result
+    Kill->>Manager: restore restart behavior
+    Kill-->>Caller: Result

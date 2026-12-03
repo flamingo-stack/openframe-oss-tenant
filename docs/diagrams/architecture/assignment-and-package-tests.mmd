@@ -1,0 +1,8 @@
+flowchart LR
+    Runner["JUnit 5 test runner"] --> Assignments["AssignmentsTest"]
+    Runner --> Packages["PackageSearchTest"]
+    Assignments --> Shared["Shared test APIs and DTOs"]
+    Packages --> Shared
+    Shared --> GraphQL["OpenFrame GraphQL and service endpoints"]
+    GraphQL --> Tenant["OpenFrame tenant deployment"]
+    Tenant --> Data["Knowledge base, tickets, devices, and package providers"]

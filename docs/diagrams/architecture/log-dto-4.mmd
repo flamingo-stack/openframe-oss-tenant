@@ -1,0 +1,7 @@
+flowchart TD
+    Input["Organization Filter Input"] --> Build["Construct DTO"]
+    Build --> Values["id and name"]
+    Values --> Encode["Jackson Encoding"]
+    Encode --> Transport["Test or API Boundary"]
+    Transport --> Decode["Jackson Decoding"]
+    Decode --> Assert["Read Filter Option"]

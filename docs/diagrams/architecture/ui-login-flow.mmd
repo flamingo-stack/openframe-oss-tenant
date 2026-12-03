@@ -1,0 +1,11 @@
+flowchart LR
+    TestCase["UI Test Case"] --> LoginFlow["Ui Login Flow"]
+    LoginFlow --> AuthEntry["Auth Entry Page"]
+    LoginFlow --> AuthMethod["Auth Method Page"]
+    LoginFlow --> SsoPage["OpenFrame SSO Login"]
+    LoginFlow --> Dashboard["Dashboard Page"]
+    LoginFlow --> Sidebar["Navigation Sidebar"]
+    AuthEntry --> Frontend["OpenFrame Frontend"]
+    AuthMethod --> Frontend
+    SsoPage --> Authorization["OpenFrame Authorization Service"]
+    Dashboard --> Frontend

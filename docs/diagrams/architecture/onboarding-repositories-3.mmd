@@ -1,0 +1,13 @@
+sequenceDiagram
+    participant Service as "Onboarding service"
+    participant Repo as "Spring Data repository"
+    participant DB as "MongoDB"
+
+    Service->>Repo: Supply tenantId or userId and tenantId
+    Repo->>DB: Execute derived MongoDB query
+    DB-->>Repo: Matching progress document or no result
+    Repo-->>Service: Return Optional progress
+    Service->>Repo: Save new or updated progress when required
+    Repo->>DB: Persist progress document
+    DB-->>Repo: Confirm persistence
+    Repo-->>Service: Return saved progress

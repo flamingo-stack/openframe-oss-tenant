@@ -1,0 +1,10 @@
+flowchart TD
+    UStart["Unix execute_script"] --> UPrivilege["Resolve privilege"]
+    UPrivilege --> UCode["Normalize line endings"]
+    UCode --> UTemp["Create temporary script"]
+    UTemp --> UCommand["Build command and apply environment"]
+    UCommand --> UPreexec["Configure process identity"]
+    UPreexec --> URun["Run with timeout"]
+    URun --> UResult["Return ExecResult"]
+    UTemp -.-> UCleanup["Cleanup temporary file"]
+    URun -.-> UCleanup

@@ -1,0 +1,20 @@
+flowchart TD
+    Start["Elevation Requested"] --> Already["Already Elevated Or Granted?"]
+    Already -->|"Yes"| Success["Return Success"]
+    Already -->|"No"| Platform["Select Operating System"]
+    Platform --> Windows["Windows"]
+    Platform --> MacOS["macOS"]
+    Platform --> Linux["Linux"]
+    Platform --> Other["Unsupported Platform"]
+    Windows --> Runas["ShellExecuteW With runas"]
+    MacOS --> Osascript["osascript Administrator Prompt"]
+    Linux --> Pkexec["Try pkexec"]
+    Pkexec -->|"Failure"| Sudo["Try sudo"]
+    Runas -->|"Success"| Success
+    Osascript -->|"Success"| Success
+    Pkexec -->|"Success"| Success
+    Sudo -->|"Success"| Success
+    Windows -->|"Failure"| Failure["Return PermissionError"]
+    Osascript -->|"Failure"| Failure
+    Sudo -->|"Failure"| Failure
+    Other --> Failure

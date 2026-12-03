@@ -1,0 +1,11 @@
+flowchart TD
+    Report["OS Update Result Or Incident"] --> Classify["Classify Incident"]
+    Classify --> Low["LOW"]
+    Classify --> Medium["MEDIUM"]
+    Classify --> High["HIGH"]
+    Classify --> Critical["CRITICAL"]
+    Low --> Handle["RMM Incident Handling"]
+    Medium --> Handle
+    High --> Handle
+    Critical --> Handle
+    Handle --> Record["Persist, Publish, Or Report"]

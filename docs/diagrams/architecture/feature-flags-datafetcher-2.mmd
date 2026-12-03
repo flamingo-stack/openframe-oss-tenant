@@ -1,0 +1,15 @@
+sequenceDiagram
+    participant Client as OpenFrame Client
+    participant DGS as Netflix DGS Runtime
+    participant Fetcher as Feature Flags Datafetcher
+    participant Config as Client Configuration Service
+
+    Client->>DGS: Query clientFeatureFlags
+    DGS->>Fetcher: Invoke clientFeatureFlags()
+    Fetcher->>Config: getFeatureFlags()
+    Config-->>Fetcher: Map of flag names and configuration values
+    loop For each flag entry
+        Fetcher->>Fetcher: Copy name, enabled, and minVersion
+    end
+    Fetcher-->>DGS: List of ClientFeatureFlagResponse values
+    DGS-->>Client: GraphQL response

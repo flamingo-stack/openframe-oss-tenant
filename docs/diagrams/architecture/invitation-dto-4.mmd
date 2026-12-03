@@ -1,0 +1,7 @@
+flowchart TD
+    Start["Receive InvitationPageResponse"] --> Read["Read items and pagination metadata"]
+    Read --> More{{"hasNext?"}}
+    More -->|"false"| Complete["Finish invitation-page processing"]
+    More -->|"true"| Next["Request the next page"]
+    Next --> Receive["Receive another page"]
+    Receive --> Read

@@ -1,0 +1,15 @@
+flowchart TD
+    Start["Kafka dispatch received"] --> Count["Record dispatch received metric"]
+    Count --> MessageCheck{"Message complete?"}
+    MessageCheck -->|"No"| RejectIncomplete["Reject as incomplete and return"]
+    MessageCheck -->|"Yes"| Extract["Extract delivery block"]
+    Extract --> DeliveryCheck{"Delivery reference complete?"}
+    DeliveryCheck -->|"No"| RejectDelivery["Reject as incomplete and return"]
+    DeliveryCheck -->|"Yes"| Duplicate{"Dispatch ID already processed?"}
+    Duplicate -->|"Yes"| Skip["Record duplicate metric and skip"]
+    Duplicate -->|"No"| Resolve["Resolve delivery specification"]
+    Resolve --> Convert["Convert command to typed payload"]
+    Convert --> Build["Build DeliveryRequest"]
+    Build --> Accept["Send request to LocalDeliverySink"]
+    Accept --> Save["Save processed command timestamp"]
+    Save --> Finish["Finish"]

@@ -1,0 +1,8 @@
+flowchart TD
+    Start["Domain policy check"] --> Lookup["Call existsById(domain)"]
+    Lookup --> Decision{{"Datastore lookup succeeds?"}}
+    Decision -->|"Yes"| Exists["Use repository boolean"]
+    Decision -->|"No"| Catch["Catch DataAccessException"]
+    Catch --> Warn["Write warning log"]
+    Warn --> Allow["Return false, allow domain"]
+    Exists --> Result["Return blocked or allowed result"]

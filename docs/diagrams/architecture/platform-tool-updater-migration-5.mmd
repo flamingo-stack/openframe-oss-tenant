@@ -1,0 +1,7 @@
+flowchart LR
+    Tool["Installed Tool"] --> Target["Requested Installation Type"]
+    Tool --> Current["Current Installation Type"]
+    Current --> Decision{"Same type?"}
+    Target --> Decision
+    Decision -->|"Yes"| Update["run_update through ToolUpdater"]
+    Decision -->|"No"| Migration["run_migration through ToolMigrator"]

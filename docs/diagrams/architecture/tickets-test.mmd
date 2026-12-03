@@ -1,0 +1,17 @@
+flowchart LR
+    TestRunner["JUnit 5 Test Runner"] --> TicketsTest["TicketsTest"]
+    TicketsTest --> TicketApi["TicketApi"]
+    TicketsTest --> DeviceApi["DeviceApi"]
+    TicketsTest --> UserApi["UserApi"]
+    TicketsTest --> TagApi["TagApi"]
+    TicketsTest --> AttachmentApi["AttachmentApi"]
+    TicketsTest --> Generators["Ticket And Device Generators"]
+    TicketApi --> TicketService["OpenFrame Ticket API"]
+    DeviceApi --> DeviceService["OpenFrame Device API"]
+    UserApi --> UserService["OpenFrame User API"]
+    TagApi --> TagService["OpenFrame Tag API"]
+    AttachmentApi --> Storage["Attachment Storage"]
+    TicketService --> TenantData["Tenant Ticket Data"]
+    DeviceService --> TenantData
+    UserService --> TenantData
+    TagService --> TenantData

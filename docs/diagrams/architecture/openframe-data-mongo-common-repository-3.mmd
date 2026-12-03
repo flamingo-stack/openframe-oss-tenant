@@ -1,0 +1,6 @@
+flowchart TD
+    Application["Application component"] --> ProviderContract["TenantIdProvider"]
+    ProviderContract --> CustomProvider{{"Custom provider available?"}}
+    CustomProvider -->|"yes"| Custom["Application-specific provider"]
+    CustomProvider -->|"no"| Default["DefaultTenantIdProvider"]
+    Default --> TenantValue["TENANT_ID or oss"]

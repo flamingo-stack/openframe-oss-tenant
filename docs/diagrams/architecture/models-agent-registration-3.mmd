@@ -1,0 +1,14 @@
+sequenceDiagram
+    participant Client as OpenFrame Client
+    participant Service as Registration Service
+    participant Model as Agent Registration Request
+    participant Serde as Serde Serializer
+    participant Server as Registration Endpoint
+    Client->>Service: Gather hostname and agent metadata
+    Service->>Model: Populate registration fields
+    Model->>Serde: Serialize request model
+    Serde->>Serde: Rename fields to camelCase
+    Serde->>Serde: Omit empty optional values
+    Serde->>Server: Send registration payload
+    Server-->>Service: Return registration response
+    Service-->>Client: Continue registration workflow

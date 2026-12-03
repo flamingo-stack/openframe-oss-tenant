@@ -1,0 +1,9 @@
+flowchart TD
+    Seed["Seed if missing"] --> Load["Load anchor"]
+    Load --> AnchorState{{"Anchor available?"}}
+    AnchorState -->|"No"| PromoteRunning["Promote running binary"]
+    AnchorState -->|"Yes"| ReserveState{{"Reserve exists?"}}
+    ReserveState -->|"Yes"| Keep["Keep existing state"]
+    ReserveState -->|"No"| VersionState{{"Running version matches anchor?"}}
+    VersionState -->|"Yes"| Rebuild["Rebuild reserve by promotion"]
+    VersionState -->|"No"| Degrade["Leave reserve unset"]

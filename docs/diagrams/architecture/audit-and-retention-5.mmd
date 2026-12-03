@@ -1,0 +1,20 @@
+classDiagram
+    class AuditJsonTextConverter {
+        +read(String json, MongoConversionContext context) Map
+        +write(Map values, MongoConversionContext context) String
+        -PLAIN_JSON JsonWriterSettings
+        -NO_TYPE_HINT TypeInformation
+    }
+    class NotificationRetention {
+        +HISTORY_TTL_SECONDS int
+    }
+    class MongoConversionContext {
+        +write(Object value, TypeInformation typeHint) Document
+    }
+    class MongoDocument {
+        +parse(String json) Document
+        +toJson(JsonWriterSettings settings) String
+    }
+    AuditJsonTextConverter ..> MongoConversionContext : delegates nested conversion
+    AuditJsonTextConverter ..> MongoDocument : parses and serializes
+    NotificationRetention ..> MongoDocument : supplies TTL policy for indexes

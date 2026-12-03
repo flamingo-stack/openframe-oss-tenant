@@ -1,0 +1,8 @@
+flowchart TD
+    Request["Installation Request"] --> ToolVersion["Tool Version"]
+    ToolVersion --> ToolOverride{{"Tool Override Present?"}}
+    ToolOverride -->|"Yes"| EffectiveTool["Effective Tool Version"]
+    ToolOverride -->|"No"| MessageTool["Message Tool Version"]
+    AssetVersion["Asset Version"] --> AssetOverride{{"Asset Override Present?"}}
+    AssetOverride -->|"Yes"| EffectiveAsset["Effective Asset Version"]
+    AssetOverride -->|"No"| OriginalAsset["Original Asset Version Or Empty String"]

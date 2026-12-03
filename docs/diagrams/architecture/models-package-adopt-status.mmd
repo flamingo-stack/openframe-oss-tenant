@@ -1,0 +1,9 @@
+flowchart LR
+    Request["Package Adopt Request"] --> Runner["Package Adoption Workflow"]
+    Runner --> State["Adopt State"]
+    State --> Message["Package Adopt Status Message"]
+    Machine["Machine Identifier"] --> Subject["Machine Status Subject"]
+    Message --> Serializer["Serde Serialization"]
+    Subject --> Publisher["NATS Message Publisher"]
+    Serializer --> Publisher
+    Publisher --> Backend["OpenFrame Backend"]

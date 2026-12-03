@@ -1,0 +1,15 @@
+classDiagram
+    class TimeEntryEdge {
+        +TimeEntry node
+        +String cursor
+        +getNode() TimeEntry
+        +setNode(TimeEntry node) void
+        +getCursor() String
+        +setCursor(String cursor) void
+    }
+
+    class TimeEntry {
+        <<referenced type>>
+    }
+
+    TimeEntryEdge --> TimeEntry : node

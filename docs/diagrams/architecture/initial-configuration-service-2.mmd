@@ -1,0 +1,11 @@
+sequenceDiagram
+    participant Startup as Client startup
+    participant Dirs as DirectoryManager
+    participant Service as InitialConfigurationService
+    participant Disk as Secured directory
+    Startup->>Service: new(directory_manager)
+    Service->>Dirs: secured_dir()
+    Service->>Dirs: ensure_directories()
+    Dirs->>Disk: Create or validate directory
+    Disk-->>Service: Directory ready
+    Service-->>Startup: Service with config path and shared lock

@@ -1,0 +1,17 @@
+sequenceDiagram
+    participant Installer
+    participant Config as Initial Configuration Service
+    participant Model as InitialConfiguration
+    participant Auth as Agent Authentication Service
+    participant Register as Agent Registration Service
+    participant Logs as Log Key Service
+    participant Remote as Remote Access Mode Service
+
+    Installer->>Config: Provide installation inputs
+    Config->>Model: Build or load configuration
+    Model-->>Auth: Supply server and bootstrap credentials
+    Auth->>Register: Continue authenticated registration
+    Register-->>Model: Enrich identity and registration state
+    Model-->>Logs: Supply log-stream key when available
+    Model-->>Remote: Supply pending remote-access mode
+    Remote-->>Model: Complete acknowledgement-driven state transition

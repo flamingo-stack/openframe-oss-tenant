@@ -1,0 +1,10 @@
+sequenceDiagram
+    participant Cli as CLI boundary
+    participant Parser as Models Device Tag
+    participant Config as Client configuration
+    participant Reg as Registration or service layer
+    Cli->>Parser: Provide raw key=value arguments
+    Parser->>Parser: Split, trim, validate, and group
+    Parser-->>Cli: Return Vec<DeviceTag>
+    Cli->>Config: Store or pass normalized tags
+    Config->>Reg: Supply tags to the selected client flow

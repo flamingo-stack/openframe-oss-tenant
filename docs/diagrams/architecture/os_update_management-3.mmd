@@ -1,0 +1,11 @@
+flowchart TD
+    Start["Machine Identifier"] --> State["Device OS State Query"]
+    Start --> Pending["Pending OS Updates Query"]
+    Start --> History["OS Update History Query"]
+    State --> StateService["DeviceOsStateService"]
+    Pending --> PendingService["DeviceOsPendingUpdateService"]
+    History --> HistoryMapper["DeviceOsGraphQLMapper"]
+    HistoryMapper --> HistoryService["DeviceOsUpdateHistoryService"]
+    StateService --> StateResponse["OS State Response"]
+    PendingService --> PendingResponse["Pending Update Responses"]
+    HistoryService --> HistoryResponse["Cursor Connection Response"]

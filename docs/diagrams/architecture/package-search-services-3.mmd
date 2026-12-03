@@ -1,0 +1,9 @@
+flowchart TD
+    Start["Find package"] --> Manager{"Manager selected"}
+    Manager -->|"Brew"| BrewLookup["Lookup catalog entry and package type"]
+    Manager -->|"Chocolatey"| ChocoLookup["Fetch latest feed entry and versions"]
+    Manager -->|"WinGet"| WingetLookup["Lookup catalog entry and fetch CDN metadata"]
+    BrewLookup --> Details["Build PackageDetails"]
+    ChocoLookup --> Details
+    WingetLookup --> Details
+    Details --> Result["Return details or source error"]

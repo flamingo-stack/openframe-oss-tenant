@@ -1,0 +1,6 @@
+flowchart LR
+    Collector["OS Update Collector"] --> Builder["Message Builder"]
+    Builder --> Contract["Os Updates Message"]
+    Contract --> Serializer["Serde Serializer"]
+    Serializer --> Publisher["OS Updates Report Publisher"]
+    Publisher --> Transport["Client Messaging Transport"]

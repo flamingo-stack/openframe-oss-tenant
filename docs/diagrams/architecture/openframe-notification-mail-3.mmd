@@ -1,0 +1,7 @@
+flowchart TD
+    Application["Tenant Application"] --> Configuration["Spring Configuration"]
+    Configuration --> BeanSelection["Conditional Bean Selection"]
+    BeanSelection --> SmtpBean["SMTP Email Service"]
+    BeanSelection --> HubspotBean["HubSpot API Email Service"]
+    SmtpBean --> SmtpTransport["SMTP Transport"]
+    HubspotBean --> HubspotTransport["HubSpot Single-Send Endpoint"]

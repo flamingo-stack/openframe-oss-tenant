@@ -1,0 +1,7 @@
+stateDiagram-v2
+    [*] --> Scheduled
+    Scheduled --> Watching: run() spawns task
+    Watching --> Watching: watch() completes normally
+    Watching --> Watching: watch() panics
+    Watching --> Waiting: log exit or panic is recorded
+    Waiting --> Watching: 60-second respawn delay

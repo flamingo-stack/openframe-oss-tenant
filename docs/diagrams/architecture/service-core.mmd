@@ -1,0 +1,10 @@
+flowchart LR
+    Installer["Client Installer"] --> ServiceCore["Service Core"]
+    ServiceCore --> Binary["Installed Client Binary"]
+    ServiceCore --> Adapter["Cross-Platform Service Manager"]
+    Adapter --> Windows["Windows SCM"]
+    Adapter --> MacOS["macOS LaunchDaemon"]
+    Adapter --> Linux["Linux systemd"]
+    ServiceCore --> Client["Client Runtime"]
+    Client --> Services["Client Services"]
+    Services --> Messaging["Remote Management And Monitoring"]

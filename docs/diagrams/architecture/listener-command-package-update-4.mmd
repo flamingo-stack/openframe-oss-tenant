@@ -1,0 +1,17 @@
+sequenceDiagram
+    participant Listener as Command Listener
+    participant Handler as Package Update Handler
+    participant Store as Order Store
+    participant Runner as Package Update Runner
+    participant Status as Status Reporter
+
+    Listener->>Handler: owed_deliveries(machine_id)
+    Handler->>Store: pending(machine_id)
+    Store-->>Handler: Pending orders and deliveries
+    Handler-->>Listener: Dispatch ID set
+    Listener->>Handler: run(machine_id, delivery, command)
+    Handler->>Store: submit(order, countdown)
+    Store-->>Handler: Accepted or Attached
+    Handler-->>Listener: Deferred
+    Runner->>Store: Advance pending order
+    Runner->>Status: Publish terminal update status

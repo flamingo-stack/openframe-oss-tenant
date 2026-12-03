@@ -1,0 +1,8 @@
+stateDiagram-v2
+    [*] --> EventReceived
+    EventReceived --> EventSaved: save through repository
+    EventSaved --> EventQueried: matching query
+    EventQueried --> EventUpdated: save changed event
+    EventQueried --> EventDeleted: delete operation
+    EventUpdated --> EventQueried
+    EventDeleted --> [*]

@@ -1,0 +1,16 @@
+sequenceDiagram
+    participant Test as PackageSearchTest
+    participant Api as PackageSearchApi
+    participant Service as Package Search Service
+    Test->>Api: Search python, page 5, no cursor
+    Api->>Service: Execute first page request
+    Service-->>Api: Connection with endCursor
+    Api-->>Test: First page
+    Test->>Api: Search python, page 5, after endCursor
+    Api->>Service: Execute cursor request
+    Service-->>Api: Connection with next page
+    Api-->>Test: Second page
+    Test->>Api: Search python, page 10, no cursor
+    Api->>Service: Execute comparison request
+    Service-->>Api: First ten results
+    Api-->>Test: Combined-page comparison

@@ -1,0 +1,6 @@
+flowchart LR
+    Caller["Tool Connection Caller"] --> Publisher["ToolConnectionMessagePublisher"]
+    Publisher --> Subject["Machine-Scoped NATS Subject"]
+    Publisher --> Message["ToolConnectionMessage"]
+    Publisher --> Nats["NatsMessagePublisher"]
+    Nats --> Transport["NATS Transport"]

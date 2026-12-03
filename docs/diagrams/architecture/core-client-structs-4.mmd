@@ -1,0 +1,12 @@
+flowchart TD
+    Gateway["OpenFrame Gateway"] --> NATS["NATS Connection Manager"]
+    NATS --> Commands["Command Listeners"]
+    NATS --> Exec["Typed Execution Listeners"]
+    Commands --> Services["Domain Services"]
+    Exec --> Runner["Execution Service"]
+    Services --> Publisher["NATS Message Publisher"]
+    Runner --> Store["Durable Result Store"]
+    Store --> Outbox["Result Outbox Run Manager"]
+    Outbox --> Publisher
+    Publisher --> NATS
+    NATS --> Gateway

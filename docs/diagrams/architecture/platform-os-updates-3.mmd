@@ -1,0 +1,6 @@
+flowchart TD
+    Start["WindowsInventory"] --> Known["Validate known system and policy readings"]
+    Known --> Reasons["Collect exclusion reasons"]
+    Reasons --> EmptyReasons{"Reasons empty?"}
+    EmptyReasons -->|"Yes"| Manageable["Manageable"]
+    EmptyReasons -->|"No"| NotManageable["NotManageable with reasons"]

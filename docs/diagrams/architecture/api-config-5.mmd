@@ -1,0 +1,15 @@
+sequenceDiagram
+    participant Client as "API client"
+    participant Gateway as "Gateway security"
+    participant API as "OpenFrame API"
+    participant Resolver as "DGS principal resolver"
+    participant Fetcher as "GraphQL data fetcher"
+    participant Repository as "Domain repository"
+
+    Client->>Gateway: Request with bearer token
+    Gateway->>API: Authenticated request context
+    API->>Resolver: Resolve AuthPrincipal parameter
+    Resolver->>Fetcher: AuthPrincipal or null
+    Fetcher->>Repository: Load authorized domain data
+    Repository-->>Fetcher: Domain result
+    Fetcher-->>Client: GraphQL response with custom scalar values

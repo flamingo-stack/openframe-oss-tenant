@@ -1,0 +1,15 @@
+sequenceDiagram
+    participant JVM as "Java process"
+    participant App as "ManagementApplication"
+    participant Spring as "Spring Boot"
+    participant Context as "Application context"
+    participant Init as "Management initializers"
+
+    JVM->>App: Invoke main(args)
+    App->>Spring: Run ManagementApplication
+    Spring->>Context: Scan management, data, and core packages
+    Context->>Context: Exclude CassandraHealthIndicator
+    Context->>Init: Create configuration and initialization beans
+    Init-->>Context: Register runtime infrastructure
+    Context-->>Spring: Context ready
+    Spring-->>JVM: Management service running

@@ -1,0 +1,11 @@
+flowchart LR
+    Agent["Endpoint package manager"] -->|"package-adopt status event"| Nats["NATS JetStream"]
+    Nats --> Listener["PackageAdoptStatusListener"]
+    Listener -->|"validated event"| Processor["PackageAdoptStatusProcessor"]
+    Processor --> MachineRepo["MachineRepository"]
+    Processor --> RequestRepo["PackageUpdateRequestRepository"]
+    Processor --> StateRepo["PackageUpdateDeviceStateRepository"]
+    Processor --> Recorder["PackageUpdateExecutionRecorder"]
+    Processor --> Tracker["DeliveryTracker"]
+    StateRepo --> Aggregate["Request status roll-up"]
+    RequestRepo --> Aggregate

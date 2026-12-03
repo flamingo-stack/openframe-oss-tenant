@@ -1,0 +1,14 @@
+sequenceDiagram
+    participant D as "Delivery Dispatcher"
+    participant C as "OpenFrame Client"
+    participant R as "Delivery Results Service"
+    participant O as "Result Outbox"
+    participant N as "NATS"
+    D->>C: Send delivery with dispatchId
+    C->>R: Create ACKED result
+    R->>O: Enqueue DeliveryResultMessage
+    O->>N: Publish machine-scoped result subject
+    N-->>D: Delivery acknowledgement observed
+    C->>R: Create DONE or FAILED result
+    R->>O: Enqueue terminal result
+    O->>N: Publish terminal result

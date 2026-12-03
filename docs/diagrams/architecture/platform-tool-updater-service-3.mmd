@@ -1,0 +1,16 @@
+sequenceDiagram
+    participant Core as Tool Updater Core
+    participant Service as Service Tool Updater
+    participant Downloads as GitHub Download Service
+    participant Source as Update Asset Source
+    Core->>Service: fetch(tool, configuration)
+    Service->>Downloads: download archive or extract target
+    Downloads->>Source: download with retry
+    Source-->>Downloads: archive bytes
+    alt macOS application bundle
+        Downloads-->>Service: complete archive bytes
+    else ordinary service executable
+        Downloads->>Downloads: extract ZIP or tar-gzip target
+        Downloads-->>Service: executable bytes
+    end
+    Service-->>Core: fetched bytes

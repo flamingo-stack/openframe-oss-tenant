@@ -1,0 +1,12 @@
+flowchart LR
+    Test["User Invitations Test"] --> InvitationApi["Invitation API"]
+    Test --> UserApi["User API"]
+    Test --> Generators["Invitation and User Generators"]
+    Test --> Collections["Invitations and Users Collections"]
+    Test --> Pipeline["Pipeline Context"]
+    InvitationApi --> InvitationService["Invitation Service"]
+    UserApi --> UserService["User Service"]
+    InvitationService --> InvitationStore["Invitation Persistence"]
+    UserService --> UserStore["User Persistence"]
+    Collections --> InvitationStore
+    Collections --> UserStore

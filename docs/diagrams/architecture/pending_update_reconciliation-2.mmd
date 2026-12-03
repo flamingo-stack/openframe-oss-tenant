@@ -1,0 +1,13 @@
+flowchart TD
+    Machine["Machine: tenantId and machineId"] --> Scope["Repository Scope"]
+    Report["Reported Pending Updates"] --> IdentifierMap["Identifier-Based Reconciliation"]
+    Stored["Stored Pending Updates"] --> IdentifierMap
+    History["Reported Install History"] --> Latest["Latest INSTALL Entry Per Identifier"]
+    Latest --> IdentifierMap
+    Scope --> Stored
+    IdentifierMap --> Deletes["Updates No Longer Reported"]
+    IdentifierMap --> Writes["New Or Changed Updates"]
+    IdentifierMap --> Result["Current Pending Updates"]
+    Deletes --> Repository["Pending Update Repository"]
+    Writes --> Repository
+    Repository --> Metrics["OS Report Metrics"]

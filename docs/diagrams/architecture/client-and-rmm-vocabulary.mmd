@@ -1,0 +1,9 @@
+flowchart LR
+    Tenant["OpenFrame OSS Tenant"] --> Library["OpenFrame Data Mongo Common"]
+    Library --> Vocabulary["Client And Rmm Vocabulary"]
+    Vocabulary --> Install["Installation Type"]
+    Vocabulary --> Severity["OS Update Incident Severity"]
+    Install --> Client["Client Lifecycle And Update Flows"]
+    Severity --> Rmm["RMM OS Update Flows"]
+    Client --> Storage["Mongo Documents And Repositories"]
+    Rmm --> Storage

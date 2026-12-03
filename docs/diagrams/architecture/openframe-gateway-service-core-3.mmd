@@ -1,0 +1,10 @@
+flowchart TD
+    Frame["Inbound NATS WebSocket frame"] --> Capture["Copy frame bytes"]
+    Capture --> Assemble["Assemble NATS command"]
+    Assemble --> Validate["Run ordered validators"]
+    Validate --> Allowed{{"Allowed?"}}
+    Allowed -->|"yes"| Relay["Relay original bytes"]
+    Allowed -->|"no, observe"| Observe["Report and relay unchanged"]
+    Allowed -->|"no, enforce"| Refuse["Permission error or close session"]
+    Relay --> Upstream["NATS upstream"]
+    Observe --> Upstream

@@ -1,0 +1,10 @@
+flowchart LR
+    Scheduler["Machine Timezone Run Manager"] --> Fetcher["Device Data Fetcher"]
+    Scheduler --> Connection["NATS Connection Manager"]
+    Scheduler --> Publisher["Machine Timezone Publisher"]
+    Fetcher --> Host["Operating System Timezone"]
+    Connection --> NATS["NATS Client"]
+    Publisher --> Config["Agent Configuration Service"]
+    Publisher --> Message["Machine Timezone Message"]
+    Publisher --> NATS
+    NATS --> Platform["OpenFrame Platform"]

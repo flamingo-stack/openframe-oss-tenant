@@ -1,0 +1,7 @@
+flowchart TD
+    Request["AgentRegistrationRequest"] --> Processor["DefaultAgentRegistrationProcessor"]
+    Machine["Machine"] --> Processor
+    Spring["Spring Bean Configuration"] --> Processor
+    Lombok["Lombok Logger"] --> Processor
+    Processor --> Client["openframe-client Runtime"]
+    Client --> Tenant["OpenFrame OSS Tenant"]

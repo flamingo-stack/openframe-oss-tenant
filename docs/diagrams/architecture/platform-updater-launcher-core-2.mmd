@@ -1,0 +1,8 @@
+flowchart TD
+    Call["launch_updater(params)"] --> Target{{"Target Operating System"}}
+    Target -->|"Linux"| Linux["linux::launch_updater"]
+    Target -->|"macOS"| MacOS["macos::launch_updater"]
+    Target -->|"Windows"| Windows["windows::launch_updater"]
+    Linux --> LinuxResult["Result<LaunchedUpdater>"]
+    MacOS --> MacOSResult["Result<LaunchedUpdater>"]
+    Windows --> WindowsResult["Result<LaunchedUpdater>"]

@@ -1,0 +1,6 @@
+flowchart TD
+    Contract["AgentLogKeyRepository"] -->|"extends"| Crud["MongoRepository<AgentLogKey, String>"]
+    Contract -->|"returns"| OptionalResult["Optional<AgentLogKey>"]
+    Contract -->|"checks"| PresenceResult["boolean"]
+    Crud --> Mapping["Spring Data Mongo Mapping"]
+    Mapping --> Store["MongoDB collection"]

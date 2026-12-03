@@ -1,0 +1,11 @@
+flowchart TD
+    Start["Test Class Completes"] --> ScheduleCheck{"Schedule Exists?"}
+    ScheduleCheck -->|"Yes"| DeleteSchedule["Delete Schedule"]
+    ScheduleCheck -->|"No"| DispatchCheck{"Dispatched Script Exists?"}
+    DeleteSchedule --> DispatchCheck
+    DispatchCheck -->|"Yes"| DeleteDispatched["Delete Dispatched Script"]
+    DispatchCheck -->|"No"| ScriptCheck{"Owned Script Exists?"}
+    DeleteDispatched --> ScriptCheck
+    ScriptCheck -->|"Yes"| DeleteScript["Delete Owned Script"]
+    ScriptCheck -->|"No"| Complete["Cleanup Complete"]
+    DeleteScript --> Complete

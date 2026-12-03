@@ -1,0 +1,5 @@
+flowchart LR
+    Boot["Spring Boot"] --> Config["ConfigServerConfiguration"]
+    Config --> Enable["Enable Spring Cloud Config Server"]
+    Enable --> Backend["Configured Config Repository"]
+    Backend --> Consumers["OpenFrame Service Consumers"]

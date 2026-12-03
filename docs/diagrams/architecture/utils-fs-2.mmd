@@ -1,0 +1,17 @@
+flowchart TD
+    WriteRequest["Write Request"] --> AtomicWrite["atomic_write"]
+    AtomicWrite --> TempFile["Same Directory Temporary File"]
+    TempFile --> Flush["Write And Sync"]
+    Flush --> Replace["Atomic Persist Or Rename"]
+    Replace --> TargetFile["Target File"]
+
+    ReadRequest["Read Request"] --> StrictRead["read_json"]
+    ReadRequest --> RecoveringRead["read_json_or_quarantine"]
+    StrictRead --> ReadBytes["read_bytes"]
+    RecoveringRead --> ReadBytes
+    ReadBytes --> Parse["parse_json"]
+    Parse --> Valid["Parsed Value"]
+    Parse --> Invalid["CorruptJson"]
+    Invalid --> StrictError["Return Error"]
+    Invalid --> QuarantineFile["Rename To .corrupt"]
+    QuarantineFile --> FreshStart["Return JsonFile::Corrupt"]

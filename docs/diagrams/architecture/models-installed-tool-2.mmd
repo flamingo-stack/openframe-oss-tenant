@@ -1,0 +1,8 @@
+flowchart TD
+    Input["Installation Value"] --> Kind{{"Installation Kind?"}}
+    Kind -->|"standard"| Standard["Standard With Optional Executable Path"]
+    Kind -->|"gui_app"| GuiApp["GuiApp With Executable Path And Optional Bundle ID"]
+    Kind -->|"service"| Service["Service With Service Name And Optional Executable Path"]
+    Standard --> Path["executable_path()"]
+    GuiApp --> Path
+    Service --> Path

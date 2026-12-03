@@ -1,0 +1,7 @@
+flowchart TD
+    Start["Start test class"] --> Fixtures["Create fixtures or select external catalog data"]
+    Fixtures --> Exercise["Call shared test API"]
+    Exercise --> Assert["Assert response data and contract behavior"]
+    Assert --> Continue["Run next ordered or independent case"]
+    Continue --> Cleanup["Cleanup created state when applicable"]
+    Cleanup --> Finish["Finish"]

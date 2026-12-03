@@ -1,0 +1,8 @@
+flowchart TD
+    Start["Onboarding progress lookup"] --> Scope{"Requested scope?"}
+    Scope -->|"tenant"| TenantQuery["findByTenantId(tenantId)"]
+    Scope -->|"user"| UserQuery["findByUserIdAndTenantId(userId, tenantId)"]
+    TenantQuery --> TenantResult["Optional tenant progress"]
+    UserQuery --> UserResult["Optional user progress"]
+    TenantResult --> Persist["Read or update MongoDB document"]
+    UserResult --> Persist

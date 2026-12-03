@@ -1,0 +1,6 @@
+flowchart LR
+    Fixture["Tenant Fixture or Test"] --> Plan["TenantPlan"]
+    Fixture --> Status["TenantStatus"]
+    Plan --> Assertions["Scenario Assertions"]
+    Status --> Assertions
+    Assertions --> Service["OpenFrame Test Service"]

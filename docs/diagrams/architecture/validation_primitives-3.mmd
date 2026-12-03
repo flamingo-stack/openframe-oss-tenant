@@ -1,0 +1,12 @@
+flowchart TD
+    Start["Receive Kind, Operand, And Value"] --> StringCheck{"Value Is A String?"}
+    StringCheck -->|"No"| Reject["Return False"]
+    StringCheck -->|"Yes"| Select["Select Predicate Kind"]
+    Select --> HasText["HAS_TEXT: Spring hasText"]
+    Select --> TrimEmpty["NOT_TRIM_EMPTY: trim Is Not Empty"]
+    Select --> TrimBlank["NOT_TRIM_BLANK: trim Is Not Blank"]
+    Select --> PatternMatch["PATTERN: Compile Or Reuse Regex"]
+    HasText --> Result["Return Predicate Result"]
+    TrimEmpty --> Result
+    TrimBlank --> Result
+    PatternMatch --> Result

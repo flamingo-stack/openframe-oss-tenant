@@ -1,0 +1,12 @@
+sequenceDiagram
+    participant Scheduler as "Scheduled Job"
+    participant ShedLock as "ShedLock"
+    participant Redis as "Redis Cluster"
+    participant Pod as "Winning Client Pod"
+
+    Scheduler->>ShedLock: Request distributed lock
+    ShedLock->>Redis: Set tenant-scoped job lock
+    Redis-->>ShedLock: Grant or deny lock
+    ShedLock-->>Scheduler: Permit one replica to run
+    Scheduler->>Pod: Execute scheduled task
+    Pod->>Redis: Release or expire lock

@@ -1,0 +1,14 @@
+sequenceDiagram
+    participant Device as "Managed Device"
+    participant Nats as "NATS"
+    participant Listener as "Result Listener"
+    participant Parser as "RMM Result Parser"
+    participant Service as "RMM Result Service"
+
+    Device->>Nats: Publish machine result
+    Nats->>Listener: Deliver subject and payload
+    Listener->>Listener: Extract machine ID
+    Listener->>Parser: Parse typed result
+    Parser-->>Listener: Typed result message
+    Listener->>Service: Process result
+    Service-->>Listener: Processing complete

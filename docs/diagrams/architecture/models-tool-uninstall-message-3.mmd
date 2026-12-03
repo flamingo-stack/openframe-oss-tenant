@@ -1,0 +1,7 @@
+flowchart TD
+    Incoming["Incoming JSON Message"] --> WireName["toolAgentId"]
+    WireName --> Serde["Serde Field Mapping"]
+    Serde --> RustName["tool_agent_id: String"]
+    RustName --> Dispatch["Command Dispatch"]
+    Dispatch --> Selection["Target Tool Selection"]
+    Selection --> Uninstall["Uninstall Orchestration"]

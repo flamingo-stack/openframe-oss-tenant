@@ -1,0 +1,6 @@
+flowchart TD
+    Start["Create service"] --> Resolve["Resolve secured directory"]
+    Resolve --> Append["Append openframe_client_info.json"]
+    Append --> Ensure["Ensure secured directory exists"]
+    Ensure --> Ready["Return service with file path"]
+    Ensure -->|"error"| Failure["Return contextual error"]

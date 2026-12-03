@@ -1,0 +1,6 @@
+flowchart LR
+    Application["Knowledgebase application services"] --> Contract["CustomKnowledgeBaseItemRepository"]
+    Contract --> Adapter["MongoDB repository implementation"]
+    Adapter --> Documents["KnowledgeBaseItem documents"]
+    Adapter --> MongoDB["MongoDB"]
+    Contract --> QueryTypes["Parent filters, cursors, and article statuses"]

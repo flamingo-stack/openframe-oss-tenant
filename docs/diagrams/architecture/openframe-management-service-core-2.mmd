@@ -1,0 +1,13 @@
+flowchart TD
+    Startup["Application Startup"] --> Config["Management Configuration"]
+    Startup --> Init["Ordered Initializers"]
+    Init --> Secrets["Secrets and Client Configuration"]
+    Init --> Agents["Tool-Agent Definitions"]
+    Init --> Streams["NATS JetStream Configuration"]
+    Request["Administrative Request"] --> Controllers["Management Controllers"]
+    Controllers --> Services["Domain Services"]
+    Services --> Stores["MongoDB and Redis"]
+    Scheduler["Scheduled Jobs"] --> Locks["Tenant or Global ShedLock"]
+    Locks --> Maintenance["Maintenance Services"]
+    Maintenance --> Stores
+    Maintenance --> Messaging["NATS Publishers"]

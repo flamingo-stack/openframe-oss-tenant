@@ -1,0 +1,8 @@
+flowchart LR
+    Scenario["JUnit Test Method"] --> Generator["RegistrationGenerator"]
+    Generator --> Request["UserRegistrationRequest"]
+    Request --> RegistrationApi["RegistrationApi.attemptRegistration"]
+    RegistrationApi --> Status["Integer Status Code"]
+    Status --> Assertion["AssertJ Assertion"]
+    ExistingLookup["UserApi.getUsers OWNER"] --> ExistingUser["AuthUser"]
+    ExistingUser --> Generator

@@ -1,0 +1,10 @@
+flowchart TD
+    Start["Process starts"] --> Boot["SpringApplication.run"]
+    Boot --> Context["Create Spring context"]
+    Context --> Scan["Scan stream, data, and producer packages"]
+    Scan --> Kafka["Enable Kafka listener infrastructure"]
+    Kafka --> Property{{"Logs topic property present?"}}
+    Property -->|"yes"| Register["Register LogsEventListener"]
+    Property -->|"no"| Disabled["Do not register logs consumer"]
+    Register --> Consume["Consume configured topic"]
+    Consume --> Process["Process message and header"]

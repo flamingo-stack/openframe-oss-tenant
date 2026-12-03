@@ -1,0 +1,13 @@
+flowchart TD
+    Lifecycle["Tool Lifecycle Operation"] --> Metadata["Read Installed Tool Metadata"]
+    Metadata --> Select["Select Installation Strategy"]
+    Select --> Discover["Discover Matching Processes"]
+    Discover --> None{{"Any Matches?"}}
+    None -->|"No"| Complete["Complete Successfully"]
+    None -->|"Yes"| Stop["Terminate Each Process"]
+    Stop --> Verify{{"Process Exited?"}}
+    Verify -->|"Yes"| More{{"More Matches?"}}
+    Verify -->|"No"| Retry["Retry Force Termination"]
+    Retry --> Verify
+    More -->|"Yes"| Stop
+    More -->|"No"| Complete

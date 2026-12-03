@@ -1,0 +1,5 @@
+flowchart TD
+    Shell["params.shell"] --> Decision{{"Supported shell?"}}
+    Decision -->|"powershell"| Ps["PowerShell interpreter and .ps1"]
+    Decision -->|"cmd"| Cmd["System cmd.exe and .bat"]
+    Decision -->|"anything else"| Error["spawn_error"]

@@ -1,0 +1,7 @@
+flowchart TD
+    Start["Request next delivery sequence"] --> Tenant["Resolve current tenant ID"]
+    Tenant --> Increment["Atomic increment of tenant sequence"]
+    Increment --> Exists{"Sequence document exists?"}
+    Exists -->|"No"| Create["Upsert sequence document"]
+    Exists -->|"Yes"| Return["Return incremented value"]
+    Create --> Return

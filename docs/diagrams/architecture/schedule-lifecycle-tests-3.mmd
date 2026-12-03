@@ -1,0 +1,8 @@
+stateDiagram-v2
+    [*] --> ACTIVE
+    ACTIVE --> ACTIVE: Create
+    ACTIVE --> ARCHIVED: Archive
+    ARCHIVED --> ARCHIVED: Archive again
+    ARCHIVED --> ACTIVE: Unarchive
+    ACTIVE --> [*]: Delete during cleanup
+    ARCHIVED --> [*]: Delete during cleanup

@@ -1,0 +1,8 @@
+flowchart LR
+    Caller["Application Service"] --> Contract["Custom Item Assignment Repository"]
+    Contract --> Implementation["Custom Item Assignment Repository Implementation"]
+    Implementation --> Support["Tenant Aware Repository Support"]
+    Support --> MongoTemplate["Tenant Aware Mongo Template"]
+    MongoTemplate --> MongoDB[("MongoDB Item Assignments")]
+    Implementation --> Cursor["Keyset Cursor Logic"]
+    Implementation --> Aggregation["Target Type Aggregation"]

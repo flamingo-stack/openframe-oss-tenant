@@ -1,0 +1,10 @@
+flowchart LR
+    Caller["Application service or API layer"] --> UserContract["CustomUserRepository"]
+    Caller --> InvitationContract["CustomInvitationRepository"]
+    UserContract --> UserImpl["CustomUserRepositoryImpl"]
+    InvitationContract --> InvitationImpl["CustomInvitationRepositoryImpl"]
+    UserImpl --> MongoTemplate["Spring Data MongoTemplate"]
+    InvitationImpl --> MongoTemplate
+    MongoTemplate --> Mongo["MongoDB"]
+    UserImpl --> UserDocument["User documents"]
+    InvitationImpl --> InvitationDocument["Invitation documents"]

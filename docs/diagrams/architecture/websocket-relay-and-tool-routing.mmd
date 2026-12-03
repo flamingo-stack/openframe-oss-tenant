@@ -1,0 +1,14 @@
+flowchart LR
+    Client["OpenFrame Client or Browser"] --> Gateway["OpenFrame Gateway"]
+    Gateway --> Resolver["Tool Upstream Resolver"]
+    Resolver --> MeshResolver["MeshCentral Upstream Resolver"]
+    Resolver --> FleetResolver["Fleet Upstream Resolver"]
+    MeshResolver --> Mesh["MeshCentral"]
+    FleetResolver --> Fleet["Fleet MDM"]
+    Gateway --> Relay["Reactive WebSocket Relay"]
+    Relay --> MeshFilter["Mesh Control Filter"]
+    Relay --> Logging["Frame Logging Decorator"]
+    Relay --> Cleanup["Session Cleanup Client"]
+    MeshFilter --> Mesh
+    Logging --> Client
+    Cleanup --> Mesh

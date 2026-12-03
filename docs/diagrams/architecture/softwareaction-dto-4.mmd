@@ -1,0 +1,6 @@
+flowchart TD
+    Scheduled["scheduledAt is available"] --> Dispatched["dispatchedAt is available"]
+    Dispatched --> Active["status reflects run progress"]
+    Active --> Responses["respondedMachineCount increases"]
+    Responses --> Finished["finishedAt is available"]
+    Finished --> Assertions["Tests inspect the completed run"]

@@ -1,0 +1,12 @@
+sequenceDiagram
+    participant Client as "API Client"
+    participant Adapter as "API Adapter"
+    participant Contract as "Contract Object"
+    participant Service as "Application Service"
+
+    Client->>Adapter: Send JSON, GraphQL input, or OAuth parameters
+    Adapter->>Contract: Deserialize and validate payload
+    Contract->>Service: Provide typed request or filter
+    Service->>Contract: Produce typed result
+    Contract->>Adapter: Serialize response fields
+    Adapter->>Client: Return API response

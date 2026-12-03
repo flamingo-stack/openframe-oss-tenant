@@ -1,0 +1,16 @@
+sequenceDiagram
+    participant Handler as Command Handler
+    participant Gate as RestartGate
+    participant Restart as Restart Coordinator
+    participant Work as Protected Work
+    Handler->>Gate: Request admission
+    Gate-->>Handler: Owned read guard or rejection
+    Handler->>Work: Execute command
+    Restart->>Gate: drain_and_request()
+    Gate->>Gate: Set closing latch
+    Gate->>Gate: Acquire write barrier
+    Work-->>Gate: Drop read guard
+    Gate-->>Restart: Continue after admitted work drains
+    Gate->>Gate: Poll tracked activity
+    Gate-->>Restart: Notify restart waiter
+    Restart->>Gate: requested()

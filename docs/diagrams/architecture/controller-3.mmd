@@ -1,0 +1,9 @@
+sequenceDiagram
+    participant Client as "Client"
+    participant Controller as "AgentAuthController"
+    participant Auth as "AgentAuthService"
+
+    Client->>Controller: POST /oauth/token with grant parameters
+    Controller->>Auth: issueClientToken(grantType, refreshToken, clientId, clientSecret)
+    Auth-->>Controller: AgentTokenResponse
+    Controller-->>Client: 200 JSON token response

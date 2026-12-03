@@ -1,0 +1,10 @@
+flowchart LR
+    Caller["Delivery workflow caller"] --> Delivery["Machine delivery repository"]
+    Caller --> Payload["Machine delivery payload repository"]
+    Caller --> Rollout["Machine delivery rollout repository"]
+    Caller --> Sequence["Machine delivery sequence repository"]
+    Delivery --> Custom["Custom delivery operations"]
+    Custom --> Mongo["Tenant-aware MongoDB"]
+    Payload --> Mongo
+    Rollout --> Mongo
+    Sequence --> Mongo

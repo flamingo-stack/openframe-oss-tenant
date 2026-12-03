@@ -1,0 +1,8 @@
+flowchart TD
+    Start["Selected device"] --> DevicePlatform["Read device platform"]
+    DevicePlatform --> SchedulePlatform["Read schedule platform"]
+    SchedulePlatform --> Compatible{"Platforms match?"}
+    Compatible -->|"yes"| Offered["Device may be offered and assigned"]
+    Compatible -->|"no"| Hidden["Device is excluded from picker"]
+    Hidden --> Rejected["Assignment returns GraphQL error"]
+    Rejected --> Unchanged["Schedule device count remains zero"]

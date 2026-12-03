@@ -1,0 +1,12 @@
+flowchart TD
+    Process["Process record"] --> ParentId["Read parent process ID"]
+    ParentId --> Lookup["Look up parent in sampled map"]
+    Lookup --> ParentImage["Read parent executable image"]
+    ParentImage --> Available{{"Parent image available?"}}
+    Available -->|"No"| Unknown["parent_image = None"]
+    Available -->|"Yes"| Name["Read parent file name"]
+    Name --> Windows{{"Windows build?"}}
+    Windows -->|"No"| NonService["is_service = false"]
+    Windows -->|"Yes"| ServiceName{{"File name is services.exe?"}}
+    ServiceName -->|"Yes"| Service["is_service = true"]
+    ServiceName -->|"No"| NonService

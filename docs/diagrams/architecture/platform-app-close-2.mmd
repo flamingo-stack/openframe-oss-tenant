@@ -1,0 +1,15 @@
+flowchart TD
+    Start["Receive process IDs"] --> Platform{{"Windows?"}}
+    Platform -->|"Yes"| BuildArgs["Convert process IDs to script arguments"]
+    BuildArgs --> Execute["Run PowerShell as the user"]
+    Execute --> ExitCode{{"Script returned zero?"}}
+    ExitCode -->|"Yes"| CloseDone["Close request completed"]
+    ExitCode -->|"No"| WinWarn["Log close warning"]
+    Platform -->|"No"| Refresh["Refresh process information"]
+    Refresh --> EachPid["Inspect each process ID"]
+    EachPid --> Term["Send SIGTERM"]
+    Term --> SignalResult{{"Signal sent?"}}
+    SignalResult -->|"Yes"| UnixDone["Continue to the next process"]
+    SignalResult -->|"No"| UnixWarn["Log process-specific warning"]
+    WinWarn --> CloseDone
+    UnixWarn --> UnixDone

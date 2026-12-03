@@ -1,0 +1,14 @@
+sequenceDiagram
+    participant Service as Client Service
+    participant Trace as Tracing Subscriber
+    participant Layer as JsonLayer or Text Layer
+    participant File as Log File
+    participant Output as Stdout or Stderr
+    participant Store as Metrics Store
+
+    Service->>Trace: Emit event with fields
+    Trace->>Layer: Apply filter and layer
+    Layer->>Store: Record log_count by level
+    Layer->>File: Append formatted event
+    Layer->>Output: Echo formatted event
+    Layer-->>Service: Continue execution

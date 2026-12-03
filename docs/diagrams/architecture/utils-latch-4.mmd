@@ -1,0 +1,7 @@
+flowchart TD
+    Producer["Lifecycle or worker producer"] -->|"owns Latch"| Control["Latch"]
+    Control -->|"set()"| Signal["Atomic boolean signal"]
+    Control -->|"view()"| WorkerA["Worker observer A"]
+    Control -->|"view()"| WorkerB["Worker observer B"]
+    WorkerA -->|"is_set()"| Signal
+    WorkerB -->|"is_set()"| Signal

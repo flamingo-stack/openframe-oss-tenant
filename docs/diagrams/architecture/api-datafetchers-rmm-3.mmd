@@ -1,0 +1,9 @@
+flowchart LR
+    Query["Queries and Mutations"] --> Mapper["GraphQL Mappers and Relay Codec"]
+    Mapper --> Domain["RMM Domain Services"]
+    Domain --> Data["Mongo Data and Read Models"]
+    Domain --> Messaging["Dispatch and Event Messaging"]
+    Domain --> External["Fleet and Package Sources"]
+    Data --> Result["Connection or DTO Result"]
+    Messaging --> Result
+    External --> Result

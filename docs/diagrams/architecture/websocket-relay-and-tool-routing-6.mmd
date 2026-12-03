@@ -1,0 +1,12 @@
+stateDiagram-v2
+    [*] --> Connecting
+    Connecting --> Relaying: Upstream handshake succeeds
+    Connecting --> Failed: Connect or handshake error
+    Relaying --> NaturalClose: Relay completes and peer closes
+    Relaying --> CleanupWait: Relay completes while session is open
+    CleanupWait --> NaturalClose: Close signal arrives within grace period
+    CleanupWait --> ForcedClose: Grace period expires
+    ForcedClose --> Closed: GOING_AWAY close succeeds or times out
+    NaturalClose --> Closed
+    Failed --> Closed
+    Closed --> [*]

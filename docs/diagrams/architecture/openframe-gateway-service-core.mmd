@@ -1,0 +1,9 @@
+flowchart LR
+    Client["Browser, Agent, or API Client"] --> Gateway["Openframe Gateway"]
+    Gateway --> Api["OpenFrame API"]
+    Gateway --> ClientSvc["OpenFrame Client"]
+    Gateway --> External["External API"]
+    Gateway --> Tools["Integrated Tools"]
+    Gateway --> Nats["NATS over WebSocket"]
+    Gateway --> Mesh["MeshCentral WebSocket"]
+    Gateway --> Data["MongoDB, Redis, and tenant context"]

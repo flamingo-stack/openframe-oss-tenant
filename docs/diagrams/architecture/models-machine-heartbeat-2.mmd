@@ -1,0 +1,13 @@
+sequenceDiagram
+    participant Run as Heartbeat Run Manager
+    participant Pub as Heartbeat Publisher
+    participant Msg as Machine Heartbeat Message
+    participant Ses as Agent Session
+    participant Nats as NATS Publisher
+
+    Run->>Pub: publish_heartbeat()
+    Pub->>Msg: new()
+    Msg->>Ses: session_id()
+    Ses-->>Msg: stable process session ID
+    Msg-->>Pub: message with sessionId
+    Pub->>Nats: publish heartbeat payload

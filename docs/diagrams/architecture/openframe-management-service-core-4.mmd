@@ -1,0 +1,11 @@
+flowchart TD
+    Cron["UTC Enrichment Schedule"] --> Batch["Find Stale Updates by Tenant"]
+    Batch --> Windows["Windows Enricher"]
+    Windows --> Cvrf["MSRC CVRF by Month"]
+    Windows --> Kev["CISA KEV Catalog"]
+    Cvrf --> Merge["Merge KB, CVE, Severity, and Exploitation"]
+    Kev --> Merge
+    Merge --> Save["Save Unless Changed Meanwhile"]
+    Batch --> NoData["Mark Checked When No Enricher Applies"]
+    Refresh["OS Version Build Refresh"] --> CvrfBuilds["MSRC Builds for Current and Previous Month"]
+    CvrfBuilds --> Raise["Raise Stored Windows Builds"]

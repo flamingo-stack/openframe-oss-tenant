@@ -1,0 +1,16 @@
+sequenceDiagram
+    participant Publisher as OS Update Reporter
+    participant Service as Device OS State Service
+    participant Repository as Device OS State Repository
+    Publisher->>Service: saveIfNotOlder(report)
+    Service->>Repository: findByTenantIdAndMachineId(tenantId, machineId)
+    Repository-->>Service: stored state and version
+    Service->>Service: compare receivedAt and preserve reboot timestamp
+    Service->>Repository: save(report with stored ID and version)
+    alt concurrent replacement occurred
+        Repository-->>Service: optimistic-lock failure
+        Service-->>Publisher: save fails for redelivery
+    else save succeeds
+        Repository-->>Service: persisted state
+        Service-->>Publisher: return true
+    end

@@ -1,0 +1,5 @@
+flowchart TD
+    Tenant["OpenFrame OSS Tenant"] --> Client["OpenFrame Client Runtime"]
+    Client --> AgentLib["openframe_agent_lib v0.0.5"]
+    AgentLib --> Model["OsVersionNumber"]
+    Model --> Consumers["OS Version Checks And Reports"]

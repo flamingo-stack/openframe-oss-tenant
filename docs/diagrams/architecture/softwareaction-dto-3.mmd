@@ -1,0 +1,9 @@
+sequenceDiagram
+    participant Api as API response
+    participant Jackson as Jackson mapper
+    participant Edge as SoftwareActionRunEdge
+    participant Test as Test assertion or pagination logic
+    Api->>Jackson: Provide edge JSON
+    Jackson->>Edge: Create edge and nested run
+    Edge-->>Test: Expose node and cursor
+    Test->>Test: Inspect execution fields or request the next page

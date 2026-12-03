@@ -1,0 +1,7 @@
+flowchart TD
+    ServiceKey["Write Filter Service Key"] --> Installed{{"Installed?"}}
+    Installed -->|"No"| Absent["Store No Write Filter Facts"]
+    Installed -->|"Yes"| Query["Query CIM Write Filter"]
+    Query --> QueryResult{{"Query Succeeds?"}}
+    QueryResult -->|"Yes"| Facts["Store Write Filter Facts"]
+    QueryResult -->|"No"| Unknown["Preserve Unavailable Reading"]

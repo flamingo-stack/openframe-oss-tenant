@@ -1,0 +1,15 @@
+stateDiagram-v2
+    [*] --> NoState
+    NoState --> Interrupted: handle_pending_update
+    NoState --> NoState: record_boot_attempt
+    [*] --> Pending
+    Pending --> Verifying: target differs from running version
+    Pending --> Succeeded: target equals running version
+    Verifying --> Verifying: boot attempt below limit
+    Verifying --> Failed: unsupported or terminal phase
+    Verifying --> Rollback: boot attempt limit reached
+    Succeeded --> Cleaned
+    Failed --> Cleaned
+    Rollback --> Cleaned
+    Cleaned --> [*]
+    Interrupted --> [*]

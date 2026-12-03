@@ -1,0 +1,6 @@
+flowchart TD
+    Message["JetStream message"] --> Validate["Decode and validate"]
+    Validate -->|"Permanent input defect"| Drop["Acknowledge and drop"]
+    Validate -->|"Valid"| Apply["Apply domain operation"]
+    Apply -->|"Success"| Ack["Acknowledge"]
+    Apply -->|"Unexpected failure"| Retry["Leave unacknowledged"]

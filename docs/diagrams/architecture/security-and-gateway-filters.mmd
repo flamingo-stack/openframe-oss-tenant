@@ -1,0 +1,10 @@
+flowchart LR
+    Client["Client Request"] --> Metrics["Client Version Metrics Filter"]
+    Metrics --> Upgrade["Client Upgrade Gate Filter"]
+    Upgrade --> Gateway["Spring Cloud Gateway"]
+    Gateway --> ApiKey["API Key Authentication Filter"]
+    Gateway --> Security["Spring WebFlux Security"]
+    Security --> Jwt["JWT Issuer Resolver"]
+    Jwt --> Issuer["Issuer Managers Cache"]
+    Issuer --> Services["Gateway Routes and Upstream Services"]
+    ApiKey --> Services

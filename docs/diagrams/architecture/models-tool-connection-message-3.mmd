@@ -1,0 +1,7 @@
+flowchart TD
+    Discovery["Tool Connection Discovery"] --> State["Tool Connection State"]
+    State --> Build["Construct Tool Connection Message"]
+    Build --> Encode["Serialize With Serde"]
+    Encode --> Payload["camelCase JSON Payload"]
+    Payload --> Publish["Publish Through Client Boundary"]
+    Publish --> Consume["Consumer Deserializes Message"]

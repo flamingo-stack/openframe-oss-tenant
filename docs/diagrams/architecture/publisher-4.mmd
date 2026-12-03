@@ -1,0 +1,7 @@
+flowchart LR
+    Contract["EventLogsPublisher"] --> Implementation["DefaultEventLogsPublisher"]
+    Message["KafkaMessage"] --> Implementation
+    Headers["Map<String, Object>"] --> Implementation
+    Implementation --> RetryProducer["OssTenantRetryingKafkaProducer"]
+    TopicProperty["Configured topic property"] --> Implementation
+    RetryProducer --> Broker["OSS tenant Kafka broker"]

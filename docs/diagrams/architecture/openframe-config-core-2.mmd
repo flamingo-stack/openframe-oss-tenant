@@ -1,0 +1,16 @@
+flowchart TD
+    Start["Application Startup"] --> Property{"Git basedir configured?"}
+    Property -->|"No"| Ready["Continue Startup"]
+    Property -->|"Yes"| GitDir{"Cache contains .git directory?"}
+    GitDir -->|"No"| Ready
+    GitDir -->|"Yes"| Locks["Delete stale .lock files"]
+    Locks --> Status["Inspect Git status"]
+    Status --> Clean{"Worktree clean?"}
+    Clean -->|"Yes"| Ready
+    Clean -->|"No"| Reset["Hard reset and clean"]
+    Reset --> Ready
+    Locks --> Failure["Repair failure"]
+    Status --> Failure
+    Reset --> Failure
+    Failure --> Wipe["Delete cache directory"]
+    Wipe --> Reclone["Allow Spring Cloud Config to re-clone later"]

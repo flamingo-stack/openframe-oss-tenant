@@ -1,0 +1,17 @@
+sequenceDiagram
+    participant Processor as Report Processor
+    participant History as History Service
+    participant Repository as History Repository
+    participant Logger as History Log Service
+    participant Publisher as Event Logs Publisher
+
+    Processor->>History: saveMissing(machine, reported entries)
+    History->>Repository: find scoped entries by entry keys
+    Repository-->>History: stored entries
+    History->>Repository: saveAll missing entries
+    Repository-->>History: saved entries
+    History-->>Processor: newly saved entries
+    Processor->>Logger: logNewEntries(newly saved entries)
+    Logger->>Logger: discard entries with unknown operation or result
+    Logger->>Publisher: publish machine ID and Debezium event
+    Publisher-->>Logger: publication accepted

@@ -1,0 +1,19 @@
+sequenceDiagram
+    participant Caller as Client Caller
+    participant API as current()
+    participant Cache as OnceLock
+    participant Detector as Platform Detector
+    participant OS as Operating System
+    Caller->>API: Request current OS version
+    API->>Cache: Get or initialize value
+    alt Value is already initialized
+        Cache-->>API: Cached OsVersion
+    else First request
+        Cache->>Detector: Detect once
+        Detector->>OS: Probe platform metadata
+        OS-->>Detector: Command output or registry values
+        Detector-->>Cache: OsVersion or default value
+        Cache->>Cache: Store immutable result
+        Cache-->>API: Initialized OsVersion
+    end
+    API-->>Caller: Static read-only reference

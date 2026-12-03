@@ -1,0 +1,12 @@
+flowchart LR
+    endpoint["Client Authentication Endpoint"] --> guard["Machine Token Guard"]
+    guard --> machineRepo["Machine Repository"]
+    guard --> tenantRepo["Tenant Repository"]
+    guard --> access["Access Token Generator"]
+    access --> jwt["JWT Service"]
+    endpoint --> refresh["Refresh Token Generator"]
+    refresh --> jwt
+    endpoint --> audit["Agent Auth Audit"]
+    audit --> resolver["Audit Outcome Resolver"]
+    audit --> recorder["Audit Recorder"]
+    failureStatus["Machine Deleted Audit Failure Status"] --> endpoint

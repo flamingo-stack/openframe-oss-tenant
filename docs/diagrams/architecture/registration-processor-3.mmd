@@ -1,0 +1,12 @@
+sequenceDiagram
+    participant Processor as Registration Processor
+    participant Config as Agent Configuration Service
+    participant Registration as Agent Registration Service
+    Processor->>Config: get_machine_id()
+    Config-->>Processor: CorruptJson error
+    Processor->>Registration: read_persisted_credentials()
+    Registration-->>Processor: Persisted credentials
+    Processor->>Config: replace_corrupt(credentials)
+    Config-->>Processor: Configuration repaired
+    Processor->>Config: get_machine_id()
+    Config-->>Processor: Machine ID or error

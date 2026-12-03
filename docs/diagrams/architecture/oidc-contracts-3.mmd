@@ -1,0 +1,10 @@
+sequenceDiagram
+    participant Client as OIDC Client
+    participant Api as OpenFrame API Service
+    participant Idp as Identity Provider
+    Client->>Api: Request discovery metadata
+    Api-->>Client: OpenIDConfiguration JSON
+    Client->>Api: Submit user information request
+    Api->>Idp: Resolve or validate user information
+    Idp-->>Api: Claims or OIDC error
+    Api-->>Client: UserInfo JSON

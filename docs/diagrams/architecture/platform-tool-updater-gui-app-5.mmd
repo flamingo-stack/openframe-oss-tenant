@@ -1,0 +1,7 @@
+flowchart LR
+    Existing["Installed GuiApp"] --> Stopped["Process Stopped"]
+    Stopped --> BackedUp["Old Bundle Backed Up"]
+    BackedUp --> Installed["New Bundle In /Applications"]
+    Installed --> Recorded["New GuiApp Installation Returned"]
+    Recorded --> Running["Updated App Launched"]
+    BackedUp -.->|"Rollback"| Existing

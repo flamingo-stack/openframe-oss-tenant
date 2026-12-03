@@ -1,0 +1,11 @@
+sequenceDiagram
+    participant Service as "OpenFrame Test Service"
+    participant Response as "Connection Response"
+    participant Edge as "Software DTO Edge"
+    participant Consumer as "Test Consumer"
+
+    Service->>Response: Return software or vulnerability connection
+    Response->>Edge: Deserialize node and cursor
+    Edge->>Consumer: Expose typed edge
+    Consumer->>Consumer: Read node data and pagination cursor
+    Service->>Consumer: Provide vulnerability summary when requested

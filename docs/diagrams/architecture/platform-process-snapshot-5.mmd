@@ -1,0 +1,10 @@
+flowchart LR
+    Input["Requested process IDs"] --> Fresh["Create fresh snapshot"]
+    Fresh --> Records["Readable-image process records"]
+    Input --> Iterate["Inspect each requested ID"]
+    Records --> Iterate
+    Iterate --> Present{{"Matching PID present?"}}
+    Present -->|"Yes"| Keep["Keep PID"]
+    Present -->|"No"| Drop["Drop PID"]
+    Keep --> Result["Return running IDs"]
+    Drop --> Result

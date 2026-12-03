@@ -1,0 +1,6 @@
+flowchart LR
+    Metadata["Installed Tool Metadata"] --> Check["missing_command_asset"]
+    Check -->|"Missing"| Provision["Provision Required Asset"]
+    Provision --> Resolve["process"]
+    Check -->|"Complete"| Resolve
+    Resolve --> Run["Execute Resolved Command"]

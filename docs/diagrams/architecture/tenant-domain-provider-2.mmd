@@ -1,0 +1,10 @@
+flowchart TD
+    Start["Provider Called"] --> Attributes["Read Request Attributes"]
+    Attributes --> ServletCheck{"Servlet Request?"}
+    ServletCheck -->|"No"| EmptyOutside["Return Optional.empty()"]
+    ServletCheck -->|"Yes"| Header["Read X-Tenant-Domain Header"]
+    Header --> HeaderValue{"Header Present?"}
+    HeaderValue -->|"No"| EmptyHeader["Return Optional.empty()"]
+    HeaderValue -->|"Yes"| Domain["Return Tenant Domain"]
+    EmptyOutside --> Fallback["Caller Applies Tenant Record Fallback"]
+    EmptyHeader --> Fallback

@@ -1,0 +1,17 @@
+flowchart TD
+    Start["Receive application image"] --> Platform{{"Supported relaunch platform?"}}
+    Platform -->|"macOS"| User["Resolve console user"]
+    User --> UserFound{{"Console user found?"}}
+    UserFound -->|"No"| MacFail["Log warning and return false"]
+    UserFound -->|"Yes"| LaunchMac["Launch application as console user"]
+    LaunchMac --> LaunchMacOk{{"Launch request accepted?"}}
+    LaunchMacOk -->|"No"| MacLaunchFail["Log warning and return false"]
+    LaunchMacOk -->|"Yes"| Wait["Wait up to 10 seconds"]
+    Wait -->|"Non-zero exit"| MacExitFail["Log warning and return false"]
+    Wait -->|"Wait error"| MacWaitFail["Log warning and return false"]
+    Wait -->|"Success or timeout"| Relaunched["Log relaunch and return true"]
+    Platform -->|"Windows"| LaunchWin["Launch in requested user session"]
+    LaunchWin --> WinResult{{"Process ID returned?"}}
+    WinResult -->|"Yes"| WinSuccess["Log relaunch and return true"]
+    WinResult -->|"No"| WinFail["Log warning and return false"]
+    Platform -->|"Other"| Unsupported["Log unsupported and return false"]

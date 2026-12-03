@@ -1,0 +1,10 @@
+flowchart LR
+    Matched["Matched records"] --> Hits["Hits facet"]
+    Matched --> Total["Total facet"]
+    Hits --> Extra["Fetch limit plus one"]
+    Extra --> Trim["Keep requested limit"]
+    Extra --> More["Derive hasMore"]
+    Total --> Count["Count all matches"]
+    Trim --> Page["Page result"]
+    More --> Page
+    Count --> Page

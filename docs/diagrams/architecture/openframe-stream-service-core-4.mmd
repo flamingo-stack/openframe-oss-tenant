@@ -1,0 +1,10 @@
+flowchart LR
+    Event["Normalized Event"] --> Validation["Visibility And Tenant Validation"]
+    Validation --> Mapping["Log Event Mapper"]
+    Mapping --> KafkaDestination["Kafka And Pinot"]
+    Mapping --> LokiDestination["Loki Event Log"]
+    Event --> RmmHandler["RMM History Handler"]
+    RmmHandler --> CommandHistory["Command History"]
+    RmmHandler --> ScriptHistory["Script History"]
+    Event --> SoftwareHandler["Device Software Handler"]
+    SoftwareHandler --> SoftwareProjection["Device Software Projection"]

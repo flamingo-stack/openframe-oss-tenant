@@ -1,0 +1,7 @@
+flowchart LR
+    CommandBus["Command or Message Bus"] -->|"package-adopt payload"| Decode["Serde Deserialization"]
+    Decode --> Message["PackageAdoptMessage"]
+    Message --> Handler["Package Adopt Command Handler"]
+    Handler --> Runner["Package Manager Adopt Runner"]
+    Runner --> PackageRef["PackageRef Identity"]
+    Runner --> Result["Adoption Result and Status"]

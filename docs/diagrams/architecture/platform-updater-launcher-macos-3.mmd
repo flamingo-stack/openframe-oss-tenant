@@ -1,0 +1,12 @@
+flowchart TD
+    Params["UpdaterParams"] --> Render["Template substitution"]
+    ScriptTemplate["UPDATE_SCRIPT_MACOS"] --> ScriptFile["Executable shell script"]
+    Render --> PlistTemplate["UPDATER_PLIST_TEMPLATE"]
+    PlistTemplate --> PlistFile["Temporary launchd plist"]
+    ScriptFile --> PlistFile
+    PlistFile --> Launchctl["launchctl load"]
+    Launchctl --> Launchd["launchd ownership"]
+    Launchd --> UpdateScript["Update script execution"]
+    UpdateScript --> UpdateState["Update state"]
+    UpdateScript --> BootMarker["Boot marker"]
+    UpdateScript --> Transcript["Updater transcript"]

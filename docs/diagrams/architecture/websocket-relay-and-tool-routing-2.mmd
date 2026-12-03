@@ -1,0 +1,20 @@
+sequenceDiagram
+    participant C as Client
+    participant G as Gateway
+    participant R as Resolver
+    participant P as Proxy WebSocket Client
+    participant T as Tool Upstream
+    C->>G: WebSocket request
+    G->>R: Resolve tool and request plane
+    R-->>G: Upstream URI
+    G->>P: Execute upstream connection
+    P->>T: WebSocket handshake
+    T-->>P: Handshake accepted
+    P-->>G: Upstream session
+    G->>G: Apply filtering and logging decorators
+    C->>G: Client frame
+    G->>T: Allowed frame
+    T-->>G: Tool response
+    G-->>C: Relayed response
+    C-->>G: Connection closes
+    G->>P: Await natural close or cleanup grace period

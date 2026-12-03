@@ -1,0 +1,8 @@
+flowchart TD
+    Start["Test suite starts"] --> Setup["Generate random environment and user configuration"]
+    Setup --> Register["Register owner user"]
+    Register -->|"Success"| Publish["Publish registered tenant to pipeline context"]
+    Register -->|"Failure"| Stop["Registration test fails and tenant is not published"]
+    Publish --> Login["Log in as owner"]
+    Login --> Organization["Verify default organization"]
+    Organization --> Ready["Registration state is ready for later tests"]

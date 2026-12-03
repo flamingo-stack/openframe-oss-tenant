@@ -1,0 +1,8 @@
+flowchart LR
+    Bootstrap["Client bootstrap"] --> Service["InitialConfigurationService"]
+    Service --> Directory["DirectoryManager"]
+    Directory --> Secured["Secured application directory"]
+    Service --> Json["initial_config.json"]
+    Service --> Model["InitialConfiguration"]
+    Model --> Consumers["Authentication, registration, logging, and runtime services"]
+    Service --> Gate["Configured-state gate"]

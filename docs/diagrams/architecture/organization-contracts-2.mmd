@@ -1,0 +1,11 @@
+sequenceDiagram
+    participant Caller as API Caller
+    participant Query as Organizations Query
+    participant Contract as OrganizationSortField
+    participant Data as Organization Data Access
+    Caller->>Query: Request organizations sorted by LAST_ACTIVITY
+    Query->>Contract: Validate typed sort field
+    Contract-->>Query: Accept LAST_ACTIVITY
+    Query->>Data: Apply canonical last-activity ordering
+    Data-->>Query: Return ordered organizations
+    Query-->>Caller: Return organization results

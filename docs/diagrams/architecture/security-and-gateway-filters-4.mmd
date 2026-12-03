@@ -1,0 +1,22 @@
+sequenceDiagram
+    participant Caller as External API Caller
+    participant Filter as API Key Filter
+    participant Key as API Key Validation
+    participant Limit as Rate Limit Service
+    participant Upstream as External API
+    Caller->>Filter: Request with X-API-Key
+    Filter->>Key: Validate key and tenant scope
+    Key-->>Filter: Valid key or failure
+    alt Invalid or missing key
+        Filter-->>Caller: 401 JSON error
+    else Valid key
+        Filter->>Limit: Check key limit
+        alt Limit exceeded
+            Limit-->>Filter: Denied with status
+            Filter-->>Caller: 429 with Retry-After
+        else Allowed
+            Limit-->>Filter: Allowed with counters
+            Filter->>Upstream: Forward user context, remove raw key
+            Upstream-->>Caller: Upstream response
+        end
+    end

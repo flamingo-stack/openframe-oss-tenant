@@ -1,0 +1,23 @@
+flowchart LR
+    Reader["read_inventory"] --> Wua["Windows Update Agent"]
+    Reader --> Registry["Windows Registry"]
+    Reader --> Machine["Machine and Service Probes"]
+    Reader --> Cim["CIM Security Probes"]
+    Wua --> Applicable["Applicable Updates"]
+    Wua --> Scan["Scan Dates"]
+    Wua --> History["Update History"]
+    Wua --> Services["Update Services"]
+    Registry --> Reboot["Reboot Signals"]
+    Registry --> Policies["Management Policies"]
+    Machine --> System["System Facts"]
+    Machine --> Enrollment["Join and Enrollment State"]
+    Cim --> Security["Defender, BitLocker, and Write Filter"]
+    Applicable --> Inventory["WindowsInventory"]
+    Scan --> Inventory
+    History --> Inventory
+    Reboot --> Inventory
+    Policies --> Inventory
+    Services --> Inventory
+    System --> Inventory
+    Enrollment --> Inventory
+    Security --> Inventory

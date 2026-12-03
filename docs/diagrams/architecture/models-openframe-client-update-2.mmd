@@ -1,0 +1,16 @@
+sequenceDiagram
+    participant Producer as Update Producer
+    participant Transport as Message Transport
+    participant Client as OpenFrame Client
+    participant Service as Update Service
+    participant Downloader as Download Service
+    participant Updater as Platform Updater
+
+    Producer->>Transport: Publish version and downloadConfigurations
+    Transport->>Client: Deliver update message
+    Client->>Service: Deserialize and submit request
+    Service->>Service: Select compatible configuration
+    Service->>Downloader: Download selected artifact
+    Downloader-->>Service: Return staged artifact
+    Service->>Updater: Launch platform-specific update
+    Updater-->>Client: Restart with updated binary

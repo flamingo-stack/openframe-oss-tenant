@@ -1,0 +1,25 @@
+sequenceDiagram
+    participant Caller as Registration Caller
+    participant Repo as Push Device Repository
+    participant Mongo as MongoDB
+    Caller->>Repo: registerToken(userId, token, platform, appVersion)
+    Repo->>Mongo: Remove token from other tenants
+    Repo->>Mongo: Upsert token with update and setOnInsert
+    alt Insert succeeds
+        Mongo-->>Repo: Upserted identifier
+        Repo-->>Caller: true
+    else Existing token is updated
+        Mongo-->>Repo: No upserted identifier
+        Repo-->>Caller: false
+    else Concurrent insert wins
+        Mongo-->>Repo: Duplicate key error
+        Repo->>Mongo: Update first matching token
+        alt Existing row is found
+            Mongo-->>Repo: Matched row
+            Repo-->>Caller: false
+        else Row is not found
+            Repo->>Mongo: Final upsert
+            Mongo-->>Repo: Insert result
+            Repo-->>Caller: Insert result
+        end
+    end

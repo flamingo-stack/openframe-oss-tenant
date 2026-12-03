@@ -1,0 +1,17 @@
+sequenceDiagram
+    participant Test as "CreatePolicyTest"
+    participant Mon as "MonitoringApi"
+    participant Dev as "DeviceApi"
+    participant Fleet as "Fleet Monitoring Service"
+
+    Test->>Mon: Create Windows version policy
+    Mon-->>Test: Policy with identifier and definition
+    Test->>Dev: Find online Windows devices
+    Dev-->>Test: Matching devices
+    Test->>Dev: Read selected device
+    Dev-->>Test: Device with agent and Fleet identifier
+    Test->>Mon: Select policy device
+    Mon->>Fleet: Assign host to policy
+    Fleet-->>Mon: Assignment accepted
+    Test->>Mon: Read policy details
+    Mon-->>Test: Policy containing selected host

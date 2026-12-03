@@ -1,0 +1,11 @@
+flowchart TD
+    Input["Requested identifier list"] --> Filter["Discard null identifiers"]
+    Filter --> Unique["Deduplicate usable identifiers"]
+    Unique --> Empty{"Any identifiers?"}
+    Empty -->|"No"| Nulls["Return null for each original position"]
+    Empty -->|"Yes"| Query["Run one service or repository query"]
+    Query --> Index["Index returned entities by identifier"]
+    Index --> Restore["Walk the original identifier list"]
+    Restore --> Missing["Map missing identifiers to null"]
+    Missing --> Output["Return position-aligned batch result"]
+    Nulls --> Output

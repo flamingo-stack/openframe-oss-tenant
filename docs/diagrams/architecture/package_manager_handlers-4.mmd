@@ -1,0 +1,8 @@
+flowchart TD
+    BrewStart["Build Homebrew Arguments"] --> NameCheck{{"Package name present?"}}
+    NameCheck -->|"No"| NameError["Throw BadRequestException"]
+    NameCheck -->|"Yes"| TypeCheck{{"Brew package type present?"}}
+    TypeCheck -->|"No"| TypeError["Throw BadRequestException"]
+    TypeCheck -->|"Yes"| CaskCheck{{"Type is CASK?"}}
+    CaskCheck -->|"Yes"| CaskArgs["Return --cask and package name"]
+    CaskCheck -->|"No"| FormulaArgs["Return package name"]

@@ -1,0 +1,6 @@
+flowchart LR
+    Client["OpenFrame Client"] --> Service["Machine Id Service"]
+    Service --> Cache["In-Memory UUID Cache"]
+    Service --> File["Application-Support machine_id File"]
+    Service --> MachineInfo["Persisted Machine Information"]
+    MachineInfo --> Tools["Integrated Tool Agents"]

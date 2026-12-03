@@ -1,0 +1,12 @@
+flowchart TD
+    Start["Update Request Received"] --> RequestType{"Request Type"}
+    RequestType -->|"Client update"| ClientDto["Force Client Update Request"]
+    RequestType -->|"Tool update"| ToolDto["Force Tool Update Request"]
+    ClientDto --> ValidateClient["Validate Machine Selection"]
+    ToolDto --> ValidateTool["Validate Machines And Tool Agent"]
+    ValidateClient --> DispatchClient["Dispatch Client Update"]
+    ValidateTool --> DispatchTool["Dispatch Tool-Agent Update"]
+    DispatchTool --> CollectResults["Collect Tool-Agent Results"]
+    CollectResults --> WrapResponse["Wrap Items In Response"]
+    DispatchClient --> Complete["Complete Operation"]
+    WrapResponse --> Complete

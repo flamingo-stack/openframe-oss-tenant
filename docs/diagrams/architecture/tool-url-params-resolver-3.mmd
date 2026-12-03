@@ -1,0 +1,13 @@
+sequenceDiagram
+    participant Caller as Tool Caller
+    participant Resolver as Tool Url Params Resolver
+    participant Config as Initial Configuration Service
+
+    Caller->>Resolver: process(url_path)
+    Resolver->>Config: get_server_url()
+    Config-->>Resolver: server URL or error
+    alt Configuration is available
+        Resolver-->>Caller: URL with placeholders replaced
+    else Configuration retrieval fails
+        Resolver-->>Caller: Propagated error
+    end

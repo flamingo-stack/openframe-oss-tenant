@@ -1,0 +1,14 @@
+flowchart TD
+    Boot["Spring Boot startup"] --> Config["Api Config"]
+    Config --> Beans["Application beans"]
+    Config --> Security["Gateway-backed security"]
+    Config --> Mvc["REST argument resolution"]
+    Config --> Dgs["DGS argument resolution"]
+    Config --> Scalars["GraphQL custom scalars"]
+    Config --> Init["OAuth client initialization"]
+    Beans --> Api["OpenFrame API controllers and services"]
+    Security --> Api
+    Mvc --> Api
+    Dgs --> Fetchers["GraphQL data fetchers"]
+    Scalars --> Fetchers
+    Init --> OAuth[("OAuth client repository")]

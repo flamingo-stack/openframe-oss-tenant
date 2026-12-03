@@ -1,0 +1,10 @@
+flowchart LR
+    Client["GraphQL Client"] --> Gateway["OpenFrame Gateway"]
+    Gateway --> Api["OpenFrame API Service"]
+    Api --> Toggle{{"OS Update Feature Enabled?"}}
+    Toggle -->|"true"| Fetchers["OS Update Data Fetchers"]
+    Toggle -->|"false"| Disabled["OS Update GraphQL Components Not Registered"]
+    Fetchers --> Services["OS Update Services"]
+    Services --> Repositories["OS Update Repositories and Device Data"]
+    Services --> Mappers["GraphQL Response Mappers"]
+    Mappers --> Api

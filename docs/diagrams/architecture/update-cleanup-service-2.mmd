@@ -1,0 +1,23 @@
+classDiagram
+    class UpdateCleanupService {
+        -PathBuf exe_path
+        +new() Result~Self~
+        +for_binary(exe_path) Self
+        +cleanup_all() async
+        +remove_pre_swap_copy() void
+        +sweep_temp_leftovers(min_age) usize
+        +sweep_update_leftovers(dir, min_age) usize
+        -cleanup_all_old_backups() Result~usize~
+        -matching_entries(dir, predicate) Vec~PathBuf~
+    }
+
+    class UpdateConfiguration {
+        TEMP_LEFTOVER_MIN_AGE_SECS
+    }
+
+    class DirectoryUtilities {
+        get_update_staging_directory()
+    }
+
+    UpdateCleanupService ..> UpdateConfiguration : reads age threshold
+    UpdateCleanupService ..> DirectoryUtilities : resolves staging directory

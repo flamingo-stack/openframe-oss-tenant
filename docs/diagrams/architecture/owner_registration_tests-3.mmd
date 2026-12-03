@@ -1,0 +1,7 @@
+flowchart LR
+    Request["Generated registration request"] --> Api["RegistrationApi.registerUser"]
+    Api --> Response["Registration response"]
+    Response --> Required["Check identifiers and timestamp"]
+    Required --> Compare["Recursive comparison with expected response"]
+    Compare -->|"All checks pass"| Context["Set registered tenant in PipelineContext"]
+    Compare -->|"Any check fails"| Failure["Fail registration test"]

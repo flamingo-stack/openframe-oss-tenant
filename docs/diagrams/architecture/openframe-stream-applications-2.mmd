@@ -1,0 +1,17 @@
+sequenceDiagram
+    participant Kafka as "Kafka"
+    participant Listener as "LogsEventListener"
+    participant Processor as "GenericJsonMessageProcessor"
+    participant Handler as "Stream event handler"
+    participant Data as "Data layer"
+
+    Kafka->>Listener: Deliver CommonDebeziumMessage
+    Kafka->>Listener: Include message-type header
+    Listener->>Listener: Resolve MessageType
+    Listener->>Processor: process(message, messageType)
+    Processor->>Handler: Dispatch event by message type
+    Handler->>Data: Apply event-specific processing
+    Data-->>Handler: Processing result
+    Handler-->>Processor: Complete dispatch
+    Processor-->>Listener: Return
+    Listener-->>Kafka: Listener invocation completes

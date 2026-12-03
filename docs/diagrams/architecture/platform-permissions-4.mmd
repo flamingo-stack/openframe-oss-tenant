@@ -1,0 +1,10 @@
+flowchart LR
+    Caller["Caller"] --> RunAs["run_as_admin(command, args)"]
+    RunAs --> Check["is_admin Or Granted Flag"]
+    Check -->|"Yes"| Run["run_command"]
+    Check -->|"No"| Elevate["ensure_admin"]
+    Elevate -->|"Success"| Run
+    Elevate -->|"Failure"| ReturnError["Return PermissionError"]
+    Run --> Status["Inspect Exit Status"]
+    Status -->|"Success"| Done["Ok"]
+    Status -->|"Failure"| CommandError["CommandFailed"]

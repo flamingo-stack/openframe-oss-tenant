@@ -1,0 +1,10 @@
+flowchart TD
+    Command["Package command"] --> Reference["Parse PackageRef"]
+    Reference --> Identify["ManagerId::of"]
+    Identify --> Probe["ManagerId::presence"]
+    Probe --> Decision{{"Presence result?"}}
+    Decision -->|"Present"| Dependency["Check required dependencies"]
+    Decision -->|"Absent"| Reject["Defer or reject according to workflow policy"]
+    Decision -->|"Unknown"| Indeterminate["Preserve indeterminate state"]
+    Dependency --> Execute["Package workflow executes manager-specific action"]
+    Execute --> Report["Report result"]

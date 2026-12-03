@@ -1,0 +1,10 @@
+flowchart TD
+    Receive["Receive NATS message"] --> Decode["Decode UTF-8 payload"]
+    Decode --> Extract["Extract machine ID from subject"]
+    Extract --> Parse["Deserialize PackageAdoptStatusMessage"]
+    Parse --> Complete{{"Event contract complete?"}}
+    Complete -->|"No"| AckInvalid["Log and acknowledge"]
+    Complete -->|"Yes"| Process["Invoke status processor"]
+    Process --> AckValid["Acknowledge after processing"]
+    Parse -->|"Malformed"| AckMalformed["Log and acknowledge"]
+    Process -->|"Unexpected exception"| Retry["Log without explicit acknowledgement"]

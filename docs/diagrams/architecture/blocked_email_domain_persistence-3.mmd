@@ -1,0 +1,8 @@
+sequenceDiagram
+    participant Caller as "Administrative Caller"
+    participant Repo as BlockedEmailDomainRepository
+    participant Mongo as MongoDB
+    Caller->>Repo: Request sorted list or filtered page
+    Repo->>Mongo: Execute Spring Data query
+    Mongo-->>Repo: Documents and page metadata
+    Repo-->>Caller: List or Page of blocked domains

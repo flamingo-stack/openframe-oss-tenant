@@ -1,0 +1,12 @@
+flowchart TD
+    GatewayCall["Send request"] --> ResponseCheck{"Response available?"}
+    ResponseCheck -->|"No"| NullResult["Return null"]
+    ResponseCheck -->|"Yes"| MethodCheck{"Method is idempotent?"}
+    MethodCheck -->|"No"| KeepResponse["Return response unchanged"]
+    MethodCheck -->|"Yes"| StatusCheck{"Status is 502 or 504?"}
+    StatusCheck -->|"No"| KeepResponse
+    StatusCheck -->|"Yes"| RetryCheck{"Retries remain?"}
+    RetryCheck -->|"Yes"| Backoff["Wait three seconds"]
+    Backoff --> RetryCall["Resend request"]
+    RetryCall --> ResponseCheck
+    RetryCheck -->|"No"| KeepResponse

@@ -1,0 +1,12 @@
+flowchart LR
+    Client["NATS WebSocket Client"] --> Gateway["Gateway WebSocket Session"]
+    Gateway --> Decorator["NatsSubjectFilteringWebSocketSessionDecorator"]
+    Decorator --> Assembler["NatsCommandAssembler"]
+    Assembler --> Validation["NatsCommandValidationService"]
+    Validation --> Publish["PublishSubjectValidator"]
+    Validation --> Subscribe["SubscribeSubjectValidator"]
+    Validation --> Create["JetStreamConsumerCreateValidator"]
+    Validation --> Access["JetStreamConsumerAccessValidator"]
+    Validation --> Context["NatsClientContext and NatsSubjectPolicy"]
+    Decorator --> Nats["NATS Upstream"]
+    Decorator --> Reporter["NatsRefusalReporter"]

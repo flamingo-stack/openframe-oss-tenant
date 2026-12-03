@@ -1,0 +1,12 @@
+flowchart TD
+    Start["Receive DMG Bytes"] --> Paths["Create UUID-based Temporary Paths"]
+    Paths --> Write["Write DMG Bytes to Temporary File"]
+    Write --> Mount["Create Mount Point"]
+    Mount --> Attach["Attach Read-only with hdiutil"]
+    Attach --> Select["Select Mounted Source"]
+    Select --> Remove["Remove Existing Destination Item"]
+    Remove --> Copy["Copy Source with cp -R"]
+    Copy --> Detach["Detach Mount with hdiutil"]
+    Detach --> Delete["Delete Temporary DMG File"]
+    Delete --> Verify["Log Copied Item Verification"]
+    Verify --> Finish["Return Copy Result"]

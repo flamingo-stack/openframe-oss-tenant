@@ -1,0 +1,9 @@
+flowchart TD
+    Reporter["StatusReporter"] --> Sink["Sink"]
+    Sink --> OutboxSink["Production Outbox Sink"]
+    Sink --> MemorySink["Test Memory Sink"]
+    OutboxSink --> StatusOutbox["StatusOutbox"]
+    StatusOutbox --> Serialize["JSON Serialization"]
+    StatusOutbox --> ResultStore["ResultStore"]
+    StatusOutbox --> NatsPublisher["NatsMessagePublisher"]
+    MemorySink --> Events["In-Memory Event Vector"]

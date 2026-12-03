@@ -1,0 +1,14 @@
+flowchart TD
+    Start["Publish request"] --> Machine["Read machine ID"]
+    Machine --> Subject["Build machine subject"]
+    Subject --> Console["Detect console user"]
+    Console --> Managers["Evaluate all package managers"]
+    Managers --> ManagerMap["Build manager state map"]
+    ManagerMap --> DependencyGate{"Report dependencies?"}
+    DependencyGate -->|"No"| Empty["Use empty dependency list"]
+    DependencyGate -->|"Yes"| Eligible["Keep dependencies whose manager is present"]
+    Eligible --> Presence["Map dependency presence to report state"]
+    Presence --> Report["Create serialized report"]
+    Empty --> Report
+    Report --> Publish["Publish through NATS"]
+    Publish --> Finish["Return result"]

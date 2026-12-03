@@ -1,0 +1,23 @@
+sequenceDiagram
+    participant Agent as "OpenFrame Agent"
+    participant Nats as "NATS"
+    participant Listener as "Core Listener"
+    participant Service as "Client Service"
+    participant Store as "Client State Store"
+
+    Agent->>Nats: Publish subject and JSON payload
+    Nats->>Listener: Deliver message
+    Listener->>Listener: Extract identity and deserialize payload
+    alt Payload is permanently invalid
+        Listener->>Nats: Acknowledge and discard
+    else Required data is missing
+        Listener->>Nats: Acknowledge without state update
+    else Payload is valid
+        Listener->>Service: Delegate domain update
+        Service->>Store: Persist client state
+        Service-->>Listener: Processing succeeds
+        Listener->>Nats: Acknowledge message
+    else Domain processing fails
+        Listener-->>Listener: Log failure
+        Listener-->>Nats: Leave message unacknowledged
+    end

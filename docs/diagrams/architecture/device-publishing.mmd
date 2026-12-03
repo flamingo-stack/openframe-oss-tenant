@@ -1,0 +1,11 @@
+flowchart LR
+    Machine["Machine aggregate"] --> Event["MachineEvent"]
+    Event --> Record["PublishedRecord<MachineEvent>"]
+    Record --> Names["MachineOnTicketsProjection"]
+    Record --> Ownership["MachineOnClientTicketsProjection"]
+    Names --> TicketRepo["TicketProjectionRepository"]
+    Ownership --> TicketRepo
+    Names --> MachineRepo["MachineRepository"]
+    Ownership --> MachineRepo
+    TicketRepo --> Tickets["Ticket documents"]
+    MachineRepo --> MachineData["Current machine data"]

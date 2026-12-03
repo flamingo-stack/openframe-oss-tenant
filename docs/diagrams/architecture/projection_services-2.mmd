@@ -1,0 +1,11 @@
+flowchart TD
+    Request["Projection Request"] --> Validate{"Valid Tenant And Key?"}
+    Validate -->|"No"| NoOp["Return Zero"]
+    Validate -->|"Yes"| Rollup["Load Tenant-Scoped Rollup"]
+    Rollup --> Exists{"Rollup Exists?"}
+    Exists -->|"No"| Delete["Delete Existing Projection"]
+    Exists -->|"Yes"| Map["Map Aggregate To Read Model"]
+    Map --> Save["Save Projection"]
+    Delete --> Result["Return Device Count Or Zero"]
+    Save --> Result
+    NoOp --> Result

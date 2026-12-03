@@ -1,0 +1,14 @@
+flowchart TD
+    Poll["Thirty-second poll"] --> Read["Read complete new log lines"]
+    Read --> Healthy{{"Healthy marker found?"}}
+    Healthy -->|"yes"| Reset["Clear stuck state, action time, and failed-heal count"]
+    Healthy -->|"no"| Failure{{"Connection failure found?"}}
+    Failure -->|"yes"| Arm["Start or retain stuck timer"]
+    Failure -->|"no"| Gates["Evaluate suspension and update gates"]
+    Reset --> Gates
+    Arm --> Gates
+    Gates --> Reason{{"Unhealthy condition remains?"}}
+    Reason -->|"no"| Poll
+    Reason -->|"yes"| Heal["Refresh .msh and restart agent"]
+    Heal --> Backoff["Record heal and apply cooldown"]
+    Backoff --> Poll

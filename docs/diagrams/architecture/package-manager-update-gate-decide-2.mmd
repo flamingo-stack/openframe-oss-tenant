@@ -1,0 +1,14 @@
+flowchart TD
+    Start["Receive Application Identity And Process Snapshot"] --> Identity{"Application Identity?"}
+    Identity -->|"NoApp"| ClearNoApp["Return Clear"]
+    Identity -->|"App"| FilterDir["Keep Processes Strictly Below Install Directory"]
+    FilterDir --> FilterService["Exclude Service Processes"]
+    FilterService --> FilterParent["Exclude Same-Image Parent Artifact"]
+    FilterParent --> FilterImages{"Main Images Known?"}
+    FilterImages -->|"Derived"| MatchNames["Keep Case-Insensitive Main-Image Matches"]
+    FilterImages -->|"Unknown"| KeepAll["Keep Remaining Candidates"]
+    MatchNames --> Collect["Create Holder Values"]
+    KeepAll --> Collect
+    Collect --> AnyHolders{"Any Holders?"}
+    AnyHolders -->|"No"| Clear["Return Clear"]
+    AnyHolders -->|"Yes"| Blocked["Return Blocked With Running Holders"]

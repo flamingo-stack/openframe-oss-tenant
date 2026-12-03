@@ -1,0 +1,11 @@
+sequenceDiagram
+    participant Agent as Device Agent
+    participant Service as Device Service
+    participant Store as MongoDB Devices Collection
+    participant Consumer as Monitoring Consumer
+    Agent->>Service: Report identity, check in, configuration, and health
+    Service->>Service: Validate tenant association and normalize model data
+    Service->>Store: Save Device aggregate
+    Store-->>Service: Return persisted device state
+    Service-->>Consumer: Expose device status and health data
+    Consumer->>Consumer: Evaluate alerts, security, and compliance views

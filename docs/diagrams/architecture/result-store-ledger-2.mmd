@@ -1,0 +1,7 @@
+flowchart TD
+    API["Ledger API"] --> DB["ResultStore Database"]
+    DB --> LedgerTable["delivery_ledger"]
+    DB --> SequenceTable["delivery_sequence"]
+    LedgerTable --> Record["LedgerRecord JSON"]
+    SequenceTable --> Applied["AppliedSequence JSON"]
+    Record --> OutboxEntry["delivery:dispatch_id"]

@@ -1,0 +1,12 @@
+sequenceDiagram
+    participant Client as Client Process
+    participant Ledger as Result Store Ledger
+    participant Outbox as Result Outbox
+    participant Backend as OpenFrame Backend
+    Client->>Ledger: accept delivery as InFlight
+    Client->>Ledger: defer or await restart
+    Client->>Ledger: process restarts
+    Client->>Ledger: settle selected rows as Failed
+    Ledger->>Outbox: write delivery result
+    Outbox->>Backend: publish result
+    Backend-->>Outbox: acknowledge publication

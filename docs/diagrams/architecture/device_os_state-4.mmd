@@ -1,0 +1,5 @@
+stateDiagram-v2
+    [*] --> NoRebootPending
+    NoRebootPending --> RebootPending: report says YES
+    RebootPending --> RebootPending: report says YES, keep start time
+    RebootPending --> NoRebootPending: report is not YES, clear start time

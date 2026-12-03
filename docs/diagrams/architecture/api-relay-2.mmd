@@ -1,0 +1,10 @@
+flowchart TD
+    Target["AssignableTarget value"] --> CheckOrg{{"Is Organization?"}}
+    CheckOrg -->|"yes"| Org["GraphQL Organization"]
+    CheckOrg -->|"no"| CheckMachine{{"Is Machine?"}}
+    CheckMachine -->|"yes"| Machine["GraphQL Machine"]
+    CheckMachine -->|"no"| CheckTicket{{"Is Ticket?"}}
+    CheckTicket -->|"yes"| Ticket["GraphQL Ticket"]
+    CheckTicket -->|"no"| CheckKnowledge{{"Is KnowledgeBaseItem?"}}
+    CheckKnowledge -->|"yes"| Knowledge["GraphQL KnowledgeBaseItem"]
+    CheckKnowledge -->|"no"| Error["IllegalArgumentException"]

@@ -1,0 +1,8 @@
+flowchart TD
+    Discovery["OIDC Discovery"] --> Configuration["OpenIDConfiguration"]
+    Configuration --> Authorization["Authorization Endpoint"]
+    Configuration --> Token["Token Endpoint"]
+    Configuration --> UserEndpoint["Userinfo Endpoint"]
+    Configuration --> Keys["JWKS URI"]
+    UserInput["UserInfoRequest"] --> UserService["User Information Processing"]
+    UserService --> UserOutput["UserInfo"]

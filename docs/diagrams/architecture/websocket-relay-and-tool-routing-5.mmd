@@ -1,0 +1,13 @@
+flowchart TD
+    Frame["Client WebSocket Frame"] --> ControlType{{"Text or Binary?"}}
+    ControlType -->|"No"| RelayKeepalive["Relay Keepalive"]
+    ControlType -->|"Yes"| Parse["Parse JSON and Read Action"]
+    Parse --> Parsed{{"Valid JSON Command?"}}
+    Parsed -->|"No"| Enforcement{{"Enforcement Enabled?"}}
+    Parsed -->|"Yes"| Allowlist["Check Allowed Action"]
+    Allowlist --> Allowed{{"Action Allowed?"}}
+    Allowed -->|"Yes"| Relay["Relay Frame"]
+    Allowed -->|"No"| Enforcement
+    Enforcement -->|"No"| RelayLogged["Log and Relay"]
+    Enforcement -->|"Yes"| Release["Release Data Buffer"]
+    Release --> Drop["Drop Frame"]

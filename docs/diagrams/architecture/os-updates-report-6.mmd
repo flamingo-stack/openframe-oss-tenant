@@ -1,0 +1,7 @@
+flowchart LR
+    WindowsRead["Windows Inventory Read"] --> WindowsModel["Windows Inventory And Models"]
+    WindowsModel --> OsReport["Os Updates Report"]
+    OsReport --> OsMessage["OS Updates Message"]
+    OsMessage --> OsPublisher["Os Updates Report Publisher"]
+    OsPublisher --> RunManager["Os Updates Report Run Manager"]
+    RunManager --> Nats["Client Message Transport"]

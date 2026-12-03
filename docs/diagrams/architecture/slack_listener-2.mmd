@@ -1,0 +1,10 @@
+flowchart LR
+    Workers["JUnit Worker Threads"] --> Events["Listener Callbacks"]
+    Events --> Counters["Atomic Counters"]
+    Events --> Results["Copy-On-Write Detail List"]
+    Plan["Test Plan"] --> ContainerCount["Descendant Case Counting"]
+    ContainerCount --> Counters
+    Results --> Sort["Stable Severity Sort"]
+    Counters --> Report["Report Builder"]
+    Sort --> Report
+    Report --> Client["Slack Client"]

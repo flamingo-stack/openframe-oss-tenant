@@ -1,0 +1,6 @@
+flowchart TD
+    Results["Health-check results"] --> Pending["Find pending remediations"]
+    Pending -->|"None"| Return["Return without healing"]
+    Pending -->|"One or more"| Notice["Print automatic-fix notice"]
+    Notice --> Heal["Run healing through Tokio runtime"]
+    Heal --> Print["Print fixed or failed outcome"]

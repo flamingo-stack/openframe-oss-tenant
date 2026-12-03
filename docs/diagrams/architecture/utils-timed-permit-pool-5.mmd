@@ -1,0 +1,7 @@
+flowchart LR
+    Standard["Rust Standard Library"] --> Pool["Utils Timed Permit Pool"]
+    ErrorLib["thiserror"] --> Pool
+    TokioSync["Tokio Semaphore"] --> Pool
+    TokioTask["Tokio spawn_blocking"] --> Pool
+    TokioTime["Tokio timeout"] --> Pool
+    Pool --> Client["OpenFrame Client Runtime"]

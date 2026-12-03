@@ -1,0 +1,20 @@
+flowchart TD
+    Runner["OpenFrame Test Service"] --> Suite["External Api Tests"]
+    Suite --> Base["External API Base Test"]
+    Base --> Key["API Key Configuration and Cleanup Extension"]
+    Suite --> Auth["Authentication Tests"]
+    Suite --> Resources["Resource Lifecycle Tests"]
+    Suite --> Pagination["Pagination Tests"]
+    Resources --> Customers["Customers"]
+    Resources --> Devices["Devices"]
+    Resources --> Knowledge["Knowledge Base"]
+    Resources --> Logs["Logs"]
+    Resources --> Tickets["Tickets"]
+    Resources --> Tools["Tools"]
+    Auth --> Gateway["Gateway API Key Filter"]
+    Customers --> ExternalApi["External API /external-api/**"]
+    Devices --> ExternalApi
+    Knowledge --> ExternalApi
+    Logs --> Pinot["Pinot-backed Log Queries"]
+    Tickets --> ExternalApi
+    Tools --> ExternalApi

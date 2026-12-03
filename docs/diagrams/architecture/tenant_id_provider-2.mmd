@@ -1,0 +1,7 @@
+flowchart TD
+    Start["Spring starts application"] --> Check{{"Custom Tenant Id Provider present?"}}
+    Check -->|"Yes"| Custom["Register application provider"]
+    Check -->|"No"| Default["Register Default Tenant Id Provider"]
+    Custom --> Resolve["Resolve tenant ID through contract"]
+    Default --> Resolve
+    Resolve --> Data["Use tenant ID in data-layer operations"]

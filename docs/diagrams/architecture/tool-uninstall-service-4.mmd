@@ -1,0 +1,22 @@
+sequenceDiagram
+    participant Caller
+    participant Service as Tool Uninstall Service
+    participant Killer as Tool Kill Service
+    participant Resolver as Command Params Resolver
+    participant Dirs as Directory Manager
+    participant Tool as Tool Process
+    participant Log as Log Consumers
+    Caller->>Service: uninstall_tool
+    Service->>Killer: stop_installed_tool
+    Killer-->>Service: stopped or error
+    Service->>Killer: stop_asset osqueryd for Fleet tools
+    Service->>Resolver: process uninstall arguments
+    Resolver-->>Service: resolved arguments
+    Service->>Dirs: resolve executable path
+    Dirs-->>Service: executable path
+    Service->>Tool: spawn executable with arguments
+    Tool-->>Log: stdout and stderr lines
+    Service->>Tool: wait up to 90 seconds
+    Tool-->>Service: exit status
+    Service->>Killer: stop remaining processes by path
+    Service-->>Caller: success or error

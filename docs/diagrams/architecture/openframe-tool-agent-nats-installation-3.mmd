@@ -1,0 +1,9 @@
+flowchart TD
+    Config["openframe.integration.tool.enabled=true"] --> Beans["Spring component registration"]
+    Beans --> Resolver["ToolCommandParamsResolver"]
+    Beans --> Retriever["FleetMdmAgentRegistrationSecretRetriever"]
+    Retriever --> Contract["ToolAgentRegistrationSecretRetriever contract"]
+    Retriever --> IntegratedTool["IntegratedToolService"]
+    Retriever --> ToolUrl["ToolUrlService"]
+    Retriever --> FleetSdk["FleetMdmClient and FleetTenantHeader"]
+    Resolver --> Contract

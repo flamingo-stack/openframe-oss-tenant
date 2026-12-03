@@ -1,0 +1,5 @@
+flowchart LR
+    Tenant["OpenFrame OSS Tenant"] -->|"Consumes 7.0.11"| Library["OpenFrame OSS Library"]
+    Library --> DataModule["openframe-data-mongo-common"]
+    DataModule --> Repository["Package Search Repository"]
+    Repository --> Mongo["MongoDB"]

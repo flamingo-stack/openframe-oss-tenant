@@ -1,0 +1,8 @@
+flowchart LR
+    Service["Time Entry Service"] --> Contract["Custom Time Entry Repository"]
+    Contract --> Implementation["Custom Time Entry Repository Implementation"]
+    Implementation --> TenantSupport["Tenant Aware Repository Support"]
+    Implementation --> MongoTemplate["Tenant Aware Mongo Template"]
+    MongoTemplate --> MongoDB[("Tenant Scoped MongoDB")]
+    Implementation --> TimeEntry["Time Entry Document"]
+    Implementation --> Cursor["Keyset Cursor"]

@@ -1,0 +1,19 @@
+sequenceDiagram
+    participant Caller as "API / GraphQL layer"
+    participant Repo as "CustomOrganizationRepositoryImpl"
+    participant Cursor as "OrganizationKeysetCursor"
+    participant Mongo as "MongoDB"
+
+    Caller->>Repo: buildOrganizationQuery(filter, search)
+    Repo-->>Caller: base Query (status, category, contract, search criteria)
+    Caller->>Repo: findOrganizationsWithCursor(query, cursor, limit, sortField, direction)
+    Repo->>Cursor: parse(cursor, sortField)
+    Cursor-->>Repo: sortValue, id
+    Repo->>Repo: applyKeyset(query, keyset, sortField, ascending)
+    Repo->>Mongo: find(query with sort and limit)
+    Mongo-->>Repo: page of Organization documents
+    Repo-->>Caller: List of Organization
+    Caller->>Repo: countOrganizations(baseQuery)
+    Repo->>Mongo: count(baseQuery)
+    Mongo-->>Repo: total matching count
+    Repo-->>Caller: total count

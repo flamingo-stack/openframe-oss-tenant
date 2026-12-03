@@ -1,0 +1,10 @@
+flowchart LR
+    Caller["OpenFrame Client Caller"] --> Collector["SystemInfo"]
+    Collector --> Lock["Mutex<System>"]
+    Lock --> Sysinfo["sysinfo CPU and Memory"]
+    Collector --> Disk["sys_info Disk Sample"]
+    Collector --> Clock["System Clock"]
+    Sysinfo --> Snapshot["SystemMetrics"]
+    Disk --> Snapshot
+    Clock --> Snapshot
+    Snapshot --> Serializer["Serde Serialization"]

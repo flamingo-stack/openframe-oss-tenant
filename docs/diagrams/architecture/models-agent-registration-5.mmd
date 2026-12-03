@@ -1,0 +1,6 @@
+stateDiagram-v2
+    [*] --> MetadataAvailable
+    MetadataAvailable --> RequestConstructed: Populate request fields
+    RequestConstructed --> Serialized: Serialize request
+    Serialized --> Submitted: Registration layer sends payload
+    Submitted --> [*]: Registration workflow handles response

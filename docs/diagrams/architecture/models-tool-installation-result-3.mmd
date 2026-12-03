@@ -1,0 +1,6 @@
+flowchart TD
+    Request["Tool Installation Message"] --> Workflow["Installation Workflow"]
+    Workflow --> Outcome["Tool Installation Result"]
+    Request --> Assets["Requested Assets"]
+    Assets --> Workflow
+    Outcome --> Identity["Tool Agent Identity"]

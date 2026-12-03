@@ -1,0 +1,9 @@
+flowchart TD
+    Schedule["Schedule node"] --> Type{"Selection mode?"}
+    Type -->|"Specific"| Specific["Use explicitly assigned devices"]
+    Type -->|"Criteria"| CriteriaMode["Read ScheduleDeviceCriteria"]
+    CriteriaMode --> Organization["Apply organizationIds when constrained"]
+    Organization --> DeviceType["Apply deviceTypes when constrained"]
+    DeviceType --> OsType["Apply osTypes when constrained"]
+    OsType --> Result["Evaluate eligible devices"]
+    Specific --> Result

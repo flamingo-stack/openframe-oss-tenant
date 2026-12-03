@@ -1,0 +1,7 @@
+flowchart TD
+    DeviceRequest["OS update device page"] --> MatchDevice["Match tenant, platform, and identifier"]
+    MatchDevice --> Filters["Apply status and organization filters"]
+    Filters --> HasValue["Fetch rows with sort value"]
+    HasValue --> Missing["Fill remaining limit"]
+    Missing --> NoValue["Fetch rows without sort value"]
+    NoValue --> Result["Return ordered device page"]

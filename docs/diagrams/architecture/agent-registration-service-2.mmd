@@ -1,0 +1,15 @@
+flowchart TD
+    Start["register_agent"] --> Key["Read initial key"]
+    Key --> ValidKey{{"Initial key present?"}}
+    ValidKey -->|"No"| Reject["Return validation error"]
+    ValidKey -->|"Yes"| Read["Read persisted credentials"]
+    Read --> Credentials{{"Credentials found?"}}
+    Credentials -->|"No"| Fresh["Build request and perform fresh registration"]
+    Credentials -->|"Yes"| Reinstall["Build request and attempt reinstall"]
+    Reinstall --> Secret{{"Saved secret accepted?"}}
+    Secret -->|"No"| Renew["Renew restored local machine identity"]
+    Renew --> Fresh
+    Secret -->|"Yes"| Persist["Persist successful response"]
+    Fresh --> Persist
+    Persist --> Config["Save registration data"]
+    Config --> Done["Return registration response"]

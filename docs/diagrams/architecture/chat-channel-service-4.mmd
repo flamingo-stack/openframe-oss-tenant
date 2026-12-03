@@ -1,0 +1,16 @@
+sequenceDiagram
+    participant Chat as Installed Chat
+    participant Listener as Platform Listener
+    participant Service as Chat Channel Service
+    participant Tools as Installed Tools Service
+    participant Config as Configuration Services
+
+    Chat->>Listener: Connect to chat endpoint
+    Listener-->>Service: Accepted connection
+    Service->>Service: Check caller session
+    Service->>Tools: Locate installed chat
+    Tools-->>Service: Executable path
+    Service->>Service: Check caller binary
+    Service->>Config: Read token, machine ID, and server host
+    Config-->>Service: Chat settings inputs
+    Service-->>Chat: JSON ChatSettings

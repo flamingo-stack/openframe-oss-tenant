@@ -1,0 +1,9 @@
+flowchart TD
+    TenantTestService["OpenFrame Test Service"] --> TestArtifact["openframe-test-service-core"]
+    TestArtifact --> NegativeSuite["Negative Registration Tests"]
+    NegativeSuite --> BaseTest["BaseTest"]
+    NegativeSuite --> RegistrationApi["RegistrationApi"]
+    NegativeSuite --> UserApi["UserApi"]
+    NegativeSuite --> RegistrationGenerator["RegistrationGenerator"]
+    RegistrationApi --> RegistrationBoundary["Registration Boundary"]
+    UserApi --> UserStore["Existing Owner Users"]

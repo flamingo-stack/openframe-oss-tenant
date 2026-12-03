@@ -1,0 +1,16 @@
+sequenceDiagram
+    participant Service as "OpenFrame Service"
+    participant Mail as "EmailService"
+    participant Provider as "Selected Provider"
+    participant Recipient as "Recipient Mailbox"
+
+    Service->>Mail: sendPasswordResetEmail(to, token)
+    Mail->>Provider: Expand reset template with token
+    alt SMTP provider
+        Provider->>Provider: Build plain-text message
+        Provider->>Recipient: Send through JavaMailSender
+    else HubSpot provider
+        Provider->>Provider: Build template payload with link
+        Provider->>Recipient: Send through HubSpot API
+    end
+    Provider-->>Service: Return after provider call

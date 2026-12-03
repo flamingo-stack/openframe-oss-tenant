@@ -1,0 +1,11 @@
+flowchart TD
+    Start["Receive update message"] --> Version["Read target version"]
+    Version --> Candidates["Inspect download configurations"]
+    Candidates --> OsMatch{"Operating system matches?"}
+    OsMatch -->|"No"| Next["Try next configuration"]
+    OsMatch -->|"Yes"| Minimum["Check minimum OS version"]
+    Minimum -->|"Not compatible"| Next
+    Minimum -->|"Compatible"| InstallType["Resolve installation type"]
+    InstallType --> Metadata["Apply bundle or service metadata"]
+    Metadata --> Selected["Stage selected artifact"]
+    Next --> Candidates

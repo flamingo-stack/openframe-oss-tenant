@@ -1,0 +1,14 @@
+flowchart LR
+    Runner["JUnit Test Runner"] --> Onboarding["Onboarding Tests"]
+    Runner --> Invitations["Invitation Tests"]
+    Onboarding --> OnboardingApi["OnboardingApi"]
+    Invitations --> InvitationApi["InvitationApi"]
+    Invitations --> UserApi["UserApi"]
+    OnboardingApi --> GraphQL["Onboarding GraphQL API"]
+    InvitationApi --> UserApi
+    InvitationApi --> InvitationService["Invitation API"]
+    UserApi --> UserService["User API"]
+    InvitationService --> InvitationStore["Invitations Collection"]
+    UserService --> UserStore["Users Collection"]
+    Invitations --> Pipeline["Pipeline Context"]
+    Pipeline --> Cleanup["After-All Cleanup"]

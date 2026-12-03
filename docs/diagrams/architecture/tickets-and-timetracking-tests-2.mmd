@@ -1,0 +1,8 @@
+stateDiagram-v2
+    [*] --> Live
+    Live --> Live: Edit, assign, reorder, take over
+    Live --> Resolved: Resolve or transition
+    Live --> Archived: Invalid direct archive rejected
+    Resolved --> Archived: Archive
+    Resolved --> Resolved: Bulk archive filter excludes ticket
+    Archived --> [*]

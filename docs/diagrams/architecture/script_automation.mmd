@@ -1,0 +1,10 @@
+flowchart LR
+    Client["GraphQL Client"] --> Gateway["OpenFrame API GraphQL Endpoint"]
+    Gateway --> Fetchers["Script Automation Data Fetchers"]
+    Fetchers --> Codec["Relay ID Codec"]
+    Fetchers --> Mappers["GraphQL Mappers"]
+    Fetchers --> Services["RMM Domain Services"]
+    Services --> Tenant["Tenant Scope Provider"]
+    Services --> Data["RMM Data and Device Services"]
+    Fetchers --> Loaders["Request Data Loaders"]
+    Loaders --> Related["Users, Tags, Scripts, and Machines"]

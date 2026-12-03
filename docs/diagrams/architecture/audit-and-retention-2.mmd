@@ -1,0 +1,15 @@
+sequenceDiagram
+    participant Domain as Domain Object
+    participant Spring as Spring Data MongoDB
+    participant Converter as AuditJsonTextConverter
+    participant Context as MongoConversionContext
+    participant Document as BSON Document
+    participant Store as MongoDB
+    Domain->>Spring: Persist audit map
+    Spring->>Converter: write(values, context)
+    Converter->>Context: write(values, no type hint)
+    Context-->>Converter: BSON Document
+    Converter->>Document: toJson(PLAIN_JSON)
+    Document-->>Converter: Readable JSON text
+    Converter-->>Spring: String value
+    Spring->>Store: Write audit field

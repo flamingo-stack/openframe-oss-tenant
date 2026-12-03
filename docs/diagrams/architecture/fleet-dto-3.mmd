@@ -1,0 +1,8 @@
+flowchart TD
+    Source["Fleet Response or Fixture"] --> Deserialize["Jackson Deserialization"]
+    Deserialize --> Software["FleetSoftware"]
+    Deserialize --> Vulnerability["FleetVulnerability"]
+    Deserialize --> User["FleetUser"]
+    Software --> Assertions["Test Assertions or Request Preparation"]
+    Vulnerability --> Assertions
+    User --> Assertions

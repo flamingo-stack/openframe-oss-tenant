@@ -1,0 +1,8 @@
+flowchart LR
+    Caller["Remote Access Caller"] --> Client["RemoteAccessClient"]
+    Client --> Config["AgentConfigurationService"]
+    Config --> Token["Bearer Access Token"]
+    Client --> Http["Reqwest HTTP Client"]
+    Http --> Endpoint["Device Mode Endpoint"]
+    Endpoint --> Result["DeviceModeOutcome or Error"]
+    Mode["RemoteAccessMode"] --> Client

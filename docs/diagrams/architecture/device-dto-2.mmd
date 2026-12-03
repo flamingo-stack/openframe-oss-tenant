@@ -1,0 +1,11 @@
+sequenceDiagram
+    participant API as "OpenFrame API"
+    participant Mapper as "Jackson Mapper"
+    participant DTO as "Device Dto"
+    participant Test as "Test Flow"
+
+    API-->>Mapper: Device response JSON
+    Mapper->>DTO: Instantiate DTO and enum values
+    DTO-->>Test: Typed device data
+    Test->>DTO: Read fields or build filter criteria
+    Test-->>API: Request using selected device or tag values

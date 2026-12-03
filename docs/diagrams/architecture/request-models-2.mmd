@@ -1,0 +1,8 @@
+flowchart TD
+    Payload["Incoming Script JSON"] --> Mapping["Jackson Property Mapping"]
+    Mapping --> ScheduleModel["CreateScriptScheduleRequest"]
+    Mapping --> RunModel["RunScriptRequest"]
+    ScheduleModel --> ScheduleFields["Schedule Metadata and Actions"]
+    RunModel --> RunFields["Target, Command, Runtime, and Agent Options"]
+    ScheduleFields --> Consumer["OpenFrame Test-Service Consumer"]
+    RunFields --> Consumer

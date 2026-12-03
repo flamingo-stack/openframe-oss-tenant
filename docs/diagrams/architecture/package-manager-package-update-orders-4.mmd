@@ -1,0 +1,14 @@
+sequenceDiagram
+    participant Bus as Delivery Source
+    participant Store as OrderStore
+    participant Worker as Package Update Worker
+    participant Disk as JSON State File
+    Bus->>Store: submit message and delivery
+    Store->>Disk: atomic_write pending order
+    Store-->>Worker: changed notification
+    Worker->>Store: pending machine ID
+    Worker->>Store: start_installing request ID
+    Worker->>Worker: execute package update
+    Worker->>Store: finish request with Done or Retry
+    Store->>Disk: persist completion memory
+    Store-->>Bus: delivery references to settle

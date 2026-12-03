@@ -1,0 +1,7 @@
+flowchart LR
+    Install["Client Installation"] --> Detect["Parameterless Or Parameterized Decision"]
+    Detect -->|"Parameterless"| Later["Wait For Later Authentication Configuration"]
+    Detect -->|"Parameterized"| Build["Installation Initial Config Service"]
+    Build --> Persist["Persist Initial Configuration"]
+    Persist --> Auth["Client Authentication And Registration"]
+    Auth --> Runtime["Normal Client Runtime"]

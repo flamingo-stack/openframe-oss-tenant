@@ -1,0 +1,7 @@
+flowchart LR
+    ControlPlane["Control Plane"] -->|"Execution message"| Listener["Execution Listener"]
+    Listener -->|"ExecutionRequest"| Service["Execution Service"]
+    Service -->|"ScriptParams"| Executor["Platform Executor"]
+    Executor -->|"ExecResult"| Service
+    Service -->|"RmmResult"| Listener
+    Listener -->|"Persist or publish"| Results["Result Store and Publisher"]

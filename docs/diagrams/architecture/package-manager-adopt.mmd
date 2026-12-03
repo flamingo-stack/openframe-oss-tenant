@@ -1,0 +1,8 @@
+flowchart LR
+    CommandHandler["Command Handler"] -->|"PackageAdoptMessage"| Runner["PackageAdoptRunner"]
+    Runner -->|"Supported macOS cask"| Homebrew["Homebrew Adoption"]
+    Runner -->|"Final status"| Outbox["Status Outbox"]
+    Outbox -->|"NATS event"| Backend["OpenFrame Backend"]
+    Runner -->|"Handled delivery"| Store["Result Store"]
+    PackageModels["Package Models"] --> Runner
+    UpdateState["Restart Signals and Update State"] --> Runner

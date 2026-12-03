@@ -1,0 +1,9 @@
+flowchart TD
+    Tool["Installed Tool"] --> Collect["Scan Agent ID and Run Command Arguments"]
+    Collect --> Extract["Extract Asset Names with Regex"]
+    Extract --> Paths["Build Tool Asset Paths"]
+    Paths --> Present{"Artifact Present?"}
+    Present -->|"No"| Missing["Return First Missing Path"]
+    Present -->|"Yes"| More{"More Assets?"}
+    More -->|"Yes"| Present
+    More -->|"No"| Complete["Return None"]

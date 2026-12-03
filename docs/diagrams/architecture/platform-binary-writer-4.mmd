@@ -1,0 +1,24 @@
+sequenceDiagram
+    participant Update as Update flow
+    participant Writer as Platform Binary Writer
+    participant Probe as Windows probe
+    participant Holder as Writer or AV
+    Update->>Writer: Wait for executable availability
+    Writer->>Probe: Open with share mode zero
+    alt Exclusive open succeeds
+        Probe-->>Writer: Available
+        Writer-->>Update: true
+    else File is in use
+        Probe-->>Writer: Sharing violation
+        Writer->>Holder: Wait for poll interval
+        Writer->>Probe: Probe again until max wait
+        alt Timeout reached
+            Writer-->>Update: false, start anyway
+        else Lock released
+            Probe-->>Writer: Available
+            Writer-->>Update: true
+        end
+    else Other probe error
+        Probe-->>Writer: Unexpected error
+        Writer-->>Update: true, proceed
+    end

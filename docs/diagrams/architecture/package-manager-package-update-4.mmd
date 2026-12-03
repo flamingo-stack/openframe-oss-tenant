@@ -1,0 +1,11 @@
+stateDiagram-v2
+    [*] --> Pending
+    Pending --> Waiting: countdown or retry delay
+    Waiting --> Installing: gate clear and due
+    Installing --> Waiting: temporary wait
+    Installing --> Done: installation succeeds
+    Installing --> Retry: retryable failure
+    Pending --> Superseded: newer package request
+    Done --> [*]
+    Retry --> [*]
+    Superseded --> [*]

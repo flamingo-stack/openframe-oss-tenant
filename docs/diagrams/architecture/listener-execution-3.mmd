@@ -1,0 +1,13 @@
+flowchart TD
+    Receive["Receive NATS message"] --> Decode["Decode payload as UTF-8"]
+    Decode --> Parse["Parse with message type M"]
+    Parse -->|"Invalid"| Skip["Log and skip message"]
+    Parse -->|"Valid"| Convert["Convert to execution requests"]
+    Convert --> Policy["Apply privilege policy"]
+    Policy --> Ack["Acknowledge receipt"]
+    Ack --> Durable{{"Durable execution enabled?"}}
+    Durable -->|"Yes"| Journal["Journal batch"]
+    Durable -->|"No"| Execute["Execute requests"]
+    Journal --> Execute
+    Execute --> Complete["Encode and deliver results"]
+    Complete --> Notify["Notify handled-message watcher"]

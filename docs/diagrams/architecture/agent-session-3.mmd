@@ -1,0 +1,6 @@
+stateDiagram-v2
+    [*] --> Uninitialized
+    Uninitialized --> Initializing: First call to session_id
+    Initializing --> Initialized: UUID stored successfully
+    Initialized --> Initialized: Subsequent calls return same value
+    Initialized --> [*]: Process exits

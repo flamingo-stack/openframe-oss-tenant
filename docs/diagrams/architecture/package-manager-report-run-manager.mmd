@@ -1,0 +1,8 @@
+flowchart LR
+    ClientRuntime["OpenFrame Client Runtime"] --> RunManager["Package Manager Report Run Manager"]
+    RunManager --> Scheduler["Tokio Interval And Notify"]
+    Scheduler --> Publisher["Package Manager Report Publisher"]
+    Publisher --> State["Package Manager State Detection"]
+    Publisher --> Nats["NATS Message Publisher"]
+    State --> Managers["Brew, Choco, And Winget"]
+    Nats --> Tenant["OpenFrame Tenant Services"]

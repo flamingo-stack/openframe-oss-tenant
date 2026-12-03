@@ -1,0 +1,10 @@
+sequenceDiagram
+    participant Gateway as "Reactive gateway"
+    participant Repo as "Reactive repository"
+    participant Mongo as "MongoDB"
+
+    Gateway->>Repo: Query with explicit identifier or tenant scope
+    Repo->>Mongo: Execute reactive derived query
+    Mongo-->>Repo: Zero or one matching document
+    Repo-->>Gateway: Mono completes with value or empty
+    Gateway->>Gateway: Continue reactive pipeline

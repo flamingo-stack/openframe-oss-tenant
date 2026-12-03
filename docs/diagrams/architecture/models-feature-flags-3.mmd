@@ -1,0 +1,21 @@
+flowchart TD
+    Start["Resolve Flags"] --> Known["Iterate Feature::ALL"]
+    Known --> Lookup["Look Up Canonical Feature Name"]
+    Lookup --> Missing{{"Flag Present?"}}
+    Missing -->|"No"| Default["Use Feature Default"]
+    Missing -->|"Yes"| Dev{{"Development Version?"}}
+    Dev -->|"Yes"| Direct["Use enabled"]
+    Dev -->|"No"| Parse["Parse Running and Minimum Versions"]
+    Parse --> Comparable{{"Both Versions Valid?"}}
+    Comparable -->|"No"| Fallback["Use Feature Default"]
+    Comparable -->|"Yes"| Compare["Compare Version Precedence"]
+    Compare --> Minimum{{"Running Version Meets Minimum?"}}
+    Minimum -->|"Yes"| Direct
+    Minimum -->|"No"| Fallback
+    Default --> Include{{"Effective Value Enabled?"}}
+    Direct --> Include
+    Fallback --> Include
+    Include -->|"Yes"| Insert["Insert Feature"]
+    Include -->|"No"| Next["Continue"]
+    Insert --> Next
+    Next --> Finish["Return FeatureFlags"]

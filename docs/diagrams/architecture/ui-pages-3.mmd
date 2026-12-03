@@ -1,0 +1,9 @@
+flowchart TD
+    Start["Start Browser Test"] --> Auth["Open Authentication Method"]
+    Auth --> Provider["Choose OpenFrame Provider"]
+    Provider --> Credentials["Fill SSO Credentials"]
+    Credentials --> Dashboard["Reach Dashboard"]
+    Dashboard --> DeviceList["Open Devices List"]
+    DeviceList --> Search["Search Device"]
+    Search --> Online["Select Online Record"]
+    Online --> Details["Read Device Details"]

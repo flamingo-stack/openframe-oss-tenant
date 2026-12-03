@@ -1,0 +1,9 @@
+flowchart LR
+    Credentials["Client ID and Secret"] --> ClientGrant["Client-Credentials Grant"]
+    Refresh["Persisted Refresh Token"] --> RefreshGrant["Refresh-Token Grant"]
+    ClientGrant --> Response["Agent Token Response"]
+    RefreshGrant --> Response
+    Response --> ConfigTokens["Configuration Access and Refresh Tokens"]
+    Response --> ActiveAccess["Active Access Token"]
+    ActiveAccess --> Encrypted["Encrypted Shared Token"]
+    Encrypted --> LocalConsumers["Local Client Consumers"]

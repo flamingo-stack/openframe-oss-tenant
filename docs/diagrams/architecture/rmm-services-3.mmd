@@ -1,0 +1,8 @@
+flowchart LR
+    SoftwareSchedule["Software schedule fire"] --> Platform["Resolve machine platforms"]
+    Platform --> Script["Resolve software script"]
+    Script --> Compatible["Filter OS and package-manager support"]
+    Compatible --> Order{"Eligible for package update?"}
+    Order -->|"yes"| PackageUpdate["Apply auto-update policy and dispatch update"]
+    Order -->|"no"| Queue["Persist queued execution"]
+    Queue --> Publish["Publish software script and retry state"]

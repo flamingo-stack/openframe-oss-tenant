@@ -1,0 +1,9 @@
+flowchart TD
+    Service["GithubDownloadService"] --> HttpClient["reqwest::Client"]
+    Service --> Dmg["Platform DMG extractor"]
+    Service --> ConfigModel["DownloadConfiguration"]
+    Service --> Zip["ZIP parser on Windows"]
+    Service --> Tar["tar.gz parser on non-Windows"]
+    Service --> Writer["Platform binary writer"]
+    Writer --> Single["Single executable path"]
+    Writer --> Folder["Extracted tool folder"]

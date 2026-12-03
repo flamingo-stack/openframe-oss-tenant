@@ -1,0 +1,6 @@
+flowchart TD
+    Start["Check configuration"] --> Read["Read and parse JSON"]
+    Read -->|"Failure or missing file"| NotReady["Return false"]
+    Read --> Host["Trim server_host"]
+    Host -->|"Empty"| NotReady
+    Host -->|"Non-empty"| Ready["Return true"]

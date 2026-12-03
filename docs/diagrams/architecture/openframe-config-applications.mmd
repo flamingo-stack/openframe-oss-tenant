@@ -1,0 +1,9 @@
+flowchart LR
+    Process["Java Process"] --> Entry["ConfigServerApplication"]
+    Entry --> Boot["SpringApplication"]
+    Boot --> Context["Spring Application Context"]
+    Context --> ConfigCore["Openframe Config Core"]
+    ConfigCore --> ServerConfig["ConfigServerConfiguration"]
+    ConfigCore --> CacheRepair["ConfigGitCacheRepair"]
+    ConfigCore --> LoggingController["LoggingConfigController"]
+    Context --> Runtime["Running Configuration Service"]

@@ -1,0 +1,15 @@
+sequenceDiagram
+    participant Client as Client Composition
+    participant Results as Delivery Results Service
+    participant Store as Result Store
+    participant Runner as Result Outbox Runner
+    participant Pub as NATS Publisher
+
+    Client->>Results: new(publisher, store, flush)
+    Client->>Runner: start result dispatch loop
+    Note over Results,Runner: Both share the result store and flush notifier
+    Client->>Results: settle(machine_id, message)
+    Results->>Store: delivery_settle(subject, message)
+    Store-->>Results: persisted
+    Results->>Runner: notify flush
+    Runner->>Pub: publish pending result

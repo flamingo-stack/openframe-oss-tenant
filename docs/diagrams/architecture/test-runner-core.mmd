@@ -1,0 +1,12 @@
+flowchart LR
+    Config["TestRunnerConfig"] --> Runner["TestRunner"]
+    Package["Configured test package"] --> Scan["Classpath scanner"]
+    Scan --> Request["LauncherDiscoveryRequest"]
+    Runner --> Request
+    Request --> Launcher["JUnit Platform Launcher"]
+    Launcher --> Plan["TestPlan"]
+    Plan --> Execute["Test execution"]
+    Plan --> List["Test list projection"]
+    List --> Model["Test"]
+    Runner --> Listeners["Configured test listeners"]
+    Listeners --> Launcher

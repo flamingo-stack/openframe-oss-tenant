@@ -1,0 +1,7 @@
+flowchart LR
+    Backend["OpenFrame Backend"] -->|"package-update payload"| Envelope["Delivery Envelope"]
+    Envelope --> Listener["Package Update Listener"]
+    Listener --> Message["Package Update Message"]
+    Message --> PackageRef["Package Reference"]
+    Listener --> Manager["Package Manager Update Workflow"]
+    Manager --> Status["Package Update Status"]

@@ -1,0 +1,14 @@
+sequenceDiagram
+    participant Lifecycle as Client Lifecycle Code
+    participant Policy as Config Core
+    participant Process as Process or Service Manager
+    participant Binary as Binary Readiness Check
+    Lifecycle->>Policy: Read shutdown and restart budgets
+    Lifecycle->>Process: Request graceful stop
+    Process-->>Lifecycle: State or timeout
+    Lifecycle->>Policy: Read escalation and retry limits
+    Lifecycle->>Process: Force-kill or stop service
+    Process-->>Lifecycle: Exit or service state
+    Lifecycle->>Binary: Wait for written executable readiness
+    Binary-->>Lifecycle: Exclusive-open result
+    Lifecycle->>Process: Start service or tool

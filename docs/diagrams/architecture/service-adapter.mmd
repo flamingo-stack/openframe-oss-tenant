@@ -1,0 +1,11 @@
+flowchart TD
+    Caller["OpenFrame Client Service Layer"] --> Manager["CrossPlatformServiceManager"]
+    Manager --> Config["ServiceConfig"]
+    Manager --> Native["Native Service Manager"]
+    Config --> Context["Service Installation Context"]
+    Context --> Native
+    Native --> Platform["macOS, Windows, or Linux Service"]
+    Manager --> Lifecycle["Start, Stop, or Uninstall"]
+    Lifecycle --> Native
+    Config --> Recovery["RecoveryConfig"]
+    Recovery --> Windows["Windows SCM Recovery Actions"]

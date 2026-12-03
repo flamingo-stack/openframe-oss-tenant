@@ -1,0 +1,8 @@
+stateDiagram-v2
+    [*] --> Received
+    Received --> Accepted: begin returns Accepted
+    Accepted --> Submitted: runner submit succeeds
+    Submitted --> Deferred: handler returns Deferred
+    Deferred --> Settled: runner publishes final result
+    Deferred --> PendingAfterRestart: delivery remains owed
+    PendingAfterRestart --> Submitted: owed work is reconciled

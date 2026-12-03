@@ -1,0 +1,11 @@
+flowchart TD
+    Start["Doctor workflow starts"] --> Inputs["Read install parameters"]
+    Inputs --> Required["Check required arguments"]
+    Required --> Privileges["Check administrator privileges"]
+    Privileges --> Storage["Check writable paths and disk space"]
+    Storage --> Resolve["Resolve server host"]
+    Resolve --> Tcp["Check TCP reachability"]
+    Tcp --> Tls["Check HTTPS and TLS"]
+    Tls --> WebSocket["Check WebSocket upgrade"]
+    WebSocket --> Optional["Collect proxy and platform runtime observations"]
+    Optional --> Report["Return CheckResult values"]

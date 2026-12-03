@@ -1,0 +1,25 @@
+sequenceDiagram
+    participant Test as UI Test
+    participant Flow as Ui Login Flow
+    participant Auth as Auth Entry Page
+    participant Method as Auth Method Page
+    participant Sso as OpenFrame SSO
+    participant Dash as Dashboard Page
+    participant Nav as Navigation Sidebar
+
+    Test->>Flow: login(email, password)
+    Flow->>Auth: construct with Page
+    Flow->>Auth: navigate()
+    Auth-->>Flow: authentication entry page
+    Flow->>Auth: switchToLogin()
+    Auth-->>Flow: email login form ready
+    Flow->>Auth: submitEmail(email)
+    Auth-->>Flow: provider picker ready
+    Flow->>Method: clickSignInWithOpenFrameSso()
+    Method-->>Flow: SSO login page
+    Flow->>Sso: login(email, password)
+    Sso-->>Flow: dashboard navigation begins
+    Flow->>Dash: waitForCondition(isLoaded)
+    Dash-->>Flow: URL, sidebar, and active dashboard item ready
+    Flow->>Nav: construct with Page
+    Nav-->>Test: authenticated navigation sidebar

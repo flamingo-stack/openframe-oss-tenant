@@ -1,0 +1,30 @@
+sequenceDiagram
+    participant Source as Device Lifecycle Source
+    participant Listener as Device Online Arming Listener
+    participant ScheduleRepo as Schedule Repository
+    participant Resolver as Target Resolver
+    participant DispatchRepo as Dispatch Repository
+    participant Store as Dispatch Store
+
+    Source->>Listener: DeviceCameOnlineEvent
+    Listener->>Listener: Validate machine, tenant ID, and machine ID
+    alt Event data is incomplete
+        Listener-->>Source: Ignore event
+    else Event data is valid
+        Listener->>ScheduleRepo: Find active DEVICE_ONLINE schedules for tenant
+        ScheduleRepo-->>Listener: Matching trigger schedules
+        loop Each schedule
+            Listener->>Resolver: Match schedule criteria against machine
+            alt Criteria do not match
+                Resolver-->>Listener: No match
+            else Criteria match
+                Listener->>DispatchRepo: Find tenant, machine, and schedule marker
+                alt Marker already exists
+                    DispatchRepo-->>Listener: Existing dispatch
+                else Marker is absent
+                    Listener->>Store: Save NEW DeviceFirstOnlineDispatch
+                    Store-->>Listener: Persisted marker
+                end
+            end
+        end
+    end

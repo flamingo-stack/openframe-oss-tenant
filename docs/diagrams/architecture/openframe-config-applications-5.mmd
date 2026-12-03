@@ -1,0 +1,7 @@
+stateDiagram-v2
+    [*] --> Starting
+    Starting --> Initializing: "SpringApplication.run"
+    Initializing --> Running: "Context ready"
+    Running --> Stopping: "Termination signal"
+    Stopping --> Stopped: "Context closed"
+    Stopped --> [*]

@@ -1,0 +1,5 @@
+flowchart TD
+    Request["Request newest agent log key"] --> Find["Call findFirstByOrderByCreatedAtDesc()"]
+    Find --> Result{{"Optional contains a record?"}}
+    Result -->|"yes"| Use["Caller uses AgentLogKey"]
+    Result -->|"no"| Handle["Caller handles an empty repository"]

@@ -1,0 +1,6 @@
+flowchart LR
+    FilePath["File Path"] --> Utf16["NUL-Terminated UTF-16"]
+    Utf16 --> Query["Restart Manager Query"]
+    Query --> RichHolders["LockHolder Results"]
+    RichHolders --> Projection["Project PID and Application Name"]
+    Projection --> Processes["LockingProcess Results"]

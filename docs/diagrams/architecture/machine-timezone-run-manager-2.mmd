@@ -1,0 +1,8 @@
+flowchart TD
+    Start["Start manager"] --> Spawn["Spawn asynchronous run task"]
+    Spawn --> Subscribe["Subscribe to reconnect events"]
+    Subscribe --> Check["Get current NATS client"]
+    Check --> Connected{"Connected?"}
+    Connected -->|"No"| Wait["Sleep 500 milliseconds"]
+    Wait --> Check
+    Connected -->|"Yes"| Schedule["Begin interval and event loop"]

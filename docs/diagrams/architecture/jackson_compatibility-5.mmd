@@ -1,0 +1,4 @@
+flowchart LR
+    CompatibilityDefaults["Compatibility defaults"] -->|"highest precedence"| BootCustomizer["Spring Boot Jackson customizer"]
+    ExplicitProperty["Explicit fail-on-null-for-primitives property"] -->|"final configured choice"| JsonMapper["Final JsonMapper"]
+    BootCustomizer --> JsonMapper

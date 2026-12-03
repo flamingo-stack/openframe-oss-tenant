@@ -1,0 +1,18 @@
+sequenceDiagram
+    participant Service as "OpenFrame Service"
+    participant Spring as "Spring Boot"
+    participant Builder as "Key Builder"
+    participant Client as "Lettuce Client"
+    participant Store as "Redis or Valkey"
+
+    Service->>Spring: Start with Redis properties
+    Spring->>Builder: Bind openframe.redis properties
+    Spring->>Client: Build Redis connection options
+    Client->>Store: Open compatible connection
+    Spring->>Service: Provide templates, repositories, and cache manager
+    Service->>Builder: Request tenant-aware key
+    Builder->>Service: Return normalized key
+    Service->>Client: Execute Redis operation
+    Client->>Store: Read or write data
+    Store->>Client: Return result
+    Client->>Service: Return result

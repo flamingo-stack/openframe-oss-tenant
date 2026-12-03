@@ -1,0 +1,10 @@
+flowchart LR
+    Entries["Completed Time Entries"] --> Match["Tenant And Optional Scope Criteria"]
+    Match --> Duration["Sum Duration Seconds"]
+    Match --> Count["Count Completed Entries"]
+    Match --> Days["Group Started At By UTC Day"]
+    Match --> Tickets["Group Duration By Ticket ID"]
+    Duration --> Metrics["Time Tracking Metrics"]
+    Count --> Metrics
+    Days --> Metrics
+    Tickets --> Metrics

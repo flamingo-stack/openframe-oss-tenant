@@ -1,0 +1,6 @@
+flowchart LR
+    Lifecycle["Tool Installation or Update Workflow"] --> Retrieval["Tool Api Client"]
+    Retrieval --> Remote["Remote Tool API"]
+    Remote --> Retrieval
+    Retrieval --> Storage["Caller-Owned Asset Handling"]
+    Storage --> Platform["Platform Installation Logic"]

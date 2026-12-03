@@ -1,0 +1,9 @@
+flowchart TD
+    Start["Rotation requested"] --> Select["Select provider by key type"]
+    Select --> RegistrationCheck{{"Registration key?"}}
+    RegistrationCheck -->|"yes"| GenerateSecret["Generate new registration secret"]
+    RegistrationCheck -->|"no"| RotateLog["Rotate log key"]
+    GenerateSecret --> Convert["Convert to Agent Key Response"]
+    RotateLog --> Audit["Record log rotation audit event"]
+    Audit --> Convert
+    Convert --> Result["Return new current key"]

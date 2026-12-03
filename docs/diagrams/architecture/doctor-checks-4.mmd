@@ -1,0 +1,22 @@
+flowchart TD
+    Params["InstallConfigParams"] --> Required["Required argument check"]
+    Permissions["Platform permission utilities"] --> Admin["Admin privilege check"]
+    Paths["Platform directories"] --> ServiceDir["Service config directory"]
+    ServiceDir --> Writable["Writable directory check"]
+    Sysinfo["sysinfo Disks"] --> Space["Disk space check"]
+    Resolver["ToSocketAddrs"] --> DNSCheck["DNS check"]
+    TcpStack["TcpStream"] --> TcpCheck["TCP check"]
+    Http["reqwest Client"] --> TlsCheck["TLS check"]
+    Http --> WsCheck["WebSocket upgrade check"]
+    MachineId["MACHINE_ID_HEADER"] --> TlsCheck
+    MachineId --> WsCheck
+    Registry["Windows EdgeUpdate registry"] --> Webview["WebView2 check"]
+    Required --> Result["CheckResult"]
+    Admin --> Result
+    Writable --> Result
+    Space --> Result
+    DNSCheck --> Result
+    TcpCheck --> Result
+    TlsCheck --> Result
+    WsCheck --> Result
+    Webview --> Result

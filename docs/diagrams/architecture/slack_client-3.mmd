@@ -1,0 +1,21 @@
+sequenceDiagram
+    participant Caller
+    participant Client as Slack Client
+    participant Slack as Slack SDK
+    participant Destination as Slack Destination
+    Caller->>Client: postMessage(text)
+    Client->>Client: Select bot, webhook, or logging mode
+    alt Bot mode
+        Client->>Slack: chat.postMessage(channel, text)
+        Slack->>Destination: Publish message
+        Destination-->>Slack: API response
+        Slack-->>Client: Chat response
+    else Webhook mode
+        Client->>Slack: send(webhook URL, payload)
+        Slack->>Destination: Publish webhook payload
+        Destination-->>Slack: HTTP response
+        Slack-->>Client: Webhook response
+    else No configuration
+        Client->>Client: Write warning and message lines to logs
+    end
+    Client-->>Caller: Return without transport exception

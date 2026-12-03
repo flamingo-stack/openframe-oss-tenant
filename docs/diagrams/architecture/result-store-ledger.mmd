@@ -1,0 +1,9 @@
+flowchart LR
+    Producer["Delivery Producer"] -->|"accept or settle"| Ledger["Result Store Ledger"]
+    Ledger --> Store["Result Store"]
+    Store --> Outbox["Durable Result Outbox"]
+    Outbox --> Runner["Result Outbox Run Manager"]
+    Runner --> Publisher["Result Publisher"]
+    Publisher --> Backend["OpenFrame Backend"]
+    Restart["Client Restart"] -->|"recover deliveries"| Ledger
+    Sequence["Delivery Sequence Consumer"] -->|"read or record sequence"| Ledger

@@ -1,0 +1,7 @@
+flowchart TD
+    PackageRef["PackageRef"] --> Winget["Winget: id"]
+    PackageRef --> Brew["Brew: kind, name"]
+    PackageRef --> Choco["Choco: id"]
+    Brew --> BrewKind["BrewKind"]
+    BrewKind --> Formula["Formula"]
+    BrewKind --> Cask["Cask"]

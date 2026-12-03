@@ -1,0 +1,7 @@
+flowchart LR
+    ConfigService["Initial Configuration Service"] -->|"get_local_ca_cert_path()"| Provider["Local Tls Config Provider"]
+    Provider -->|"read certificate file"| FileSystem["Local Certificate File"]
+    FileSystem -->|"PEM certificate bytes"| PemParser["rustls_pemfile Parser"]
+    PemParser -->|"Parsed Certificates"| RootStore["Rustls Root Certificate Store"]
+    RootStore --> ClientConfig["Rustls Client Configuration"]
+    ClientConfig --> NatsClient["TLS Client Consumer"]

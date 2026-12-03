@@ -1,0 +1,5 @@
+flowchart TD
+    TagData["External Device Tag Data"] --> Detail["DeviceTagResponse"]
+    TagData --> Aggregate["TagFilterItem"]
+    Detail --> DetailFields["Identity, metadata, values, creation data"]
+    Aggregate --> AggregateFields["Key, value, matching count"]

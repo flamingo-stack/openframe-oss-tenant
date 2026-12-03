@@ -1,0 +1,6 @@
+flowchart TD
+    Start["Receive Report"] --> Limit["Calculate Usable Payload Limit"]
+    Limit --> Encode["Serialize Report to JSON"]
+    Encode --> Size{{"JSON Size Within Limit?"}}
+    Size -->|"Yes"| AckPublish["Publish with Acknowledgement"]
+    AckPublish --> Success["Log Successful Report"]

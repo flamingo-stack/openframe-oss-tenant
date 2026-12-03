@@ -1,0 +1,9 @@
+flowchart LR
+    GraphQLResolver["GraphQL field resolver"] --> DgsRegistry["DGS DataLoader registry"]
+    DgsRegistry --> RelationshipLoader["Relationship loader"]
+    RelationshipLoader --> DomainService["Relationship domain service"]
+    DomainService --> DataAccess["Underlying data access"]
+    DataAccess --> DomainService
+    DomainService --> RelationshipLoader
+    RelationshipLoader --> DgsRegistry
+    DgsRegistry --> GraphQLResolver

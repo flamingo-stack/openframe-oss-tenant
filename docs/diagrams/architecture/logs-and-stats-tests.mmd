@@ -1,0 +1,12 @@
+flowchart LR
+    Runner["JUnit Test Runner"] --> Logs["LogsTest"]
+    Runner --> Stats["StatsTest"]
+    Logs --> LogsApi["LogsApi"]
+    LogsApi --> LogsEndpoint["Logs Service API"]
+    LogsEndpoint --> LogData["Log Events and Details"]
+    Stats --> TenantFile["openframe.all.tenants.json"]
+    Stats --> TenantWorkers["15-Thread Tenant Workers"]
+    TenantWorkers --> DeviceApi["DeviceApi"]
+    DeviceApi --> FleetData["Tenant Fleet Data"]
+    TenantWorkers --> StatsMap["Concurrent OS Statistics"]
+    StatsMap --> StatsFile["stats.txt"]

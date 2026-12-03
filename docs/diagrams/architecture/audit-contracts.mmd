@@ -1,0 +1,6 @@
+flowchart LR
+    Client["GraphQL Client"] --> Api["OpenFrame API Service"]
+    Api --> Contracts["Audit Contracts"]
+    Contracts --> Query["Audit Log Query Handling"]
+    Query --> Store["Audit Log Persistence"]
+    Library["OpenFrame OSS Library"] --> Contracts

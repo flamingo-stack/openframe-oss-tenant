@@ -1,0 +1,26 @@
+sequenceDiagram
+    participant W as Watcher
+    participant C as ConfigServices
+    participant S as OpenFrameServer
+    participant R as ToolRestartService
+    participant K as ToolKillService
+    participant A as MeshCentralAgent
+    W->>C: Resolve .msh path and server host
+    W->>C: Read access token
+    W->>S: GET /tools/agent/meshcentral-server/generate-msh
+    S-->>W: .msh payload with MeshID or ServerID
+    W->>W: Compare MeshID and ServerID
+    W->>W: Write temporary file and rename atomically when changed
+    W->>R: restart_guarded(meshcentral-agent)
+    alt Restarted
+        R-->>W: Restarted
+        R->>A: Restart through shared lifecycle
+    else Not installed
+        R-->>W: NotInstalled
+        W->>K: stop_tool(meshcentral-agent)
+        K->>A: Kill process for supervisor recovery
+    else Busy or error
+        R-->>W: Busy or error
+        W->>W: Log and retain cooldown state
+    end
+    A-->>W: Emit a healthy log marker after reconnection

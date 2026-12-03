@@ -1,0 +1,10 @@
+flowchart TD
+    Store["ResultStore"] --> Database["Embedded redb Database"]
+    Database --> JournalTable["journal"]
+    Database --> MetaTable["outbox_meta"]
+    Database --> PayloadTable["outbox_payload"]
+    Database --> LedgerTable["Delivery Ledger"]
+    Database --> SequenceTable["Delivery Sequence"]
+    JournalTable --> Restart["Recovery Results"]
+    MetaTable --> Pending["Pending Keys"]
+    PayloadTable --> Bytes["Result Payload Bytes"]

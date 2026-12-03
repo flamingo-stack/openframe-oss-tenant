@@ -1,0 +1,12 @@
+flowchart TD
+    Query["is_supported(manager)"] --> Current["current()"]
+    Current --> Cache["OnceLock<OsSpec>"]
+    Cache --> Detect["Platform-specific detect()"]
+    Query --> Dispatch["support_of(manager, spec)"]
+    Dispatch --> Brew["brew(spec)"]
+    Dispatch --> Winget["winget(spec)"]
+    Dispatch --> Choco["Chocolatey disabled"]
+    Brew --> Bool["Supported or unsupported"]
+    Winget --> Bool
+    Choco --> Bool
+    Current --> Log["One-time diagnostic logging"]

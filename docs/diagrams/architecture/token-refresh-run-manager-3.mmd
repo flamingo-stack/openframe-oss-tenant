@@ -1,0 +1,20 @@
+sequenceDiagram
+    participant Runtime as Client Runtime
+    participant Manager as Token Refresh Run Manager
+    participant Deactivation as Deactivation Service
+    participant Auth as Agent Auth Service
+    participant Token as Shared Token Storage
+
+    Runtime->>Manager: start()
+    Manager->>Manager: Create immediately due schedule
+    Manager->>Deactivation: Check suspension state
+    Deactivation-->>Manager: Active
+    Manager->>Auth: reauthenticate()
+    Auth->>Token: Update shared token
+    Auth-->>Manager: AgentTokenResponse
+    Manager->>Manager: Resolve lifetime and schedule deadline
+    Manager->>Manager: Wait in boot-clock slices
+    Manager->>Auth: reauthenticate()
+    Auth->>Token: Update shared token
+    Auth-->>Manager: AgentTokenResponse
+    Manager->>Manager: Schedule next refresh

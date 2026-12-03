@@ -1,0 +1,13 @@
+stateDiagram-v2
+    [*] --> PENDING: APPROVAL_REQUIRED request
+    [*] --> APPROVED: SILENT_ACCESS request
+    [*] --> DENIED: DENY_ACCESS request
+    PENDING --> APPROVED: Device approves
+    PENDING --> REVOKED: Technician revokes
+    APPROVED --> ACTIVE: Session opens
+    ACTIVE --> ENDED: Technician ends
+    APPROVED --> EXPIRED: Request expires
+    ENDED --> [*]
+    REVOKED --> [*]
+    DENIED --> [*]
+    EXPIRED --> [*]

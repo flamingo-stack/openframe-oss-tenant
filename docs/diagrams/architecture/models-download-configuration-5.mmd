@@ -1,0 +1,13 @@
+sequenceDiagram
+    participant Source as Configuration Source
+    participant Model as Download Configuration
+    participant Selector as Client Selector
+    participant Installer as Download or Installation Flow
+    Source->>Model: Deserialize metadata
+    Selector->>Model: Check matches_current_os()
+    Model-->>Selector: Accept or reject configuration
+    Selector->>Model: Apply with_version_override()
+    Model-->>Selector: Return cloned resolved configuration
+    Selector->>Model: Check is_folder_extraction()
+    Model-->>Selector: Return target shape
+    Selector->>Installer: Download and install using resolved metadata

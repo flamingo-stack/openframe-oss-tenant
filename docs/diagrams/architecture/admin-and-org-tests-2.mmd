@@ -1,0 +1,12 @@
+flowchart TD
+    Start["Start Test Pipeline"] --> Configure["Randomize Environment and User Configuration"]
+    Configure --> Register["Register Owner"]
+    Register --> Login["Authenticate Owner"]
+    Login --> DefaultOrg["Verify Default Organization"]
+    DefaultOrg --> AdminSetup["Invite and Accept Admin"]
+    AdminSetup --> PublishAdmin["Publish Admin in Pipeline Context"]
+    PublishAdmin --> OrgCreate["Create and Publish Organization When Needed"]
+    OrgCreate --> Functional["Run Organization and Feature Tests"]
+    Functional --> OrgArchive["Archive Pipeline Organization"]
+    OrgArchive --> AdminTeardown["Delete Pipeline Admin"]
+    AdminTeardown --> Finish["Finish Test Pipeline"]

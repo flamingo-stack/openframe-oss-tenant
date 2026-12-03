@@ -1,0 +1,5 @@
+flowchart LR
+    Tenant["OpenFrame OSS Tenant"] --> Service["openframe/services/openframe-test"]
+    Service --> Artifact["openframe-test-service-core"]
+    Artifact --> Module["Assignment Dto"]
+    Module --> Responses["GraphQL assignment responses"]

@@ -1,0 +1,6 @@
+flowchart LR
+    Params["UpdaterParams"] --> Launcher["launch_updater"]
+    Launcher --> Tracing["tracing::info"]
+    Launcher --> ErrorFactory["anyhow!"]
+    ErrorFactory --> Result["Result<LaunchedUpdater>"]
+    Result --> Caller["Update Orchestration Caller"]

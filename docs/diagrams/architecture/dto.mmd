@@ -1,0 +1,7 @@
+flowchart LR
+    ClientService["OpenFrame Client Service"] --> ClientRequest["CreateClientRequest"]
+    ClientService --> MetricsMessage["MetricsMessage"]
+    ClientRequest --> ClientContract["Client Creation Contract"]
+    MetricsMessage --> MetricsContract["Machine Metrics Contract"]
+    ClientContract --> Transport["HTTP or Framework Binding"]
+    MetricsContract --> Messaging["Metrics Event Transport"]

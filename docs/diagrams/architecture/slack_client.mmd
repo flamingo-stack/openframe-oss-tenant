@@ -1,0 +1,7 @@
+flowchart LR
+    TestService["OpenFrame Test Service"] --> Listener["Slack Listener"]
+    Listener --> Client["Slack Client"]
+    Client --> WebApi["Slack Web API"]
+    Client --> Webhook["Slack Incoming Webhook"]
+    Client --> Logs["Application Logs"]
+    Library["OpenFrame Test Service Core"] --> Client

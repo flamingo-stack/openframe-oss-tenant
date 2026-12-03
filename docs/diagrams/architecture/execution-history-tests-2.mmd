@@ -1,0 +1,8 @@
+flowchart LR
+    Device["Online Windows Device"] --> Dispatch["Dispatch Script"]
+    Script["Owned Script"] --> Dispatch
+    Dispatch --> Execution["Script Execution"]
+    Schedule["Owned Future Schedule"] --> Runs["Schedule Runs"]
+    Schedule --> ScheduledExecutions["Schedule Executions"]
+    Execution --> ExecutionFacets["Execution Facets"]
+    Runs --> RunFacets["Run Facets"]

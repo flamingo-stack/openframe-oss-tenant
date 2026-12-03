@@ -1,0 +1,4 @@
+flowchart TD
+    WingetStart["Build WinGet Arguments"] --> NameCheck{{"Package name present?"}}
+    NameCheck -->|"No"| Error["Throw BadRequestException"]
+    NameCheck -->|"Yes"| IdArgs["Return --id, package name, and -e"]

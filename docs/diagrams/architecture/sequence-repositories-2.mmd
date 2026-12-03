@@ -1,0 +1,13 @@
+sequenceDiagram
+    participant Consumer as "Sequence Consumer"
+    participant Repository as "Active Repository"
+    participant Template as "Mongo Template"
+    participant Database as "MongoDB"
+
+    Consumer->>Repository: getNextValue(sequenceName)
+    Repository->>Repository: Build name query and increment update
+    Repository->>Template: findAndModify with returnNew and upsert
+    Template->>Database: Atomically find or create and increment counter
+    Database-->>Template: Updated TenantSequence
+    Template-->>Repository: Counter document with new value
+    Repository-->>Consumer: Return value

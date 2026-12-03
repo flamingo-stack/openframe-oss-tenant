@@ -1,0 +1,15 @@
+sequenceDiagram
+    participant Caller
+    participant Service as DeviceOsPendingUpdateService
+    participant Repository as PendingUpdateRepository
+    participant Metrics as DeviceOsReportMetrics
+
+    Caller->>Service: replacePendingUpdates(machine, pending, history)
+    Service->>Service: Select latest INSTALL entry per identifier
+    Service->>Repository: Find stored updates by tenant and machine
+    Repository-->>Service: Ordered stored updates
+    Service->>Service: Compute removals, continuations, and changes
+    Service->>Repository: Delete updates no longer reported
+    Service->>Repository: Save new or changed updates
+    Service->>Metrics: Record added, changed, and removed counts
+    Service-->>Caller: Return reconciled pending updates

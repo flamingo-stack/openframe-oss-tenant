@@ -1,0 +1,12 @@
+sequenceDiagram
+    participant Reader as Windows Inventory Reader
+    participant Report as Os Updates Report
+    participant Model as Report Message Model
+    participant Publisher as Report Publisher
+    Reader->>Report: Provide WindowsInventory and Manageability
+    Report->>Report: Extract system identity
+    Report->>Report: Classify scan age and list confidence
+    Report->>Report: Filter and map applicable updates
+    Report->>Report: Summarize history and management facts
+    Report->>Model: Return MachineOsUpdatesMessage
+    Model->>Publisher: Supply normalized report

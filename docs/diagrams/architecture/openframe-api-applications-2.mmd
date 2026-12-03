@@ -1,0 +1,13 @@
+sequenceDiagram
+    participant Caller as API Caller
+    participant Spring as Spring Application Context
+    participant Api as API Components
+    participant Data as Data Components
+    participant Store as Persistence Services
+    Caller->>Spring: Send API request
+    Spring->>Api: Route request to controller or data fetcher
+    Api->>Data: Load or update domain data
+    Data->>Store: Execute repository operation
+    Store-->>Data: Return domain result
+    Data-->>Api: Return application result
+    Api-->>Caller: Return API response

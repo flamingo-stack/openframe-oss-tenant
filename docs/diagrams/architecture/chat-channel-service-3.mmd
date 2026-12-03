@@ -1,0 +1,7 @@
+flowchart TD
+    Accept["Accept Connection"] --> Permit["Acquire Caller Permit"]
+    Permit --> Spawn["Spawn Caller Task"]
+    Spawn --> Handle["Validate and Answer Caller"]
+    Handle --> Outcome["Record Outcome"]
+    Outcome --> Release["Release Permit"]
+    Release --> Accept

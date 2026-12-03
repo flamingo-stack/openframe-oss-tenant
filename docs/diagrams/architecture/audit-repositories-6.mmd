@@ -1,0 +1,6 @@
+flowchart TD
+    Startup["Application startup"] --> Scan["Scan repository interfaces"]
+    Scan --> Proxy["Create Spring Data repository proxy"]
+    Proxy --> Inject["Inject AuditEventRepository into consumers"]
+    Inject --> Operations["Execute inherited persistence operations"]
+    Operations --> Mongo["Use configured MongoDB connection"]

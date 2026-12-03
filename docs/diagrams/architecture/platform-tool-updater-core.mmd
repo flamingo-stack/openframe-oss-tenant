@@ -1,0 +1,10 @@
+flowchart LR
+    TenantClient["OpenFrame Client Runtime"] -->|"uses openframe_agent_lib"| UpdaterCore["Platform Tool Updater Core"]
+    UpdaterCore -->|"selects implementation"| Standard["Standard Tool Updater"]
+    UpdaterCore -->|"selects implementation"| Service["Service Tool Updater"]
+    UpdaterCore -->|"selects on macOS"| GuiApp["GUI App Tool Updater"]
+    UpdaterCore -->|"coordinates"| Migration["Tool Updater Migration"]
+    UpdaterCore -->|"uses"| Download["GitHub Download Service"]
+    UpdaterCore -->|"uses"| Kill["Tool Kill Service"]
+    UpdaterCore -->|"uses"| Directories["Directory Manager"]
+    UpdaterCore -->|"uses"| Params["Tool Command Parameters Resolver"]

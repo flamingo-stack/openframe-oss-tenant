@@ -1,0 +1,7 @@
+flowchart TD
+    Start["Read JSON File"] --> Exists{{"File Exists?"}}
+    Exists -->|"No"| Missing["JsonFile::Missing"]
+    Exists -->|"Yes"| ParseJson["Deserialize JSON"]
+    ParseJson -->|"Success"| Parsed["JsonFile::Parsed"]
+    ParseJson -->|"Failure"| Rename["Attempt .corrupt Rename"]
+    Rename --> Corrupt["JsonFile::Corrupt"]

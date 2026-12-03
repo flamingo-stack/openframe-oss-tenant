@@ -1,0 +1,6 @@
+flowchart TD
+    Tenant["OpenFrame OSS Tenant"] --> Artifact["fleetmdm 7.0.11"]
+    Artifact --> Models["Sdk Fleetmdm models"]
+    Models --> Host["AssignedHost"]
+    Models --> Table["OsqueryTableSchema"]
+    Models --> Column["OsqueryColumnSchema"]

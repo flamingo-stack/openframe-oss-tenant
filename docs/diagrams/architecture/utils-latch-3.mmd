@@ -1,0 +1,13 @@
+sequenceDiagram
+    participant P as Producer
+    participant L as Latch
+    participant A as Shared AtomicBool
+    participant O as Observer
+    P->>L: Create default latch
+    L->>A: Initialize false
+    P->>L: Create view
+    L-->>O: Return LatchView sharing A
+    O->>A: is_set() loads false
+    P->>L: set()
+    L->>A: Store true with SeqCst
+    O->>A: is_set() loads true

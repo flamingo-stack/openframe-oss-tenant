@@ -1,0 +1,23 @@
+sequenceDiagram
+    participant D as Doctor Healing
+    participant W as WebView2 Installer
+    participant F as Secured File System
+    participant M as Microsoft Download
+    participant P as PowerShell
+    participant I as Bootstrapper
+    participant R as Runtime Registry Check
+
+    D->>W: install()
+    W->>F: Create UUID-named staging path
+    W->>M: Download Evergreen bootstrapper
+    M-->>W: Stream response chunks
+    W->>F: Write and flush executable
+    W->>P: Verify Authenticode signature
+    P-->>W: Valid Microsoft signature
+    W->>I: Run /silent /install
+    loop Up to 12 verification attempts
+        W->>R: Check machine-wide WebView2 registration
+        R-->>W: Pass or not yet registered
+    end
+    W->>F: Remove temporary executable
+    W-->>D: Healed or Failed

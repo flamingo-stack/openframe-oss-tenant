@@ -1,0 +1,13 @@
+flowchart TD
+    Runner["JUnit 5 Test Runner"] --> Suite["Core Feature Tests"]
+    Suite --> Fixtures["Shared Fixtures and Test Context"]
+    Suite --> Clients["Domain API Clients"]
+    Suite --> Assertions["AssertJ Assertions and JUnit Assumptions"]
+    Clients --> Gateway["OpenFrame Gateway"]
+    Gateway --> APIs["Tenant API and GraphQL Services"]
+    APIs --> Mongo["MongoDB Persistence"]
+    APIs --> Redis["Redis State"]
+    APIs --> Fleet["Fleet MDM and Device Services"]
+    APIs --> Mesh["MeshCentral Remote Access"]
+    Suite --> Cleanup["Ordered Cleanup and State Restoration"]
+    Fixtures --> Cleanup

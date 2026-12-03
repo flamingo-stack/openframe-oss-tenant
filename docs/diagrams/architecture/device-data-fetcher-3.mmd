@@ -1,0 +1,15 @@
+flowchart TD
+    Start["Caller requests device data"] --> Select["Select metadata method"]
+    Select --> HostnamePath["Hostname lookup"]
+    Select --> TimezonePath["Timezone lookup"]
+    Select --> VersionPath["Compile-time version lookup"]
+    Select --> OsPath["Compile-time OS classification"]
+    HostnamePath --> Validate["Trim and validate hostname"]
+    Validate --> HostnameResult["Optional hostname"]
+    TimezonePath --> TimezoneResult["Optional IANA timezone"]
+    VersionPath --> VersionResult["Agent version"]
+    OsPath --> OsResult["WINDOWS or MAC_OS"]
+    HostnameResult --> Consumer["Caller-owned message or service"]
+    TimezoneResult --> Consumer
+    VersionResult --> Consumer
+    OsResult --> Consumer

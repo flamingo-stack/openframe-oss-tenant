@@ -1,0 +1,8 @@
+flowchart TD
+    Ref["Package Reference"] --> Kind{"Supported Package Kind?"}
+    Kind -->|"Homebrew Formula"| Formula["NoApp"]
+    Kind -->|"Windows Winget"| Winget["Windows Resolver"]
+    Kind -->|"macOS Homebrew Cask"| Brew["Homebrew Resolver"]
+    Kind -->|"Other"| Unsupported["ManagerUnsupported"]
+    Winget --> App["App Identity"]
+    Brew --> App

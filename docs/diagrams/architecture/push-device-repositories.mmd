@@ -1,0 +1,7 @@
+flowchart LR
+    Caller["Notification or Device Service"] --> Repository["PushDeviceRepository"]
+    Repository --> SpringData["Spring Data Repository Infrastructure"]
+    Repository --> CustomContract["CustomPushDeviceRepository"]
+    SpringData --> TenantBoundary["Tenant-Aware Persistence Boundary"]
+    CustomContract --> TenantBoundary
+    TenantBoundary --> Mongo["MongoDB PushDevice Records"]

@@ -1,0 +1,17 @@
+sequenceDiagram
+    participant Processor as "Registration Processor"
+    participant Flags as "Feature Flags Service"
+    participant Update as "Client Update Service"
+    participant Config as "Client Configuration Service"
+    participant Router as "Delivery Router"
+
+    Processor->>Flags: process(machineId)
+    Flags->>Config: get current configuration
+    Config-->>Flags: feature flags
+    Flags->>Router: dispatch feature flag seed
+    Router-->>Flags: delivery accepted or failure logged
+    Processor->>Update: process(machineId)
+    Update->>Config: get current configuration
+    Config-->>Update: client update configuration
+    Update->>Router: dispatch client update seed
+    Router-->>Update: delivery accepted or failure logged

@@ -1,0 +1,10 @@
+flowchart TD
+    Requests["Converted requests"] --> Records["Build journal records"]
+    Records --> Batch["Journal execution batch"]
+    Batch --> Existing{{"Batch already in flight?"}}
+    Existing -->|"Yes"| Stop["Skip redelivery"]
+    Existing -->|"No"| Mark["Mark request started"]
+    Mark --> Execute["Execute request"]
+    Execute --> Encode["Encode result"]
+    Encode --> Complete["Persist completed result"]
+    Complete --> Flush["Notify result flush"]

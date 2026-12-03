@@ -1,0 +1,14 @@
+flowchart TD
+    Start["Delivery Received"] --> Ref["Construct DeliveryRef"]
+    Ref --> Classify["Classify Delivery Type"]
+    Classify --> Execute["Execute Client Operation"]
+    Execute --> Decision{"Operation Accepted?"}
+    Decision -->|"No"| Failure["Create FAILED Result"]
+    Decision -->|"Yes"| Ack["Create ACKED Result"]
+    Ack --> Complete{"Operation Finished?"}
+    Complete -->|"Yes"| Done["Create DONE Result"]
+    Complete -->|"No"| Queue["Retain Correlation State"]
+    Queue --> Finish["Create Terminal Result"]
+    Failure --> Publish["Queue and Publish Result"]
+    Done --> Publish
+    Finish --> Publish

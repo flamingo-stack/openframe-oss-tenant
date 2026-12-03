@@ -1,0 +1,6 @@
+flowchart LR
+    Transport["Command Transport"] --> Decode["Serde Deserialization"]
+    Decode --> Model["ToolUninstallMessage"]
+    Model --> Handler["Tool Uninstall Command Handler"]
+    Handler --> Service["Tool Uninstall Service"]
+    Service --> Tools["Installed Tool State And Local Tool Operations"]

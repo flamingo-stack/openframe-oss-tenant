@@ -1,0 +1,6 @@
+flowchart TD
+    Request["External API Request"] --> KeyCheck{"Valid API Key?"}
+    KeyCheck -->|"No"| Unauthorized["401 UNAUTHORIZED"]
+    KeyCheck -->|"Yes"| Identity["Derive Gateway Identity"]
+    Identity --> Limits["Attach Rate Limit Headers"]
+    Limits --> Resource["Call External API Resource"]

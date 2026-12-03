@@ -1,0 +1,14 @@
+sequenceDiagram
+    participant Payload as JSON payload
+    participant Mapper as Configured JsonMapper
+    participant Introspector as Constructor introspector
+    participant Model as Target model
+
+    Payload->>Mapper: Deserialize payload
+    Mapper->>Introspector: Inspect constructors
+    Introspector-->>Mapper: Prefer no-args path when applicable
+    Mapper->>Model: Invoke no-args constructor
+    Model-->>Mapper: Field initializers and defaults are established
+    Mapper->>Model: Apply properties present in JSON
+    Model-->>Mapper: Fully populated object
+    Mapper-->>Payload: Return deserialized value

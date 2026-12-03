@@ -1,0 +1,8 @@
+flowchart TD
+    Input["Event Query Parameters"] --> Contract["Repository Interface"]
+    Contract --> Derived["Derived User and Time Query"]
+    Contract --> Explicit["Explicit Type and Tag Query"]
+    Derived --> Proxy["Spring Data Repository Proxy"]
+    Explicit --> Proxy
+    Proxy --> Collection["external_application_events Collection"]
+    Collection --> Result["Typed Event Results"]

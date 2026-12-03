@@ -1,0 +1,8 @@
+flowchart LR
+    Caller["Ticket application services"] --> Contract["CustomTicketRepository"]
+    Contract --> Impl["CustomTicketRepositoryImpl"]
+    Impl --> Support["TenantAwareRepositorySupport"]
+    Support --> Mongo["TenantAwareMongoTemplate"]
+    Mongo --> Tickets["Ticket documents"]
+    Impl -.-> Publisher["Optional OutboxPublisher"]
+    Publisher -.-> Projection["Ticket aggregate and projections"]

@@ -1,0 +1,9 @@
+flowchart TD
+    Start["Update requested"] --> Fetch["Fetch replacement bytes"]
+    Fetch --> Prepare["Stop tool and create backup"]
+    Prepare --> Apply["Write replacement executable"]
+    Apply --> Finalize["Remove backup and finish"]
+    Apply -.-> Rollback["Restore backup on failure"]
+    Prepare -.-> Rollback
+    Rollback --> Recovery["Leave original executable restored"]
+    Finalize --> Restart["Run manager restarts tool"]

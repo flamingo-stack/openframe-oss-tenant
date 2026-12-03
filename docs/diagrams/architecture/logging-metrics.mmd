@@ -1,0 +1,7 @@
+flowchart LR
+    Event["Tracing Event"] --> Visitor["Metric Visitor"]
+    Visitor --> Layer["Metrics Layer"]
+    Layer --> Lock["Shared Read Write Lock"]
+    Lock --> Store["Metrics Store"]
+    Store --> Records["Metric Records"]
+    Records --> Query["Metrics Query"]

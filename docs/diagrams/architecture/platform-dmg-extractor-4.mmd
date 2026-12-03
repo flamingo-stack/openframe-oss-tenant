@@ -1,0 +1,4 @@
+flowchart TD
+    Request["extract_all Request"] --> Platform{"Target Is macOS?"}
+    Platform -->|"Yes"| Mac["Write, Mount, Copy, Cleanup"]
+    Platform -->|"No"| Unsupported["Return Unsupported-platform Error"]

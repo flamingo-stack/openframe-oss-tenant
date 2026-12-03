@@ -1,0 +1,7 @@
+flowchart LR
+    UpdateService["OpenFrame Client Update Service"] -->|"Starts generated script"| Script["UPDATE_SCRIPT_WINDOWS"]
+    Script -->|"Stop, start, and inspect"| Scm["Windows Service Control Manager"]
+    Script -->|"Move and copy executable"| Files["Executable Files"]
+    Script -->|"Read and update"| State["Update State File"]
+    Script -->|"Read version"| Marker["Boot Marker File"]
+    Script -->|"Write diagnostics"| Transcript["PowerShell Transcript"]

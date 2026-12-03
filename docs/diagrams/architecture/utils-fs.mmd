@@ -1,0 +1,9 @@
+flowchart LR
+    ClientApp["OpenFrame Client Application"] --> FsModule["Utils Fs"]
+    FsModule --> Atomic["Atomic File Replacement"]
+    FsModule --> JsonRead["JSON Read And Parse"]
+    FsModule --> Quarantine["Corruption Quarantine"]
+    FsModule --> FileSafety["Regular File Validation"]
+    Atomic --> Disk["Client State Files"]
+    JsonRead --> Disk
+    Quarantine --> Disk

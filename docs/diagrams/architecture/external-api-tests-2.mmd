@@ -1,0 +1,12 @@
+sequenceDiagram
+    participant Runner as "Test Runner"
+    participant Config as "External API Configuration"
+    participant Admin as "Administrative API"
+    participant Gateway as "API Gateway"
+    participant Resource as "External API Resource"
+    Runner->>Config: Determine whether an API key is available
+    Config->>Admin: Mint a key when no explicit key exists
+    Runner->>Gateway: Send X-API-Key request
+    Gateway->>Resource: Forward validated request and derived identity
+    Resource-->>Runner: Return DTO or structured error
+    Runner->>Admin: Remove provisioned key after the run

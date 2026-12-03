@@ -1,0 +1,14 @@
+flowchart TD
+    Entry["ClientApplication.main"] --> Boot["SpringApplication.run"]
+    Boot --> Scan["Spring Boot component scanning"]
+    Scan --> Client["com.openframe.client"]
+    Scan --> Data["com.openframe.data"]
+    Scan --> Core["com.openframe.core"]
+    Scan --> Security["com.openframe.security"]
+    Scan --> Kafka["com.openframe.kafka.producer"]
+    Scan --> Exclude["Exclude CassandraHealthIndicator"]
+    Client --> Runtime["OpenFrame client service context"]
+    Data --> Runtime
+    Core --> Runtime
+    Security --> Runtime
+    Kafka --> Runtime

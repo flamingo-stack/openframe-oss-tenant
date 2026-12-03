@@ -1,0 +1,8 @@
+flowchart TD
+    Request["GET /logging/{filename}"] --> Validate["Validate XML filename"]
+    Validate -->|"Invalid"| NotFound["404 Not Found"]
+    Validate -->|"Valid"| Lookup["Load logging/{filename}"]
+    Lookup -->|"Missing"| NotFound
+    Lookup -->|"Found"| Read["Read UTF-8 XML"]
+    Read --> Rewrite["Rewrite resource includes"]
+    Rewrite --> Response["200 application/xml"]

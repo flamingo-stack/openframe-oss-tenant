@@ -1,0 +1,8 @@
+flowchart LR
+    ControlPlane["Control Plane"] -->|"Serialized installation message"| Client["OpenFrame Client"]
+    Client --> Decode["Serde Deserialization"]
+    Decode --> Model["ToolInstallationMessage"]
+    Model --> Install["Tool Installation Service"]
+    Model --> Assets["Asset Resolution"]
+    Assets --> Download["Download And Extraction"]
+    Install --> Execute["Platform Executor"]

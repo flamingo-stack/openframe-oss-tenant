@@ -1,0 +1,8 @@
+flowchart TD
+    Device["Device Policy"] --> DeviceCheck{{"Device Override?"}}
+    DeviceCheck -->|"Yes"| DeviceEffective["DEVICE Effective Mode"]
+    DeviceCheck -->|"No"| Organization["Organization Policy"]
+    Organization --> OrganizationCheck{{"Organization Override?"}}
+    OrganizationCheck -->|"Yes"| OrganizationEffective["ORGANIZATION Effective Mode"]
+    OrganizationCheck -->|"No"| Tenant["Tenant Mode"]
+    Tenant --> Default["DEFAULTS or Code Default"]

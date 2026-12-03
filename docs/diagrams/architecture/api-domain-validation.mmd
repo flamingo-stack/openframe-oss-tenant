@@ -1,0 +1,6 @@
+flowchart LR
+    ApiService["OpenFrame API Service"] --> ApiCore["API Service Core"]
+    ApiCore --> Contract["Domain Existence Validator"]
+    Contract --> Default["Default Domain Existence Validator"]
+    Tenant["Tenant Application Override"] -.->|"replaces default bean"| Contract
+    Default --> Decision["anyExists returns false"]

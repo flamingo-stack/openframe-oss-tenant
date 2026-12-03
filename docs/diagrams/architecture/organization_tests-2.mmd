@@ -1,0 +1,12 @@
+flowchart TD
+    Start["Start Organization Test Suite"] --> Create["Create organization"]
+    Create --> Publish{"Publish fixture to later phase?"}
+    Publish -->|"Yes"| Capture["Store organization ID and registration key"]
+    Publish -->|"No"| TenantWide["Keep device lookup tenant-wide"]
+    Capture --> List["List organizations"]
+    TenantWide --> List
+    List --> Retrieve["Retrieve listed organization"]
+    Retrieve --> Update["Update an organization"]
+    Update --> Archive["Archive selected organization"]
+    Archive --> Queries["Run sort, range, archive, and ID checks"]
+    Queries --> Finish["Finish"]

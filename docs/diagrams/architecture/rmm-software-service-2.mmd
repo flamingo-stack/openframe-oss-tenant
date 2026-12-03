@@ -1,0 +1,14 @@
+flowchart TD
+    Start["Project Software Title"] --> Validate["Validate Tenant and Title"]
+    Validate --> Rollup["Load Software Title Rollup"]
+    Rollup --> Exists{"Rollup Exists?"}
+    Exists -->|"No"| Delete["Delete Tenant Software Record"]
+    Exists -->|"Yes"| Build["Build Installed Program"]
+    Build --> Identity["Apply Identity and Inventory Fields"]
+    Identity --> Refresh{"Keys Changed or Match Stale?"}
+    Refresh -->|"Yes"| Match["Refresh Package and Adoption Matches"]
+    Refresh -->|"No"| Derive["Derive Versions and Counts"]
+    Match --> Derive
+    Derive --> Save["Save Software Record"]
+    Delete --> Complete["Return Device Count"]
+    Save --> Complete

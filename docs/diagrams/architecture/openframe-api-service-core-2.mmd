@@ -1,0 +1,16 @@
+sequenceDiagram
+    participant Client as API Client
+    participant Gateway as OpenFrame Gateway
+    participant Api as OpenFrame API
+    participant Adapter as REST or GraphQL Adapter
+    participant Service as Application Service
+    participant Data as Data Services
+
+    Client->>Gateway: Send API request
+    Gateway->>Api: Route request
+    Api->>Adapter: Resolve controller or datafetcher
+    Adapter->>Service: Validate and invoke operation
+    Service->>Data: Read or update domain data
+    Data-->>Service: Return domain result
+    Service-->>Adapter: Return application result
+    Adapter-->>Client: Return API response

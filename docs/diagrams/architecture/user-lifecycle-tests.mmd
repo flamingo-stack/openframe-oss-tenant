@@ -1,0 +1,11 @@
+flowchart LR
+    Suite["User Lifecycle Tests"] --> UserApi["UserApi"]
+    Suite --> InvitationApi["InvitationApi"]
+    Suite --> AuthFlow["AuthFlow"]
+    Suite --> Context["PipelineContext"]
+    Suite --> Generators["InvitationGenerator"]
+    Suite --> Assertions["JUnit and AssertJ"]
+    UserApi --> UserService["User Management API"]
+    InvitationApi --> InvitationService["Invitation API"]
+    AuthFlow --> AuthService["Authentication API"]
+    Context --> Pipeline["Pipeline Tenant State"]

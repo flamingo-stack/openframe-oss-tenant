@@ -1,0 +1,14 @@
+flowchart TD
+    Filter["Update Filter and Scope"] --> UpdateQuery["osUpdates Query"]
+    UpdateQuery --> UpdateService["OsUpdateService"]
+    UpdateService --> UpdateConnection["OS Update Connection"]
+    UpdateConnection --> CountField["Nested Device Count Field"]
+    Filter --> Scope["OsUpdateDeviceScope"]
+    Scope --> CountField
+    CountField --> CountLoader["osUpdateDeviceCountsDataLoader"]
+    CountLoader --> Counts["Pending, Installed, and Failed Counts"]
+    UpdateId["OS Update Identifier"] --> DeviceQuery["osUpdateDevices Query"]
+    DeviceQuery --> DeviceService["OsUpdateDeviceService"]
+    DeviceService --> DeviceConnection["OS Update Device Connection"]
+    DeviceConnection --> MachineLoader["machineDataLoader"]
+    MachineLoader --> Machine["Machine Document"]

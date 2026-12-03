@@ -1,0 +1,11 @@
+flowchart TD
+    Config["Mongo Config"] --> Conversion["Mongo Conversions"]
+    Config --> Repositories["Repository Scanning"]
+    Config --> Indexes["Index Management"]
+    Config --> Retry["Retry Configuration"]
+    Repositories --> Standard["Standard Repositories"]
+    Repositories --> TenantAware["Tenant-Aware Repositories"]
+    Retry --> Listeners["Retry Listeners"]
+    Indexes --> Database["MongoDB Collections"]
+    Standard --> Database
+    TenantAware --> Database

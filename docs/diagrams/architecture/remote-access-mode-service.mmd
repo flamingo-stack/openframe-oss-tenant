@@ -1,0 +1,8 @@
+flowchart LR
+    Installer["Install-time option"] --> InitialConfig["InitialConfigurationService"]
+    InitialConfig --> RemoteModeService["RemoteAccessModeService"]
+    RemoteModeService --> ModeModel["RemoteAccessMode"]
+    RemoteModeService --> RemoteClient["RemoteAccessClient"]
+    RemoteClient --> Backend["OpenFrame backend"]
+    Deactivation["DeactivationService"] --> RemoteModeService
+    RemoteModeService --> InitialConfig

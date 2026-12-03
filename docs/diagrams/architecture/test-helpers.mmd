@@ -1,0 +1,10 @@
+flowchart LR
+    TestCase["Integration Test"] --> RestAssured["Rest Assured Request"]
+    RestAssured --> RateFilter["Rate Limit Retry Filter"]
+    RateFilter --> GatewayFilter["Transient Gateway Retry Filter"]
+    GatewayFilter --> Gateway["Gateway or Load Balancer"]
+    Gateway --> Response["HTTP Response"]
+    Response --> GatewayFilter
+    GatewayFilter --> RateFilter
+    RateFilter --> TestCase
+    RateFilter -.-> RateState["Shared Per-Key Pacing State"]

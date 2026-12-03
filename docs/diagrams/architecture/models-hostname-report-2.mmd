@@ -1,0 +1,10 @@
+sequenceDiagram
+    participant Collector as Device Data Fetcher
+    participant Model as Hostname Report Message
+    participant Publisher as Hostname Report Publisher
+    participant Transport as Client Transport
+    Collector->>Model: Provide hostname
+    Model-->>Publisher: Construct typed report
+    Publisher->>Model: Serialize report
+    Model-->>Transport: Encoded hostname payload
+    Transport-->>Publisher: Delivery result

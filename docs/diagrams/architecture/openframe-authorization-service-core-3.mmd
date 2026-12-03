@@ -1,0 +1,15 @@
+sequenceDiagram
+    participant Client
+    participant Filters as "Tenant Filters"
+    participant Security as "Spring Security"
+    participant Auth as "Authorization Server"
+    participant Keys as "Tenant Key Service"
+
+    Client->>Filters: Request tenant-prefixed OAuth endpoint
+    Filters->>Filters: Resolve tenant and bind context
+    Filters->>Filters: Add forwarded tenant prefix when needed
+    Filters->>Security: Continue request
+    Security->>Auth: Authorize or serve metadata
+    Auth->>Keys: Resolve active tenant key
+    Keys-->>Auth: Return RSA key and kid
+    Auth-->>Client: Tenant-scoped response or token

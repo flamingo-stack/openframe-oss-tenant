@@ -1,0 +1,10 @@
+flowchart TD
+    Start["Read AssignmentTarget"] --> TypeCheck{"Inspect __typename"}
+    TypeCheck --> Ticket["Ticket target fields"]
+    TypeCheck --> Device["Machine or device target fields"]
+    TypeCheck --> Named["Named target fields"]
+    TypeCheck --> Other["Other target fields or future type"]
+    Ticket --> Common["Use id and available display fields"]
+    Device --> Common
+    Named --> Common
+    Other --> Common

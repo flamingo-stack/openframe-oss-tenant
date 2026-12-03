@@ -1,0 +1,8 @@
+flowchart TD
+    Fetcher["DeviceDataFetcher"] --> HostnameCrate["hostname crate"]
+    Fetcher --> TimezoneCrate["iana_time_zone crate"]
+    Fetcher --> Tracing["tracing diagnostics"]
+    Fetcher --> StdLib["Rust standard library"]
+    Fetcher --> MacOSGate{{"macOS target?"}}
+    MacOSGate -->|"yes"| Scutil["/usr/sbin/scutil"]
+    MacOSGate -->|"no"| NoFallback["No macOS fallback"]

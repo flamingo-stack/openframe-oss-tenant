@@ -1,0 +1,8 @@
+flowchart TD
+    ExternalData["API, event, or partner JSON"] --> ServiceBoundary["Tenant service boundary"]
+    ServiceBoundary --> SharedMapper["Spring-managed JsonMapper"]
+    SharedMapper --> CompatibilityPolicy["Jackson Compatibility policy"]
+    CompatibilityPolicy --> ConstructorDecision["Constructor decision"]
+    ConstructorDecision --> ObjectCreation["Create domain or DTO object"]
+    ObjectCreation --> PropertyBinding["Bind supplied properties"]
+    PropertyBinding --> ServiceLogic["Service logic receives object"]

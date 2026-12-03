@@ -1,0 +1,6 @@
+flowchart TD
+    Value["Input value"] --> HasText{"Contains text?"}
+    HasText -->|"No"| Null["Return null"]
+    HasText -->|"Yes"| Trim["Trim surrounding whitespace"]
+    Trim --> Lower["Lowercase with Locale.ROOT"]
+    Lower --> Normalized["Return normalized string"]

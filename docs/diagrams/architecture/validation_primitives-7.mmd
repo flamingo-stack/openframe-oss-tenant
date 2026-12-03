@@ -1,0 +1,7 @@
+flowchart TD
+    Expression["Existing Regex Or Enum Values"] --> Grammar["Validate Supported Shape"]
+    Grammar -->|"Unsupported"| Empty["Return Optional Empty"]
+    Grammar -->|"Supported"| Expand["Expand Case Preimages"]
+    Expand --> Padding["Add Trim Padding"]
+    Padding --> Anchors["Add Full-Input Anchors"]
+    Anchors --> Output["Return Generated Regex"]

@@ -1,0 +1,13 @@
+sequenceDiagram
+    participant Agent as "Agent"
+    participant Controller as "AgentController"
+    participant Registration as "AgentRegistrationService"
+    participant Domain as "Client Service Domain"
+
+    Agent->>Controller: POST /api/agents/register with X-Initial-Key
+    Controller->>Controller: Bind and validate AgentRegistrationRequest
+    Controller->>Registration: register(initialKey, request)
+    Registration->>Domain: Create or configure agent
+    Domain-->>Registration: Registration result
+    Registration-->>Controller: AgentRegistrationResponse
+    Controller-->>Agent: 200 response

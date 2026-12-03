@@ -1,0 +1,47 @@
+flowchart TD
+    subgraph consumers["RMM Service Layer (openframe-api / openframe-management / openframe-stream)"]
+        RmmServices["RMM Services & Datafetchers"]
+    end
+
+    subgraph rmm_policy["Rmm Policy Repositories"]
+        direction TB
+        subgraph catalog["Script & Schedule Catalog"]
+            ScriptRepo["CustomScriptRepository"]
+            ScheduleRepo["CustomScriptScheduleRepository"]
+        end
+        subgraph exec["Execution History"]
+            ExecRepo["CustomScriptExecutionRepository"]
+            ScheduleExecRepo["CustomScheduleScriptExecutionRepository"]
+        end
+        subgraph software["Software Auto-Update & Action Tracking"]
+            PolicyRepo["CustomPackageAutoUpdatePolicyRepository"]
+            DeviceStateRepo["CustomPackageUpdateDeviceStateRepository"]
+            ActionAggRepo["SoftwareActionAggregationRepository"]
+        end
+    end
+
+    subgraph mongo["MongoDB Collections"]
+        ScriptsCol[("scripts")]
+        SchedulesCol[("script_schedules")]
+        ExecutionsCol[("script_executions")]
+        PoliciesCol[("package_auto_update_policies")]
+        DeviceStateCol[("package_update_device_state")]
+        TagAssignCol[("tag_assignments")]
+    end
+
+    RmmServices --> ScriptRepo
+    RmmServices --> ScheduleRepo
+    RmmServices --> ExecRepo
+    RmmServices --> ScheduleExecRepo
+    RmmServices --> PolicyRepo
+    RmmServices --> DeviceStateRepo
+    RmmServices --> ActionAggRepo
+
+    ScriptRepo --> ScriptsCol
+    ScriptRepo --> TagAssignCol
+    ScheduleRepo --> SchedulesCol
+    ExecRepo --> ExecutionsCol
+    ScheduleExecRepo --> ExecutionsCol
+    PolicyRepo --> PoliciesCol
+    DeviceStateRepo --> DeviceStateCol
+    ActionAggRepo --> ExecutionsCol

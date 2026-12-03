@@ -1,0 +1,12 @@
+sequenceDiagram
+    participant Source as Command Source
+    participant Decoder as Message Decoder
+    participant Model as ToolUninstallMessage
+    participant Handler as Uninstall Handler
+    participant Service as Uninstall Service
+    Source->>Decoder: Receive uninstall payload
+    Decoder->>Model: Deserialize toolAgentId
+    Model-->>Handler: Provide typed tool_agent_id
+    Handler->>Service: Request uninstall for target
+    Service-->>Handler: Return operation outcome
+    Handler-->>Source: Complete command handling

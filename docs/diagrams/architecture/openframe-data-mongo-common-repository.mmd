@@ -1,0 +1,8 @@
+flowchart LR
+    CatalogService["Package catalog service"] --> RepositoryContract["PackageCatalogRepositoryCustom"]
+    RepositoryContract --> RepositoryImpl["PackageCatalogRepositoryImpl"]
+    RepositoryImpl --> MongoTemplate["Spring Data MongoTemplate"]
+    MongoTemplate --> MongoDB[("MongoDB")]
+    TenantAwareComponent["Tenant-aware component"] --> TenantProvider["TenantIdProvider"]
+    TenantProvider --> DefaultProvider["DefaultTenantIdProvider"]
+    DefaultProvider --> Environment["TENANT_ID or oss"]

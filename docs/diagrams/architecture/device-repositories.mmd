@@ -1,0 +1,5 @@
+flowchart LR
+    Tenant["OpenFrame OSS Tenant"] -->|"pins 7.0.11"| Library["OpenFrame OSS Library"]
+    Library --> MongoSync["OpenFrame Data Mongo Sync"]
+    MongoSync --> DeviceRepo["Device Repositories"]
+    DeviceRepo --> Mongo["MongoDB Machine Documents"]

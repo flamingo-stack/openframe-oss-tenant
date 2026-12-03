@@ -1,0 +1,19 @@
+sequenceDiagram
+    participant Server as Feature Flag Source
+    participant Handler as Feature Flags Handler
+    participant State as Feature Flags State
+    participant Resolver as Runtime Resolver
+    participant Client as Client Runtime
+
+    Server->>Handler: Send flags map
+    Handler->>State: Decode and record sequence
+    Handler->>Resolver: Resolve typed flags and running version
+    Resolver-->>Client: Effective FeatureFlags
+    Client->>Client: Check is_enabled before gated behavior
+    alt Restart required
+        Handler->>State: Store awaiting_restart delivery
+        Client-->>Handler: Restart reported
+        Handler->>State: Clear or settle pending delivery
+    else No restart required
+        Handler-->>Server: Report applied result
+    end

@@ -1,0 +1,12 @@
+flowchart LR
+    Caller["Client lifecycle caller"] --> Close["ask_to_close"]
+    Caller --> Reopen["reopen"]
+    Close --> WinClose["Windows PowerShell close request"]
+    Close --> UnixClose["Unix SIGTERM request"]
+    Reopen --> MacLaunch["macOS console-user launch"]
+    Reopen --> WinLaunch["Windows session-aware launch"]
+    Reopen --> Unsupported["Unsupported-platform result"]
+    WinClose --> Processes["Target application processes"]
+    UnixClose --> Processes
+    MacLaunch --> Application["Relaunched application"]
+    WinLaunch --> Application

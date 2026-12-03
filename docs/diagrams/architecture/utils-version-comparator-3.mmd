@@ -1,0 +1,11 @@
+sequenceDiagram
+    participant Caller as "Update Workflow"
+    participant Comparator as "Utils Version Comparator"
+    participant Parser as "semver::Version"
+    Caller->>Comparator: compare_versions(from, to)
+    Comparator->>Parser: parse to
+    Parser-->>Comparator: Version or invalid
+    Comparator->>Parser: parse from
+    Parser-->>Comparator: Version or invalid
+    Comparator->>Comparator: precedence(to, from)
+    Comparator-->>Caller: Greater, Equal, Less, or None

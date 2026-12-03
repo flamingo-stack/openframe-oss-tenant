@@ -1,0 +1,10 @@
+sequenceDiagram
+    participant Api as Registration API
+    participant Client as Client registration code
+    participant Serde as Serde
+    participant Model as Response model
+    Api-->>Client: Registration JSON
+    Client->>Serde: Deserialize response body
+    Serde->>Model: Populate machineId, clientId, clientSecret
+    Model-->>Client: AgentRegistrationResponse
+    Client->>Client: Continue credential handling

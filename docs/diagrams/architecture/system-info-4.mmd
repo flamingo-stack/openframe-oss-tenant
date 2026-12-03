@@ -1,0 +1,7 @@
+flowchart TD
+    Runtime["OpenFrame Client Runtime"] --> Request["Metric Collection Request"]
+    Request --> SystemInfo["System Info"]
+    SystemInfo --> CpuMemory["CPU and Memory"]
+    SystemInfo --> DiskSpace["Disk Space"]
+    SystemInfo --> Snapshot["Serializable Metrics Snapshot"]
+    Snapshot --> Consumer["Caller-Owned Reporting or Monitoring"]

@@ -1,0 +1,18 @@
+flowchart TD
+    Start["Requested manager"] --> Host["Resolve cached host specification"]
+    Host --> Kind{{"Manager kind?"}}
+    Kind -->|"Brew"| Mac{{"macOS?"}}
+    Mac -->|"No"| RejectBrew["Reject: Homebrew is macOS only"]
+    Mac -->|"Yes"| Arm{{"Apple Silicon or unknown architecture?"}}
+    Arm -->|"Yes"| AcceptBrew["Accept Homebrew"]
+    Arm -->|"No"| RejectIntel["Reject: Intel macOS"]
+    Kind -->|"Winget"| Win{{"Windows?"}}
+    Win -->|"No"| RejectWin["Reject: winget is Windows only"]
+    Win -->|"Yes"| Build{{"Build is eligible?"}}
+    Build -->|"No"| RejectBuild["Reject: Windows build is too old"]
+    Build -->|"Yes"| Store{{"Storeless edition?"}}
+    Store -->|"Yes"| RejectStore["Reject: Microsoft Store is absent"]
+    Store -->|"No"| Server{{"Ineligible server build?"}}
+    Server -->|"Yes"| RejectServer["Reject: server build is too old"]
+    Server -->|"No"| AcceptWin["Accept winget"]
+    Kind -->|"Choco"| RejectChoco["Reject: Chocolatey is disabled"]

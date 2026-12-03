@@ -1,0 +1,10 @@
+sequenceDiagram
+    participant Api as "GraphQL API"
+    participant Mapper as "Jackson mapper"
+    participant Edge as "Execution edge DTO"
+    participant Test as "OpenFrame test service"
+
+    Api->>Mapper: Return execution connection payload
+    Mapper->>Edge: Deserialize node and cursor
+    Edge->>Test: Expose execution node and pagination cursor
+    Test->>Api: Request next page with retained cursor

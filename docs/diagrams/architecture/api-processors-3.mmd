@@ -1,0 +1,7 @@
+flowchart TD
+    Scan["Spring Component Scan"] --> Candidate["Default Processor Candidate"]
+    Candidate --> Check{{"Interface Implementation Already Present?"}}
+    Check -->|"No"| Register["Register Default Bean"]
+    Check -->|"Yes"| Skip["Skip Default Bean"]
+    Register --> Runtime["API Service Uses Default Hook"]
+    Skip --> RuntimeCustom["API Service Uses Custom Hook"]

@@ -1,0 +1,7 @@
+flowchart LR
+    Client["OpenFrame Client"] -->|"authorization data"| Api["OpenFrame API Service"]
+    Api -->|"deserializes"| Requests["Oauth Request Contracts"]
+    Api -->|"serializes"| Responses["Oauth Response Contracts"]
+    Requests -->|"provider exchange"| Provider["Identity Provider"]
+    Provider -->|"authorization result or tokens"| Api
+    Responses -->|"JSON response"| Client

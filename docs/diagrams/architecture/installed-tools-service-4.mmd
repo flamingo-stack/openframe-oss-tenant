@@ -1,0 +1,7 @@
+flowchart TD
+    Start["Set State Request"] --> Find["Find By Tool Agent ID"]
+    Find --> Present{{"Record Present?"}}
+    Present -->|"No"| Missing["Return False"]
+    Present -->|"Yes"| Change["Assign Tool Record State"]
+    Change --> Write["Persist Complete Registry"]
+    Write --> Done["Return True"]

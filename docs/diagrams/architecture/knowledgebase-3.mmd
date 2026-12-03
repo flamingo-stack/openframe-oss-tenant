@@ -1,0 +1,7 @@
+stateDiagram-v2
+    [*] --> DRAFT: create article
+    DRAFT --> PUBLISHED: publish
+    PUBLISHED --> DRAFT: unpublish
+    DRAFT --> ARCHIVED: archive
+    PUBLISHED --> ARCHIVED: archive
+    ARCHIVED --> DRAFT: unarchive into folder

@@ -1,0 +1,8 @@
+flowchart LR
+    Services["OpenFrame Services"] --> Repositories["MongoDB Repositories"]
+    Repositories --> Conversion["Spring Data MongoDB Conversion"]
+    Conversion --> AuditConverter["AuditJsonTextConverter"]
+    Repositories --> RetentionPolicy["NotificationRetention"]
+    AuditConverter --> MongoDB["MongoDB Documents"]
+    RetentionPolicy --> TTLIndex["Notification createdAt TTL Index"]
+    TTLIndex --> MongoDB

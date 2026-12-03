@@ -1,0 +1,9 @@
+flowchart LR
+    Producer["Delivery Producer"] -->|"Creates DeliveryRef"| Worker["Client Operation Worker"]
+    Worker -->|"Builds DeliveryResultMessage"| Results["Delivery Results Service"]
+    Results -->|"Persists or queues"| Store["Result Store and Outbox"]
+    Store -->|"Publishes"| Subject["machine.<machineId>.delivery.result"]
+    Subject --> Consumer["Server-Side Delivery Consumer"]
+    Delivery["Models Delivery"] -.->|"Defines shared contract"| Worker
+    Delivery -.->|"Defines shared contract"| Results
+    Delivery -.->|"Defines subject format"| Subject

@@ -1,0 +1,8 @@
+flowchart TD
+    Start["Evaluate Totals"] --> Failed{{"Failed Count Greater Than Zero?"}}
+    Failed -->|"Yes"| Red["Red Circle"]
+    Failed -->|"No"| Passed{{"Passed Count Greater Than Zero?"}}
+    Passed -->|"Yes"| Green["Green Circle"]
+    Passed -->|"No"| Skipped{{"Skipped Count Greater Than Zero?"}}
+    Skipped -->|"Yes"| Yellow["Yellow Circle"]
+    Skipped -->|"No"| EmptyRed["Red Circle"]

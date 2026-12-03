@@ -1,0 +1,14 @@
+flowchart TD
+    Start["Projected time-entry batch"] --> Filter["Keep entries with a ticket ID"]
+    Filter --> Empty{"Entries remain?"}
+    Empty -->|"No"| Match["Return all-match result"]
+    Empty -->|"Yes"| Keys["Collect tenant and ticket keys"]
+    Keys --> Fetch["Fetch current ticket titles in one query"]
+    Fetch --> Compare["Compare source and copied titles"]
+    Compare --> SourceMissing{"Source ticket exists?"}
+    SourceMissing -->|"No"| Ignore["Ignore retained copy"]
+    SourceMissing -->|"Yes"| Same{"Titles match?"}
+    Same -->|"Yes"| Ignore
+    Same -->|"No"| Mismatch["Record reconciliation mismatch"]
+    Ignore --> Finish["Return reconciliation result"]
+    Mismatch --> Finish

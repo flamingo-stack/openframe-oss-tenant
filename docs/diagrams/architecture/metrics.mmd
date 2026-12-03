@@ -1,0 +1,8 @@
+flowchart LR
+    Config["Application configuration"] -->|"batch-size and interval"| Metrics["DeviceOnlineDispatchMetrics"]
+    Scheduler["Spring scheduler"] -->|"fixed-delay refresh"| Metrics
+    Metrics -->|"countByStatus(NEW)"| Repository["DeviceOnlineDispatchRepository"]
+    Repository -->|"pending count"| Pending["AtomicLong pending"]
+    Metrics -->|"register gauges"| Registry["Micrometer MeterRegistry"]
+    Pending -->|"openframe.rmm.device_online.pending"| Registry
+    Metrics -->|"openframe.rmm.device_online.batch_size"| Registry

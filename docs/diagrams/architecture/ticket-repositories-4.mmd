@@ -1,0 +1,9 @@
+flowchart TD
+    Title["Update ticket title"] --> PublisherCheck{{"Outbox collaborators available?"}}
+    PublisherCheck -->|"No"| Direct["Write title and updatedAt"]
+    PublisherCheck -->|"Yes"| Publish["Publish changed aggregate around write"]
+    Publish --> Conflict{{"Optimistic-lock conflict?"}}
+    Conflict -->|"No"| Done["Complete"]
+    Conflict -->|"Yes"| Retry["Retry safe title set"]
+    Retry --> Done
+    Direct --> Done

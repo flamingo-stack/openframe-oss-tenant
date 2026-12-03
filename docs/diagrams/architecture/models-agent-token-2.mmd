@@ -1,0 +1,13 @@
+sequenceDiagram
+    participant Auth as Auth Client
+    participant Server as Authorization Service
+    participant Model as Agent Token Response
+    participant Config as Agent Configuration Service
+    participant Refresh as Token Refresh Run Manager
+    Auth->>Server: Submit agent credentials
+    Server-->>Auth: Return token response
+    Auth->>Model: Deserialize camel-case payload
+    Model-->>Config: Provide access and refresh tokens
+    Config-->>Refresh: Expose refresh credentials
+    Refresh->>Server: Request replacement tokens when needed
+    Server-->>Auth: Return updated token response

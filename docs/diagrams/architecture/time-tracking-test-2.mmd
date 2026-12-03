@@ -1,0 +1,9 @@
+flowchart TD
+    BeforeAll["BeforeAll: Cancel Leftover Timer"] --> Lifecycle["Order 1: Timer Lifecycle"]
+    Lifecycle --> Guards["Order 2: Timer Guards"]
+    Guards --> Manual["Order 3: Manual Entry"]
+    Manual --> Content["Order 4: Content Validation"]
+    Content --> Duration["Order 5: Duration Validation Disabled"]
+    Lifecycle --> SharedIds["Store User Identifiers"]
+    SharedIds --> Manual
+    Duration --> AfterAll["AfterAll: Cancel And Delete Test Data"]

@@ -1,0 +1,6 @@
+flowchart LR
+    Lifecycle["Client lifecycle service"] --> Registration["Registration Client"]
+    Registration --> Models["Registration request and response models"]
+    Registration --> Persisted["Persisted machine information"]
+    Registration --> Platform["Platform agent API"]
+    Platform --> Registration

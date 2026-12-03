@@ -1,0 +1,15 @@
+sequenceDiagram
+    participant Producer as Client Log Producer
+    participant Shipper as LogShipper
+    participant Worker as Background Worker
+    participant Endpoint as HTTP Endpoint
+    Producer->>Shipper: send(log)
+    Shipper->>Worker: enqueue String
+    Worker->>Worker: append to batch
+    alt Batch reaches 100 logs
+        Worker->>Endpoint: POST JSON LogBatch
+    else 30-second timer fires with pending logs
+        Worker->>Endpoint: POST JSON LogBatch
+    end
+    Endpoint-->>Worker: HTTP response
+    Worker->>Worker: clear batch

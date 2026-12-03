@@ -1,0 +1,9 @@
+flowchart TD
+    Start["compare_versions(from, to)"] --> ParseTo["Parse to"]
+    ParseTo --> ToValid{"to valid?"}
+    ToValid -->|"No"| NoneResult["Return None"]
+    ToValid -->|"Yes"| ParseFrom["Parse from"]
+    ParseFrom --> FromValid{"from valid?"}
+    FromValid -->|"No"| NoneResult
+    FromValid -->|"Yes"| Compare["precedence(to, from)"]
+    Compare --> Result["Return Ordering"]

@@ -1,0 +1,14 @@
+sequenceDiagram
+    participant Test as Package Search Test
+    participant Api as Package Search API Client
+    participant Service as Package Search Service
+    participant Conn as PackageSearchConnection
+    participant Edge as PackageSearchEdge
+
+    Test->>Api: Search by manager, term, page size, and cursor
+    Api->>Service: Execute package search
+    Service-->>Api: Serialized connection response
+    Api->>Conn: Deserialize edges and page information
+    Conn->>Edge: Store each node and cursor
+    Conn-->>Test: Expose nodes, IDs, count, and page metadata
+    Test->>Api: Request next page with pageInfo.endCursor

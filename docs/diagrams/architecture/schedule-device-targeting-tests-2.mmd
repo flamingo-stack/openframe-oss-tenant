@@ -1,0 +1,14 @@
+stateDiagram-v2
+    [*] --> DeviceDiscovery
+    DeviceDiscovery --> DeviceAvailable: enrolled device found
+    DeviceDiscovery --> Skipped: no enrolled device
+    DeviceAvailable --> ScheduleCreated: ordered test 1
+    ScheduleCreated --> IndividualAssignment
+    IndividualAssignment --> IndividualRemoval
+    IndividualRemoval --> BulkAssignment
+    BulkAssignment --> SetReplacement
+    SetReplacement --> CriteriaSelection
+    CriteriaSelection --> PlatformMismatch
+    PlatformMismatch --> Cleanup
+    Cleanup --> [*]
+    Skipped --> [*]

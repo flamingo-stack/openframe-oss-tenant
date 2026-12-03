@@ -1,0 +1,14 @@
+sequenceDiagram
+    participant Resolver as "GraphQL resolver"
+    participant Loader as "DGS DataLoader"
+    participant Access as "Service or repository"
+    participant Store as "Data store"
+
+    Resolver->>Loader: Request related values for parent keys
+    Loader->>Loader: Collect keys in one dispatch window
+    Loader->>Access: Execute one batch lookup or grouped aggregate
+    Access->>Store: Query tenant-scoped data
+    Store-->>Access: Return matching records
+    Access-->>Loader: Return values or grouped counts
+    Loader->>Loader: Restore request order and defaults
+    Loader-->>Resolver: CompletionStage of aligned values

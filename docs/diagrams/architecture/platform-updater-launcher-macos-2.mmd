@@ -1,0 +1,20 @@
+sequenceDiagram
+    participant Caller as Update caller
+    participant Launcher as Platform Updater Launcher Macos
+    participant FS as Staging filesystem
+    participant LC as launchctl
+    participant Job as launchd updater job
+
+    Caller->>Launcher: launch_updater(UpdaterParams)
+    Launcher->>FS: Create update staging directory
+    FS-->>Launcher: Directory ready
+    Launcher->>FS: Write unique updater shell script
+    Launcher->>FS: Set script permissions to executable
+    Launcher->>LC: Remove stale com.openframe.updater job
+    LC-->>Launcher: Removal result is ignored
+    Launcher->>FS: Render and write temporary plist
+    Launcher->>LC: Load temporary plist
+    LC->>Job: Register one-shot updater job
+    Job-->>LC: Job accepted
+    LC-->>Launcher: Successful load status
+    Launcher-->>Caller: LaunchedUpdater with no exit watch

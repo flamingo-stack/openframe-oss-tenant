@@ -1,0 +1,13 @@
+sequenceDiagram
+    participant JVM as "JVM"
+    participant App as "ConfigServerApplication"
+    participant Boot as "SpringApplication"
+    participant Context as "Application Context"
+    participant Core as "Openframe Config Core"
+    JVM->>App: Invoke main(args)
+    App->>Boot: Run ConfigServerApplication with args
+    Boot->>Context: Create and configure context
+    Context->>Core: Discover configuration components
+    Core-->>Context: Register server and support beans
+    Context-->>Boot: Context is ready
+    Boot-->>JVM: Configuration service is running

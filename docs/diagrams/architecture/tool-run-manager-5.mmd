@@ -1,0 +1,16 @@
+flowchart LR
+    Registry["Installed Tool Registry"] --> Record["InstalledTool"]
+    Record --> Mode{{"Installation mode"}}
+    Mode --> Standard["Standard process"]
+    Mode --> Gui["GUI session process"]
+    Mode --> Service["Operating-system service"]
+    Standard --> Output["Piped stdout and stderr"]
+    Gui --> Verify["Process-running verification"]
+    Service --> ServiceManager["System service manager"]
+    Output --> Observe["Quick-exit and exit observation"]
+    Verify --> Observe
+    Observe --> Result{{"Healthy or failed?"}}
+    Result -->|"Healthy"| Running["Supervised process"]
+    Result -->|"Failed"| Retry["Backoff and relaunch"]
+    Running --> Result
+    Retry --> Mode

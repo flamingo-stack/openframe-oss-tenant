@@ -1,0 +1,12 @@
+flowchart TD
+    Prepare["Prepare Service Update"] --> Stop["Request Service Stop"]
+    Stop --> Kill["Kill Remaining Tool Processes"]
+    Kill --> Wait["Wait Two Seconds"]
+    Wait --> Resolve["Resolve Executable Path"]
+    Resolve --> Clear["Clear Aside Binary"]
+    Clear --> Survivors["Log Update Survivors"]
+    Survivors --> Bundle{{"macOS App Bundle?"}}
+    Bundle -->|"yes"| NoBackup["Skip Backup"]
+    Bundle -->|"no"| Backup["Create Binary Backup"]
+    NoBackup --> Context["Return Update Context"]
+    Backup --> Context

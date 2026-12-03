@@ -1,0 +1,11 @@
+flowchart LR
+    Input["Ticket filters or lifecycle request"] --> Criteria["Mongo Criteria builder"]
+    Criteria --> Tenant["Tenant and owner restrictions"]
+    Tenant --> Read["Cursor read or aggregation"]
+    Read --> Result["Ticket page, count, or statistic"]
+    Input --> Write["Targeted ticket update"]
+    Write --> Version["Preserve version semantics"]
+    Version --> Event{{"Aggregate publication configured?"}}
+    Event -->|"Yes"| Outbox["Outbox change publication"]
+    Event -->|"No"| Stored["Mongo document stored"]
+    Outbox --> Stored

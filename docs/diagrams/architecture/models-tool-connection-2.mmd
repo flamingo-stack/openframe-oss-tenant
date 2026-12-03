@@ -1,0 +1,7 @@
+flowchart TD
+    Input["Tool Connection Input"] --> Construct["Construct ToolConnection"]
+    Construct --> Process["Process or Reconcile Connection"]
+    Process --> Persist["Persist Connection State"]
+    Process --> Publish["Publish Connection State"]
+    Persist --> Mark["Update published State"]
+    Publish --> Mark

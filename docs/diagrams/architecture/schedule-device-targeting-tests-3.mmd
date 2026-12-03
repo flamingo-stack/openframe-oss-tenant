@@ -1,0 +1,17 @@
+sequenceDiagram
+    participant T as Test Suite
+    participant D as Device API
+    participant S as Script API
+    participant A as Schedule API
+    participant O as OpenFrame Tenant
+    T->>D: Select an enrolled device
+    T->>S: Create platform-compatible script
+    T->>A: Create future schedule
+    A->>O: Persist schedule with no devices
+    T->>A: Query assigned and available devices
+    A-->>T: Device is available and unassigned
+    T->>A: Add selected device
+    A->>O: Persist assignment
+    A-->>T: Schedule device count is one
+    T->>A: Add the same device again
+    A-->>T: Assignment remains idempotent

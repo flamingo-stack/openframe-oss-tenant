@@ -1,0 +1,23 @@
+sequenceDiagram
+    participant Caller as Caller
+    participant Snapshot as snapshot()
+    participant Sysinfo as sysinfo
+    participant OS as Operating System
+
+    Caller->>Snapshot: Request process snapshot
+    Snapshot->>Sysinfo: Create System
+    Snapshot->>Sysinfo: Refresh executable paths
+    Sysinfo->>OS: Read process metadata
+    OS-->>Sysinfo: Process map
+    loop For each process
+        Snapshot->>Snapshot: Read executable image
+        alt Image is readable
+            Snapshot->>Snapshot: Resolve parent image
+            Snapshot->>OS: Resolve Windows session when supported
+            OS-->>Snapshot: Session or unavailable
+            Snapshot->>Snapshot: Build RunningProcess
+        else Image is unavailable
+            Snapshot->>Snapshot: Skip entry
+        end
+    end
+    Snapshot-->>Caller: Return process records

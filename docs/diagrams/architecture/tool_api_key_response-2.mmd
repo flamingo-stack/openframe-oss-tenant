@@ -1,0 +1,15 @@
+classDiagram
+    class ToolApiKeyResponse {
+        -String key
+        -String type
+        -String keyName
+        +ToolApiKeyResponse()
+        +ToolApiKeyResponse(String key, String type, String keyName)
+        +builder()
+        +getKey() String
+        +setKey(String key) void
+        +getType() String
+        +setType(String type) void
+        +getKeyName() String
+        +setKeyName(String keyName) void
+    }

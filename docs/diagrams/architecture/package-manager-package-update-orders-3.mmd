@@ -1,0 +1,20 @@
+flowchart TD
+    Start["Incoming Package Update"] --> Sequence{"Has delivery sequence?"}
+    Sequence -->|"No"| Reject["Return error"]
+    Sequence -->|"Yes"| Machine["Check machine identity"]
+    Machine --> Dispatch{"Dispatch already failed?"}
+    Dispatch -->|"Yes"| Failed["Return AlreadyFailed"]
+    Dispatch -->|"No"| Request{"Matching pending request?"}
+    Request -->|"Yes"| Compare["Compare request sequence"]
+    Compare -->|"Not newer"| Attach["Attach delivery and return Attached"]
+    Compare -->|"Newer"| Revise["Replace request fields and increment revision"]
+    Request -->|"No"| Stale{"Completed sequence is newer or equal?"}
+    Stale -->|"Yes"| Old["Return Stale"]
+    Stale -->|"No"| Package["Find pending order for same package"]
+    Package --> Running{"Is matching order installing?"}
+    Running -->|"Yes"| Queue["Keep it and queue new order"]
+    Running -->|"No"| Replace["Remove matching order as Superseded"]
+    Queue --> Persist["Persist and notify worker"]
+    Replace --> Persist
+    Attach --> Persist
+    Revise --> Persist

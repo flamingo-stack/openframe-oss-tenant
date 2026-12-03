@@ -1,0 +1,15 @@
+sequenceDiagram
+    participant Caller as "RMM service"
+    participant Repo as "Repository implementation"
+    participant Cursor as "Cursor parser"
+    participant Mongo as "MongoTemplate"
+    participant DB as "MongoDB"
+
+    Caller->>Repo: Request page with filters, sort, and cursor
+    Repo->>Cursor: Parse cursor when present
+    Cursor-->>Repo: Validated timestamp and key
+    Repo->>Mongo: Build criteria, sort, and limit
+    Mongo->>DB: Execute query or aggregation
+    DB-->>Mongo: Matching documents or grouped results
+    Mongo-->>Repo: Mapped domain results
+    Repo-->>Caller: Page and cursor-ready last row

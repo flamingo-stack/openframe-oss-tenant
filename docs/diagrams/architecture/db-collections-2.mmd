@@ -1,0 +1,9 @@
+flowchart TD
+    Start["Caller requests a database lookup"] --> Select["Select collection helper"]
+    Select --> OrganizationDecision{"Organization lookup?"}
+    OrganizationDecision -->|"Yes"| OrganizationFilter["Build organization filter"]
+    OrganizationDecision -->|"No"| TenantFilter["Build tenant equality filter"]
+    OrganizationFilter --> OrganizationRead["Read first match or all matches"]
+    TenantFilter --> TenantRead["Read first tenant match"]
+    OrganizationRead --> OrganizationResult["Return Organization or identifier list"]
+    TenantRead --> TenantResult["Return Tenant or null"]

@@ -1,0 +1,10 @@
+flowchart TD
+    Start["Receive schedule identifiers"] --> Batch["Call getMachineCountsByScheduleIds"]
+    Batch --> Map["Receive schedule-to-count map"]
+    Map --> Iterate["Iterate over original identifiers"]
+    Iterate --> Present{{"Identifier in result map?"}}
+    Present -->|"Yes"| Returned["Use returned integer"]
+    Present -->|"No"| Zero["Use zero"]
+    Returned --> Ordered["Append in original order"]
+    Zero --> Ordered
+    Ordered --> Complete["Return completed future"]

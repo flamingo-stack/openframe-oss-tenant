@@ -1,0 +1,10 @@
+flowchart LR
+    Config["Application Configuration"] --> Properties["EmailDomainPolicyProperties"]
+    Properties --> Policy["Email Domain Policy Consumer"]
+    Properties --> Selection{{"Disposable Check Enabled?"}}
+    Selection -->|"true"| ClientConfig["DisposableDomainClientConfig"]
+    ClientConfig --> HttpClient["DisposableDomainHttpClient"]
+    HttpClient --> Kickbox["KickboxDisposableDomainChecker"]
+    Selection -->|"false"| Noop["NoopDisposableDomainChecker"]
+    Kickbox --> Policy
+    Noop --> Policy

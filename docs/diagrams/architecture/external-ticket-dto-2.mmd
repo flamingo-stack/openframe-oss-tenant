@@ -1,0 +1,6 @@
+flowchart TD
+    Start["External API Request"] --> Payload["Ticket JSON Payload"]
+    Payload --> Decode["Jackson Reads Known Fields"]
+    Decode --> Ignore["Unknown Fields Are Ignored"]
+    Ignore --> Models["External Ticket DTO Instances"]
+    Models --> Verify["Tests Verify API Contract"]

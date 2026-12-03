@@ -1,0 +1,8 @@
+flowchart LR
+    Nats["NATS result subjects"] --> Dispatcher["NATS Dispatcher"]
+    Dispatcher --> Base["AbstractRmmResultListener"]
+    Base --> Extractor["NatsTopicMachineIdExtractor"]
+    Base --> Parser["RmmResultParser"]
+    Base --> Service["RmmResultService"]
+    Service --> Domain["RMM result processing"]
+    Config["Spring application lifecycle"] --> Base

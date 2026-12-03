@@ -1,0 +1,14 @@
+sequenceDiagram
+    participant TestService as "OpenFrame Test Service"
+    participant GraphQL as "GraphQL API"
+    participant Jackson as "Jackson Deserializer"
+    participant Edge as "ItemAssignmentEdge"
+    participant Target as "AssignmentTarget"
+
+    TestService->>GraphQL: Request assignment connection
+    GraphQL-->>TestService: Return edge with node and cursor
+    TestService->>Jackson: Deserialize response
+    Jackson->>Edge: Create edge DTO
+    Jackson->>Target: Map target fields and __typename
+    Edge-->>TestService: Expose assignment node and cursor
+    Target-->>TestService: Expose target identity and type

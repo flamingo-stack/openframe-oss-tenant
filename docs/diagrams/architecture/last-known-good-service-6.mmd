@@ -1,0 +1,10 @@
+flowchart TD
+    Start["Client starts"] --> Construct["Construct service"]
+    Construct --> Seed["Seed missing state"]
+    Seed --> Running["Run current binary"]
+    Running --> Boot["Write boot marker"]
+    Boot --> Update["Update workflow selects candidate"]
+    Update --> Promote["Promote verified running binary"]
+    Promote --> Anchor["Persist anchor and reserve"]
+    Update --> Failure["Update or boot failure"]
+    Failure --> Recovery["Recovery workflow can use reserve path"]

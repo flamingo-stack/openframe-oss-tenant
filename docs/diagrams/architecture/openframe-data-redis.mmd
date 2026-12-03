@@ -1,0 +1,13 @@
+flowchart LR
+    App["OpenFrame Service"] --> Boot["Spring Boot Redis Auto-Configuration"]
+    Boot --> Lettuce["Lettuce Client"]
+    Lettuce --> Redis["Redis or Valkey Cluster"]
+    App --> Templates["Redis Templates"]
+    App --> Cache["Spring Cache"]
+    App --> Repositories["Redis Repositories"]
+    Templates --> Redis
+    Cache --> Redis
+    Repositories --> Redis
+    KeyConfig["Key Configuration"] --> KeyBuilder["Tenant-Aware Key Builder"]
+    KeyBuilder --> Cache
+    KeyBuilder --> Templates

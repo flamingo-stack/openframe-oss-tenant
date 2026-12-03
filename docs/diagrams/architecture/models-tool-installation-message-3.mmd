@@ -1,0 +1,16 @@
+sequenceDiagram
+    participant Server as Control Plane
+    participant Client as OpenFrame Client
+    participant Handler as Installation Handler
+    participant Service as Installation Service
+    participant Resolver as Version And OS Resolver
+    participant Executor as Platform Executor
+
+    Server->>Client: Send ToolInstallationMessage
+    Client->>Handler: Deserialize and dispatch message
+    Handler->>Resolver: Select effective versions and matching configurations
+    Resolver-->>Handler: Resolved tool and asset inputs
+    Handler->>Service: Start installation operation
+    Service->>Executor: Download, prepare, and execute installation
+    Executor-->>Service: Installation outcome
+    Service-->>Client: Persist or publish result

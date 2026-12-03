@@ -1,0 +1,14 @@
+flowchart LR
+    boot["ManagementApplication"] --> scan["Component scanning"]
+    scan --> mgmt["Management service components"]
+    scan --> data["Data and repository components"]
+    scan --> shared["Core shared components"]
+    mgmt --> init["Startup initializers"]
+    mgmt --> sched["Scheduled management jobs"]
+    mgmt --> api["Management controllers"]
+    init --> config["Client and stream configuration"]
+    sched --> enrich["OS update and package catalog enrichment"]
+    api --> resync["Device and integrated-tool operations"]
+    config --> messaging["NATS and Kafka"]
+    enrich --> persistence["Tenant data stores"]
+    resync --> persistence

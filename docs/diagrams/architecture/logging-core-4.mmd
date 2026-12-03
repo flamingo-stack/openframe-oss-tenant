@@ -1,0 +1,12 @@
+flowchart LR
+    Event["Tracing Event"] --> Filter["EnvFilter"]
+    Filter --> Subscriber["Global Subscriber"]
+    Subscriber --> TextLayer["Compact Text Layer"]
+    Subscriber --> StructuredLayer["JsonLayer"]
+    Subscriber --> MetricLayer["Metrics Layer"]
+    TextLayer --> LogFile["openframe.log"]
+    StructuredLayer --> LogFile
+    MetricLayer --> MetricStore["MetricsStore"]
+    LogFile --> Source["Registered Log Source"]
+    Source --> Parser["Log Parser"]
+    Parser --> Stream["NATS Streaming or Shipping"]

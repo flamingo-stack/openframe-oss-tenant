@@ -1,0 +1,5 @@
+flowchart LR
+    Config["Spring Configuration"] -->|"TENANT_ID"| Provider["Default Tenant Id Provider"]
+    Provider -->|"implements"| Contract["Tenant Id Provider Contract"]
+    Contract --> Consumers["MongoDB Data Layer Consumers"]
+    Override["Application Specific Provider"] -.->|"replaces when present"| Provider

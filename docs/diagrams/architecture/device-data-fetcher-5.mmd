@@ -1,0 +1,16 @@
+sequenceDiagram
+    participant Runtime as OpenFrame Client Runtime
+    participant Fetcher as Device Data Fetcher
+    participant OS as Operating System
+    participant Library as Local Metadata Libraries
+    Runtime->>Fetcher: Construct with new
+    Runtime->>Fetcher: Request hostname
+    Fetcher->>OS: Read hostname
+    OS-->>Fetcher: Candidate hostname or error
+    Fetcher-->>Runtime: Optional validated hostname
+    Runtime->>Fetcher: Request timezone
+    Fetcher->>Library: Detect IANA timezone
+    Library-->>Fetcher: Timezone or error
+    Fetcher-->>Runtime: Optional timezone
+    Runtime->>Fetcher: Request version and OS type
+    Fetcher-->>Runtime: Version and normalized OS value

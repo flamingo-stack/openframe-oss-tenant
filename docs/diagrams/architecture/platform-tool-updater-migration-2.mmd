@@ -1,0 +1,7 @@
+flowchart TD
+    Start["Current Installation"] --> Type["installation_to_type"]
+    Type --> Compare{"Types differ?"}
+    Compare -->|"No"| None["Return no migrator"]
+    Compare -->|"Yes"| Match["Match source and target"]
+    Match -->|"Standard to GuiApp on macOS or Windows"| StandardGui["Construct StandardToGuiAppMigrator"]
+    Match -->|"Any other pair"| Unsupported["Return unsupported migration error"]

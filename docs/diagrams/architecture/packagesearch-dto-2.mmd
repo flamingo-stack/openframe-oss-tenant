@@ -1,0 +1,8 @@
+flowchart TD
+    Connection["PackageSearchConnection"] --> Edges["List of PackageSearchEdge"]
+    Edges --> Node["PackageSearchEdge.node"]
+    Node --> Item["PackageSearchItem"]
+    Edges --> EdgeCursor["PackageSearchEdge.cursor"]
+    Connection --> FilteredCount["filteredCount"]
+    Connection --> PageInfo["PageInfo"]
+    PageInfo --> EndCursor["endCursor"]

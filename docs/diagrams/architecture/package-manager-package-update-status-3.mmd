@@ -1,0 +1,15 @@
+sequenceDiagram
+    participant Order as Package Update Order
+    participant Reporter as StatusReporter
+    participant Builder as Event Builder
+    participant Outbox as StatusOutbox
+    participant Store as ResultStore
+    participant Nats as NATS Publisher
+    Order->>Reporter: report_rejected or report_superseded
+    Reporter->>Builder: Build failed status event
+    Builder-->>Reporter: PackageUpdateStatusMessage
+    Reporter->>Reporter: Log request, state, and payload
+    Reporter->>Outbox: Serialize and publish event
+    Outbox->>Store: Record durable outbox entry
+    Outbox->>Nats: Publish on machine status subject
+    Nats-->>Outbox: Publication result

@@ -1,0 +1,10 @@
+stateDiagram-v2
+    [*] --> Active
+    Active --> Resolved: resolve
+    Resolved --> Archived: archive
+    Active --> Active: edit or assign
+    Active --> TechRequired: takeover
+    TechRequired --> TechRequired: edit or assign
+    TechRequired --> Archived: rejected
+    Resolved --> Resolved: invalid update
+    Archived --> Archived: protected terminal state

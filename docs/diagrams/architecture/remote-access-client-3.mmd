@@ -1,0 +1,8 @@
+flowchart TD
+    Start["Receive HTTP status"] --> Success{"Success status?"}
+    Success -->|"Yes"| Applied["Return Applied"]
+    Success -->|"No"| Missing{"404 Not Found?"}
+    Missing -->|"Yes"| Unsupported["Return NotSupported"]
+    Missing -->|"No"| Conflict{"409 Conflict?"}
+    Conflict -->|"Yes"| Existing["Return OverrideExists"]
+    Conflict -->|"No"| Retryable["Read response body and return error"]

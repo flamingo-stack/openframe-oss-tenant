@@ -1,0 +1,6 @@
+flowchart TD
+    Start["Client Requests Manual Run"] --> Decode["Decode Script Global ID"]
+    Decode --> Identity["Read Authenticated User"]
+    Identity --> Dispatch["Dispatch Script With Manual Source"]
+    Dispatch --> Accepted["Return Dispatch Response"]
+    Dispatch --> History["Execution History Becomes Queryable"]

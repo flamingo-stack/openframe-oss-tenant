@@ -1,0 +1,15 @@
+sequenceDiagram
+    participant Caller as Client Caller
+    participant Extractor as DmgExtractor
+    participant FS as Temporary Filesystem
+    participant System as macOS Commands
+    Caller->>Extractor: extract_all(bytes, target_dir, source_path)
+    Extractor->>FS: Write temporary DMG
+    Extractor->>System: hdiutil attach read-only
+    System-->>Extractor: Mounted volume
+    Extractor->>System: cp -R selected source
+    System-->>Extractor: Copy status
+    Extractor->>System: hdiutil detach
+    System-->>Extractor: Detach status
+    Extractor->>FS: Remove temporary DMG
+    Extractor-->>Caller: Return copy result

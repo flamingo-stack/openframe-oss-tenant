@@ -1,0 +1,6 @@
+flowchart LR
+    Report["Package Manager Report Publisher"] -->|"reads state"| State["Package Manager State"]
+    Adopt["Package Manager Adopt"] -->|"adopts packages"| Operations["Package Operations"]
+    Update["Package Manager Package Update"] -->|"updates packages"| Operations
+    Operations --> State
+    Report -->|"publishes inventory"| Transport["NATS Message Publisher"]

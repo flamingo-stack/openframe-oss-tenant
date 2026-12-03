@@ -1,0 +1,8 @@
+flowchart TD
+    FlagDelivery["Feature flag delivery"] --> FlagSequence["Read delivery sequence"]
+    FlagSequence -->|"Missing"| FlagFailure["Failed: sequence required"]
+    FlagSequence -->|"Present"| FlagApply["Apply flags through FeatureFlagsService"]
+    FlagApply -->|"Unchanged"| FlagDone["Done"]
+    FlagApply -->|"Restart required"| FlagRestart["RestartRequired"]
+    FlagApply -->|"Error"| FlagError["Failed"]
+    FlagRestart --> FlagBookkeeping["Track awaiting restart"]

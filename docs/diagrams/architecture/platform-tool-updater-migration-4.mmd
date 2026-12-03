@@ -1,0 +1,8 @@
+flowchart TD
+    Prepare["Prepare migration"] -->|"success"| Migrate["Create target installation"]
+    Prepare -->|"failure"| PrepareFail["Return preparation error"]
+    Migrate -->|"success"| Finalize["Finalize migration"]
+    Migrate -->|"failure"| Rollback["Attempt rollback"]
+    Rollback --> ReturnFailure["Return original migration error"]
+    Finalize -->|"success"| Complete["Return new installation"]
+    Finalize -->|"failure"| FinalizeFail["Return finalization error"]

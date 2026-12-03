@@ -1,0 +1,7 @@
+flowchart TD
+    Start["Application Startup"] --> Property["Read openframe.rmm.software.enabled"]
+    Property --> Enabled{{"Property is true?"}}
+    Enabled -->|"Yes"| Register["Register Brew and WinGet Handlers"]
+    Enabled -->|"No"| Skip["Do Not Register These Handlers"]
+    Register --> Select["Select Handler by PackageManagerType"]
+    Skip --> NoOperation["Package Operations Cannot Use These Components"]

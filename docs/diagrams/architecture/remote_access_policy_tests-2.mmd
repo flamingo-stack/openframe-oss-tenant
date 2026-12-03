@@ -1,0 +1,11 @@
+sequenceDiagram
+    participant Pipeline
+    participant Policy as Remote Access Policy API
+    participant Context as Pipeline Context
+    Pipeline->>Policy: Set tenant mode to SILENT_ACCESS
+    Policy-->>Pipeline: Return previous mode
+    Pipeline->>Context: Store previous mode
+    Pipeline->>Policy: Confirm SILENT_ACCESS
+    Pipeline->>Context: Read previous mode during teardown
+    Context-->>Pipeline: Previous mode
+    Pipeline->>Policy: Restore previous mode when required

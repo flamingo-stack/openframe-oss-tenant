@@ -1,0 +1,11 @@
+flowchart LR
+    Client["GraphQL Client"] --> Resolver["GraphQL Field Resolver"]
+    Resolver --> Registry["DGS DataLoader Registry"]
+    Registry --> Loaders["Entity Loaders"]
+    Loaders --> Services["Services and Repositories"]
+    Services --> Storage["Tenant Data Stores"]
+    Storage --> Services
+    Services --> Loaders
+    Loaders --> Registry
+    Registry --> Resolver
+    Resolver --> Client

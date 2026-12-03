@@ -1,0 +1,13 @@
+sequenceDiagram
+    participant JVM as "Java Process"
+    participant App as "GatewayApplication"
+    participant Boot as "Spring Boot"
+    participant Context as "Application Context"
+    participant Gateway as "Gateway Components"
+    JVM->>App: Invoke main(args)
+    App->>Boot: Run GatewayApplication
+    Boot->>Context: Create and configure context
+    Context->>Gateway: Scan gateway, core, data, and security packages
+    Gateway-->>Context: Register beans and integrations
+    Context-->>Boot: Application ready
+    Boot-->>JVM: Start gateway runtime

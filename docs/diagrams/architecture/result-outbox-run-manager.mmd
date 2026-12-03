@@ -1,0 +1,10 @@
+flowchart LR
+    Producer["Result Producer"] --> Store["Result Store"]
+    Store --> Outbox["Durable Result Outbox"]
+    Outbox --> Manager["Result Outbox Run Manager"]
+    Signal["Notify Signal"] --> Manager
+    Clock["Tokio Interval"] --> Manager
+    Manager --> Publisher["Result Publisher"]
+    Publisher --> Transport["NATS Transport"]
+    Manager --> Cleanup["Remove Delivered Entry"]
+    Cleanup --> Outbox

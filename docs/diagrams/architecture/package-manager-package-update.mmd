@@ -1,0 +1,11 @@
+flowchart LR
+    CommandListener["Command Listener"] --> PackageHandler["Package Update Handler"]
+    PackageHandler --> OrderStore["Order Store"]
+    PackageHandler --> StatusReporter["Status Reporter"]
+    OrderStore --> RunManager["Package Update Run Manager"]
+    RunManager --> Machine["Machine Adapter"]
+    RunManager --> StatusReporter
+    RunManager --> DeliveryResults["Delivery Results"]
+    Config["Agent Configuration Service"] --> RunManager
+    Restart["Restart Signals"] --> RunManager
+    DeliveryResults --> ResultLedger["Delivery Result Store"]

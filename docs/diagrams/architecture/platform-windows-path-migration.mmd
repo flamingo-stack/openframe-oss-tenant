@@ -1,0 +1,9 @@
+flowchart LR
+    ClientStartup["OpenFrame Client Startup"] --> Run["windows_path_migration::run"]
+    Run --> Registry["HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment"]
+    Registry --> Read["Read Raw Path Value"]
+    Read --> Decision{{"REG_SZ with % reference?"}}
+    Decision -->|"No"| NoOp["No Change"]
+    Decision -->|"Yes"| Repair["Write REG_EXPAND_SZ"]
+    Repair --> Registry
+    Run --> Log["Tracing Info or Warning"]

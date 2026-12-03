@@ -1,0 +1,6 @@
+flowchart TD
+    Lifecycle["Client Lifecycle"] --> Decision["Banner Display Decision"]
+    Decision -->|"display requested"| Print["Banner Printing print()"]
+    Decision -->|"display not requested"| Continue["Continue Client Startup"]
+    Print --> Output["Standard Output"]
+    Output --> Continue

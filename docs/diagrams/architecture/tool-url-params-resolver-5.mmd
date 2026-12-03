@@ -1,0 +1,6 @@
+flowchart TD
+    Configuration["Initial Configuration Service"] --> Resolver["Tool Url Params Resolver"]
+    Resolver --> ToolApi["Tool API Client"]
+    ToolApi --> Assets["Tool Assets or Endpoints"]
+    ToolInstall["Tool Installation Service"] --> Assets
+    ToolUpdate["Tool Agent Update Service"] --> Assets

@@ -1,0 +1,7 @@
+flowchart LR
+    ControlPlane["Control Plane"] -->|"FeatureFlagsMessage"| Service["FeatureFlagsService"]
+    Service -->|"Validate and resolve"| Models["Feature Flag Models"]
+    Service -->|"Atomic JSON write"| StateFile["Feature Flags State File"]
+    StateFile -->|"Load at startup"| Service
+    Service -->|"Effective flags"| Client["OpenFrame Client Services"]
+    Service -->|"Restart delivery"| Delivery["Delivery Processing"]

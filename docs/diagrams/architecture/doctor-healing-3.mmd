@@ -1,0 +1,14 @@
+sequenceDiagram
+    participant Caller
+    participant Pending as pending
+    participant Heal as heal
+    participant Dispatcher as run_action
+    participant Installer as WebView2 Installer
+    Caller->>Pending: Provide diagnostic results
+    Pending-->>Caller: Ordered unique remediations
+    Caller->>Heal: Provide diagnostic results
+    Heal->>Dispatcher: Dispatch one remediation
+    Dispatcher->>Installer: Install and verify WebView2
+    Installer-->>Dispatcher: Healed or Failed
+    Dispatcher-->>Heal: HealOutcome
+    Heal-->>Caller: Append HealResult

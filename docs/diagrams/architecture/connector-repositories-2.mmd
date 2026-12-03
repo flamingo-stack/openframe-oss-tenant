@@ -1,0 +1,7 @@
+flowchart TD
+    Start["Connector Operation"] --> AlertCheck["Check unresolved alerts"]
+    AlertCheck --> BackfillCheck["Read backfill status"]
+    BackfillCheck --> Checkpoint["Read or write checkpoint"]
+    Checkpoint --> Recreation["Record or count recreation event"]
+    Recreation --> Cleanup["Delete expired recreation events"]
+    Cleanup --> End["Persistence state available"]

@@ -1,0 +1,12 @@
+flowchart LR
+    Client["GraphQL Client"] --> Gateway["OpenFrame Gateway"]
+    Gateway --> Api["OpenFrame API Service"]
+    Api --> Fetcher["DGS Datafetcher"]
+    Fetcher --> Codec["Relay ID Codec and Validation"]
+    Fetcher --> Mapper["GraphQL Mapper"]
+    Fetcher --> Service["Domain Service"]
+    Service --> Data["Repositories and Data Services"]
+    Fetcher --> Loader["DataLoader Batch Resolution"]
+    Loader --> Data
+    Service --> Audit["Audit Runner When Required"]
+    Fetcher --> Response["GraphQL Response"]

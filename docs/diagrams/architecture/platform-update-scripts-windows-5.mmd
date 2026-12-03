@@ -1,0 +1,8 @@
+flowchart LR
+    Failure["Post-swap failure"] --> Lkg{{"Last-known-good exists?"}}
+    Lkg -->|"Yes"| LkgReserve["Use LkgPath"]
+    Lkg -->|"No"| Previous{{"Pre-swap copy exists?"}}
+    Previous -->|"Yes"| PreviousReserve["Use TargetExe.prev"]
+    Previous -->|"No"| NoReserve["Rollback unavailable"]
+    LkgReserve --> Restore["Copy reserve to TargetExe"]
+    PreviousReserve --> Restore

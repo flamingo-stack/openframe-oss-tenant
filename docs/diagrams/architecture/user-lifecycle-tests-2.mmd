@@ -1,0 +1,10 @@
+stateDiagram-v2
+    [*] --> OwnerUnknown
+    OwnerUnknown --> OwnerConfirmed: suite user is owner
+    OwnerConfirmed --> PendingInviteCreated: pending target scenario
+    PendingInviteCreated --> OwnerConfirmed: invitation revoked
+    OwnerConfirmed --> ThrowawayAdminCreated: invitation accepted and login succeeds
+    ThrowawayAdminCreated --> TemporaryOwner: ownership transferred
+    TemporaryOwner --> OwnerConfirmed: ownership transferred back
+    OwnerConfirmed --> ThrowawayDeleted: throwaway admin deleted
+    ThrowawayDeleted --> [*]: cleanup complete

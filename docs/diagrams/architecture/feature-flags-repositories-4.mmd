@@ -1,0 +1,7 @@
+flowchart TD
+    TenantApp["OpenFrame OSS Tenant application"] --> DataSync["openframe-data-mongo-sync"]
+    DataSync --> FeatureRepo["Feature Flags Repositories"]
+    FeatureRepo --> DataCommon["openframe-data-mongo-common"]
+    DataCommon --> FeatureDocument["FeFeatureFlags document"]
+    DataSync --> MongoConfig["MongoDB and tenant configuration"]
+    MongoConfig --> FeatureRepo

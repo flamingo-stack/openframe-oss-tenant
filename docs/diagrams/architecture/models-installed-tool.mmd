@@ -1,0 +1,9 @@
+flowchart LR
+    InstallFlow["Installation And Update Workflows"] --> ToolModel["InstalledTool"]
+    ExecutionFlow["Tool Execution Workflows"] --> ToolModel
+    InventoryFlow["Installed Tool Inventory"] --> ToolModel
+    ToolModel --> Installation["Installation"]
+    ToolModel --> Assets["InstalledAsset List"]
+    ToolModel --> State["ToolRecordState"]
+    ToolModel --> Serde["Serde Serialization"]
+    Serde --> Storage["Persisted Or Transmitted Record"]

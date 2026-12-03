@@ -1,0 +1,14 @@
+flowchart TD
+    Inputs["Machine, OS State, Pending Updates, History"] --> Stored["Load Stored Device Updates"]
+    Inputs --> Pending["Index Pending Updates"]
+    Inputs --> History["Filter and Index History"]
+    Stored --> Union["Union Identifiers"]
+    Pending --> Union
+    History --> Union
+    Union --> Installed["Resolve Installed Timestamp"]
+    Union --> Status["Resolve Device Status"]
+    Installed --> Projection["Build OsUpdateDevice"]
+    Status --> Projection
+    Projection --> Diff["Compare With Stored Records"]
+    Diff --> Delete["Delete No Longer Listed"]
+    Diff --> Save["Save New or Changed"]

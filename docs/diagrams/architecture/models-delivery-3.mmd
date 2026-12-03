@@ -1,0 +1,9 @@
+stateDiagram-v2
+    [*] --> Received
+    Received --> Acknowledged: acked
+    Received --> Completed: done
+    Received --> Failed: failed
+    Acknowledged --> Completed: done
+    Acknowledged --> Failed: failed
+    Completed --> [*]
+    Failed --> [*]

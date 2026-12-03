@@ -1,0 +1,12 @@
+sequenceDiagram
+    participant Client as Interactive Chat
+    participant Listener as Listener
+    participant Pipe as Named Pipe
+    Client->>Pipe: Connect to endpoint
+    Listener->>Pipe: Await connect
+    Pipe-->>Listener: Connected server instance
+    Listener->>Pipe: Create next free instance
+    Listener-->>Client: Return Connection
+    Listener->>Pipe: Write response
+    Pipe-->>Client: Response bytes
+    Listener-->>Client: Close connection

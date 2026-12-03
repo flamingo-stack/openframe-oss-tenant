@@ -1,0 +1,12 @@
+sequenceDiagram
+    participant Reader as Windows Reader
+    participant Model as Platform Os Updates Windows Model
+    participant Gate as Manageability Gate
+    participant Report as OS Updates Reporter
+    Reader->>Model: Build system, update, history, and signal values
+    Model->>Model: Normalize codes and classify updates
+    Model->>Model: Derive reboot pending state
+    Model->>Gate: Provide management signals and inventory facts
+    Gate-->>Model: Return manageable state and blocking reasons
+    Model->>Report: Provide serialized Windows inventory
+    Report-->>Reader: Complete reporting cycle

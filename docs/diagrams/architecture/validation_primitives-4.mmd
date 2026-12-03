@@ -1,0 +1,6 @@
+flowchart LR
+    EnumValues["Enum Value List"] --> WordBuilder["Build Case Alternatives"]
+    WordBuilder --> RootMap["Locale.ROOT Uppercase Preimages"]
+    RootMap --> EnumRegex["Anchored Enum Regex"]
+    InputText["Candidate Text"] --> EnumRegex
+    EnumRegex --> EnumResult["Full Match Result"]

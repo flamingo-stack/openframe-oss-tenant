@@ -1,0 +1,14 @@
+flowchart TD
+    Start["Reported OsUpdate"] --> Platform{"Windows platform?"}
+    Platform -->|"No"| Other["OTHER"]
+    Platform -->|"Yes"| Driver{"Update type is DRIVER?"}
+    Driver -->|"Yes"| DriverClass["DRIVER"]
+    Driver -->|"No"| Upgrade{"Contains upgrades category?"}
+    Upgrade -->|"Yes"| Version["OS_VERSION"]
+    Upgrade -->|"No"| Preview{"Browse-only?"}
+    Preview -->|"Yes"| PreviewClass["PREVIEW"]
+    Preview -->|"No"| Security{"Contains security category?"}
+    Security -->|"Yes"| SecurityClass["SECURITY"]
+    Security -->|"No"| Quality{"Contains quality category?"}
+    Quality -->|"Yes"| QualityClass["QUALITY"]
+    Quality -->|"No"| OtherClass["OTHER"]

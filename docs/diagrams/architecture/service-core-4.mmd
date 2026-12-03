@@ -1,0 +1,20 @@
+sequenceDiagram
+    participant OS as Operating System
+    participant Service as Service Core
+    participant Config as Initial Configuration
+    participant Client as Client Runtime
+    participant Remote as OpenFrame Services
+    OS->>Service: Start registered service
+    Service->>Service: Select normal or development directories
+    Service->>Service: Check permissions and directory health
+    Service->>Config: Check authentication configuration
+    alt Configuration is missing
+        Service->>Service: Poll until authentication writes configuration
+        Config-->>Service: Configuration detected
+    else Configuration is present
+        Config-->>Service: Continue startup
+    end
+    Service->>Client: Construct client
+    Client->>Client: Start background services
+    Client->>Remote: Connect and exchange management data
+    Remote-->>Client: Commands, updates, and status requests

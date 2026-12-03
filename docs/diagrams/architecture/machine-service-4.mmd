@@ -1,0 +1,11 @@
+sequenceDiagram
+    participant Caller as Machine Caller
+    participant Gate as AgentVersion
+    participant Parser as Numeric Part Parser
+    Caller->>Gate: isAtLeast(actual, minimum)
+    Gate->>Gate: Validate actual text
+    Gate->>Gate: Validate minimum text
+    Gate->>Parser: Parse dotted components
+    Parser-->>Gate: Numeric component values
+    Gate->>Gate: Compare aligned components
+    Gate-->>Caller: Boolean decision

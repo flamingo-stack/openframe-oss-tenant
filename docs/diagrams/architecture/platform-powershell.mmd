@@ -1,0 +1,7 @@
+flowchart LR
+    Client["OpenFrame Client"] --> Request["Get PowerShell Path"]
+    Request --> Resolver["Resolve System32 Executable"]
+    Resolver --> Environment["WINDIR or SystemRoot"]
+    Resolver --> FileCheck["System32 File Check"]
+    FileCheck --> Absolute["Absolute powershell.exe Path"]
+    FileCheck --> Fallback["Bare powershell.exe"]

@@ -1,0 +1,12 @@
+flowchart TD
+    Start["rotate_if_ready called"] --> Metadata["Read active file metadata"]
+    Metadata --> Exists{{"Metadata available?"}}
+    Exists -->|"No"| ReturnMissing["Return without changes"]
+    Exists -->|"Yes"| SizeCheck{{"File is at least 10 MiB?"}}
+    SizeCheck -->|"No"| ReturnSmall["Return without changes"]
+    SizeCheck -->|"Yes"| OffsetCheck{{"Current offset reaches file size?"}}
+    OffsetCheck -->|"No"| ReturnPending["Return and keep file"]
+    OffsetCheck -->|"Yes"| Rotate["Compress and truncate"]
+    Rotate --> Success{{"Rotation succeeded?"}}
+    Success -->|"No"| LogError["Log error and preserve offset"]
+    Success -->|"Yes"| ResetOffset["Set in-memory and persisted offset to 0"]

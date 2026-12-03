@@ -1,0 +1,6 @@
+flowchart LR
+    Caller["OpenFrame Client Caller"] --> Publisher["Installed Agent Message Publisher"]
+    Publisher --> Topic["Machine-Specific NATS Subject"]
+    Publisher --> Message["InstalledAgentMessage"]
+    Publisher --> Nats["NatsMessagePublisher"]
+    Nats --> Broker["NATS Transport"]

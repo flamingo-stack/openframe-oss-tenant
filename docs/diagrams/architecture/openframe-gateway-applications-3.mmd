@@ -1,0 +1,8 @@
+flowchart LR
+    Client["External Client"] --> Gateway["Openframe Gateway"]
+    Gateway --> Auth["Authorization Server"]
+    Gateway --> Api["OpenFrame API"]
+    Gateway --> External["External API"]
+    Gateway --> ClientService["OpenFrame Client"]
+    Gateway --> Frontend["OpenFrame Frontend"]
+    Gateway --> Realtime["WebSocket and NATS Relay"]

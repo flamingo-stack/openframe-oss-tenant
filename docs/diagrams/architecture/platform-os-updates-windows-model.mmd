@@ -1,0 +1,8 @@
+flowchart LR
+    Reader["Windows Inventory Reader"] --> Model["Platform Os Updates Windows Model"]
+    Registry["Registry And Service Queries"] --> Reader
+    Wua["Windows Update Agent Queries"] --> Reader
+    Model --> Gate["Windows Manageability Gate"]
+    Model --> Report["OS Updates Report And Publisher"]
+    Model --> Json["Serialized Inventory Contract"]
+    Gate --> Report

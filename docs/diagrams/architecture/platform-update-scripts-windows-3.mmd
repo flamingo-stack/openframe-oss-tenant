@@ -1,0 +1,18 @@
+flowchart TD
+    Failure["Update failure"] --> Swapped{{"Binary swap reached?"}}
+    Swapped -->|"No"| PreSwap["Stamp failed phase"]
+    PreSwap --> RestartOld["Restart untouched service when needed"]
+    RestartOld --> RemoveStage["Remove staged executable"]
+    Swapped -->|"Yes"| Uninstalled{{"Update state still exists?"}}
+    Uninstalled -->|"No"| StandDown["Stand down without touching service"]
+    StandDown --> RemoveStage
+    Uninstalled -->|"Yes"| StopForRollback["Stop service for rollback"]
+    StopForRollback --> Reserve["Choose last-known-good or pre-swap reserve"]
+    Reserve --> Restore["Restore executable with retries"]
+    Restore --> RestoreOK{{"Restore succeeded?"}}
+    RestoreOK -->|"Yes"| RolledBack["Stamp rolled_back phase"]
+    RolledBack --> RestartRestored["Start and verify restored service"]
+    RestartRestored --> RemoveStage
+    RestoreOK -->|"No"| Failed["Stamp failed phase with rollback error"]
+    Failed --> RestartCurrent["Attempt restart with current binary"]
+    RestartCurrent --> RemoveStage

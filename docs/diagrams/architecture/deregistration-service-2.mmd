@@ -1,0 +1,28 @@
+sequenceDiagram
+    participant Uninstall as Uninstall Flow
+    participant Service as Deregistration Service
+    participant Config as Configuration Services
+    participant Client as Registration Client
+    participant Platform as OpenFrame Platform
+
+    Uninstall->>Service: new(directory_manager)
+    Service->>Config: Load server URL and registration credentials
+    Config-->>Service: Configuration and credential snapshot
+    Service->>Client: Create client with bounded HTTP settings
+    Uninstall->>Service: deregister_best_effort()
+    Service->>Client: deregister(machine_info)
+    Client->>Platform: Submit deregistration request
+    alt Platform accepts or machine is already absent
+        Platform-->>Client: Deregistered or AlreadyGone
+        Client-->>Service: Terminal success
+        Service-->>Uninstall: Mark reported and continue
+    else Request fails before final attempt
+        Client-->>Service: Error
+        Service->>Service: Wait five seconds
+        Service->>Client: Retry, up to three attempts
+    else All attempts fail
+        Client-->>Service: Error after final attempt
+        Service-->>Uninstall: Log warning and continue
+    end
+    Uninstall->>Service: retry_if_unreported()
+    Service->>Client: Optional last-chance deregistration

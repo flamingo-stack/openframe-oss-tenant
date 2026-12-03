@@ -1,0 +1,9 @@
+flowchart TD
+    UpdateService["Client Update Service"] -->|"reserves update and stages binary"| Launcher["macOS Updater Launcher"]
+    Launcher -->|"renders plist and script arguments"| Templates["Platform Update Scripts Macos"]
+    Templates -->|"stops and replaces executable"| Launchd["launchd Service"]
+    Launchd -->|"writes startup marker"| Verification["Boot Verification"]
+    Verification -->|"success"| Cleanup["Cleanup and Complete"]
+    Verification -->|"failure"| Rollback["Reserve Restoration"]
+    Rollback -->|"restored"| Launchd
+    Rollback -->|"not restored"| FailedState["Failed Update State"]

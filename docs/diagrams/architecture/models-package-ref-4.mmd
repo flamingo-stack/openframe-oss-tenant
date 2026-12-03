@@ -1,0 +1,7 @@
+flowchart TD
+    Input["Incoming package identity"] --> Decode["Serde decode"]
+    Decode --> ValidValue["PackageRef value"]
+    ValidValue --> Matching["Manager-aware matching"]
+    Matching --> PackageFlow["Adoption, update, or inventory flow"]
+    PackageFlow --> Encode["Serde encode result or message"]
+    Encode --> Output["Outgoing package identity"]

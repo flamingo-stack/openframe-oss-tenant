@@ -1,0 +1,17 @@
+sequenceDiagram
+    participant Caller
+    participant Service as Github Download Service
+    participant Writer as Binary Writer
+    participant Disk
+    Caller->>Service: download_and_save(config, folder, default path)
+    alt folder extraction
+        Service->>Service: download_and_extract_all
+        Service->>Writer: set_executable_permissions
+        Writer->>Disk: update extracted executable permissions
+        Service-->>Caller: Some target filename
+    else single binary
+        Service->>Service: download_and_extract
+        Service->>Writer: write_executable(bytes, default path)
+        Writer->>Disk: atomically write executable
+        Service-->>Caller: None
+    end

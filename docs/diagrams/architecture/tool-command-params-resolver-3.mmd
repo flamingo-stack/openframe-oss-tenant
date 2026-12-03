@@ -1,0 +1,9 @@
+flowchart TD
+    Start["Receive Tool Agent ID and Arguments"] --> Detect["Detect Server URL and Machine ID Placeholders"]
+    Detect --> Server["Read Server URL When Needed"]
+    Detect --> Machine["Read Machine ID When Needed"]
+    Server --> Token["Build Secured Token Path"]
+    Machine --> Token
+    Token --> Standard["Replace Standard Placeholders"]
+    Standard --> Assets["Replace Asset Path Placeholders"]
+    Assets --> Result["Return Resolved Arguments"]

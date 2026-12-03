@@ -1,0 +1,6 @@
+flowchart LR
+    ApiResponse["Notification Connection Response"] -->|"JSON edge"| Jackson["Jackson Deserialization"]
+    Jackson --> Edge["NotificationEdge"]
+    Edge --> Node["Notification Payload"]
+    Edge --> Cursor["Pagination Cursor"]
+    Edge --> Tests["OpenFrame Test Service"]

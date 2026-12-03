@@ -1,0 +1,11 @@
+sequenceDiagram
+    participant Installer as Installer
+    participant Config as Installation Initial Config Service
+    participant Initial as Initial Configuration Service
+    participant Dirs as Directory Manager
+    Installer->>Config: new(directory_manager)
+    Config->>Initial: InitialConfigurationService::new
+    Initial->>Dirs: Configure persistence locations
+    Dirs-->>Initial: Directory-backed service
+    Initial-->>Config: Initialized service
+    Config-->>Installer: Result<InstallationInitialConfigService>

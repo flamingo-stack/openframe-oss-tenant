@@ -1,0 +1,6 @@
+flowchart TD
+    Refresh["refresh(install path)"] --> Validate["Compare canonical installed path with current executable"]
+    Validate -->|"Different or unavailable"| Skip["Return without registry changes"]
+    Validate -->|"Same path"| Register["Register current version and metadata"]
+    Register -->|"Success"| Done["Log successful registration"]
+    Register -->|"Failure"| Warn["Log warning and continue"]

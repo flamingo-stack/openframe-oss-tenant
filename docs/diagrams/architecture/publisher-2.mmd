@@ -1,0 +1,7 @@
+flowchart TD
+    Start["publish invoked"] --> Inputs["Receive key, event, and headers"]
+    Inputs --> Topic["Read configured logs-events topic"]
+    Topic --> Delegate["Call retrying Kafka producer"]
+    Delegate --> Result["Producer returns"]
+    Result --> Debug["Write debug publication log"]
+    Debug --> Finish["Return to caller"]

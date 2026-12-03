@@ -1,0 +1,7 @@
+flowchart TD
+    Notifications["Notification documents"] --> Group["Group by notification category"]
+    Group --> AggregationRow["Aggregation row"]
+    AggregationRow --> CategoryField["_id mapped to category"]
+    AggregationRow --> CountField["count mapped to count"]
+    CategoryField --> Result["CategoryCount"]
+    CountField --> Result

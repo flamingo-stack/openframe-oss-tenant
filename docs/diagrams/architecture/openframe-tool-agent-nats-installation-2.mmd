@@ -1,0 +1,24 @@
+sequenceDiagram
+    participant Caller as "Command installation caller"
+    participant Resolver as "ToolCommandParamsResolver"
+    participant Provider as "Fleet MDM secret retriever"
+    participant Tools as "Integrated tool services"
+    participant Fleet as "FleetMdmClient"
+
+    Caller->>Resolver: process(toolId, commandArgs)
+    alt command arguments are null
+        Resolver-->>Caller: null
+    else arguments are present
+        Resolver->>Resolver: Process each argument
+        alt argument has no placeholder
+            Resolver-->>Resolver: Keep argument unchanged
+        else argument contains the placeholder
+            Resolver->>Provider: Select provider by tool ID
+            Provider->>Tools: Load integrated tool and API URL
+            Provider->>Fleet: Request enrollment secret
+            Fleet-->>Provider: Enrollment secret
+            Provider-->>Resolver: Secret
+            Resolver-->>Resolver: Replace placeholder
+        end
+        Resolver-->>Caller: Resolved argument list
+    end

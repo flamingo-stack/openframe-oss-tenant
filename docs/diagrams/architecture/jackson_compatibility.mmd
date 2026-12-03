@@ -1,0 +1,5 @@
+flowchart LR
+    TenantApps["OpenFrame Tenant Applications"] -->|"Spring Boot auto-configuration"| CoreLibrary["OpenFrame Core Library"]
+    CoreLibrary -->|"provides"| Compatibility["Jackson Compatibility"]
+    Compatibility -->|"customizes"| JsonMapper["Spring-managed JsonMapper"]
+    JsonMapper -->|"deserializes"| Payloads["API and partner payloads"]

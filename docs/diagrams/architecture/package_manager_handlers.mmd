@@ -1,0 +1,8 @@
+flowchart LR
+    SoftwareService["RMM Software Service"] --> HandlerContract["PackageManagerHandler Contract"]
+    HandlerContract --> BrewHandler["BrewPackageManagerHandler"]
+    HandlerContract --> WingetHandler["WingetPackageManagerHandler"]
+    BrewHandler --> BrewScript["BREW INSTALL or BREW UPDATE"]
+    BrewHandler --> BrewArgs["Homebrew Arguments"]
+    WingetHandler --> WingetScript["WINGET INSTALL or WINGET UPDATE"]
+    WingetHandler --> WingetArgs["WinGet Arguments"]

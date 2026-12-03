@@ -1,0 +1,9 @@
+flowchart TD
+    UpdateService["OpenFrame Client Update Service"] --> LauncherCore["Updater Launcher Core"]
+    LauncherCore --> WindowsLauncher["Platform Updater Launcher Windows"]
+    WindowsLauncher --> DirectoryManager["Update Staging Directory"]
+    WindowsLauncher --> PowerShellResolver["PowerShell Path Resolver"]
+    WindowsLauncher --> UpdateScript["Windows Update Script"]
+    WindowsLauncher --> Process["Detached PowerShell Process"]
+    Process --> Target["Staged Or Target Executable"]
+    Process --> State["Update State And Boot Marker Files"]

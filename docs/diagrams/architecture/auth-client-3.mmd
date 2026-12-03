@@ -1,0 +1,13 @@
+flowchart TD
+    Input["Credentials or refresh token"] --> Form["URL-encoded form data"]
+    Base["Configured base URL"] --> Endpoint["Token endpoint URL"]
+    Form --> Request["POST token request"]
+    Endpoint --> Request
+    Http["Injected HTTP client"] --> Request
+    Request --> Response["HTTP response"]
+    Response --> Status["Response status"]
+    Status --> Deactivation["Deactivation status update"]
+    Response --> Check{{"Success status?"}}
+    Check -->|"Yes"| Json["Deserialize JSON"]
+    Check -->|"No"| Error["Return authentication error"]
+    Json --> Token["AgentTokenResponse"]

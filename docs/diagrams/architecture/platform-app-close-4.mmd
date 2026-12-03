@@ -1,0 +1,30 @@
+sequenceDiagram
+    participant Lifecycle as Client lifecycle caller
+    participant Close as Platform App Close
+    participant Executor as Shared script executor
+    participant Session as User session helper
+    participant OS as Operating system
+    Lifecycle->>Close: ask_to_close(process IDs)
+    alt Windows
+        Close->>Executor: Run PowerShell with user privilege
+        Executor->>OS: Close each main window
+        OS-->>Executor: Return code and diagnostics
+        Executor-->>Close: Execution result
+    else Unix-like
+        Close->>OS: Send SIGTERM to each process
+        OS-->>Close: Signal result
+    end
+    Lifecycle->>Close: reopen(image, session, user)
+    alt macOS
+        Close->>Session: Resolve console user
+        Session-->>Close: Interactive user
+        Close->>Session: Launch application as user
+        Session->>OS: Submit launch request
+        OS-->>Close: Launcher status or timeout
+    else Windows
+        Close->>Session: Launch application in session
+        Session->>OS: Create interactive process
+        OS-->>Close: Process ID or error
+    else Unsupported platform
+        Close-->>Lifecycle: false
+    end

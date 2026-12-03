@@ -1,0 +1,11 @@
+flowchart LR
+    Config["Agent Configuration"] --> Manager["Nats Connection Manager"]
+    Auth["Agent Auth Service"] --> Manager
+    TLS["Local TLS Config Provider"] --> Manager
+    Deactivation["Deactivation Service"] --> Manager
+    Machine["Machine ID Service"] --> Manager
+    Manager --> NATS["NATS WebSocket Endpoint"]
+    Manager --> Current["Current Client Watch"]
+    Manager --> Reconnect["Reconnect Broadcast"]
+    Current --> Publishers["Publishers and Listeners"]
+    Reconnect --> Publishers

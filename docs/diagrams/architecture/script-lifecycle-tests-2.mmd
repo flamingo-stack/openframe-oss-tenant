@@ -1,0 +1,9 @@
+flowchart TD
+    Start["BeforeAll: select online Windows device"] --> Create["1 to 6: CRUD and archive lifecycle"]
+    Create --> Echo["7: create marker echo script"]
+    Echo --> Run["8: run script with environment override"]
+    Run --> Batch["9: batch run script"]
+    Batch --> Reject["10: reject unknown-device batch"]
+    Reject --> Command["11 to 12: run commands"]
+    Command --> Cancel["13: cancel in-flight command"]
+    Cancel --> Cleanup["AfterAll: delete echo script"]

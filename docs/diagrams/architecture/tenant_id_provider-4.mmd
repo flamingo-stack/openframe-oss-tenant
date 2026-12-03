@@ -1,0 +1,8 @@
+stateDiagram-v2
+    [*] --> ConfigurationResolution
+    ConfigurationResolution --> CustomProviderSelected: Custom provider exists
+    ConfigurationResolution --> DefaultProviderCreated: No custom provider
+    DefaultProviderCreated --> Ready
+    CustomProviderSelected --> Ready
+    Ready --> TenantIdRequested: Consumer calls getTenantId()
+    TenantIdRequested --> Ready: Return configured value

@@ -1,0 +1,19 @@
+sequenceDiagram
+    participant Caller
+    participant Service as Info Service
+    participant Serializer
+    participant FS as Atomic writer
+    participant File as Secured JSON file
+    Caller->>Service: save(info)
+    Service->>Serializer: Serialize complete model
+    alt Serialization succeeds
+        Serializer-->>Service: Pretty JSON
+        Service->>FS: atomic_write(path, JSON)
+        FS->>File: Replace file atomically
+        File-->>FS: Write result
+        FS-->>Service: Success
+        Service-->>Caller: Ok
+    else Serialization or write fails
+        Serializer-->>Service: Error
+        Service-->>Caller: Contextual error
+    end

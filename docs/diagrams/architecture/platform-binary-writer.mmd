@@ -1,0 +1,8 @@
+flowchart LR
+    UpdateFlow["Client update flow"] --> Writer["Platform Binary Writer"]
+    Writer --> Bytes["Executable bytes"]
+    Writer --> Filesystem["Target filesystem"]
+    Writer --> Permissions["Unix permissions"]
+    Writer --> LockRecovery["Windows lock recovery"]
+    Writer --> StartupProbe["Windows unlock probe"]
+    Filesystem --> Executable["Install or replace executable"]

@@ -1,0 +1,7 @@
+flowchart TD
+    Start["Create Latch"] --> Views["Distribute LatchView values"]
+    Views --> Check{{"Latch set?"}}
+    Check -->|"No"| Work["Continue observer work"]
+    Work --> Check
+    Check -->|"Yes"| Cleanup["Stop or complete observer work"]
+    Signal["Owner calls set()"] --> Check

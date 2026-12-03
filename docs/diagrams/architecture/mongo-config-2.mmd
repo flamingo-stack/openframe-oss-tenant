@@ -1,0 +1,10 @@
+flowchart LR
+    Properties["Application Properties"] --> MongoEnabled{"Mongo Enabled?"}
+    MongoEnabled -->|"No"| Disabled["Mongo Configuration Inactive"]
+    MongoEnabled -->|"Yes"| Isolation{"Tenant Isolation Enabled?"}
+    Isolation -->|"No"| Normal["Standard Repository Scanning"]
+    Isolation -->|"Yes"| Isolated["Tenant-Aware Repository Scanning"]
+    Isolated --> Template["Primary Tenant-Aware Mongo Template"]
+    Normal --> DefaultTemplate["Standard Mongo Template"]
+    Template --> Operations["Repository Operations"]
+    DefaultTemplate --> Operations

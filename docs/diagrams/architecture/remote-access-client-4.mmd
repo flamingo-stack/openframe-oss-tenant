@@ -1,0 +1,9 @@
+flowchart TD
+    ModeService["Remote Access Mode Service"] --> Client["RemoteAccessClient"]
+    Listener["Remote Access Message Listener"] --> ModeService
+    Client --> Config["AgentConfigurationService"]
+    Config --> StoredAuth["Persisted Agent Credentials"]
+    Client --> Http["Reqwest Client"]
+    Http --> Gateway["OpenFrame Backend"]
+    Gateway --> Outcome["Applied, Not Supported, or Conflict"]
+    Outcome --> ModeService

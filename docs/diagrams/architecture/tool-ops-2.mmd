@@ -1,0 +1,12 @@
+flowchart TD
+    Start["Operation Requested"] --> Attempt["try_lock"]
+    Attempt --> Available{"Lock Available?"}
+    Available -->|"No"| BusyResult["Return Busy"]
+    Available -->|"Yes"| ToolLockNode["Return ToolLock"]
+    ToolLockNode --> Mark["mark_busy"]
+    Mark --> Active["Insert Tool ID Into Busy Set"]
+    Active --> Work["Perform Tool Operation"]
+    Work --> Drop["Drop ToolOpGuard"]
+    Drop --> Clear["Remove Tool ID From Busy Set"]
+    Clear --> Release["Insert Tool ID Into Released Set"]
+    Release --> Unlock["Release Per-Tool Mutex"]

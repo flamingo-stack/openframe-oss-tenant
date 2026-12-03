@@ -1,0 +1,9 @@
+flowchart TD
+    ToolDelivery["Tool command delivery"] --> ToolDecode["Decode tool message"]
+    ToolDecode --> ToolBegin["reserve_tool"]
+    ToolBegin -->|"Pending client update"| ToolBusy["Return busy"]
+    ToolBegin -->|"Tool lock unavailable"| ToolBusy
+    ToolBegin -->|"ToolOpGuard accepted"| ToolRun["Run installation, update, or uninstall service"]
+    ToolRun --> ToolRelease["Guard released after operation"]
+    ToolRelease --> ToolResult["Map service result to Outcome"]
+    ToolResult --> ToolPublish["Settle delivery result"]

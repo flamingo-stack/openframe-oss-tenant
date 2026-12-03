@@ -1,0 +1,9 @@
+flowchart LR
+    ClientRuntime["OpenFrame Client Runtime"] --> Manager["Os Updates Report Run Manager"]
+    Manager --> Platform["OS Updates Platform Adapter"]
+    Platform --> Inventory["Windows Inventory"]
+    Manager --> Report["OS Updates Report Builder"]
+    Report --> Message["Machine OS Updates Message"]
+    Manager --> Publisher["OS Updates Report Publisher"]
+    Publisher --> Nats["NATS Message Publisher"]
+    Nats --> Backend["OpenFrame Backend"]

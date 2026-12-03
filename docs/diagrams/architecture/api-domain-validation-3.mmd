@@ -1,0 +1,14 @@
+sequenceDiagram
+    participant App as "API Application"
+    participant Spring as "Spring Container"
+    participant Validator as "Domain Validator"
+
+    App->>Spring: Start application context
+    Spring->>Spring: Search for DomainExistenceValidator bean
+    alt Custom bean exists
+        Spring->>Validator: Register custom implementation
+    else No custom bean exists
+        Spring->>Validator: Register default implementation
+    end
+    App->>Validator: Call anyExists(domains)
+    Validator-->>App: Return policy decision

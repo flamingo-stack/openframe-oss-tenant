@@ -1,0 +1,6 @@
+flowchart LR
+    Detect["Installation Detection"] --> BundlePath["Resolve Bundle Path"]
+    BundlePath --> Identity["Read Bundle ID and Version"]
+    Identity --> Decision["Compare or Gate Operation"]
+    Decision --> Ownership["Optionally Check Owner UID"]
+    Ownership --> Action["Continue Platform Operation"]

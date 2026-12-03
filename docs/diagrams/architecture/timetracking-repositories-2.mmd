@@ -1,0 +1,10 @@
+flowchart TD
+    Start["Page Request"] --> Position["Resolve Cursor Position"]
+    Position --> Sort["Resolve Sort Direction"]
+    Sort --> Anchor["Build Keyset Anchor"]
+    Anchor --> DateCheck{{"Sort By Date?"}}
+    DateCheck -->|"Yes"| DateAggregation["Aggregate By Work Day, Created At, And ID"]
+    DateCheck -->|"No"| StandardQuery["Apply Sort Field And ID Tie Breaker"]
+    DateAggregation --> Limit["Apply Page Limit"]
+    StandardQuery --> Limit
+    Limit --> Result["Return Time Entries"]

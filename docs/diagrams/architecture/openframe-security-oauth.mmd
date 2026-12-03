@@ -1,0 +1,12 @@
+flowchart LR
+    Browser["Browser or WebView"] --> Gateway["OpenFrame Gateway"]
+    Native["Native Mobile Client"] --> Gateway
+    Gateway --> Controller["OAuthBffController"]
+    Controller --> OAuthService["OAuthBffService"]
+    Controller --> Cookies["CookieService"]
+    Controller --> Redirects["RedirectTargetResolver"]
+    Controller --> Tickets["OAuthDevTicketStore"]
+    OAuthService --> Authorization["Authorization Server"]
+    OAuthService --> Tokens["Token and Tenant Services"]
+    Redirects --> AllowList["Configured Redirect Allow-List"]
+    Tickets --> Client["Native or Development Client"]

@@ -1,0 +1,7 @@
+flowchart LR
+    Caller["Test Service Caller"] -->|"JSON request"| Jackson["Jackson Deserialization"]
+    Jackson --> Schedule["CreateScriptScheduleRequest"]
+    Jackson --> Run["RunScriptRequest"]
+    Schedule --> Service["Script Scheduling or Test-Service Logic"]
+    Run --> Service
+    Service --> Execution["Script Execution Workflow"]

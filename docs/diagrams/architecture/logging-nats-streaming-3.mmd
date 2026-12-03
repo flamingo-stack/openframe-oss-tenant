@@ -1,0 +1,25 @@
+sequenceDiagram
+    participant Run as Streaming Task
+    participant Key as Configuration Services
+    participant Source as Source Registry
+    participant Nats as NATS Log Connection
+    participant Jet as Tenant NATS Endpoint
+    Run->>Key: Check for log key or initial key
+    Key-->>Run: Return selected credential
+    Run->>Nats: Connect with tenant, key, and machine headers
+    Nats->>Jet: Open authenticated WebSocket
+    Jet-->>Nats: Confirm connection
+    loop Every 60 seconds
+        Run->>Source: Register discovered sources
+        Run->>Source: Read up to 50 entries
+        Source-->>Run: Return log entries
+        alt Entries are available
+            Run->>Nats: Publish serialized log batch
+            Nats->>Jet: Publish on agents.logs
+            Jet-->>Nats: Return publish acknowledgment
+            Nats-->>Run: Confirm delivery
+            Run->>Source: Commit offsets
+        else No entries are available
+            Run->>Source: Evaluate log rotation
+        end
+    end

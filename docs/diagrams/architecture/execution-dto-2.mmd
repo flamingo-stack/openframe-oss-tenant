@@ -1,0 +1,22 @@
+classDiagram
+    class ScheduleRun {
+        String id
+        String executionId
+        String scheduleId
+        String status
+        Integer totalMachineCount
+        Integer respondedMachineCount
+        String dispatchedAt
+        String finishedAt
+    }
+    class ScheduleRunEdge {
+        ScheduleRun node
+        String cursor
+    }
+    class ScriptExecutionEdge {
+        ScriptExecution node
+        String cursor
+    }
+    class ScriptExecution
+    ScheduleRunEdge --> ScheduleRun : contains node
+    ScriptExecutionEdge --> ScriptExecution : contains node

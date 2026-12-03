@@ -1,0 +1,14 @@
+flowchart TD
+    Start["Reauthentication requested"] --> ReadRefresh["Read persisted refresh token"]
+    ReadRefresh --> RefreshRequest["Request token with refresh token"]
+    RefreshRequest --> RefreshResult{{"Refresh succeeds?"}}
+    RefreshResult -->|"Yes"| PersistRefresh["Persist access and refresh tokens"]
+    PersistRefresh --> PublishRefresh["Publish access token securely"]
+    PublishRefresh --> ReturnRefresh["Return token response"]
+    RefreshResult -->|"No"| ErrorClass{{"HTTP 401 or 403?"}}
+    ErrorClass -->|"Yes"| Credentials["Read client credentials"]
+    ErrorClass -->|"No"| ContextError["Return contextual refresh error"]
+    Credentials --> CredentialRequest["Request token with client credentials"]
+    CredentialRequest --> PersistCredentials["Persist access and refresh tokens"]
+    PersistCredentials --> PublishCredentials["Publish access token securely"]
+    PublishCredentials --> ReturnCredentials["Return token response"]

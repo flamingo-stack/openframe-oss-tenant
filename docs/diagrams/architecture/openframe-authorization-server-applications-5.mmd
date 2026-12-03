@@ -1,0 +1,14 @@
+flowchart LR
+    Client["Browser or OAuth client"] --> Discovery["Service discovery or gateway"]
+    Discovery --> Filters["Tenant and security filters"]
+    Filters --> Controller["Authorization controller"]
+    Controller --> Service["Authorization service"]
+    Service --> UserData["User and organization repositories"]
+    Service --> ClientData["Registered OAuth client repository"]
+    Service --> Mail["Notification mail service"]
+    Service --> Keys["Authentication key material"]
+    UserData --> Response["Authentication response"]
+    ClientData --> Response
+    Mail --> Response
+    Keys --> Response
+    Response --> Client

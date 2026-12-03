@@ -1,0 +1,10 @@
+flowchart LR
+    TestRunner["JUnit 5 Test Runner"] --> TimeTrackingTest["Time Tracking Test"]
+    TimeTrackingTest --> ApiFacade["TimeTrackingApi"]
+    ApiFacade --> GraphQL["Time Tracking GraphQL API"]
+    GraphQL --> TimeService["Server Time Tracking Logic"]
+    TimeService --> TimeStore["Time Entry Persistence"]
+    TimeTrackingTest --> DtoModels["Time Tracking DTOs"]
+    TimeTrackingTest --> Assertions["AssertJ Assertions"]
+    TimeTrackingTest --> Cleanup["AfterAll Cleanup"]
+    Cleanup --> ApiFacade

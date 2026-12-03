@@ -1,0 +1,9 @@
+flowchart TD
+    Settled["Settled DeviceModeOutcome"] --> Applied{{"Applied?"}}
+    Applied -->|"Yes"| AppliedLog["Log successful application"]
+    Applied -->|"No"| Supported{{"Backend supports mode?"}}
+    Supported -->|"No"| UnsupportedLog["Warn and drop request"]
+    Supported -->|"Existing override"| ExistingLog["Warn and keep existing override"]
+    AppliedLog --> Clear["Clear pending mode"]
+    UnsupportedLog --> Clear
+    ExistingLog --> Clear

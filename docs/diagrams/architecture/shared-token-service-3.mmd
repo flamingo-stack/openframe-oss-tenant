@@ -1,0 +1,15 @@
+sequenceDiagram
+    participant Caller
+    participant Service as Shared Token Service
+    participant Dirs as Directory Manager
+    participant Auth as Shared Token Library
+    participant FS as Atomic Write Utility
+
+    Caller->>Service: update(token)
+    Service->>Dirs: secured_dir()
+    Dirs-->>Service: secured directory path
+    Service->>Auth: encrypt(KEY, token)
+    Auth-->>Service: encrypted bytes
+    Service->>FS: atomic_write(path, encrypted bytes)
+    FS-->>Service: write result
+    Service-->>Caller: Ok or error

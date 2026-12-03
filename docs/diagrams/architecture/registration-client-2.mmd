@@ -1,0 +1,14 @@
+flowchart TD
+    Start["Registration request"] --> HasInfo{{"Persisted machine information?"}}
+    HasInfo -->|"No"| FirstUrl["POST /clients/api/agents/register"]
+    HasInfo -->|"Yes"| ReinstallUrl["POST /clients/api/agents/reinstall"]
+    FirstUrl --> InitialHeaders["Add initial key and JSON headers"]
+    ReinstallUrl --> ReinstallHeaders["Add initial key, client secret, machine ID, and JSON headers"]
+    InitialHeaders --> Send["Send JSON request"]
+    ReinstallHeaders --> Send
+    Send --> Status{{"HTTP success?"}}
+    Status -->|"Yes"| Decode["Decode AgentRegistrationResponse"]
+    Status -->|"No"| SecretCheck{{"401 with CLIENT_SECRET_* code?"}}
+    SecretCheck -->|"Yes"| Invalid["Return ClientSecretInvalid"]
+    SecretCheck -->|"No"| Other["Return Other error with status and body"]
+    Decode --> Complete["Return registration response"]

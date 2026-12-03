@@ -1,0 +1,8 @@
+flowchart LR
+    Chat["Interactive Chat"] -->|"Named pipe connection"| Listener["Listener"]
+    Listener -->|"accept()"| Connection["Connection"]
+    Connection -->|"caller()"| Caller["Caller metadata"]
+    Caller --> Session["Session validation"]
+    Caller --> Binary["Installed binary validation"]
+    Connection -->|"answer(payload)"| Chat
+    Security["Windows security descriptor"] --> Listener

@@ -1,0 +1,8 @@
+flowchart LR
+    CommandBus["Command Listener"] --> Handler["Package Update Handler"]
+    Handler --> Support["Package Manager Support Check"]
+    Handler --> Orders["Package Update Order Store"]
+    Orders --> Runner["Package Update Run Manager"]
+    Runner --> Managers["Package Manager Implementations"]
+    Handler --> Status["Package Update Status Reporter"]
+    Handler --> Results["Delivery Results"]

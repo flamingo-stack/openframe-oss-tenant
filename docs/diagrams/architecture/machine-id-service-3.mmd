@@ -1,0 +1,26 @@
+sequenceDiagram
+    participant Caller
+    participant Service
+    participant Cache
+    participant File
+    participant Info
+    Caller->>Service: get_or_create()
+    Service->>Cache: Read cached ID
+    alt Cache is empty
+        Service->>File: Read and validate machine_id
+        alt File contains a valid UUID
+            File-->>Service: Existing UUID
+        else File is missing or invalid
+            Service->>Info: Read local_machine_id
+            alt Saved value is a valid UUID
+                Info-->>Service: Saved UUID
+                Service->>File: Atomically restore UUID
+            else No valid saved value
+                Service->>Service: Generate UUIDv4
+                Service->>File: Atomically write UUID
+            end
+        end
+        Service->>Info: Save resolved UUID
+        Service->>Cache: Store resolved UUID
+    end
+    Service-->>Caller: UUID string

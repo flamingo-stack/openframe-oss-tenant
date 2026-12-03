@@ -1,0 +1,8 @@
+flowchart LR
+    ContextType["ContextItemType enum"] --> ContextRef["ContextItemReference"]
+    ContextRef --> Prompt["AI prompt context"]
+    Ask["AskOption"] --> Prompt
+    Prompt --> Dialog["DialogResponse"]
+    Owner["MessageOwner"] --> Dialog
+    Dialog --> Edge["DialogEdge"]
+    Edge --> Page["Cursor paginated dialog result"]

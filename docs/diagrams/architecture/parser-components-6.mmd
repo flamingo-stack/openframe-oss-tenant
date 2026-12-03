@@ -1,0 +1,13 @@
+sequenceDiagram
+    participant Agent as "OpenFrame Agent"
+    participant Processor as "OS Update Processor"
+    participant Gate as "Reported Pending Updates Parser"
+    participant Parsers as "Parser Components"
+    participant Store as "OS Update Storage Or Publisher"
+    Agent->>Processor: "Send Machine OS Updates Message"
+    Processor->>Processor: "Create Reporting Device"
+    Processor->>Gate: "Check Readability And De-duplicate"
+    Gate-->>Processor: "Unique Pending Items"
+    Processor->>Parsers: "Parse State, Pending Items, Metadata, And History"
+    Parsers-->>Processor: "Normalized Domain Documents"
+    Processor->>Store: "Persist Or Publish Documents"

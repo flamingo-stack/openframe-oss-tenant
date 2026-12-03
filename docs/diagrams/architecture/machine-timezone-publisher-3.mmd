@@ -1,0 +1,16 @@
+sequenceDiagram
+    participant Caller as Client Service Caller
+    participant Publisher as Machine Timezone Publisher
+    participant Config as Agent Configuration Service
+    participant Nats as NATS Message Publisher
+    participant Broker as NATS Broker
+    Caller->>Publisher: publish_timezone(timezone)
+    Publisher->>Config: get_machine_id()
+    Config-->>Publisher: machine_id
+    Publisher->>Publisher: Build MachineTimezoneMessage
+    Publisher->>Publisher: Serialize message to JSON bytes
+    Publisher->>Nats: publish_acked(subject, bytes)
+    Nats->>Broker: Publish to machine-specific subject
+    Broker-->>Nats: Acknowledgement
+    Nats-->>Publisher: Success
+    Publisher-->>Caller: Ok(())

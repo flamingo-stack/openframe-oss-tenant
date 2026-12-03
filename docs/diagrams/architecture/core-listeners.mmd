@@ -1,0 +1,13 @@
+flowchart LR
+    Agent["OpenFrame Agent"] -->|"NATS subject and JSON payload"| Transport["NATS Core or JetStream"]
+    Transport --> Connection["Connection Listener"]
+    Transport --> Heartbeat["Heartbeat Listener"]
+    Transport --> JetStream["JetStream Push Listeners"]
+    JetStream --> Identity["Subject Identity Extraction"]
+    Connection --> Status["Machine Status Service"]
+    Heartbeat --> Status
+    Identity --> AgentState["Agent, Hostname, OS, Timezone, and Tool Services"]
+    EventBus["Spring Delivery Event"] --> Uninstall["Tool Uninstall Listener"]
+    Uninstall --> Reconcile["Tool OS Support Reconciler"]
+    AgentState --> Persistence["Client State Persistence"]
+    Status --> Persistence

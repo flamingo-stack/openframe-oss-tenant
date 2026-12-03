@@ -1,0 +1,5 @@
+flowchart LR
+    RegistrationApi["Registration API"] -->|"JSON response"| Serde["Serde deserializer"]
+    Serde -->|"typed value"| ResponseModel["AgentRegistrationResponse"]
+    ResponseModel --> RegistrationFlow["Agent registration flow"]
+    ResponseModel --> ConfigurationFlow["Credential configuration flow"]

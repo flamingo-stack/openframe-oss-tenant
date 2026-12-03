@@ -1,0 +1,7 @@
+flowchart LR
+    Scripts["Scripts List"] --> Run["Run Script Page"]
+    Run --> Configure["Configure Timeout and Variables"]
+    Configure --> Filter["Search or Filter Devices"]
+    Filter --> Select["Select Target Devices"]
+    Select --> Submit["Enable Run Script"]
+    Submit --> Execute["Submit Script Run"]

@@ -1,0 +1,16 @@
+sequenceDiagram
+    participant Caller as Tenant-aware API code
+    participant Provider as GatewayTenantDomainProvider
+    participant Holder as RequestContextHolder
+    participant Request as Servlet request
+
+    Caller->>Provider: currentTenantDomain()
+    Provider->>Holder: getRequestAttributes()
+    Holder-->>Provider: Request attributes or no context
+    alt servlet request is available
+        Provider->>Request: getHeader("X-Tenant-Domain")
+        Request-->>Provider: Domain or null
+        Provider-->>Caller: Optional domain or empty
+    else no servlet request
+        Provider-->>Caller: Optional.empty()
+    end

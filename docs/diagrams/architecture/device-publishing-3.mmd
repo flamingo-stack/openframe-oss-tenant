@@ -1,0 +1,9 @@
+flowchart TD
+    Event["Machine event"] --> Current["Load current machine organization"]
+    Current --> Exists{{"Machine and organization found?"}}
+    Exists -->|"No"| Skip["Skip archive"]
+    Exists -->|"Yes"| Status["Find tenant ARCHIVED status"]
+    Status --> Archived{{"Archived status found?"}}
+    Archived -->|"No"| Skip
+    Archived -->|"Yes"| Archive["Archive client tickets owned by another organization"]
+    Archive --> Complete["Log affected ticket count"]

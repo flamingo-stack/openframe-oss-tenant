@@ -1,0 +1,16 @@
+sequenceDiagram
+    participant Client as "API Key Client"
+    participant Gateway as "Gateway"
+    participant Api as "External API"
+    participant Resolver as "Caller Resolver"
+    participant Controller as "Resource Controller"
+    participant Service as "Domain Service"
+
+    Client->>Gateway: Request with X-API-Key
+    Gateway->>Gateway: Authenticate and apply rate limits
+    Gateway->>Api: Forward request and identity headers
+    Api->>Resolver: Resolve X-USER-ID and X-API-KEY-ID
+    Resolver-->>Controller: ApiCaller
+    Controller->>Service: Validate, query, or mutate domain data
+    Service-->>Controller: Domain result
+    Controller-->>Client: Mapped JSON response

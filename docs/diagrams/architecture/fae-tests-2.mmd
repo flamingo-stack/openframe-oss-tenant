@@ -1,0 +1,10 @@
+flowchart TD
+    Start["Prompt requested"] --> Open["Open fresh client dialog"]
+    Open --> Ask["Run Fae with approval policy"]
+    Ask --> Retryable{{"Provider unavailable?"}}
+    Retryable -->|"No"| Return["Return run result"]
+    Retryable -->|"Yes"| Attempts{{"Attempts remain?"}}
+    Attempts -->|"Yes"| Archive["Archive failed dialog"]
+    Archive --> Backoff["Exponential backoff with jitter"]
+    Backoff --> Open
+    Attempts -->|"No"| Fail["Raise provider-unavailable failure"]

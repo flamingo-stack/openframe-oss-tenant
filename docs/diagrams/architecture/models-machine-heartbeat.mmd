@@ -1,0 +1,8 @@
+flowchart LR
+    RunManager["Machine Heartbeat Run Manager"] --> Publisher["Machine Heartbeat Publisher"]
+    Publisher --> Model["Machine Heartbeat Message"]
+    Model --> Session["Agent Session"]
+    Publisher --> Config["Agent Configuration Service"]
+    Publisher --> Nats["NATS Message Publisher"]
+    Config --> MachineId["Machine ID"]
+    Nats --> Subject["machine.<machineId>.heartbeat"]

@@ -1,0 +1,8 @@
+flowchart TD
+    Schedule["Load Script Schedule"] --> Mode{{"Selection Mode?"}}
+    Mode -->|"Explicit Devices"| Explicit["Add, Remove, or Replace Machine IDs"]
+    Mode -->|"Criteria"| Criteria["Persist Device Criteria"]
+    Explicit --> Dispatch["Schedule Dispatch Uses Assigned Devices"]
+    Criteria --> Live["Resolve Matching Devices at Run Time"]
+    Live --> Dispatch
+    Dispatch --> Runs["Create Schedule Run and Executions"]

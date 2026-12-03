@@ -1,0 +1,5 @@
+flowchart LR
+    Orchestrator["Update Orchestrator"] -->|"creates and changes state"| Model["Models Update State"]
+    Model -->|"serializable record"| StateStore["Update State Persistence"]
+    Updater["Updater Script"] -->|"stamps phase and error"| Model
+    Model -->|"target version and outcome"| Recovery["Startup Recovery"]

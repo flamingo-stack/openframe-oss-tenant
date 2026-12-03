@@ -1,0 +1,7 @@
+flowchart TD
+    Delete["Delete By Tool Agent ID"] --> Load["Load Complete Registry"]
+    Load --> Filter["Retain Records With Other IDs"]
+    Filter --> Changed{{"Collection Changed?"}}
+    Changed -->|"No"| Noop["Return False Without Write"]
+    Changed -->|"Yes"| Persist["Persist Filtered Registry"]
+    Persist --> Success["Return True"]

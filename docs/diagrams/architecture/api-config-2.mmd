@@ -1,0 +1,7 @@
+flowchart LR
+    Request["Authenticated request"] --> Context["Spring Security context"]
+    Context --> Jwt{"JWT authentication?"}
+    Jwt -->|"yes"| Principal["AuthPrincipal.fromJwt"]
+    Jwt -->|"no"| Empty["null principal"]
+    Principal --> Rest["REST handler or GraphQL fetcher"]
+    Empty --> Rest

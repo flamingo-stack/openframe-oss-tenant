@@ -1,0 +1,7 @@
+flowchart TD
+    Startup["OpenFrame Client Startup"] --> Processor["Initial Authentication Processor"]
+    Processor --> Config["Agent Configuration Service"]
+    Config --> Token["Persisted Access Token"]
+    Processor --> Auth["Agent Authentication Service"]
+    Auth --> Credentials["Initial Authentication Mechanism"]
+    Auth --> Config

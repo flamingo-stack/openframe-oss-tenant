@@ -1,0 +1,6 @@
+flowchart TD
+    Tenant["Tenant invitations API"] --> Contract["InvitationPageResponse contract"]
+    Contract --> Library["OpenFrame OSS Library"]
+    Library --> Artifact["openframe-test-service-core"]
+    Artifact --> Service["OpenFrame test service"]
+    Service --> Assertions["Integration-test assertions"]

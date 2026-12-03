@@ -1,0 +1,13 @@
+flowchart TD
+    Start["Start Process Discovery"] --> Targets["Normalize Target Paths"]
+    Targets --> Refresh["Refresh Executable And Command Data"]
+    Refresh --> Exclude["Exclude Current Client Process"]
+    Exclude --> Image["Read Executable Or argv[0]"]
+    Image --> Normalize["Normalize Process Image"]
+    Normalize --> Match{{"Matches Target Or Aside Copy?"}}
+    Match -->|"Yes"| Collect["Collect PID And Image"]
+    Match -->|"No"| Next["Inspect Next Process"]
+    Collect --> Next
+    Next --> More{{"More Processes?"}}
+    More -->|"Yes"| Image
+    More -->|"No"| Finish["Return Matching Processes"]

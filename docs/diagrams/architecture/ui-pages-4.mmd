@@ -1,0 +1,11 @@
+flowchart TD
+    Details["Device Details"] --> Choice{"Choose Action"}
+    Choice -->|"Remote Control"| Approval["Handle Approval Gate"]
+    Approval --> Canvas["Wait for Desktop Canvas"]
+    Choice -->|"Remote Shell"| Shell["Select CMD or PowerShell"]
+    Shell --> Output["Wait for Terminal Output"]
+    Choice -->|"Manage Files"| Listing["Wait for File Listing"]
+    Listing --> Files["Browse and Modify Files"]
+    Canvas --> Return["Return to Device"]
+    Output --> Return
+    Files --> Return

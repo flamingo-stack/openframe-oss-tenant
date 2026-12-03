@@ -1,0 +1,9 @@
+flowchart TD
+    Trigger["Timer fires"] --> Enabled{"Component enabled?"}
+    Enabled -->|"No"| Skip["No invocation"]
+    Enabled -->|"Yes"| Lock["Acquire distributed lock"]
+    Lock --> Acquired{"Lock acquired?"}
+    Acquired -->|"No"| Wait["Another instance owns sweep"]
+    Acquired -->|"Yes"| Delegate["Call delegated service"]
+    Delegate --> Success["Complete and release lock"]
+    Delegate --> Failure["Log exception and release lock"]

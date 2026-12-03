@@ -1,0 +1,8 @@
+flowchart TD
+    Start["Caller requests session ID"] --> Lookup["Read SESSION_ID"]
+    Lookup --> Initialized{{"Already initialized?"}}
+    Initialized -->|"No"| Generate["Generate UUID v4"]
+    Generate --> Store["Convert to String and store once"]
+    Store --> Return["Return borrowed string slice"]
+    Initialized -->|"Yes"| ReturnStored["Read stored String"]
+    ReturnStored --> Return

@@ -1,0 +1,9 @@
+flowchart TD
+    Request["ExecutionRequest"] --> Platform{{"Target platform?"}}
+    Platform -->|"Unix"| UnixLevel["User maps to User, Admin maps to Agent"]
+    Platform -->|"Windows"| Policy{{"Interactive elevation requested?"}}
+    Policy -->|"Yes"| Elevated["Use ElevatedUser"]
+    Policy -->|"No"| WindowsLevel["Use base User or Agent mapping"]
+    UnixLevel --> Executor["Platform Executor"]
+    Elevated --> Executor
+    WindowsLevel --> Executor

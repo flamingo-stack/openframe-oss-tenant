@@ -1,0 +1,12 @@
+flowchart LR
+    GraphQL["GraphQL Field Resolver"] --> Dgs["Netflix DGS DataLoader Registry"]
+    Dgs --> OsLoader["OS Update Device Counts DataLoader"]
+    Dgs --> ScheduleLoader["Script Schedule Device Count DataLoader"]
+    OsLoader --> OsService["OS Update Service"]
+    ScheduleLoader --> ScheduleService["Schedule Script Device Service"]
+    OsService --> OsAggregate["Device Counts by Update and Scope"]
+    ScheduleService --> ScheduleAggregate["Machine Counts by Schedule"]
+    OsAggregate --> OsLoader
+    ScheduleAggregate --> ScheduleLoader
+    OsLoader --> Dgs
+    ScheduleLoader --> Dgs

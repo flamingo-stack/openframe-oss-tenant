@@ -1,0 +1,11 @@
+flowchart LR
+    Caller["RMM service or API caller"] --> Search["Custom software title search"]
+    Caller --> Rollup["Software and CVE rollups"]
+    Search --> Criteria["Tenant and filter criteria"]
+    Criteria --> SoftwareCollection[("Software collection")]
+    Rollup --> Pipeline["MongoDB aggregation pipeline"]
+    Pipeline --> DeviceCollection[("DeviceSoftware collection")]
+    SoftwareCollection --> Page["Page of software titles"]
+    DeviceCollection --> TitleRollup["SoftwareTitleRollup"]
+    DeviceCollection --> CveRollup["CveRollup"]
+    DeviceCollection --> DeviceIds["Distinct machine IDs"]

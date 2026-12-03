@@ -1,0 +1,9 @@
+flowchart LR
+    Client["Test client or API consumer"] --> Service["openframe-test service"]
+    Service --> AssignmentResponse["Assignment response"]
+    Service --> ScheduleResponse["Schedule summary"]
+    Service --> HistoryResponse["Execution history"]
+    AssignmentResponse --> AssignmentJson["Assignment JSON"]
+    ScheduleResponse --> ScheduleJson["Schedule JSON"]
+    HistoryResponse --> HistoryJson["History JSON"]
+    HistoryResponse --> Result["Nested Result records"]

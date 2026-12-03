@@ -1,0 +1,22 @@
+sequenceDiagram
+    participant Caller as Retrying Caller
+    participant Backoff as FailureLogBackoff
+    participant Op as Operation
+    participant Log as Log Sink
+    Caller->>Backoff: should_log()
+    Backoff-->>Caller: true or false
+    Caller->>Op: attempt operation
+    Op-->>Caller: success or failure
+    alt failure
+        Caller->>Backoff: record_failure(logged)
+        Backoff-->>Caller: streak length
+        opt logging was allowed
+            Caller->>Log: emit failure log
+        end
+    else success
+        Caller->>Backoff: record_success()
+        Backoff-->>Caller: completed streak or None
+        opt completed streak exists
+            Caller->>Log: emit recovery summary
+        end
+    end

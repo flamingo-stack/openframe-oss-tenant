@@ -1,0 +1,6 @@
+flowchart TD
+    Start["JetStream message"] --> Validate["Validate subject and payload"]
+    Validate -->|"Malformed permanently"| AckDrop["Acknowledge and drop"]
+    Validate -->|"Valid"| Apply["Apply report or acknowledgement"]
+    Apply -->|"Success"| Ack["Acknowledge"]
+    Apply -->|"Unexpected failure"| Retry["Leave unacknowledged for retry"]

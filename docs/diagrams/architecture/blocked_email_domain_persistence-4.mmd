@@ -1,0 +1,20 @@
+classDiagram
+    class BlockedEmailDomainSource {
+        <<interface>>
+        +isBlocked(domain: String) boolean
+    }
+    class StoredBlockedEmailDomainSource {
+        -repository: BlockedEmailDomainRepository
+        +isBlocked(domain: String) boolean
+    }
+    class BlockedEmailDomainRepository {
+        <<interface>>
+        +findAll(sort: Sort) List~BlockedEmailDomain~
+        +findByDomainContainingIgnoreCaseOrReasonContainingIgnoreCase(domain: String, reason: String, pageable: Pageable) Page~BlockedEmailDomain~
+    }
+    class BlockedEmailDomain {
+        <<document>>
+    }
+    BlockedEmailDomainSource <|.. StoredBlockedEmailDomainSource
+    StoredBlockedEmailDomainSource --> BlockedEmailDomainRepository
+    BlockedEmailDomainRepository --> BlockedEmailDomain

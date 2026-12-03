@@ -1,0 +1,6 @@
+flowchart TD
+    Start["Compare two PackageRef values"] --> SameWinget{{"Both are Winget?"}}
+    SameWinget -->|"Yes"| IgnoreCase["Compare IDs with ASCII case folding"]
+    SameWinget -->|"No"| Structural["Use structural equality"]
+    IgnoreCase --> Result["Return match result"]
+    Structural --> Result

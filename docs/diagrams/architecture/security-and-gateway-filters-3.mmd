@@ -1,0 +1,12 @@
+flowchart TD
+    Token["Bearer JWT"] --> Resolver["Reactive issuer resolver"]
+    Resolver --> Trusted{{"Issuer accepted?"}}
+    Trusted -->|"No"| Reject["Reject as invalid issuer"]
+    Trusted -->|"Yes"| Cache["Issuer manager cache"]
+    Cache --> Local{{"Gateway issuer?"}}
+    Local -->|"Yes"| LocalDecoder["Local public-key decoder"]
+    Local -->|"No"| Discovery["Bounded issuer discovery and JWKS"]
+    LocalDecoder --> Validate["JWT validation and authority conversion"]
+    Discovery --> Validate
+    Validate --> Revoked["Revocation checks"]
+    Revoked --> Authenticated["Authenticated exchange"]

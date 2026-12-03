@@ -1,0 +1,10 @@
+flowchart TD
+    Start["Report trigger"] --> Collect["Collect OS version and build"]
+    Collect --> Build["Build OsInfoReportMessage"]
+    Build --> Serialize["Serialize as camelCase"]
+    Serialize --> Check["Is osBuild empty?"]
+    Check -->|"Yes"| Omit["Omit osBuild"]
+    Check -->|"No"| Include["Include osBuild"]
+    Omit --> Send["Send report"]
+    Include --> Send
+    Send --> Finish["Report available to backend"]

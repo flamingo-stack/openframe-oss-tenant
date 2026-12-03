@@ -1,0 +1,18 @@
+sequenceDiagram
+    participant U as Updater Script
+    participant L as launchctl
+    participant F as Filesystem
+    participant C as New Client
+    U->>F: Validate staged and installed executables
+    U->>L: Unload target service
+    L-->>U: Service stops within 30 seconds
+    U->>F: Move installed executable to .prev
+    U->>F: Copy staged executable into target path
+    U->>F: Set executable permissions to 755
+    U->>F: Remove stale boot marker
+    U->>L: Load target service plist
+    L->>C: Start replacement client
+    U->>F: Poll boot marker for target version
+    C->>F: Write target version to boot marker
+    U->>F: Stamp phase as verifying
+    U->>F: Remove staged binary and updater plist

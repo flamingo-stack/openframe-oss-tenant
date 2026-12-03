@@ -1,0 +1,12 @@
+sequenceDiagram
+    participant Caller as "Authentication Service"
+    participant Repo as "CustomAuthUserRepositoryImpl"
+    participant Mongo as "MongoTemplate"
+    participant Store as "AuthUser Collection"
+
+    Caller->>Repo: updateImageUrl(userId, imageUrl)
+    Repo->>Mongo: Query by _id
+    Mongo->>Store: Set imageUrl
+    Store-->>Mongo: Update result
+    Mongo-->>Repo: Completion
+    Repo-->>Caller: Return

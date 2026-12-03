@@ -1,0 +1,9 @@
+flowchart LR
+    Execution["Execution Service"] --> Journal["Result Store Journal"]
+    Journal --> Recovery["Restart Recovery"]
+    Execution --> Encode["Result Encoding"]
+    Encode --> Outbox["Durable Result Outbox"]
+    Outbox --> Runner["Result Outbox Run Manager"]
+    Runner --> Publisher["Result Publisher"]
+    Publisher --> Nats["NATS Result Subject"]
+    Ledger["Result Store Ledger"] -.-> Runner

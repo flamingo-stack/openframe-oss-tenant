@@ -1,0 +1,9 @@
+flowchart LR
+    Orchestrator["Delivery Orchestrator"] -->|"Kafka dispatch message"| Kafka["Kafka Dispatch Topic"]
+    Kafka --> Dispatch["DeliveryDispatchListener"]
+    Dispatch -->|"typed DeliveryRequest"| Sink["LocalDeliverySink"]
+    Sink --> Agent["Machine Agent"]
+    Agent -->|"NATS delivery result"| Nats["NATS JetStream"]
+    Nats --> Result["DeliveryResultListener"]
+    Result -->|"ACKED, DONE, or FAILED"| Tracker["DeliveryTracker"]
+    Dispatch --> Ledger["ProcessedCommandRepository"]

@@ -1,0 +1,10 @@
+flowchart TD
+    Message["PackageAdoptMessage"] --> Handler["PackageAdoptHandler::run"]
+    DeliveryRef["DeliveryRef"] --> Handler
+    MachineId["machine_id"] --> Handler
+    Handler --> Submit["PackageAdoptRunner::submit"]
+    Submit --> Pending["Deferred adoption work"]
+    Pending --> Result["Adoption result"]
+    Result --> Settlement["Delivery settlement"]
+    Owed["PackageAdoptRunner::owed"] --> Reconcile["Pending delivery reconciliation"]
+    Reconcile --> Settlement

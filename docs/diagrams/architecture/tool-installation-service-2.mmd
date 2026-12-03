@@ -1,0 +1,16 @@
+flowchart TD
+    Start["Receive Reserved Installation"] --> Gate{{"Supported Operating System?"}}
+    Gate -->|"No"| Unsupported["Return Not Supported"]
+    Gate -->|"Yes"| Inspect["Inspect Existing Tool Record And Artifacts"]
+    Inspect --> Existing{{"Complete Installation And Assets Present?"}}
+    Existing -->|"Yes, No Reinstall"| NoOp["Return Without Download"]
+    Existing -->|"No Or Reinstall"| Resolve["Resolve Current-OS Download Configuration"]
+    Resolve --> Cleanup["Stop Processes And Clear Old State"]
+    Cleanup --> Download["Download Primary Tool And Assets"]
+    Download --> Command["Run Optional Installation Command"]
+    Command --> Verify["Verify Service When Applicable"]
+    Verify --> Persist["Persist Installed Tool Record"]
+    Persist --> StartTool["Start Tool Runtime"]
+    StartTool --> Connect["Start Connection Processing"]
+    Connect --> Publish["Publish Installed Tool Information"]
+    Publish --> Done["Complete"]

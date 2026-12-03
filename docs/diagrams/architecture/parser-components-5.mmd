@@ -1,0 +1,9 @@
+flowchart TD
+    Windows["Windows History"] --> Available{"History Available?"}
+    Available -->|"No"| NoHistory["Return Empty History"]
+    Available -->|"Yes"| Identify["Require Update ID And Install Time"]
+    Identify --> Key["Build Identifier And Entry Key"]
+    Key --> Result["Parse Operation And Result"]
+    Result --> Error["Format Non-Zero HRESULT"]
+    Error --> Unique["Keep First Entry Per Key"]
+    Unique --> History["Device OS Update History"]

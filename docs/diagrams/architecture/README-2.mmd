@@ -1,0 +1,30 @@
+flowchart TD
+    Release["Release Workflow"] --> Images["Container Images"]
+    Release --> Chart["App of Apps Helm Chart"]
+
+    Chart --> Apps["Argo CD Applications"]
+    Apps --> Platform["Platform Applications"]
+    Apps --> DataSources["Datasource Applications"]
+    Apps --> Tenant["Tenant Application"]
+
+    Platform --> Namespace["Platform Namespace"]
+    Platform --> Ingress["Ingress NGINX"]
+    Platform --> DevTools["Development Tools"]
+    Platform --> Config["OpenFrame Config"]
+
+    DataSources --> Mongo["MongoDB"]
+    DataSources --> Redis["Redis Cluster"]
+    DataSources --> Kafka["Kafka"]
+    DataSources --> Nats["NATS"]
+    DataSources --> Cassandra["Cassandra"]
+    DataSources --> Pinot["Pinot"]
+    DataSources --> Debezium["Debezium Connect"]
+    DataSources --> Zookeeper["Zookeeper"]
+
+    Tenant --> Gateway["OpenFrame Gateway"]
+    Tenant --> Api["OpenFrame API"]
+    Tenant --> Auth["Authorization Server"]
+    Tenant --> Client["OpenFrame Client"]
+    Tenant --> External["External API"]
+    Tenant --> Management["Management Service"]
+    Tenant --> Stream["Stream Service"]

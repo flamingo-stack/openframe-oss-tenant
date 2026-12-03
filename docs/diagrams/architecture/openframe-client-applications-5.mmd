@@ -1,0 +1,7 @@
+flowchart TD
+    Start["Start JVM"] --> Launch["Run SpringApplication"]
+    Launch --> Scan["Scan configured packages"]
+    Scan --> Valid{{"Context valid?"}}
+    Valid -->|"Yes"| Ready["Client service ready"]
+    Valid -->|"No"| Fail["Spring Boot startup failure"]
+    Fail --> Logs["Inspect startup logs and environment configuration"]

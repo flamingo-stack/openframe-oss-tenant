@@ -1,0 +1,13 @@
+flowchart TD
+    Start["connect"] --> Identity["Read Machine Identity"]
+    Identity --> Endpoint["Build /ws/nats Endpoint"]
+    Endpoint --> Options["Build NATS Connect Options"]
+    Options --> Headers["Add Machine ID and Bearer Headers"]
+    Headers --> Auth["Configure Reauthentication Callback"]
+    Auth --> Mode{"Local Mode?"}
+    Mode -->|"Yes"| LocalTLS["Create Development TLS Config"]
+    Mode -->|"No"| Connect["Connect With async-nats"]
+    LocalTLS --> Connect
+    Connect --> Replace["Publish Arc<Client>"]
+    Replace --> Activity["Record Activity"]
+    Activity --> Done["Return Success"]

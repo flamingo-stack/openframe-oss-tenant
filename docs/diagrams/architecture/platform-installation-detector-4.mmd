@@ -1,0 +1,12 @@
+flowchart TD
+    A["Receive tool ID, configuration, and directory manager"] --> B{"Installation type is Service?"}
+    B -->|"No"| C["Return None"]
+    B -->|"Yes"| D["Extract service name"]
+    D --> E{"Service name exists?"}
+    E -->|"No"| C
+    E -->|"Yes"| F{"Supported service check finds a match?"}
+    F -->|"No"| C
+    F -->|"Yes"| G["Log detected service"]
+    G --> H["Resolve expected executable path"]
+    H --> I["Build Installation Service result"]
+    I --> J["Return Some installation"]

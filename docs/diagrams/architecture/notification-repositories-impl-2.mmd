@@ -1,0 +1,21 @@
+sequenceDiagram
+    participant Caller as "Notification Caller"
+    participant Repo as "Custom Notification Repository"
+    participant Mongo as "Tenant-Aware Mongo Template"
+    participant State as "Notification Read-State Collection"
+    participant Docs as "Notification Collection"
+
+    Caller->>Repo: findPageForRecipient with filters and cursor
+    Repo->>Repo: Build tenant and recipient criteria
+    Repo->>Repo: Apply status, category, type, severity, search, and entity filters
+    Repo->>Mongo: Query read states with projection and limit
+    Mongo->>State: Find matching state rows
+    State-->>Mongo: Ordered notification IDs and statuses
+    Mongo-->>Repo: Read-state rows
+    Repo->>Repo: Validate IDs and preserve ordered mapping
+    Repo->>Mongo: Find notification documents by ObjectId set
+    Mongo->>Docs: Load matching notifications
+    Docs-->>Mongo: Notification documents
+    Mongo-->>Repo: Notification documents
+    Repo->>Repo: Reconstruct read-state order and enrich status
+    Repo-->>Caller: Notification page

@@ -1,0 +1,8 @@
+flowchart LR
+    App["OpenFrame Service"] --> Model["Openframe Data Mongo Common"]
+    Model --> Sync["Mongo Sync Repositories"]
+    Model --> Reactive["Mongo Reactive Repositories"]
+    Sync --> Mongo["MongoDB"]
+    Reactive --> Mongo
+    Model --> Audit["Audit JSON Text"]
+    Model --> Domain["Shared API and Service Domain"]

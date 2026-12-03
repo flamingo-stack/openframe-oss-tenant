@@ -1,0 +1,6 @@
+flowchart TD
+    Start["Inspect InstallConfigParams"] --> Strings["All Optional Strings Blank?"]
+    Strings -->|"No"| Parameterized["Parameterized Installation"]
+    Strings -->|"Yes"| Flags["local_mode False, No Tags, No Remote Access Mode?"]
+    Flags -->|"No"| Parameterized
+    Flags -->|"Yes"| Deferred["Parameterless Two-Step Flow"]

@@ -1,0 +1,13 @@
+flowchart TD
+    Registration["Agent Registration"] --> Auth["Authentication and Token Services"]
+    Registration --> Configuration["Configuration and Feature Flags"]
+    Auth --> Device["Device Lifecycle"]
+    Configuration --> Device
+    Device --> Rmm["RMM Services"]
+    Rmm --> Delivery["Delivery Listeners and Publishers"]
+    Delivery --> Execution["Execution and Tool Services"]
+    Execution --> Platform["Platform Adapters and Executors"]
+    Platform --> Results["Result and Status Messages"]
+    Results --> Rmm
+    Results --> Updates["OS and Package Update Services"]
+    Updates --> Reporting["Metrics and Event Logging"]

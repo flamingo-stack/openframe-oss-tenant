@@ -1,0 +1,11 @@
+sequenceDiagram
+    participant Reader as Windows Inventory Reader
+    participant Gate as Windows Gate
+    participant Model as Windows Model
+    participant Reporter as OS Updates Reporter
+    Reader->>Model: Build WindowsInventory
+    Reader->>Gate: manageability(inventory)
+    Gate->>Model: Read system and management signals
+    Model-->>Gate: Typed readings and facts
+    Gate-->>Reader: Manageability result
+    Reader->>Reporter: Include manageability in OS updates report

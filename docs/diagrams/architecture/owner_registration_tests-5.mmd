@@ -1,0 +1,12 @@
+flowchart TD
+    Test["OwnerRegistrationTest"] --> Config["EnvironmentConfig and UserConfig"]
+    Test --> Generator["RegistrationGenerator"]
+    Test --> Registration["RegistrationApi"]
+    Test --> AuthFlow["AuthFlow"]
+    Test --> AuthHelper["AuthHelper"]
+    Test --> User["UserApi"]
+    Test --> Organization["OrganizationApi"]
+    Test --> Pipeline["PipelineContext"]
+    Registration --> Response["UserRegistrationResponse"]
+    User --> Me["MeResponse"]
+    Organization --> Org["Organization list"]

@@ -1,0 +1,12 @@
+flowchart LR
+    Params["ScriptParams"] --> Code["Script code"]
+    Params --> Args["Argument vector"]
+    Params --> Env["Environment variables"]
+    Code --> Normalize["Normalize line endings"]
+    Normalize --> File["Executable script file"]
+    File --> Command["Tokio command"]
+    Args --> Command
+    Env --> Command
+    Command --> Preexec["Unix pre-execution configuration"]
+    Preexec --> Runner["Timeout-aware runner"]
+    Runner --> Output["ExecResult"]

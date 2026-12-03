@@ -1,0 +1,11 @@
+flowchart LR
+    ApiPayload["GraphQL execution payload"] --> Jackson["Jackson mapping"]
+    Jackson --> ScheduleRun["ScheduleRun DTO"]
+    Jackson --> ScheduleEdge["ScheduleRunEdge DTO"]
+    Jackson --> ScriptEdge["ScriptExecutionEdge DTO"]
+    ScheduleEdge --> ScheduleNode["ScheduleRun node"]
+    ScriptEdge --> ScriptNode["ScriptExecution node"]
+    ScheduleEdge --> CursorA["Schedule-run cursor"]
+    ScriptEdge --> CursorB["Script-execution cursor"]
+    ScheduleRun --> TestService["OpenFrame test service"]
+    ScriptEdge --> TestService

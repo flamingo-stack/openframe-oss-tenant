@@ -1,0 +1,17 @@
+sequenceDiagram
+    participant Client as "Client Startup"
+    participant Handler as "Update Handler Service"
+    participant State as "Update State Service"
+    participant Lkg as "Last-Known-Good Service"
+    participant Launcher as "Updater Launcher"
+
+    Client->>Handler: record_boot_attempt
+    Handler->>State: load state
+    State-->>Handler: unresolved update
+    Handler->>State: save incremented boot attempt
+    Client->>Handler: record_boot_attempt
+    Handler->>State: load state at threshold
+    Handler->>Handler: handle_failure
+    Handler->>Lkg: resolve rollback paths
+    Handler->>Launcher: launch reserve rollback
+    Launcher-->>Client: restart for rollback

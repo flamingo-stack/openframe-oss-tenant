@@ -1,0 +1,8 @@
+stateDiagram-v2
+    [*] --> InspectingConfiguration
+    InspectingConfiguration --> Registered: Non-empty machine ID
+    InspectingConfiguration --> AttemptingRegistration: Empty machine ID
+    AttemptingRegistration --> Registered: Registration succeeds
+    AttemptingRegistration --> WaitingToRetry: Registration fails
+    WaitingToRetry --> AttemptingRegistration: 60-second delay elapsed
+    Registered --> [*]

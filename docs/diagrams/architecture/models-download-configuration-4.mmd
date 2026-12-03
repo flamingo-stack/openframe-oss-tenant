@@ -1,0 +1,9 @@
+flowchart TD
+    Original["Original configuration"] --> Clone["Clone configuration"]
+    Clone --> Inputs{{"Original version empty or already equal?"}}
+    Inputs -->|"Yes"| Unchanged["Return cloned configuration"]
+    Inputs -->|"No"| Replace["Replace original version in link"]
+    Replace --> Found{{"Link changed?"}}
+    Found -->|"Yes"| Updated["Return configuration with updated link"]
+    Found -->|"No"| WarnOverride["Warn and retain original link"]
+    WarnOverride --> Unchanged

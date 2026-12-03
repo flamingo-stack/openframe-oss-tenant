@@ -1,0 +1,9 @@
+flowchart LR
+    TestFlow["OpenFrame Test Flow"] --> OrgCollection["OrganizationsCollection"]
+    TestFlow --> TenantCollection["TenantsCollection"]
+    OrgCollection --> MongoHelper["MongoDB.getCollection"]
+    TenantCollection --> MongoHelper
+    MongoHelper --> Organizations["organizations collection"]
+    MongoHelper --> Tenants["tenants collection"]
+    Organizations --> OrganizationDto["Organization DTO"]
+    Tenants --> TenantDto["Tenant DTO"]

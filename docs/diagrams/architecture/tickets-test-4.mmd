@@ -1,0 +1,11 @@
+flowchart TD
+    Start["Create run ticket"] --> NoteAdd["Add note"]
+    NoteAdd --> NoteEdit["Edit note"]
+    NoteEdit --> NoteDelete["Delete note"]
+    NoteDelete --> Stage["Stage temporary file"]
+    Stage --> Upload["Upload file bytes"]
+    Upload --> Attach["Link file to ticket"]
+    Attach --> Download["Download and compare bytes"]
+    Download --> AttachmentDelete["Delete ticket attachment"]
+    AttachmentDelete --> Discard["Discard unused staged file"]
+    Discard --> Complete["Attachment flow complete"]

@@ -1,0 +1,8 @@
+stateDiagram-v2
+    [*] --> Received: Authentication response parsed
+    Received --> Stored: Configuration service accepts credentials
+    Stored --> Replaced: Refresh succeeds
+    Replaced --> Stored: New response applied
+    Stored --> Invalidated: Credentials expire or are revoked
+    Invalidated --> Received: Reauthentication succeeds
+    Received --> [*]: Response rejected by workflow

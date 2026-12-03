@@ -1,0 +1,10 @@
+flowchart TD
+    GraphQL["GraphQL request"] --> Scalar["DGS scalar registry"]
+    Scalar --> Date["Date to LocalDate"]
+    Scalar --> Instant["Instant to java.time.Instant"]
+    Scalar --> Json["JSON pass-through"]
+    Scalar --> Long["Long to 64-bit value"]
+    Date --> Fetcher["Data fetcher input or output"]
+    Instant --> Fetcher
+    Json --> Fetcher
+    Long --> Fetcher

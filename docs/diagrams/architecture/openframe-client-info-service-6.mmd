@@ -1,0 +1,11 @@
+stateDiagram-v2
+    [*] --> Missing
+    Missing --> DefaultLoaded: get()
+    DefaultLoaded --> Persisted: save()
+    Persisted --> Persisted: update_version()
+    Persisted --> Persisted: reconcile_version()
+    Persisted --> Persisted: set_update_status()
+    Persisted --> Persisted: set_binary_path()
+    Persisted --> Quarantined: Invalid JSON detected by helper
+    Quarantined --> DefaultLoaded: get() returns default
+    DefaultLoaded --> Persisted: Atomic write succeeds

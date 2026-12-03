@@ -1,0 +1,14 @@
+flowchart LR
+    Runner["OpenFrame Test Runner"] --> Suites["Miscellaneous Core Feature Tests"]
+    Suites --> ApiKeys["API Key Tests"]
+    Suites --> Organizations["Organization Tests"]
+    Suites --> Registration["Owner Registration Tests"]
+    Suites --> Negative["Negative Registration Tests"]
+    ApiKeys --> ApiClient["API Client Layer"]
+    Organizations --> ApiClient
+    Registration --> ApiClient
+    Negative --> ApiClient
+    ApiClient --> Services["OpenFrame API and Registration Services"]
+    Registration --> Context["Pipeline Context"]
+    Organizations --> Context
+    Services --> Tenant["Tenant Data and Authentication"]

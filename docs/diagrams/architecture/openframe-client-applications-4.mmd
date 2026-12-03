@@ -1,0 +1,6 @@
+flowchart TD
+    Source["OpenFrame tenant source"] --> Build["Build openframe-client"]
+    Build --> Artifact["Maven artifact openframe-client"]
+    Build --> Image["Container image openframe-client"]
+    Image --> Chart["Tenant deployment chart"]
+    Chart --> Runtime["OpenFrame client workload"]

@@ -1,0 +1,16 @@
+sequenceDiagram
+    participant Caller as API Client
+    participant Api as OpenFrame API Service
+    participant Request as UpdateInvitationStatusRequest
+    participant Logic as Invitation Application Logic
+    Caller->>Api: Submit invitation status update
+    Api->>Request: Bind input fields
+    Api->>Request: Validate status with NotNull
+    alt status is missing
+        Request-->>Api: Constraint violation
+        Api-->>Caller: Validation error handling
+    else status is present
+        Request-->>Logic: Provide requested status
+        Logic-->>Api: Process invitation update
+        Api-->>Caller: Return operation result
+    end

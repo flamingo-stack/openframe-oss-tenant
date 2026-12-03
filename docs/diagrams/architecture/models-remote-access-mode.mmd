@@ -1,0 +1,8 @@
+flowchart LR
+    Install["Install Command"] --> Mode["RemoteAccessMode"]
+    Mode --> Persist["Persisted Configuration"]
+    Persist --> Parse["from_wire_name"]
+    Parse --> Mode
+    Mode --> Wire["wire_name"]
+    Wire --> Backend["Backend Configuration Name"]
+    Mode --> Runtime["Remote Access Runtime"]

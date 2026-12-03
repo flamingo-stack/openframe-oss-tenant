@@ -1,0 +1,13 @@
+flowchart TD
+    Start["Request enters filter"] --> Pace["Wait for shared pacing slot"]
+    Pace --> Send["Send request"]
+    Send --> HasResponse{"Response available?"}
+    HasResponse -->|"No"| PassThrough["Return null and preserve failure"]
+    HasResponse -->|"Yes"| Observe["Read advertised rate-limit headers"]
+    Observe --> IsLimited{"Status is 429?"}
+    IsLimited -->|"No"| ReturnResponse["Return response"]
+    IsLimited -->|"Yes"| Wait["Wait Retry-After plus grace"]
+    Wait --> RetryBudget{"Attempts remain?"}
+    RetryBudget -->|"Yes"| Reset["Reset pacing window"]
+    Reset --> Pace
+    RetryBudget -->|"No"| Exhausted["Log exhausted window and return 429"]

@@ -1,0 +1,14 @@
+sequenceDiagram
+    participant User as "Client"
+    participant Gateway as "Gateway WebSocket"
+    participant Tool as "Integrated Tool"
+    participant Repo as "Machine Repository"
+    User->>Gateway: WebSocket upgrade
+    Gateway->>Gateway: Authenticate JWT and resolve upstream
+    Gateway->>Tool: Open upstream WebSocket
+    Tool-->>Gateway: Accept connection
+    Gateway-->>User: Start bidirectional relay
+    Gateway->>Repo: Recheck device access every five minutes
+    Repo-->>Gateway: Device frozen or removed
+    Gateway-->>User: Close with policy violation
+    Gateway-->>Tool: Close leaked upstream session if needed

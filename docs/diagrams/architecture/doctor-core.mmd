@@ -1,0 +1,10 @@
+flowchart TD
+    EntryPoints["Client installation, authentication, or health commands"] --> DoctorCore["Doctor Core"]
+    DoctorCore --> CheckFunctions["Doctor checks"]
+    DoctorCore --> DirectoryManager["Platform directories"]
+    DoctorCore --> ServiceLocation["Client service installation location"]
+    DoctorCore --> MachineId["Machine ID service"]
+    DoctorCore --> Report["Doctor report"]
+    Report --> Console["Operator-facing output"]
+    DoctorCore -.-> Healing["Doctor healing"]
+    Healing --> RuntimeFix["Supported automatic remediation"]

@@ -1,0 +1,9 @@
+flowchart LR
+    RequestClients["Test service clients"] --> RequestDtos["Request DTOs"]
+    RequestDtos --> ScriptApi["Script and schedule API"]
+    ScriptApi --> ResponseDtos["Response DTOs"]
+    ResponseDtos --> Assertions["Service assertions and test flows"]
+    ScriptApi --> ExecutionData["Execution and assignment data"]
+    ExecutionData --> HistoryDto["Schedule execution history"]
+    ResponseDtos --> ScriptProjection["Script and schedule projections"]
+    ScriptProjection --> AuthorDto["Script author projection"]

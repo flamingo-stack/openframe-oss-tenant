@@ -1,0 +1,6 @@
+flowchart TD
+    Request["Batch contains known and unknown devices"] --> Validate["Service validates every target"]
+    Validate --> Decision{{"All devices exist?"}}
+    Decision -->|"No"| Error["Return DEVICE_NOT_FOUND"]
+    Error --> None["Create no execution rows"]
+    Decision -->|"Yes"| Dispatch["Dispatch each unique device"]

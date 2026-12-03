@@ -1,0 +1,61 @@
+classDiagram
+    class Device {
+        String id
+        String tenantId
+        String machineId
+        String serialNumber
+        String model
+        String osVersion
+        String status
+        DeviceType type
+        Instant lastCheckin
+        DeviceConfiguration configuration
+        DeviceHealth health
+    }
+    class DeviceConfiguration {
+        Map settings
+        List installedSoftware
+        Map networkConfig
+        SecuritySettings security
+    }
+    class DeviceHealth {
+        double cpuUsage
+        double memoryUsage
+        double diskUsage
+        List activeProcesses
+        List alerts
+    }
+    class Alert {
+        String id
+        String severity
+        String message
+        Instant timestamp
+        boolean resolved
+    }
+    class SecuritySettings {
+        boolean firewallEnabled
+        boolean antivirusEnabled
+        String encryptionStatus
+        String lastSecurityScan
+        Map securityPolicies
+    }
+    class SecurityAlert {
+        String id
+        String severity
+        String description
+        Instant detectedAt
+        boolean resolved
+        Instant resolvedAt
+        String resolution
+    }
+    class ComplianceRequirement {
+        String standard
+        String control
+        boolean compliant
+        String details
+        Instant lastCheck
+    }
+    Device *-- DeviceConfiguration
+    Device *-- DeviceHealth
+    DeviceHealth *-- Alert
+    DeviceConfiguration *-- SecuritySettings

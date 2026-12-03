@@ -1,0 +1,17 @@
+flowchart TD
+    Start["Promotion Check"] --> Flag{"Managed Status Enabled?"}
+    Flag -->|"No"| Skip["Return Without Writing"]
+    Flag -->|"Yes"| Load["Load Machine by Identifier"]
+    Load --> Found{"Machine Found?"}
+    Found -->|"No"| Unknown["Warn and Ignore Unknown Machine"]
+    Found -->|"Yes"| Pending{"Status Is PENDING?"}
+    Pending -->|"No"| NotPending["Return"]
+    Pending -->|"Yes"| Reported{"Reported After Registration?"}
+    Reported -->|"No"| AwaitReport["Remain PENDING"]
+    Reported -->|"Yes"| Tools["Resolve Supported Required Tools"]
+    Tools --> Connected{"All Required Tools Connected?"}
+    Connected -->|"No"| AwaitTools["Remain PENDING"]
+    Connected -->|"Yes"| Conditional["Conditional Update: PENDING to MANAGED"]
+    Conditional --> Updated{"Update Succeeded?"}
+    Updated -->|"No"| Concurrent["Another Check Already Promoted"]
+    Updated -->|"Yes"| Publish["Publish Device First Connected Event"]

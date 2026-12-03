@@ -1,0 +1,14 @@
+sequenceDiagram
+    participant Source as Log source
+    participant Parser as Logging Parser
+    participant Dedup as Deduplicator
+    participant Batch as Batch builder
+    participant Sink as Log shipping
+    Source->>Parser: Provide a raw client or tool line
+    Parser-->>Source: Return LogEntry or None
+    Source->>Parser: Provide a raw chat line through chat parser
+    Parser-->>Source: Return chat LogEntry or None
+    Source->>Dedup: Submit collected entries
+    Dedup-->>Source: Return ordered entries with tool counts
+    Source->>Batch: Build LogBatchMessage
+    Batch->>Sink: Deliver serialized batch

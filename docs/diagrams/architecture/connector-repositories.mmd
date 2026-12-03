@@ -1,0 +1,11 @@
+flowchart LR
+    Services["Connector Services"] --> Repositories["Connector Repositories"]
+    Repositories --> Mongo["MongoDB"]
+    Repositories --> AlertDoc["Connector Alert Documents"]
+    Repositories --> BackfillDoc["Connector Backfill Documents"]
+    Repositories --> CheckpointDoc["Connector Checkpoint Documents"]
+    Repositories --> RecreationDoc["Connector Recreation Event Documents"]
+    AlertDoc --> Mongo
+    BackfillDoc --> Mongo
+    CheckpointDoc --> Mongo
+    RecreationDoc --> Mongo

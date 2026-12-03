@@ -1,0 +1,9 @@
+flowchart TD
+    Start["Client startup"] --> Load["Load or construct configuration"]
+    Load --> Identity["Populate machine and client identity"]
+    Identity --> Credentials["Provide client credentials"]
+    Credentials --> Authenticate["Authentication workflow"]
+    Authenticate --> Tokens["Store access and refresh tokens"]
+    Tokens --> Serialize["Serialize for the owning boundary"]
+    Serialize --> Ready["Configuration available to client runtime"]
+    Authenticate -->|"Authentication fails"| Retry["Caller handles retry or remediation"]

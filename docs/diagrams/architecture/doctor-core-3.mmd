@@ -1,0 +1,13 @@
+sequenceDiagram
+    participant Caller as "Client caller"
+    participant Doctor as "Doctor Core"
+    participant Local as "Local platform services"
+    participant Endpoint as "Configured server"
+    Caller->>Doctor: run_preinstall(params)
+    Doctor->>Local: Validate arguments, privileges, paths, and disk
+    Doctor->>Endpoint: Resolve DNS and probe protocols
+    Doctor-->>Caller: pre-install diagnostics report
+    Caller->>Doctor: run_auth(params)
+    Doctor->>Local: Validate auth prerequisites and runtime
+    Doctor->>Endpoint: Probe server with machine identity
+    Doctor-->>Caller: authentication diagnostics report

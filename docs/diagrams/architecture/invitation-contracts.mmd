@@ -1,0 +1,6 @@
+flowchart LR
+    Client["API Client"] -->|"Invitation status payload"| Api["OpenFrame API Service"]
+    Api -->|"Validates and binds request"| Contract["UpdateInvitationStatusRequest"]
+    Contract -->|"Provides status value"| Application["Invitation Application Logic"]
+    Application -->|"Applies domain behavior"| Persistence["Invitation Persistence"]
+    Library["OpenFrame OSS Library"] -->|"Supplies contract"| Contract

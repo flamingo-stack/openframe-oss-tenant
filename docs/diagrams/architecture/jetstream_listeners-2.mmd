@@ -1,0 +1,14 @@
+flowchart TD
+    Start["OS update message arrives"] --> StartTimer["Start report timer"]
+    StartTimer --> Receive["Record payload size and received timestamp"]
+    Receive --> Extract["Extract machine ID from NATS subject"]
+    Extract --> Apply["Apply report through Device OS Report Facade"]
+    Apply --> Ack["Acknowledge message"]
+    Ack --> RecordOutcome["Record handled outcome"]
+    Extract --> Invalid["Invalid subject"]
+    Invalid --> Drop["Log and acknowledge malformed report"]
+    Drop --> RecordMalformed["Record malformed outcome"]
+    Apply --> BadReport["Malformed OS report"]
+    BadReport --> Drop
+    Apply --> Unexpected["Unexpected processing error"]
+    Unexpected --> RecordFailed["Record failure and leave message unacknowledged"]

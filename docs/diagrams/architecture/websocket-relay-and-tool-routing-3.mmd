@@ -1,0 +1,12 @@
+flowchart TD
+    Request["Incoming Tool Request"] --> MeshBuild["Build MeshCentral URI"]
+    MeshBuild --> ProxyResolve["Resolve Host, Port, and Request Path"]
+    ProxyResolve --> TenantMode{{"Tenant Routing Enabled?"}}
+    TenantMode -->|"No"| StaticPrefix["Apply Configured Prefix"]
+    TenantMode -->|"Yes"| TenantHeaders["Read Trusted Tenant Headers"]
+    TenantHeaders --> Namespace["Rewrite Namespace"]
+    TenantHeaders --> TenantPrefix["Rewrite Tenant UUID Prefix"]
+    Namespace --> PrefixCheck["Avoid Duplicate Prefix"]
+    TenantPrefix --> PrefixCheck
+    StaticPrefix --> Destination["MeshCentral Destination"]
+    PrefixCheck --> Destination

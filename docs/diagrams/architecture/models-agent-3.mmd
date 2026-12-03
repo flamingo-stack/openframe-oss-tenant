@@ -1,0 +1,11 @@
+sequenceDiagram
+    participant Client as Client workflow
+    participant Model as AgentConfiguration
+    participant Auth as Authentication boundary
+    participant Store as Configuration boundary
+    Client->>Model: Construct or load value
+    Client->>Auth: Provide client identity and secret
+    Auth-->>Client: Return access and refresh tokens
+    Client->>Model: Update token fields
+    Client->>Store: Serialize configuration
+    Store-->>Client: Deserialize configuration on next startup

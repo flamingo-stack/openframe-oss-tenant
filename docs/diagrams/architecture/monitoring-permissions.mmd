@@ -1,0 +1,12 @@
+flowchart LR
+    Runtime["OpenFrame Client Runtime"] --> Monitor["PermissionMonitor"]
+    Monitor --> Timer["Tokio Interval"]
+    Timer --> Check["Periodic Permission Check"]
+    Check --> Directory["DirectoryManager"]
+    Directory --> Health["perform_health_check()"]
+    Health --> Decision{{"Check Successful?"}}
+    Decision -->|"Yes"| Success["Log Success"]
+    Decision -->|"No"| Error["Record Permission Error"]
+    Error --> Repair["fix_permissions()"]
+    Repair --> Fixed["Record Permission Fix"]
+    Monitor --> Metrics["MetricsStore"]

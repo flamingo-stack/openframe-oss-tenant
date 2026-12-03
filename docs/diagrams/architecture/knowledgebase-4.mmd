@@ -1,0 +1,12 @@
+sequenceDiagram
+    participant Test as Knowledgebase Test
+    participant API as KnowledgeBaseApi
+    participant Store as Attachment Storage
+    Test->>API: Create upload URL
+    API-->>Test: Attachment metadata and upload URL
+    Test->>Store: Upload file to URL
+    Test->>API: Request download URL
+    API-->>Test: Download URL
+    Test->>Store: Download file
+    Store-->>Test: File bytes
+    Test->>Test: Compare downloaded size with input size

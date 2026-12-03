@@ -1,0 +1,15 @@
+sequenceDiagram
+    participant Service as Client authentication service
+    participant Auth as Auth Client
+    participant Server as Authorization server
+    participant State as Deactivation service
+
+    Service->>Auth: authenticate with credentials or refresh token
+    Auth->>Server: POST /clients/oauth/token with form data
+    Server-->>Auth: HTTP status and token response
+    Auth->>State: on_gateway_status(status)
+    alt Successful response
+        Auth-->>Service: AgentTokenResponse
+    else Non-success response
+        Auth-->>Service: Contextual error
+    end

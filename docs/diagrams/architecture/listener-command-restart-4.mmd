@@ -1,0 +1,16 @@
+flowchart TD
+    Request["Restart requested"] --> Close["Set closing latch"]
+    Close --> Deadline["Compute idle wait deadline"]
+    Deadline --> Barrier["Wait for command read guards"]
+    Barrier --> BarrierTimeout{{"Deadline exceeded?"}}
+    BarrierTimeout -->|"Yes"| WarnCommands["Warn and continue"]
+    BarrierTimeout -->|"No"| Activity["Check tracked activity"]
+    WarnCommands --> Activity
+    Activity --> Busy{{"Any tracked activity?"}}
+    Busy -->|"Yes and before deadline"| Poll["Sleep for poll interval"]
+    Poll --> Activity
+    Busy -->|"No or deadline reached"| ToolUpdate["Check pending update and busy tools"]
+    ToolUpdate --> WaitUpdate{{"Update pending and tools idle?"}}
+    WaitUpdate -->|"Yes"| PollUpdate["Sleep for poll interval"]
+    PollUpdate --> ToolUpdate
+    WaitUpdate -->|"No"| Notify["Notify one restart waiter"]

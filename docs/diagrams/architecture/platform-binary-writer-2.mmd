@@ -1,0 +1,15 @@
+flowchart TD
+    Start["Receive bytes and target path"] --> Parent["Create parent directory"]
+    Parent --> Create["Create or truncate target"]
+    Create --> Created{{"Created?"}}
+    Created -->|"Yes"| Write["Write all bytes"]
+    Created -->|"No"| Recover["Restore writability and recover lock"]
+    Recover --> Retry["Retry file creation"]
+    Retry --> RetryResult{{"Retry succeeded?"}}
+    RetryResult -->|"No"| Error["Return contextual error"]
+    RetryResult -->|"Yes"| Write
+    Write --> Flush["Flush file"]
+    Flush --> Sync["Synchronize with bounded wait"]
+    Sync --> Close["Close writer handle"]
+    Close --> Permissions["Set executable permissions"]
+    Permissions --> Done["Log and return success"]

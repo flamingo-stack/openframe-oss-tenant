@@ -1,0 +1,12 @@
+stateDiagram-v2
+    [*] --> Unsupervised
+    Unsupervised --> Supervising: run or run_new_tool
+    Supervising --> WaitingForOperation: tool operation busy
+    WaitingForOperation --> Supervising: operation released
+    Supervising --> Launching: launch permitted
+    Launching --> Supervising: process exits or launch fails
+    Launching --> Running: process survives quick-exit window
+    Running --> Supervising: process exits
+    Supervising --> Stopped: shutdown or supervision cleared
+    Stopped --> Supervising: restart_all or resume_after_update_failure
+    Supervising --> Unsupervised: GUI handoff completes

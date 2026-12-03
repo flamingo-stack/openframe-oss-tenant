@@ -1,0 +1,9 @@
+flowchart LR
+    Orchestrator["Tool Updater Core"] -->|"run_update"| Factory["Updater Factory"]
+    Factory -->|"service installation"| ServiceUpdater["Service Tool Updater"]
+    Factory -->|"standard installation"| StandardUpdater["Standard Tool Updater"]
+    Factory -->|"GUI app installation"| GuiUpdater["GUI App Tool Updater"]
+    ServiceUpdater --> Download["GitHub Download Service"]
+    ServiceUpdater --> ProcessControl["Tool Kill Service"]
+    ServiceUpdater --> Files["Directory Manager and Binary Writer"]
+    ServiceUpdater --> ServiceControl["System Service Adapter"]

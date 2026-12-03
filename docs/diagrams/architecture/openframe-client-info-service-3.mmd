@@ -1,0 +1,18 @@
+sequenceDiagram
+    participant Caller
+    participant Service as Info Service
+    participant FS as JSON helper
+    participant File as Secured JSON file
+    Caller->>Service: get()
+    Service->>FS: read_json_or_quarantine(path)
+    FS->>File: Read file
+    alt File is missing
+        FS-->>Service: JsonFile::Missing
+        Service-->>Caller: Default OpenFrameClientInfo
+    else File is valid
+        FS-->>Service: Parsed JSON
+        Service-->>Caller: OpenFrameClientInfo
+    else Read or helper error
+        FS-->>Service: Error
+        Service-->>Caller: Contextual error
+    end

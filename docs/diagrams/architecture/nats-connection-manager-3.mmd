@@ -1,0 +1,11 @@
+sequenceDiagram
+    participant Manager as Nats Connection Manager
+    participant Nats as async-nats
+    participant Consumer as Connection Consumer
+    Manager->>Nats: Connect to WebSocket endpoint
+    Nats-->>Manager: Connected event
+    Manager->>Manager: Mark initial connection observed
+    Manager-->>Consumer: Publish current client through watch
+    Nats-->>Manager: Later Connected event
+    Manager->>Manager: Recognize reconnect
+    Manager-->>Consumer: Broadcast reconnect signal

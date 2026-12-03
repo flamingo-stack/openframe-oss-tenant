@@ -1,0 +1,28 @@
+classDiagram
+    class SourceItem {
+        itemId
+        itemType KNOWLEDGE_ARTICLE
+    }
+    class ItemAssignment {
+        assignmentId
+        targetType
+        displayName
+        createdAt
+        target
+    }
+    class TicketTarget {
+        ticketNumber
+        title
+        statusKind
+    }
+    class ArticleTarget {
+        name
+    }
+    class DeviceTarget {
+        machineId
+        hostname
+    }
+    SourceItem --> ItemAssignment : owns
+    ItemAssignment --> TicketTarget : resolves
+    ItemAssignment --> ArticleTarget : resolves
+    ItemAssignment --> DeviceTarget : resolves

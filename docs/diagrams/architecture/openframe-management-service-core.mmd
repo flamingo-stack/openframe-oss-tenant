@@ -1,0 +1,8 @@
+flowchart LR
+    App["Openframe Management Application"] --> Core["Openframe Management Service Core"]
+    Core --> Mongo["MongoDB Repositories"]
+    Core --> Redis["Redis Locks and Keys"]
+    Core --> Nats["NATS Streams and Publishers"]
+    Core --> Vendors["MSRC, CISA KEV, Brew, and WinGet"]
+    Core --> Fleet["Fleet MDM API"]
+    Core --> Metrics["Micrometer Metrics"]

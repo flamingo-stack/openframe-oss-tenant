@@ -1,0 +1,11 @@
+flowchart TD
+    Start["Next LogEntry"] --> Client{"Client log?"}
+    Client -->|"yes"| Keep["Append unchanged"]
+    Client -->|"no"| Seen{"Message already seen?"}
+    Seen -->|"no"| First["Remember index and append"]
+    Seen -->|"yes"| Increment["Increment retained count"]
+    Keep --> More{"More entries?"}
+    First --> More
+    Increment --> More
+    More -->|"yes"| Start
+    More -->|"no"| Result["Return deduplicated vector"]

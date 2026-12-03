@@ -1,0 +1,18 @@
+sequenceDiagram
+    participant Caller
+    participant Runner as "TestRunner"
+    participant Launcher
+    participant Plan as "TestPlan"
+    participant Listener as "TestExecutionListener"
+
+    Caller->>Runner: Construct with TestRunnerConfig
+    Runner->>Launcher: Create launcher
+    Runner->>Launcher: Register configured listeners
+    Caller->>Runner: discover tags or request
+    Runner->>Launcher: Discover request
+    Launcher-->>Runner: Return TestPlan
+    Caller->>Runner: run plan
+    Runner->>Launcher: Execute TestPlan
+    Launcher-->>Listener: Emit execution events
+    Caller->>Runner: list plan
+    Runner-->>Caller: Return List<Test>

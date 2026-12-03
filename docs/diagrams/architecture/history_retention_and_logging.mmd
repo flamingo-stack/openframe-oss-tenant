@@ -1,0 +1,13 @@
+flowchart LR
+    Report["Device OS Update Report"] --> HistoryService["DeviceOsUpdateHistoryService"]
+    HistoryService --> Retention["Retention Filter"]
+    Retention --> ExistingLookup["Stored Entry Lookup"]
+    ExistingLookup --> HistoryRepository["DeviceOsUpdateHistoryRepository"]
+    HistoryRepository --> Save["Save Missing Entries"]
+    Save --> LogService["DeviceOsUpdateHistoryLogService"]
+    LogService --> OutcomeGate["Known Outcome Filter"]
+    OutcomeGate --> EventMapper["OsUpdateHistoryEvent Mapper"]
+    EventMapper --> Debezium["CommonDebeziumMessage"]
+    Debezium --> Publisher["EventLogsPublisher"]
+    HistoryService --> Metrics["DeviceOsReportMetrics"]
+    LogService --> Metrics

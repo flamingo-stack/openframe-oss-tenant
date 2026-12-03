@@ -1,0 +1,7 @@
+flowchart TD
+    ReportSource["OS Update Report Source"] --> StateService["Device OS State Service"]
+    StateService --> StateRepository["Device OS State Repository"]
+    StateService --> ReportMetrics["Device OS Report Metrics"]
+    StateRepository --> UpdateConsumers["OS Update Processing"]
+    UpdateConsumers --> History["Update History And Logging"]
+    UpdateConsumers --> Pending["Pending Update Reconciliation"]

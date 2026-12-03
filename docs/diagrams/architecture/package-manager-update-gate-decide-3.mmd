@@ -1,0 +1,17 @@
+sequenceDiagram
+    participant Run as Package Update Run Manager
+    participant Gate as Update Gate Core
+    participant Decide as Package Manager Update Gate Decide
+    participant OS as Process Snapshot Provider
+    participant Status as Package Update Status Reporter
+    Run->>Gate: Evaluate package update safety
+    Gate->>OS: Read running process snapshot
+    OS-->>Gate: Return process records
+    Gate->>Decide: Pass application identity and snapshot
+    Decide-->>Gate: Return gate decision
+    alt gate is clear
+        Gate-->>Run: Permit update execution
+    else gate is blocked
+        Gate->>Status: Report running holders
+        Status-->>Run: Defer or reject according to update policy
+    end

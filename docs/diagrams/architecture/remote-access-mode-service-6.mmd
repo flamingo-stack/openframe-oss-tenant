@@ -1,0 +1,7 @@
+stateDiagram-v2
+    [*] --> Absent
+    Absent --> Pending: Install-time mode saved
+    Pending --> Applying: Valid mode found at start
+    Pending --> Absent: Unknown mode is discarded
+    Applying --> Absent: Backend outcome settled
+    Pending --> Pending: Configuration read fails

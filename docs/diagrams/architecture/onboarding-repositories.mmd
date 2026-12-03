@@ -1,0 +1,7 @@
+flowchart LR
+    App["OpenFrame application service"] --> TenantRepo["TenantOnboardingProgressRepository"]
+    App --> UserRepo["UserOnboardingProgressRepository"]
+    TenantRepo --> TenantDoc["TenantOnboardingProgress document"]
+    UserRepo --> UserDoc["UserOnboardingProgress document"]
+    TenantDoc --> Mongo["MongoDB"]
+    UserDoc --> Mongo

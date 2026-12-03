@@ -1,0 +1,6 @@
+flowchart TD
+    Core["openframe-core email contracts"] --> Sources["Stored policy sources"]
+    MongoSync["openframe-data-mongo-sync"] --> Repositories["Mongo repositories"]
+    MongoSync --> Sources
+    Repositories --> MongoDB[("MongoDB")]
+    Sources --> Registration["Registration policy evaluation"]

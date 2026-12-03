@@ -1,0 +1,11 @@
+flowchart LR
+    Services["OpenFrame Services"] --> Contracts["Repository Contracts"]
+    Contracts --> Standard["Spring Data Repositories"]
+    Contracts --> Custom["Custom Repository Implementations"]
+    Custom --> Tenant["Tenant-Aware Repository Support"]
+    Tenant --> Template["MongoTemplate"]
+    Standard --> Mongo["MongoDB"]
+    Template --> Mongo
+    Config["Mongo Configuration"] --> Standard
+    Config --> Custom
+    Config --> Mongo

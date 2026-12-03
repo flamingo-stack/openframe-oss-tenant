@@ -1,0 +1,15 @@
+sequenceDiagram
+    participant Runner as Test Runner Core
+    participant Suite as Test Suite
+    participant Auth as Auth Flow
+    participant Api as OpenFrame API
+    participant Report as Slack Integration
+
+    Runner->>Suite: Discover and execute tests
+    Suite->>Auth: Establish authenticated context
+    Auth->>Api: Request authentication and tenant data
+    Api-->>Auth: Return tokens and setup state
+    Auth-->>Suite: Provide test context
+    Suite->>Api: Execute feature scenario
+    Api-->>Suite: Return response data
+    Suite->>Report: Publish test outcome

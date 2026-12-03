@@ -1,0 +1,14 @@
+sequenceDiagram
+    participant Caller as Caller
+    participant Executor as Executor Windows
+    participant Files as Application support directory
+    participant Runner as Windows process runner
+
+    Caller->>Executor: execute_script(ScriptParams)
+    Executor->>Files: create directory if needed
+    Executor->>Files: write temporary .ps1 or .bat
+    Executor->>Files: check readability
+    Executor->>Runner: launch selected interpreter
+    Runner-->>Executor: stdout, stderr, exit code, timeout state
+    Executor-->>Caller: ExecResult
+    Executor->>Files: remove temporary script through guard

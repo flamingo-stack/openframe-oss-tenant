@@ -1,0 +1,13 @@
+flowchart TD
+    Start["Start Notifications Test"] --> List["List notifications and unread counts"]
+    List --> Item{{"Notification exists?"}}
+    Item -->|"yes"| ItemOps["Mark one read and delete it"]
+    Item -->|"no"| Skip["Skip item-dependent case"]
+    ItemOps --> Ticket["Mark a ticket's notifications read"]
+    Skip --> Ticket
+    Ticket --> Bulk["Mark all read and delete read items"]
+    Bulk --> ReadSettings["Read notification settings"]
+    ReadSettings --> Flip["Flip TICKET_CREATED"]
+    Flip --> Preserve["Update master switch only"]
+    Preserve --> Restore["Restore original settings"]
+    Restore --> End["End"]

@@ -1,0 +1,6 @@
+flowchart TD
+    AuditRepository["AuditEventRepository"] --> MongoRepository["MongoRepository<AuditEvent, String>"]
+    AuditRepository --> AuditEvent["AuditEvent"]
+    AuditRepository --> RepositoryAnnotation["@Repository"]
+    MongoRepository --> MongoDriver["Spring Data MongoDB infrastructure"]
+    MongoDriver --> MongoDatabase["MongoDB"]

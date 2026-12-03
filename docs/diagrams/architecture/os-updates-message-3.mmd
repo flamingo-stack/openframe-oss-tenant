@@ -1,0 +1,12 @@
+sequenceDiagram
+    participant Scheduler as OS Update Report Scheduler
+    participant Reader as Platform Update Reader
+    participant Model as Os Updates Message
+    participant Publisher as OS Updates Report Publisher
+    participant Server as OpenFrame Server
+    Scheduler->>Reader: Request update inventory
+    Reader-->>Model: Provide platform facts and update state
+    Model->>Model: Serialize camelCase fields and enum values
+    Model-->>Publisher: Return report payload
+    Publisher->>Server: Publish serialized report
+    Server-->>Publisher: Acknowledge delivery

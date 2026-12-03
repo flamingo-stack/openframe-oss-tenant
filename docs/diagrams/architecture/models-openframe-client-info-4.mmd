@@ -1,0 +1,12 @@
+sequenceDiagram
+    participant Handler as Update Handler
+    participant Update as Client Update Service
+    participant Info as Client Info Service
+    participant Model as Client Info Model
+
+    Handler->>Update: Start Or Apply Client Update
+    Update->>Info: Set Update Status
+    Info->>Model: Update Snapshot
+    Update->>Info: Update Version And Binary Path
+    Info->>Model: Save Snapshot
+    Info-->>Handler: Report Current Snapshot

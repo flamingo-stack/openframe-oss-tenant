@@ -1,0 +1,9 @@
+sequenceDiagram
+    participant Repository as Notification repository
+    participant Mongo as MongoDB
+    participant Mapper as Spring Data MongoDB
+    participant Consumer as Application consumer
+    Repository->>Mongo: Execute category-count aggregation
+    Mongo-->>Mapper: Return rows with _id and count
+    Mapper-->>Repository: Map rows to CategoryCount
+    Repository-->>Consumer: Return typed category totals

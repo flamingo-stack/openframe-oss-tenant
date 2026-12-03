@@ -1,0 +1,6 @@
+flowchart LR
+    UpdateService["OpenFrame Client Update Service"] --> UpdaterCore["Platform Updater Launcher Core"]
+    UpdaterCore --> LinuxLauncher["Platform Updater Launcher Linux"]
+    UpdaterCore --> MacLauncher["Platform Updater Launcher macOS"]
+    UpdaterCore --> WindowsLauncher["Platform Updater Launcher Windows"]
+    LinuxLauncher --> LinuxResult["Error: Linux updater not implemented"]

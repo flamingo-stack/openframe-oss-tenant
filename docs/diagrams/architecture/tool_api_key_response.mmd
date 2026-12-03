@@ -1,0 +1,4 @@
+flowchart TD
+    Contract["OpenFrame External API contract"] -->|"GET /api-docs, version 1.1.0"| Dto["Tool Api Key Response"]
+    Dto -->|"key, type, keyName"| Consumer["External-tool test or integration consumer"]
+    Library["openframe-test-service-core, version 7.0.11"] --> Dto

@@ -1,0 +1,21 @@
+flowchart TD
+    Report["Threaded report requested"] --> Split["Split details into newline-aware chunks"]
+    Split --> Mode{{"Selected transport"}}
+    Mode -->|"Bot"| Summary["Post summary to channel"]
+    Summary --> SummaryOk{{"Summary accepted?"}}
+    SummaryOk -->|"No"| Stop["Log error and stop report"]
+    SummaryOk -->|"Yes"| Timestamp["Read summary timestamp"]
+    Timestamp --> Replies["Post each chunk as a thread reply"]
+    Replies --> ReplyResult{{"Reply accepted?"}}
+    ReplyResult -->|"No"| ReplyLog["Log reply error"]
+    ReplyResult -->|"Yes"| Next["Continue to next chunk"]
+    ReplyLog --> Next
+    Next --> More{{"More chunks?"}}
+    More -->|"Yes"| Replies
+    More -->|"No"| Complete["Report complete"]
+    Mode -->|"Webhook"| Combined["Combine summary and chunks"]
+    Combined --> WebhookChunks["Split combined text"]
+    WebhookChunks --> WebhookSend["Send chunks as webhook messages"]
+    WebhookSend --> Complete
+    Mode -->|"Fallback"| LogReport["Log summary and chunks"]
+    LogReport --> Complete

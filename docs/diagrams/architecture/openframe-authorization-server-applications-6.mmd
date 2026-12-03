@@ -1,0 +1,5 @@
+flowchart LR
+    Authorization["Authorization server"] --> Register["Register service identity"]
+    Register --> Registry["Configured discovery registry"]
+    Registry --> Gateway["Other service clients"]
+    Gateway --> Authorization

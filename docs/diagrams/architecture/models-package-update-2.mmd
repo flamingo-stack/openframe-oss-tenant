@@ -1,0 +1,39 @@
+classDiagram
+    class PackageUpdateMessage {
+        +String request_id
+        +UpdateSource source
+        +PackageRef package
+        +UpdateMode mode
+        +Option~u64~ countdown_seconds
+    }
+    class UpdateSource {
+        +SourceKind kind
+        +Option~SourceOrigin~ origin
+        +is_user() bool
+    }
+    class PackageRef {
+        <<enum>>
+        Winget
+        Brew
+        Choco
+    }
+    class UpdateMode {
+        <<enum>>
+        Wait
+        Force
+    }
+    class SourceKind {
+        <<enum>>
+        Auto
+        Manual
+    }
+    class SourceOrigin {
+        <<enum>>
+        Admin
+        User
+    }
+    PackageUpdateMessage --> UpdateSource
+    PackageUpdateMessage --> PackageRef
+    PackageUpdateMessage --> UpdateMode
+    UpdateSource --> SourceKind
+    UpdateSource --> SourceOrigin

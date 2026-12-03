@@ -1,0 +1,9 @@
+flowchart LR
+    Delivery["Inbound command delivery"] --> Dispatch["Command listener dispatch"]
+    Dispatch --> Decode["Deserialize command"]
+    Decode --> Begin["begin: admission and reservation"]
+    Begin -->|"Busy"| Busy["Return busy outcome"]
+    Begin -->|"Accepted"| Run["run: asynchronous service operation"]
+    Run --> Outcome["Done, failed, deferred, or restart outcome"]
+    Outcome --> Publish["Publish delivery result"]
+    Publish --> Lifecycle["Optional restart or agent removal"]

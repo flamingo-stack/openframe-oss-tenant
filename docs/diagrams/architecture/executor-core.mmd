@@ -1,0 +1,9 @@
+flowchart LR
+    Request["ExecutionRequest"] --> Service["ExecutionService"]
+    Service --> Params["ScriptParams"]
+    Params --> Core["Executor Core"]
+    Core --> Unix["Unix Executor"]
+    Core --> Windows["Windows Executor"]
+    Unix --> Result["ExecResult"]
+    Windows --> Result
+    Result --> Rmm["RmmResult"]

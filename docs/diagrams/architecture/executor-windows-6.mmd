@@ -1,0 +1,8 @@
+flowchart TD
+    Request["Privilege request"] --> Kind{{"Privilege kind"}}
+    Kind -->|"Agent"| Normal["process::run_normal"]
+    Kind -->|"User"| LoggedOn["run_as_interactive as logged-on user"]
+    Kind -->|"ElevatedUser"| Elevated["run_as_interactive with elevation"]
+    Normal --> Result["ExecResult"]
+    LoggedOn --> Result
+    Elevated --> Result

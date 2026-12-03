@@ -1,0 +1,10 @@
+stateDiagram-v2
+    [*] --> Starting
+    Starting --> Recovering
+    Recovering --> ReportingRestart
+    ReportingRestart --> FailingOrphans
+    FailingOrphans --> Listening
+    Listening --> Listening: message handled
+    Listening --> Reconnecting: subscription ended or failed
+    Reconnecting --> Listening: delay elapsed
+    Listening --> [*]: task cancelled

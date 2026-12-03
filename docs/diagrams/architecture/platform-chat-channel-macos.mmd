@@ -1,0 +1,7 @@
+flowchart LR
+    Chat["OpenFrame Chat"] --> Listener["Listener"]
+    Listener --> Connection["Connection"]
+    Connection --> Caller["Caller"]
+    Caller --> Session["macOS audit session"]
+    Caller --> Signature["macOS code signature"]
+    Connection --> Response["Response bytes"]

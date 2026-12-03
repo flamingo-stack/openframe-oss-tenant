@@ -1,0 +1,9 @@
+flowchart TD
+    Start["Feature flag evaluation begins"] --> Lookup["Call findFirstBy()"]
+    Lookup --> Scope["Apply active tenant scope"]
+    Scope --> Query["Query fe_feature_flags"]
+    Query --> Exists{"Tenant document exists?"}
+    Exists -->|"Yes"| Return["Return Optional with flags"]
+    Exists -->|"No"| Empty["Return Optional.empty()"]
+    Return --> Evaluate["Caller applies feature policy"]
+    Empty --> Default["Caller applies its documented default"]

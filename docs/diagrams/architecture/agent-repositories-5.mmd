@@ -1,0 +1,6 @@
+flowchart TD
+    Begin["Start agent log-key workflow"] --> Exists["Call existsAny()"]
+    Exists --> Present{{"Record exists?"}}
+    Present -->|"yes"| Continue["Continue with existing log-key workflow"]
+    Present -->|"no"| Initialize["Run caller-owned initialization path"]
+    Initialize --> Continue

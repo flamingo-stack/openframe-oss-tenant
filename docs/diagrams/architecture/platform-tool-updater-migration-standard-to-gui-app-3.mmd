@@ -1,0 +1,19 @@
+sequenceDiagram
+    participant Updater as Tool Updater
+    participant Migrator as Standard To Gui App Migrator
+    participant Files as macOS Filesystem
+    participant GitHub as GitHub Download Service
+    participant User as Console User
+
+    Updater->>Migrator: prepare installed tool
+    Migrator->>Files: stop and wait for old process
+    Updater->>Migrator: migrate with download configuration
+    Migrator->>Files: remove old standard binary
+    Migrator->>GitHub: download and extract all to /Applications
+    GitHub-->>Migrator: extracted application assets
+    Migrator->>Files: resolve application executable path
+    Migrator-->>Updater: GuiApp installation
+    Updater->>Migrator: finalize installation
+    Migrator->>Files: write bundle preferences when bundle ID exists
+    Migrator->>User: launch application as console user
+    User-->>Migrator: process handle or launch error

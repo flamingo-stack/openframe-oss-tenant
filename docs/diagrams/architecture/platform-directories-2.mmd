@@ -1,0 +1,13 @@
+flowchart TD
+    Start["Health Check Requested"] --> Ensure["Ensure Required Directories"]
+    Ensure --> Ordinary["Create Logs And Application Support"]
+    Ordinary --> Secured["Create Or Update Secured Directory"]
+    Secured --> UserLogs{{"User Logs Configured?"}}
+    UserLogs -->|"Yes"| CreateUser["Create And Check User Logs"]
+    UserLogs -->|"No"| Validate["Validate Permissions"]
+    CreateUser --> Validate
+    Validate --> OrdinaryValidation["Validate Ordinary Directory Modes And Writability"]
+    OrdinaryValidation --> SecuredValidation["Validate Secured Ownership And Access"]
+    SecuredValidation --> Result{{"Checks Pass?"}}
+    Result -->|"Yes"| Success["Health Check Succeeds"]
+    Result -->|"No"| Failure["Return Directory Error"]

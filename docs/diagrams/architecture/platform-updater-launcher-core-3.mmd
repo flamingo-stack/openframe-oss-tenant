@@ -1,0 +1,17 @@
+sequenceDiagram
+    participant Service as Update Service
+    participant Core as Launcher Core
+    participant OS as Operating System
+    participant Updater as Detached Updater
+    Service->>Core: Provide UpdaterParams
+    Core->>OS: Select platform launch implementation
+    OS->>Updater: Create or schedule updater process
+    OS-->>Core: Return launch result
+    Core-->>Service: Return LaunchedUpdater
+    alt Child process is watchable
+        Core-->>Service: Provide asynchronous exit watch
+        Updater-->>Service: Exit status becomes available
+    else Supervisor owns the updater
+        Core-->>Service: Return no exit watch
+        Updater->>OS: Continue after client shutdown
+    end

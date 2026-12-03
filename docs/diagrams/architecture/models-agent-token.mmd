@@ -1,0 +1,6 @@
+flowchart LR
+    AuthService["Agent Auth Service"] --> AuthClient["Auth Client"]
+    AuthClient --> TokenModel["Agent Token Response"]
+    TokenModel --> ConfigService["Agent Configuration Service"]
+    ConfigService --> RefreshManager["Token Refresh Run Manager"]
+    Registration["Agent Registration Service"] -.-> AuthService

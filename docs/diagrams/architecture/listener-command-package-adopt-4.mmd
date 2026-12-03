@@ -1,0 +1,7 @@
+flowchart LR
+    Models["Client Models"] --> Handler["PackageAdoptHandler"]
+    CommandCore["Command Listener Core"] --> Handler
+    Handler --> AdoptionRunner["PackageAdoptRunner"]
+    AdoptionRunner --> PackageManager["Package Manager Services"]
+    AdoptionRunner --> Status["Package Adoption Status"]
+    Status --> DeliveryStore["Delivery and Result Store"]

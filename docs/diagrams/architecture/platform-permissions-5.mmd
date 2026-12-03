@@ -1,0 +1,11 @@
+flowchart TD
+    Installation["Installation Or Update Workflow"] --> Directory["Directory Permission Handling"]
+    Installation --> Elevation["Administrator Requirement"]
+    Service["Service Management Workflow"] --> Capability["ManageServices Capability"]
+    Diagnostics["Doctor Checks"] --> Admin["is_admin And Capability Checks"]
+    Directory --> Permissions["Permissions"]
+    Elevation --> PermissionUtils["PermissionUtils"]
+    Capability --> PermissionUtils
+    Admin --> PermissionUtils
+    PermissionUtils --> OS["Operating System APIs"]
+    Permissions --> OS

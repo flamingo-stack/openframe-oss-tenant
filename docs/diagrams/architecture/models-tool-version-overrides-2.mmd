@@ -1,0 +1,18 @@
+flowchart TD
+    Start["Receive tool key"] --> Match["Match against compiled mappings"]
+    Match --> Chat{{"Chat mapping enabled?"}}
+    Match --> Mesh{{"MeshCentral mapping enabled?"}}
+    Match --> Fleet{{"FleetMDM mapping enabled?"}}
+    Match --> Osquery{{"osquery mapping enabled?"}}
+    Chat -->|"Yes and key matches"| ChatVersion["Read OPENFRAME_CHAT_VERSION"]
+    Mesh -->|"Yes and key matches"| MeshVersion["Read MESHCENTRAL_AGENT_VERSION"]
+    Fleet -->|"Yes and key matches"| FleetVersion["Read FLEETMDM_AGENT_VERSION"]
+    Osquery -->|"Yes and key matches"| OsqueryVersion["Read OSQUERY_VERSION"]
+    ChatVersion --> Some["Return Some(static version)"]
+    MeshVersion --> Some
+    FleetVersion --> Some
+    OsqueryVersion --> Some
+    Chat -->|"No or key does not match"| Fallback["Return None"]
+    Mesh -->|"No or key does not match"| Fallback
+    Fleet -->|"No or key does not match"| Fallback
+    Osquery -->|"No or key does not match"| Fallback

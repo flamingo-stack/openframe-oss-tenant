@@ -1,0 +1,12 @@
+flowchart LR
+    Client["API Client"] --> Gateway["OpenFrame Gateway"]
+    Gateway --> Api["OpenFrame API Application"]
+    Api --> Core["Openframe Api Service Core"]
+    Core --> Rest["REST Controllers"]
+    Core --> Graphql["GraphQL Datafetchers"]
+    Core --> Config["API Configuration"]
+    Core --> Services["Application Services"]
+    Services --> Data["Data and Repository Services"]
+    Services --> Messaging["Messaging and Agent Operations"]
+    Core --> Security["Security and Tenant Context"]
+    Core --> Contracts["API DTOs and Contracts"]

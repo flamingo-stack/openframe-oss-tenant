@@ -1,0 +1,7 @@
+flowchart LR
+    ApiService["OpenFrame API Service"] --> Contracts["Force Update Contracts"]
+    Contracts --> Lombok["Lombok Data Generation"]
+    Contracts --> Java["Java Collections And Strings"]
+    ApiService --> ClientWorkflow["Client Update Workflow"]
+    ApiService --> ToolWorkflow["Tool-Agent Update Workflow"]
+    ToolWorkflow --> ResultItem["Force Tool Agent Update Response Item"]

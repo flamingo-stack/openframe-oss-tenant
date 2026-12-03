@@ -1,0 +1,11 @@
+sequenceDiagram
+    participant Client as "Downstream Service"
+    participant Config as "Config Service"
+    participant Classpath as "Classpath Resource Store"
+
+    Client->>Config: GET /logging/{filename}
+    Config->>Config: Validate filename against the XML allow-list
+    Config->>Classpath: Read logging/{filename}
+    Classpath-->>Config: UTF-8 XML content
+    Config->>Config: Rewrite logging resource includes to request URL
+    Config-->>Client: XML response or 404

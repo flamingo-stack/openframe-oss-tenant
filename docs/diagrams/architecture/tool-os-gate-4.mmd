@@ -1,0 +1,6 @@
+flowchart TD
+    Library["OpenFrame OSS Library"] --> Client["OpenFrame Client"]
+    Client --> ConfigModel["DownloadConfiguration Model"]
+    Client --> VersionModel["OsVersionNumber Model"]
+    Client --> Gate["Tool Os Gate"]
+    Gate --> ToolFlow["Tool Installation Or Update Flow"]

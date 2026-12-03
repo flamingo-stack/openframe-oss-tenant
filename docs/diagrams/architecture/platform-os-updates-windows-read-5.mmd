@@ -1,0 +1,38 @@
+classDiagram
+    class WindowsInventory {
+        read_at
+        read_duration_ms
+        system
+        applicable
+        last_scan
+        history
+        reboot
+        reboot_pending
+        management
+        defender
+        bitlocker
+        write_filter
+    }
+    class RebootSignals {
+        wua_reboot_required
+        wu_reboot_required_key
+        cbs_reboot_pending
+        cbs_reboot_in_progress
+        pending_file_rename_entries
+    }
+    class RebootPending {
+        Yes
+        No
+        Unknown
+    }
+    class ManagementSignals {
+        policy_values
+        mdm_enrollments
+        join_state
+        config_mgr_client
+        service_start_types
+        update_services
+    }
+    WindowsInventory --> RebootSignals
+    WindowsInventory --> RebootPending
+    WindowsInventory --> ManagementSignals

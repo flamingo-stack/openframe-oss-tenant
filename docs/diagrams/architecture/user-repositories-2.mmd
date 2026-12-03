@@ -1,0 +1,9 @@
+flowchart TD
+    Request["Filtered repository request"] --> Filter["Build filter criteria"]
+    Filter --> Cursor{"Cursor supplied?"}
+    Cursor -->|"Yes"| Boundary["Add sort boundary criteria"]
+    Cursor -->|"No"| Ordering["Apply deterministic ordering"]
+    Boundary --> Ordering
+    Ordering --> Limit["Apply page limit"]
+    Limit --> Execute["Execute with MongoTemplate"]
+    Execute --> Result["Return documents or count"]

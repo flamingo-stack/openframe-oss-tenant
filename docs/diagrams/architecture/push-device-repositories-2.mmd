@@ -1,0 +1,9 @@
+sequenceDiagram
+    participant Service as Device or Notification Service
+    participant Repo as PushDeviceRepository
+    participant Store as MongoDB
+    Service->>Repo: findByUserId(userId)
+    Repo->>Store: Query PushDevice records for userId
+    Store-->>Repo: Matching registrations
+    Repo-->>Service: List of PushDevice records
+    Service->>Service: Select tokens for delivery

@@ -1,0 +1,20 @@
+sequenceDiagram
+    participant Runner as "JUnit Runner"
+    participant Tests as "Software And Tools Tests"
+    participant API as "GraphQL API"
+    participant Fleet as "Fleet MDM"
+    participant Agent as "OpenFrame Device Agent"
+    participant Machine as "Windows Device"
+
+    Runner->>Tests: Execute ordered feature tests
+    Tests->>API: Query tools, inventory, bundles, or actions
+    API->>Fleet: Read software and vulnerability state
+    Fleet-->>API: Return titles, devices, versions, and CVEs
+    API-->>Tests: Return typed DTOs and connection metadata
+    Tests->>API: Submit a software bundle when mutation coverage is required
+    API->>Agent: Dispatch package action
+    Agent->>Machine: Install package
+    Agent-->>API: Publish execution result
+    Tests->>API: Poll software action history
+    Tests->>Machine: Verify installation and uninstall over SSH
+    Tests-->>Runner: Assertions, assumptions, and cleanup result

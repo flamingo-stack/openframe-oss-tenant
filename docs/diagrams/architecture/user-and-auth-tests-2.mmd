@@ -1,0 +1,13 @@
+sequenceDiagram
+    participant Test as "Test Case"
+    participant Flow as "Auth Flow"
+    participant API as "Auth API"
+    participant User as "User API"
+
+    Test->>Flow: Login configured user
+    Flow-->>Test: Existing auth cookies
+    Test->>API: Refresh or logout cookies
+    API-->>Test: New or cleared cookies
+    Test->>User: Request current user
+    User-->>Test: Authentication state
+    Test->>Test: Assert token or status contract

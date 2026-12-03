@@ -1,0 +1,10 @@
+flowchart LR
+    Caller["Retrying Caller"] --> Decision["should_log()"]
+    Decision --> Attempt["Operation Attempt"]
+    Attempt --> Outcome{"Success?"}
+    Outcome -->|"No"| Failure["record_failure(logged)"]
+    Failure --> State["FailureLogBackoff State"]
+    State --> Decision
+    Outcome -->|"Yes"| Success["record_success()"]
+    Success --> Report["Optional Recovery Log"]
+    Success --> Reset["Fresh Backoff State"]

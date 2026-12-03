@@ -1,0 +1,6 @@
+stateDiagram-v2
+    [*] --> PENDING
+    PENDING --> ACCEPTED: accept invitation
+    PENDING --> REVOKED: revoke invitation
+    ACCEPTED --> ACCEPTED: reject second acceptance
+    REVOKED --> REVOKED: reject acceptance

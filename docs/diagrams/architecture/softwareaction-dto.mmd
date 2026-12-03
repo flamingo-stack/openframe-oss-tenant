@@ -1,0 +1,6 @@
+flowchart LR
+    TestFlow["Software-action test flow"] --> Edge["SoftwareActionRunEdge"]
+    Edge --> Run["SoftwareActionRun"]
+    Edge --> Cursor["Pagination cursor"]
+    Run --> Execution["Execution details"]
+    Run --> Progress["Machine response progress"]

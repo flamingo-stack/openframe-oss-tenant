@@ -1,0 +1,4 @@
+flowchart LR
+    MongoDB["MongoDB aggregation"] -->|"_id and count"| Mapping["Spring Data MongoDB mapping"]
+    Mapping --> CategoryCount["CategoryCount record"]
+    CategoryCount --> Consumers["Repository consumers"]

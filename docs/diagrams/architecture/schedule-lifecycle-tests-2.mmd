@@ -1,0 +1,6 @@
+flowchart TD
+    Create["Create Schedule"] --> Read["Get and List Schedule"]
+    Read --> Edit["Replace Schedule Fields"]
+    Edit --> Archive["Archive and Unarchive"]
+    Archive --> Negative["Reject Invalid Requests"]
+    Negative --> Cleanup["Delete Schedule and Script"]

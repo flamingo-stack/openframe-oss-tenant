@@ -1,0 +1,12 @@
+flowchart LR
+    Item["Unique Update Item"] --> Common["Identifier, Name, Version"]
+    Item --> Windows{"Windows Details?"}
+    Windows -->|"No"| Macos["Build Common OS Update"]
+    Windows -->|"Yes"| Metadata["Parse Windows Metadata"]
+    Metadata --> Lists["Normalize Lists"]
+    Metadata --> Enums["Normalize Severity, Type, Reboot Behavior"]
+    Common --> Macos
+    Common --> Metadata
+    Lists --> Output["OS Update"]
+    Enums --> Output
+    Macos --> Output

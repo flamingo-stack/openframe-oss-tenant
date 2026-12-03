@@ -1,0 +1,15 @@
+sequenceDiagram
+    participant Caller
+    participant Registry
+    participant Primary
+    participant Other
+    participant Deduplicator
+    Caller->>Registry: read_all(max_total)
+    Registry->>Primary: read(primary quota)
+    Primary-->>Registry: entries and pending offset
+    Registry->>Other: read(rotating quota)
+    Other-->>Registry: entries or error
+    Registry->>Registry: Reallocate remaining budget
+    Registry->>Deduplicator: deduplicate(combined entries)
+    Deduplicator-->>Registry: unique entries
+    Registry-->>Caller: return batch

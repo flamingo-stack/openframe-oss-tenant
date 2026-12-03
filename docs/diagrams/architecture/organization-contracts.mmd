@@ -1,0 +1,5 @@
+flowchart TD
+    ApiService["OpenFrame API Service"] --> ApiContracts["API DTO and Contracts"]
+    ApiContracts --> OrganizationContracts["Organization Contracts"]
+    OrganizationContracts --> OrganizationSortField["OrganizationSortField"]
+    OrganizationSortField --> OrganizationsQuery["Organizations Query"]

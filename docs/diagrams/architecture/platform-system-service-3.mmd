@@ -1,0 +1,29 @@
+sequenceDiagram
+    participant Caller as Lifecycle Caller
+    participant Module as Platform System Service
+    participant SCM as Windows SCM
+    participant Process as Service Process
+    Caller->>Module: suspend_restart(service)
+    Module->>SCM: Save and clear failure actions
+    Caller->>Module: stop_service(service, allow_delete)
+    Module->>SCM: Request stop
+    SCM-->>Module: Stop result
+    Module->>SCM: Poll status
+    alt Service reaches STOPPED
+        SCM-->>Module: STOPPED
+        Module-->>Caller: Success
+    else Stop is wedged
+        Module->>Process: Terminate process tree or matching executable
+        Module->>SCM: Recheck status
+        alt Service is clear
+            Module-->>Caller: Success
+        else Deletion is allowed
+            Module->>SCM: Mark service for deletion
+            Module->>SCM: Wait for service disappearance
+            Module-->>Caller: Success or deletion error
+        else Deletion is not allowed
+            Module-->>Caller: Force-stop error
+        end
+    end
+    Caller->>Module: restore()
+    Module->>SCM: Restore saved failure actions

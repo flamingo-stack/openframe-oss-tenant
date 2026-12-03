@@ -1,0 +1,19 @@
+sequenceDiagram
+    participant Doctor as Doctor Core
+    participant Checks as Doctor Checks
+    participant DNS as DNS Resolver
+    participant TCP as TCP Stack
+    participant Server as OpenFrame Gateway
+
+    Doctor->>Checks: check_dns_resolve(server_url)
+    Checks->>DNS: Resolve host and port 443
+    DNS-->>Checks: Address list or resolution error
+    Doctor->>Checks: check_tcp_connect(server_url)
+    Checks->>TCP: Connect with five second timeout
+    TCP-->>Checks: Connection result
+    Doctor->>Checks: check_tls_handshake(server_url, machine_id)
+    Checks->>Server: HTTPS GET with ten second timeout
+    Server-->>Checks: Response or TLS/connect error
+    Doctor->>Checks: check_websocket_upgrade(server_url, machine_id)
+    Checks->>Server: GET /ws/nats with upgrade headers
+    Server-->>Checks: HTTP status or connection error

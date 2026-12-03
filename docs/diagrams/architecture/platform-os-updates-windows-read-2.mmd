@@ -1,0 +1,24 @@
+sequenceDiagram
+    participant Caller
+    participant Reader as "read_inventory"
+    participant Wua as "Windows Update Agent"
+    participant Machine as "Machine Reader"
+    participant Cim as "CIM Reader"
+    participant Model as "Inventory Model"
+
+    Caller->>Reader: Invoke inventory read
+    Reader->>Wua: Read applicable updates, scans, history, and services
+    Wua-->>Reader: Return Windows Update facts
+    Reader->>Machine: Read reboot keys and pending file renames
+    Machine-->>Reader: Return reboot signals
+    Reader->>Model: Derive reboot pending state
+    Reader->>Machine: Read policy and management signals
+    Machine-->>Reader: Return registry, enrollment, domain, and service data
+    Reader->>Machine: Read system and Defender facts
+    Machine-->>Reader: Return host facts
+    Reader->>Cim: Read BitLocker facts
+    Cim-->>Reader: Return optional security facts
+    Reader->>Cim: Read write-filter facts when installed
+    Cim-->>Reader: Return optional filter facts
+    Reader->>Model: Assemble WindowsInventory
+    Model-->>Caller: Return completed inventory

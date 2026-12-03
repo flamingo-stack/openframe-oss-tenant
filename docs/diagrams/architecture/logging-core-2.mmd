@@ -1,0 +1,18 @@
+flowchart TD
+    InitCall["init or init_file_only"] --> OnceGate["Process-wide Once Gate"]
+    OnceGate --> DirectoryMode{{"Development mode?"}}
+    DirectoryMode -->|"yes"| UserDirs["Development User Log Directory"]
+    DirectoryMode -->|"no"| SystemDirs["System Log Directory"]
+    UserDirs --> HealthCheck["Directory Health Check"]
+    SystemDirs --> HealthCheck
+    HealthCheck --> LogPath["openframe.log"]
+    LogPath --> FileHandle["Fallback File Handle"]
+    LogPath --> MetricsLayer["Metrics Layer"]
+    MetricsLayer --> FormatChoice{{"OPENFRAME_LOG_FORMAT is JSON?"}}
+    FormatChoice -->|"yes"| JsonLayer["JsonLayer"]
+    FormatChoice -->|"no"| TextLayers["Text and File Layers"]
+    JsonLayer --> Subscriber["Global Tracing Subscriber"]
+    TextLayers --> Subscriber
+    MetricsLayer --> Subscriber
+    Subscriber --> StartupEvent["Initialization Event"]
+    StartupEvent --> OptionalShipping["Optional Log Shipper"]

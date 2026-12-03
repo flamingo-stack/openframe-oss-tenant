@@ -1,0 +1,12 @@
+flowchart TD
+    Start["Windows Inventory"] --> System["Evaluate System Facts"]
+    System --> Channel["Resolve Update Channel"]
+    Channel --> Build["Check Supported Build"]
+    Build --> Filter["Check Write Filter"]
+    Filter --> Policy["Check Windows Update Policies"]
+    Policy --> Mdm["Check MDM Signals"]
+    Mdm --> ConfigMgr["Check ConfigMgr"]
+    ConfigMgr --> Services["Check Update Services"]
+    Services --> BitLocker["Check BitLocker Protectors"]
+    BitLocker --> Reasons["Collect Unique Reasons"]
+    Reasons --> Result["Return Manageability"]

@@ -1,0 +1,24 @@
+sequenceDiagram
+    participant Request as Installation Request
+    participant Service as Tool Installation Service
+    participant GitHub as GitHub Download Service
+    participant API as Tool API Client
+    participant Disk as Local Filesystem
+    participant Report as Installed Agent Publisher
+    Request->>Service: Provide tool, version, configurations, and assets
+    Service->>GitHub: Select current-OS primary configuration
+    GitHub-->>Service: Resolved primary configuration
+    Service->>GitHub: Download and save primary artifact
+    GitHub-->>Service: Executable path
+    loop Each configured asset
+        Service->>Service: Select current-OS filename configuration
+        alt Tool API asset
+            Service->>API: Fetch resolved asset path
+            API-->>Service: Asset bytes
+        else GitHub asset
+            Service->>GitHub: Download and extract asset
+            GitHub-->>Service: Asset bytes
+        end
+        Service->>Disk: Write asset and apply executable permissions
+        Service->>Report: Publish executable asset version when present
+    end

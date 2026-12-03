@@ -1,0 +1,10 @@
+flowchart TD
+    Caller["OpenFrame Client Caller"] --> Read["platform::os_updates::read"]
+    Read --> Platform{"Windows Target?"}
+    Platform -->|"Yes"| Inventory["windows::read_inventory"]
+    Inventory --> Facts["WindowsInventory"]
+    Facts --> Gate["windows::manageability"]
+    Gate --> Decision["Manageability"]
+    Platform -->|"No"| Empty["None"]
+    Facts --> Result["Some inventory and decision"]
+    Decision --> Result

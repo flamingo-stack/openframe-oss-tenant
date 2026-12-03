@@ -1,0 +1,9 @@
+flowchart TD
+    Library["OpenFrame OSS Library"] --> Vocabulary["Ticket And Tool Agent"]
+    Vocabulary --> TicketTypes["Ticket Domain Types"]
+    Vocabulary --> AgentTypes["Tool-Agent Domain Types"]
+    TicketTypes --> TicketDocs["Ticket Documents And Services"]
+    AgentTypes --> AgentDocs["Tool-Agent Documents And Services"]
+    TicketDocs --> ApiLayer["API And Integration Layers"]
+    AgentDocs --> ClientLayer["OpenFrame Client And Agent Workflows"]
+    Vocabulary --> Mongo["MongoDB Document Serialization"]

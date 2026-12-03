@@ -1,0 +1,15 @@
+flowchart TD
+    Start["Receive ExecutionRequest"] --> Track["Increment running counter"]
+    Track --> Clock["Start elapsed-time timer"]
+    Clock --> Timeout["Resolve timeout"]
+    Timeout --> Privilege["Resolve platform privilege"]
+    Privilege --> Params["Build ScriptParams"]
+    Params --> Run["Run platform executor"]
+    Run --> Result["Receive ExecResult"]
+    Result --> StartFailure{{"Return code is 85?"}}
+    StartFailure -->|"Yes"| Error["Record executor stderr as error"]
+    StartFailure -->|"No"| NoError["Leave error unset"]
+    Error --> Build["Build RmmResult"]
+    NoError --> Build
+    Build --> Release["Drop running guard"]
+    Release --> Done["Return result"]

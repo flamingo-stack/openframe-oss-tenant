@@ -1,0 +1,13 @@
+flowchart LR
+    TestRunner["OpenFrame Test Service"] --> TestSuite["Software And Tools Tests"]
+    TestSuite --> ToolTest["Integrated Tools"]
+    TestSuite --> BundleTest["Software Bundles"]
+    TestSuite --> ActionTest["Software Action History"]
+    TestSuite --> InventoryTest["Software Inventory"]
+    ToolTest --> GraphQL["Tenant GraphQL API"]
+    BundleTest --> GraphQL
+    ActionTest --> GraphQL
+    InventoryTest --> GraphQL
+    GraphQL --> Fleet["Fleet MDM"]
+    GraphQL --> DeviceAgent["OpenFrame Device Agent"]
+    BundleTest --> SSH["Windows SSH Verification"]

@@ -1,0 +1,11 @@
+flowchart LR
+    User["Operator or Service Manager"] --> Binary["openframe-client binary"]
+    Binary --> Entry["Cli Entrypoint run()"]
+    Entry --> Install["Install command"]
+    Entry --> Auth["Auth command"]
+    Entry --> Doctor["Doctor command"]
+    Entry --> Uninstall["Uninstall command"]
+    Entry --> Service["Run as service"]
+    Entry --> Permissions["Permission check"]
+    Entry --> Restart["Restart service"]
+    Entry --> Legacy["Legacy agent mode"]

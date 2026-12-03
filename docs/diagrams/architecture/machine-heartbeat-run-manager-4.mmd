@@ -1,0 +1,9 @@
+flowchart TD
+    Timer["Tokio Interval"] --> RunManager["Machine Heartbeat Run Manager"]
+    RunManager --> HeartbeatPublisher["Machine Heartbeat Publisher"]
+    HeartbeatPublisher --> Message["Machine Heartbeat Message"]
+    Message --> Session["Session Identity"]
+    HeartbeatPublisher --> Counter["Heartbeat Counter"]
+    HeartbeatPublisher --> MessagePublisher["NATS Message Publisher"]
+    MessagePublisher --> Connection["NATS Connection Manager"]
+    Connection --> Server["NATS Server"]

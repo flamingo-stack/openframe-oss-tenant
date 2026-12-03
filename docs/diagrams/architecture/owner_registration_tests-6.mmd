@@ -1,0 +1,11 @@
+flowchart LR
+    Environment["Random environment configuration"] --> Domain["Test user domain"]
+    UserConfig["Random user configuration"] --> Credentials["Owner credentials"]
+    Credentials --> RegistrationRequest["Registration request"]
+    RegistrationRequest --> RegistrationResponse["Registration response"]
+    RegistrationResponse --> Validation["Response validation"]
+    Validation --> TenantContext["Registered tenant context"]
+    Credentials --> LoginRequest["Login request"]
+    LoginRequest --> Cookies["Authentication cookies"]
+    Cookies --> Session["Authenticated API session"]
+    Session --> OrganizationCheck["Organization lookup"]

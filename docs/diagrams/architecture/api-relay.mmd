@@ -1,0 +1,8 @@
+flowchart LR
+    Client["GraphQL Client"] --> Runtime["GraphQL DGS Runtime"]
+    Runtime --> Node["NodeLoader Registry"]
+    Node --> Relay["ApiNodeLoaderConfiguration"]
+    Relay --> Services["API Services and Repositories"]
+    Services --> Data["Domain Documents and Response DTOs"]
+    Runtime --> TypeResolver["AssignableTargetTypeResolver"]
+    TypeResolver --> GraphQLTypes["Organization, Machine, Ticket, or KnowledgeBaseItem"]

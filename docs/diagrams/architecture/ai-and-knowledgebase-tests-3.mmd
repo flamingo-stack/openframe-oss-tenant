@@ -1,0 +1,10 @@
+flowchart TD
+    Tenant["Tenant AI Defaults"] --> Organization["Organization AI Configuration"]
+    Tenant --> Guardrails["Tenant Guardrails"]
+    Guardrails --> Policy["Organization Guardrail Policy"]
+    Organization --> Dialog["Client Dialog"]
+    Device["Enrolled Device"] --> Dialog
+    Folder["Knowledge Base Folder"] --> Article["Knowledge Base Article"]
+    Article --> Attachment["Article Attachment"]
+    Temp["Temporary Attachment"] --> Article
+    Article --> Tag["Knowledge Base Tag"]

@@ -1,0 +1,15 @@
+sequenceDiagram
+    participant Update as Update Lifecycle
+    participant Cleanup as Update Cleanup Service
+    participant Binary as Executable Directory
+    participant Temp as Temporary Directory
+    participant Stage as Staging Directory
+
+    Update->>Cleanup: cleanup_all()
+    Cleanup->>Binary: Find and remove old backup files
+    Binary-->>Cleanup: Removal count and errors
+    Cleanup->>Temp: Sweep recognized updater artifacts
+    Temp-->>Cleanup: Remove artifacts older than threshold
+    Cleanup->>Stage: Sweep when staging differs from temp
+    Stage-->>Cleanup: Remove artifacts older than threshold
+    Cleanup-->>Update: Log outcome and return

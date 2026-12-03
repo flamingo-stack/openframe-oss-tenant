@@ -1,0 +1,9 @@
+flowchart TD
+    Mutation["Save, Set State, Or Delete"] --> Lock["Acquire Writer Mutex"]
+    Lock --> Read["Read JSON Registry"]
+    Read --> Modify["Modify In-Memory Tool Vector"]
+    Modify --> Serialize["Serialize Pretty JSON"]
+    Serialize --> Atomic["Atomic Write"]
+    Atomic --> Unlock["Release Mutex"]
+    Read -->|"Read Or Parse Error"| Error["Return Error"]
+    Atomic -->|"Write Error"| Error

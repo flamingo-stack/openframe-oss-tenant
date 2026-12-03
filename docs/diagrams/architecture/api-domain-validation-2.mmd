@@ -1,0 +1,9 @@
+flowchart TD
+    Start["API flow needs domain validation"] --> BeanCheck{"Custom validator bean available?"}
+    BeanCheck -->|"yes"| Custom["Use application-specific validator"]
+    BeanCheck -->|"no"| Fallback["Create default validator bean"]
+    Custom --> Evaluate["Call anyExists(domains)"]
+    Fallback --> Evaluate
+    Evaluate --> Result{"Any domain exists?"}
+    Result -->|"true"| Block["Caller applies existence policy"]
+    Result -->|"false"| Continue["Caller continues without existence block"]

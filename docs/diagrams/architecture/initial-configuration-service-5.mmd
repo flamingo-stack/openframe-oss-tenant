@@ -1,0 +1,9 @@
+flowchart TD
+    Service["InitialConfigurationService"] --> Config["InitialConfiguration"]
+    Service --> Tags["DeviceTag"]
+    Service --> Dirs["DirectoryManager"]
+    Service --> Read["read_json"]
+    Service --> Write["atomic_write"]
+    Config --> Identity["Server and tenant identity"]
+    Config --> Security["Initial and log keys"]
+    Config --> Runtime["Local mode, CA path, tags, and remote access"]

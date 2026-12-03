@@ -1,0 +1,43 @@
+classDiagram
+    class LogStreamingRunManager {
+        +new(config services, directory manager, log key service)
+        +start()
+        -wait_for_key()
+        -create_source_registry()
+    }
+    class NatsLogConnection {
+        +new(server host, tenant, key, machine ID, key service)
+        +connect()
+        +publish(batch)
+        -jetstream context
+    }
+    class LogStreamKey {
+        Log(String)
+        Initial(String)
+        +header()
+        +kind()
+    }
+    class LogSourceRegistry {
+        +register(source)
+        +read_all(limit)
+        +commit_all()
+        +rollback_all()
+    }
+    class LogRotationManager {
+        +load_offset()
+        +rotate_if_ready(position)
+    }
+    class LogBatchMessage {
+        machine ID
+        hostname
+        tenant domain
+        organization ID
+        logs
+    }
+    LogStreamingRunManager --> LogStreamKey : selects
+    LogStreamingRunManager --> NatsLogConnection : creates
+    LogStreamingRunManager --> LogSourceRegistry : initializes
+    LogStreamingRunManager --> LogRotationManager : initializes
+    LogSourceRegistry --> LogBatchMessage : supplies entries
+    NatsLogConnection --> LogBatchMessage : publishes
+    LogRotationManager --> LogSourceRegistry : coordinates offsets

@@ -1,0 +1,15 @@
+sequenceDiagram
+    participant Producer as Control Plane
+    participant Listener as Command Listener
+    participant Handler as PackageAdoptHandler
+    participant Runner as PackageAdoptRunner
+    participant Delivery as Delivery Tracking
+
+    Producer->>Listener: Publish PackageAdoptMessage
+    Listener->>Handler: Resolve machine-scoped subject
+    Handler-->>Listener: Begin::Accepted
+    Listener->>Handler: run(machine_id, delivery, command)
+    Handler->>Runner: submit(machine_id, delivery, command)
+    Handler-->>Listener: Outcome::Deferred
+    Listener->>Delivery: Keep delivery pending
+    Runner->>Delivery: Publish eventual adoption result

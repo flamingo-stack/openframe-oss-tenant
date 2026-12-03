@@ -1,0 +1,11 @@
+flowchart TD
+    TestRunner["Test Runner Core"] --> TestSuites["Integration and End-to-End Test Suites"]
+    TestSuites --> ApiFlows["API and Database Flows"]
+    TestSuites --> UiFlows["Playwright UI Flows"]
+    ApiFlows --> Auth["Authentication and Tenant Setup"]
+    ApiFlows --> Dtos["Request and Response DTOs"]
+    ApiFlows --> Helpers["Database and HTTP Test Helpers"]
+    UiFlows --> Pages["UI Page Objects"]
+    UiFlows --> Login["UI Login Flow"]
+    TestSuites --> Reporting["Slack Integration"]
+    TestRunner --> Reporting

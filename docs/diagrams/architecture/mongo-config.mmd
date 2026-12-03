@@ -1,0 +1,16 @@
+flowchart TD
+    App["OpenFrame Service"] --> Scan["Spring Component Scan"]
+    Scan --> Infra["Mongo Infra Config"]
+    Infra --> Conversions["Mongo Custom Conversions"]
+    Infra --> Converter["Mapping Mongo Converter"]
+    Converter --> Mongo["MongoDB"]
+    Scan --> Mode{"Tenant Isolation Enabled?"}
+    Mode -->|"No"| Standard["Mongo Sync Config"]
+    Mode -->|"Yes"| Tenant["Tenant Aware Sync Config"]
+    Standard --> Repositories["Synchronous Repositories"]
+    Tenant --> TenantTemplate["Tenant Aware Mongo Template"]
+    TenantTemplate --> Repositories
+    Repositories --> Mongo
+    Scan --> Indexes["Mongo Index Config"]
+    Indexes --> Mongo
+    Scan --> Retry["Retry Configuration"]

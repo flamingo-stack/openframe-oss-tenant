@@ -1,0 +1,9 @@
+flowchart TD
+    Start["Startup Invokes publish"] --> Resolve["Resolve Current Hostname"]
+    Resolve -->|"hostname available"| Identity["Read Machine ID"]
+    Resolve -->|"hostname unavailable"| Skip["Warn and Skip Report"]
+    Identity --> Build["Build Hostname Report Message"]
+    Build --> Subject["Build machine dot ID dot hostname Subject"]
+    Subject --> Publish["Publish Through NATS Publisher"]
+    Publish -->|"success"| LogSuccess["Log Reported Hostname"]
+    Publish -->|"failure"| LogFailure["Warn About Publication Failure"]

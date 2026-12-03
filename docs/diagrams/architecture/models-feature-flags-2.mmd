@@ -1,0 +1,15 @@
+flowchart TD
+    subgraph models["Models Feature Flags"]
+        Feature["Feature Enum"]
+        Flag["FeatureFlag"]
+        Message["FeatureFlagsMessage"]
+        State["FeatureFlagsState"]
+        Resolved["FeatureFlags"]
+    end
+    Delivery["DeliveryRef"] --> State
+    Message --> State
+    State --> Flag
+    Feature --> Resolved
+    Flag --> Resolved
+    Version["Client Version"] --> Resolved
+    Resolved --> Consumers["Client Services and Handlers"]

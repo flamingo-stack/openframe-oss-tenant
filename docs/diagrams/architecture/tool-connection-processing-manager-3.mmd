@@ -1,0 +1,14 @@
+sequenceDiagram
+    participant AgentLoop as Tool Loop
+    participant ParamSvc as Parameter Resolver
+    participant ToolExec as Tool Executable
+    participant ConfigSvc as Configuration Service
+    participant PubSvc as Connection Publisher
+    AgentLoop->>ParamSvc: Resolve command arguments
+    ParamSvc-->>AgentLoop: Processed arguments
+    AgentLoop->>ToolExec: Run agentId command
+    ToolExec-->>AgentLoop: stdout, stderr, exit status
+    AgentLoop->>ConfigSvc: Read machine ID
+    ConfigSvc-->>AgentLoop: Machine ID
+    AgentLoop->>PubSvc: Publish machine ID, agent tool ID, tool type
+    PubSvc-->>AgentLoop: Publish result

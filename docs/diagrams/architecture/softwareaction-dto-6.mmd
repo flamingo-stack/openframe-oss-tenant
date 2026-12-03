@@ -1,0 +1,7 @@
+flowchart TD
+    Tenant["OpenFrame OSS Tenant"] --> TestService["OpenFrame test service"]
+    TestService --> Artifact["openframe-test-service-core"]
+    Artifact --> EdgeDto["SoftwareActionRunEdge"]
+    EdgeDto --> RunDto["SoftwareActionRun"]
+    EdgeDto --> Jackson["Jackson annotations"]
+    EdgeDto --> Lombok["Lombok data and builder generation"]

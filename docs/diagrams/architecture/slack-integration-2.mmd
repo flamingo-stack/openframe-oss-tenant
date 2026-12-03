@@ -1,0 +1,9 @@
+flowchart TD
+    Finished["Execution outcome"] --> Successful{"Successful?"}
+    Successful -->|"Test"| Passed["Increment passed and record check mark"]
+    Successful -->|"Container"| Ignore["Do not count container as a test"]
+    Successful -->|"No"| Failed{"Failed?"}
+    Failed -->|"Yes"| Failure["Increment failed and record error"]
+    Failed -->|"No"| Aborted["Treat as skipped and record reason"]
+    Skipped["Explicitly skipped"] --> SkipCount["Count test or descendant cases"]
+    Aborted --> SkipCount

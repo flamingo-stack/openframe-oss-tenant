@@ -1,0 +1,11 @@
+sequenceDiagram
+    participant Consumer as Policy Consumer
+    participant Checker as Disposable Domain Checker
+    participant Client as HTTP Service Proxy
+    participant Provider as Disposable Domain Provider
+    Consumer->>Checker: isDisposable(lowercase domain)
+    Checker->>Client: check(domain)
+    Client->>Provider: GET /{domain}
+    Provider-->>Client: JSON disposable result
+    Client-->>Checker: DisposableDomainResponse
+    Checker-->>Consumer: true or false

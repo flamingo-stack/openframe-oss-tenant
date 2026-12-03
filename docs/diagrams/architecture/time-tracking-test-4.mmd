@@ -1,0 +1,21 @@
+sequenceDiagram
+    participant Test as Time Tracking Test
+    participant API as TimeTrackingApi
+    participant Server as GraphQL Time Service
+    Test->>API: createTimeEntry(user, start, notes, duration)
+    API->>Server: Create manual entry
+    Server-->>API: COMPLETED MANUAL entry
+    API-->>Test: TimeEntry
+    Test->>API: updateTimeEntry(notes, duration)
+    API->>Server: Update existing entry
+    Server-->>API: Updated entry
+    API-->>Test: TimeEntry
+    Test->>API: employeeTimeEntries(filter)
+    API->>Server: Query employee entries
+    Server-->>API: Matching entries
+    Test->>API: employeeTimeStats(filter)
+    API->>Server: Aggregate count and duration
+    Server-->>API: EmployeeTimeStats
+    Test->>API: deleteTimeEntry(id)
+    API->>Server: Delete entry
+    Server-->>API: true

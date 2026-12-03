@@ -1,0 +1,8 @@
+sequenceDiagram
+    participant Caller as Caller
+    participant Repo as AgentLogKeyRepository
+    participant Mongo as MongoDB
+    Caller->>Repo: findFirstByOrderByCreatedAtDesc()
+    Repo->>Mongo: Sort by createdAt descending and limit to first record
+    Mongo-->>Repo: AgentLogKey or no matching record
+    Repo-->>Caller: Optional<AgentLogKey>

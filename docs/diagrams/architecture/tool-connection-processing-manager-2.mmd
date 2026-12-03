@@ -1,0 +1,16 @@
+flowchart TD
+    Start["Start Tool Loop"] --> Sweep["Sweep Orphaned Helpers"]
+    Sweep --> Registry["Read Installed Tool Record"]
+    Registry --> Exists{"Tool Still Installed?"}
+    Exists -->|"No"| Cleanup["Remove Running And Wake State"]
+    Exists -->|"Read Error"| RegistryWait["Wait 15 Seconds"]
+    RegistryWait --> Registry
+    Exists -->|"Yes"| Busy{"Tool Operation Busy?"}
+    Busy -->|"Yes"| BusyWait["Wait 15 Seconds"]
+    BusyWait --> Registry
+    Busy -->|"No"| Resolve["Resolve agent_tool_id"]
+    Resolve --> Publish["Publish Tool Connection"]
+    Publish --> Save["Save Local Connection Record"]
+    Save --> Republish{"Hourly Timer Or Wake Signal"}
+    Republish --> Registry
+    Cleanup --> Finish["End"]

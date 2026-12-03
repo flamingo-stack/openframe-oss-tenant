@@ -1,0 +1,7 @@
+flowchart LR
+    RegistrationFlow["Agent Registration Flow"] -->|"post-registration callback"| ProcessorContract["AgentRegistrationProcessor Contract"]
+    ProcessorContract --> DefaultProcessor["DefaultAgentRegistrationProcessor"]
+    DefaultProcessor -->|"debug message"| ClientLogging["OpenFrame Client Logging"]
+    CustomProcessor["Application-Specific Processor"] -.->|"replaces default bean"| ProcessorContract
+    Library["OpenFrame OSS Library"] --> DefaultProcessor
+    TenantClient["openframe-client Service"] --> Library

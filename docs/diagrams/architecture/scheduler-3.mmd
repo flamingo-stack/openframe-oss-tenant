@@ -1,0 +1,10 @@
+flowchart LR
+    Due["Due schedule"] --> Runner["Schedule runner"]
+    Runner --> Delivery["Queued delivery"]
+    Delivery --> Retry["Delivery retry sweep"]
+    Delivery --> Execute["Script execution"]
+    Execute --> Watchdog["Execution watchdog"]
+    Runner --> JobWatchdog["Schedule job watchdog"]
+    Retry --> Result["Recovered or terminal result"]
+    Watchdog --> Result
+    JobWatchdog --> Result

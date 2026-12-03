@@ -1,0 +1,5 @@
+flowchart LR
+    Orchestrator["Package Update Orchestrator"] -->|"Build lifecycle event"| StatusModel["Models Package Update Status"]
+    PackageModel["Package Reference And Update Source"] -->|"Identify operation"| StatusModel
+    StatusModel -->|"Serialize status message"| Publisher["Client Message Publisher"]
+    Publisher -->|"Publish on subject"| StatusStream["Package Update Status Stream"]

@@ -1,0 +1,7 @@
+flowchart TD
+    FleetRequest["Fleet Request"] --> Plane["Select REST or WebSocket Endpoint"]
+    Plane --> Enabled{{"Multi-Tenancy Enabled and URL Present?"}}
+    Enabled -->|"Yes"| Shared["Resolve Configured Shared Fleet URI"]
+    Enabled -->|"No"| Default["Delegate to Default Per-Tenant Resolver"]
+    Shared --> FleetDestination["Fleet Destination"]
+    Default --> FleetDestination

@@ -1,0 +1,13 @@
+sequenceDiagram
+    participant Client as GraphQL Client
+    participant Api as OpenFrame API Service
+    participant Resolver as Audit Query Handler
+    participant Repository as Audit Log Repository
+
+    Client->>Api: Submit log filter and sort input
+    Api->>Resolver: Bind request into contract objects
+    Resolver->>Resolver: Translate filters and ordering into query criteria
+    Resolver->>Repository: Execute audit log query
+    Repository-->>Resolver: Return matching log records
+    Resolver-->>Api: Return audit log result
+    Api-->>Client: Return GraphQL response

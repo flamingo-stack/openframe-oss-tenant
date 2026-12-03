@@ -1,0 +1,10 @@
+flowchart LR
+    Source["Platform Inventory"] --> Builder["OS Updates Report Builder"]
+    Builder --> Envelope["Machine OS Updates Message"]
+    Envelope --> Serialize["JSON Serialization"]
+    Serialize --> Check["Payload Limit Check"]
+    Check -->|"Within Limit"| Full["Full Report"]
+    Check -->|"Too Large"| Reduced["Metadata Without Update Items"]
+    Full --> Ack["Acknowledged NATS Publish"]
+    Reduced --> Ack
+    Ack --> MachineSubject["Machine-Scoped Subject"]

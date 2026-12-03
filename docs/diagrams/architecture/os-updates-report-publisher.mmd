@@ -1,0 +1,8 @@
+flowchart LR
+    Inventory["OS Update Inventory"] --> Report["Os Updates Report"]
+    Report --> Message["MachineOsUpdatesMessage"]
+    Message --> Publisher["Os Updates Report Publisher"]
+    Config["Agent Configuration Service"] --> Publisher
+    Nats["NATS Message Publisher"] --> Publisher
+    Publisher --> Subject["machine.<machine-id>.os-updates"]
+    Subject --> Tenant["OpenFrame Tenant"]

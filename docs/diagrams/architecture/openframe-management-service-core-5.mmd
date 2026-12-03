@@ -1,0 +1,8 @@
+flowchart LR
+    Brew["Brew Scheduler"] --> BrewFetch["Brew Catalog Fetcher"]
+    Winget["WinGet Scheduler"] --> WingetFetch["WinGet Catalog Fetcher"]
+    BrewFetch --> Writer["Package Catalog Writer"]
+    WingetFetch --> Writer
+    Writer --> Catalog["Package Catalog Repository"]
+    BrewFetch --> Metrics["Sync Metrics"]
+    WingetFetch --> Metrics

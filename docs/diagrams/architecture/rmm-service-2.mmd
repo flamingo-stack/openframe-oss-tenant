@@ -1,0 +1,8 @@
+flowchart TD
+    WipeEvent["Wipe Result"] --> WipeDecision{{"Completed?"}}
+    WipeDecision -->|"yes"| Complete["Complete Wipe Record"]
+    Complete --> Updated["Repository Update Accepted"]
+    Updated --> Cleanup["Clean Up Wiped Machine"]
+    Cleanup --> WipeLog["Log Success"]
+    WipeDecision -->|"no"| Failed["Fail Wipe Record"]
+    Failed --> FailureLog["Log Failure When Updated"]

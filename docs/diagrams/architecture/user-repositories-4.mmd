@@ -1,0 +1,14 @@
+sequenceDiagram
+    participant Caller as "Caller"
+    participant Repo as "CustomUserRepositoryImpl"
+    participant Mongo as "MongoTemplate"
+    participant Store as "MongoDB"
+
+    Caller->>Repo: findUsersPage(filter, cursor, direction, limit)
+    Repo->>Repo: Build status, role, exclusion, and token criteria
+    Repo->>Repo: Add email and id cursor boundary
+    Repo->>Mongo: Execute sorted limited query
+    Mongo->>Store: Read matching User documents
+    Store-->>Mongo: User documents
+    Mongo-->>Repo: Page of users
+    Repo-->>Caller: Return page

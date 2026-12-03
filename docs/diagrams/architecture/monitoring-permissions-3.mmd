@@ -1,0 +1,13 @@
+flowchart TD
+    Start["Interval Tick"] --> Timestamp["Record Last Check Timestamp"]
+    Timestamp --> Health["Run Directory Health Check"]
+    Health --> Decision{{"Health Check Passed?"}}
+    Decision -->|"Yes"| Complete["Log Successful Check"]
+    Decision -->|"No"| CountError["Increment Error Counter"]
+    CountError --> Fix["Attempt Permission Repair"]
+    Fix --> Fixed{{"Repair Passed?"}}
+    Fixed -->|"Yes"| CountFix["Increment Fix Counter"]
+    Fixed -->|"No"| LogFailure["Log Repair Failure"]
+    Complete --> Wait["Wait For Next Interval"]
+    CountFix --> Wait
+    LogFailure --> Wait

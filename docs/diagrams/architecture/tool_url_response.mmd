@@ -1,0 +1,5 @@
+flowchart LR
+    Contract["External API OpenAPI contract"] -->|"generates"| Dto["Tool Url Response DTO"]
+    Dto -->|"deserializes and serializes"| Jackson["Jackson mapping"]
+    Jackson -->|"supports"| Tests["OpenFrame test-service checks"]
+    Dto -->|"belongs to"| Artifact["openframe-test-service-core"]

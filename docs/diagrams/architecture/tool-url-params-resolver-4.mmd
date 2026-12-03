@@ -1,0 +1,7 @@
+flowchart TD
+    Input["Input URL Path"] --> Detect["Find ${client.serverUrl} Placeholder"]
+    Config["Initial Configuration Service"] --> Read["Read Server URL"]
+    Read --> Replace["Replace All Placeholder Occurrences"]
+    Detect --> Replace
+    Replace --> Output["Resolved URL Path"]
+    Read -->|"Failure"| Error["Return Configuration Error"]

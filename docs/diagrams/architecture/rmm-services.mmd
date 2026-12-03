@@ -1,0 +1,11 @@
+flowchart LR
+    Scheduler["Scheduler or event trigger"] --> Evaluator["Rmm Services evaluators"]
+    DeviceData["Machine and device data"] --> Evaluator
+    ScheduleData["Schedules and package definitions"] --> Evaluator
+    Evaluator --> Eligibility["Eligibility and time decisions"]
+    Eligibility --> State["Dispatch sentinels and execution records"]
+    Eligibility --> Dispatcher["Script or software dispatchers"]
+    Dispatcher --> Router["Delivery router or NATS publisher"]
+    Router --> Agent["OpenFrame client agent"]
+    Agent --> Results["Execution result events"]
+    Results --> State

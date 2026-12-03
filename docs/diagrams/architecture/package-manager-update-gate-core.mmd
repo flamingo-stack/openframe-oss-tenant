@@ -1,0 +1,7 @@
+flowchart LR
+    PackageRef["Package Reference"] --> Resolve["Resolve Application Identity"]
+    Resolve --> Identity["App Identity"]
+    ProcessSnapshot["Process Snapshot"] --> Check["Check Gate"]
+    Identity --> Check
+    Check --> Decision["Gate Decision"]
+    Decision --> UpdateFlow["Package Update Flow"]

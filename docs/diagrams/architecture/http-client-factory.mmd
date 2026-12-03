@@ -1,0 +1,11 @@
+flowchart LR
+    Config["Agent Connection Configuration"] --> Factory["Http Client Factory"]
+    Factory --> Header["Default Machine Identity Header"]
+    Factory --> Timeout["Request Timeout"]
+    Factory --> TLS["TLS Certificate Policy"]
+    Factory --> Network["Network Connection Policy"]
+    Header --> Client["Configured reqwest Client"]
+    Timeout --> Client
+    TLS --> Client
+    Network --> Client
+    Client --> Services["OpenFrame Client Services"]

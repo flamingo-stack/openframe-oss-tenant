@@ -1,0 +1,22 @@
+sequenceDiagram
+    participant Consumer as "Email Policy Consumer"
+    participant Source as "Stored Policy Source"
+    participant Repo as "Mongo Repository"
+    participant Mongo as "MongoDB"
+
+    Consumer->>Source: Ask whether address or domain is blocked
+    Source->>Repo: Perform exact identifier lookup
+    Repo->>Mongo: Query stored block record
+    alt Record exists
+        Mongo-->>Repo: Matching record
+        Repo-->>Source: true
+        Source-->>Consumer: Blocked
+    else Record is absent
+        Mongo-->>Repo: No matching record
+        Repo-->>Source: false
+        Source-->>Consumer: Allowed
+    else MongoDB access fails
+        Mongo-->>Repo: DataAccessException
+        Repo-->>Source: Exception
+        Source-->>Consumer: false, with warning log
+    end

@@ -1,0 +1,21 @@
+sequenceDiagram
+    participant Caller as Tool Lifecycle Caller
+    participant Config as Download Configuration
+    participant System as OS Version Provider
+    participant Gate as Tool Os Gate
+    participant Action as Tool Change Action
+
+    Caller->>Config: Load candidate download configurations
+    Caller->>System: Read current OS version
+    Caller->>Gate: Evaluate configurations and current version
+    Gate->>Config: Check current OS match
+    Gate->>Gate: Compare current version with minimum
+    alt Version is sufficient
+        Gate-->>Caller: No shortfall
+        Caller->>Action: Continue installation or update
+        Action-->>Caller: Complete tool change
+    else Version is below minimum
+        Gate-->>Caller: Return shortfall message
+        Caller->>Action: Reject unsupported tool change
+        Action-->>Caller: Report NotSupported reason
+    end

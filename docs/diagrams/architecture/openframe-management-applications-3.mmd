@@ -1,0 +1,8 @@
+flowchart TD
+    startup["Management service startup"] --> standard["Standard NATS stream initialization"]
+    startup --> extension["Request additional stream configurations"]
+    extension --> provider["NoAdditionalStreamConfigurationProvider"]
+    provider --> result["Return empty list"]
+    standard --> streams["Create or reconcile standard streams"]
+    result --> streams
+    streams --> ready["Messaging infrastructure ready"]

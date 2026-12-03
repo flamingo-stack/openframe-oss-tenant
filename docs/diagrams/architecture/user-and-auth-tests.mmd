@@ -1,0 +1,11 @@
+flowchart LR
+    Runner["JUnit 5 Test Runner"] --> Tests["User And Auth Tests"]
+    Tests --> Auth["Auth API and Auth Flow"]
+    Tests --> Users["User API"]
+    Tests --> Invitations["Invitation API"]
+    Tests --> Redis["Redis Reset-Token Store"]
+    Tests --> Mongo["MongoDB User and Invitation Collections"]
+    Auth --> Tenant["Tenant Discovery"]
+    Users --> Tenant
+    Invitations --> Tenant
+    Tests --> Assertions["AssertJ Assertions and JUnit Assumptions"]

@@ -1,0 +1,11 @@
+sequenceDiagram
+    participant C as OpenFrame Client
+    participant B as Banner Printing
+    participant T as Terminal
+    C->>B: Call print()
+    B->>T: Write initial blank line
+    B->>T: Write logo using foreground color
+    B->>T: Write wordmark using bold white style
+    B->>T: Write reset sequence
+    B->>T: Write final blank line
+    B-->>C: Return unit value

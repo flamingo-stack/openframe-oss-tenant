@@ -1,0 +1,10 @@
+sequenceDiagram
+    participant API as "External API"
+    participant Jackson
+    participant DTO as "External Device Dto"
+    participant Test as "OpenFrame Test Flow"
+
+    API->>Jackson: Return device-tag response data
+    Jackson->>DTO: Populate DeviceTagResponse or TagFilterItem
+    DTO-->>Test: Expose typed fields and accessors
+    Test->>Test: Validate or use contract data

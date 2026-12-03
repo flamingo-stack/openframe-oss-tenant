@@ -1,0 +1,7 @@
+flowchart TD
+    HardenStart["harden_executable(path)"] --> AdminOwner["Set Administrators ownership"]
+    AdminOwner --> RemoveInheritance["Remove inherited permissions"]
+    RemoveInheritance --> SystemAccess["Grant LocalSystem full control"]
+    SystemAccess --> AdminAccess["Grant Administrators full control"]
+    AdminAccess --> UserAccess["Grant Users read and execute"]
+    UserAccess --> HardenResult["Return Ok"]

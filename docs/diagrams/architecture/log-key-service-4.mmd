@@ -1,0 +1,10 @@
+stateDiagram-v2
+    [*] --> WaitingForTrigger
+    WaitingForTrigger --> Fetching: Missing key or connection failure
+    Fetching --> Comparing: Key fetched
+    Fetching --> Fetching: Transient fetch failure
+    Comparing --> WaitingForTrigger: Saved key unchanged
+    Comparing --> Persisting: Key differs
+    Persisting --> RestartRequested: Save succeeds
+    Persisting --> WaitingForTrigger: Save fails
+    RestartRequested --> [*]

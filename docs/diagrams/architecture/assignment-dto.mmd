@@ -1,0 +1,7 @@
+flowchart LR
+    ApiResponse["GraphQL Assignment Response"] --> Edge["ItemAssignmentEdge"]
+    Edge --> Node["ItemAssignment node"]
+    Node --> Target["AssignmentTarget"]
+    Edge --> Cursor["Pagination cursor"]
+    Target --> Type["GraphQL __typename"]
+    Target --> Identity["Target identity and display fields"]

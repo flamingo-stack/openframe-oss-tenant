@@ -1,0 +1,15 @@
+flowchart TD
+    Start["Update Requested"] --> Fetch["Fetch Archive"]
+    Fetch --> Prepare["Prepare Existing GUI App"]
+    Prepare --> Stop["Stop Installed Process"]
+    Stop --> Backup["Move App Bundle Aside"]
+    Backup --> Apply["Extract Replacement"]
+    Apply --> Verify["Verify Expected App Bundle"]
+    Verify --> Finalize["Finalize Update"]
+    Finalize --> Cleanup["Remove Backup Bundle"]
+    Cleanup --> User["Wait for Console User"]
+    User --> Preferences["Write Resolved Preferences"]
+    Preferences --> Launch["Launch Updated App"]
+    Verify -.->|"Failure"| Rollback["Rollback"]
+    Finalize -.->|"Failure"| Rollback
+    Rollback --> Restore["Restore Backup Bundle"]

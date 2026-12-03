@@ -1,0 +1,6 @@
+flowchart TD
+    Input["CLI Or Persisted Text"] --> Parse["from_wire_name"]
+    Parse -->|"recognized name"| Value["RemoteAccessMode Value"]
+    Parse -->|"unknown name"| Unknown["None"]
+    Value --> Serialize["wire_name"]
+    Serialize --> Output["Canonical SCREAMING_SNAKE_CASE Text"]

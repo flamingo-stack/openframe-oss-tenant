@@ -1,0 +1,11 @@
+flowchart LR
+    Raw["Raw text"] --> HTML["Remove HTML tags"]
+    HTML --> Images["Extract image alt text"]
+    Images --> Links["Extract link text"]
+    Links --> Emphasis["Remove emphasis markers"]
+    Emphasis --> Code["Remove code markers"]
+    Code --> Headings["Remove heading markers"]
+    Headings --> Quote["Remove blockquote markers"]
+    Quote --> Lists["Remove list markers"]
+    Lists --> Collapse["Collapse whitespace"]
+    Collapse --> Result["Plain text or null"]

@@ -1,0 +1,13 @@
+sequenceDiagram
+    participant Caller
+    participant Publisher
+    participant NatsPublisher
+    participant NATS
+    Caller->>Publisher: publish(machine_id, agent_tool_id, tool_type)
+    Publisher->>Publisher: Build subject
+    Publisher->>Publisher: Build ToolConnectionMessage
+    Publisher->>NatsPublisher: publish(subject, message)
+    NatsPublisher->>NATS: Send message
+    NATS-->>NatsPublisher: Success or failure
+    NatsPublisher-->>Publisher: Result
+    Publisher-->>Caller: Ok or contextual error

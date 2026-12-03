@@ -1,0 +1,17 @@
+sequenceDiagram
+    participant Caller as Client Caller
+    participant Query as is_supported
+    participant Cache as OnceLock
+    participant Detector as Platform Detector
+    participant Logger as Structured Logger
+
+    Caller->>Query: Request manager support
+    Query->>Cache: Get host specification
+    alt First request
+        Cache->>Detector: Detect host capabilities
+        Detector-->>Cache: Store OsSpec
+        Cache->>Logger: Log host and all manager verdicts once
+    else Subsequent request
+        Cache-->>Query: Return cached OsSpec
+    end
+    Query-->>Caller: Return boolean verdict

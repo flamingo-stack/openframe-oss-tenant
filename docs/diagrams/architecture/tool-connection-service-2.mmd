@@ -1,0 +1,18 @@
+sequenceDiagram
+    participant Caller as Client Service
+    participant Store as Tool Connection Service
+    participant Reader as JSON Reader
+    participant Writer as Atomic Writer
+    participant File as Connection File
+    Caller->>Store: save(connection)
+    Store->>Store: Lock writer
+    Store->>Reader: Read current collection
+    Reader->>File: Load tool_connections.json
+    File-->>Reader: JSON or missing file
+    Reader-->>Store: Current connections
+    Store->>Store: Replace or append by tool_agent_id
+    Store->>Writer: Persist complete collection
+    Writer->>File: Atomic replacement
+    File-->>Writer: Write result
+    Writer-->>Store: Result
+    Store-->>Caller: Success or contextual error

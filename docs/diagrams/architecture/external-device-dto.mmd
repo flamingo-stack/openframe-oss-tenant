@@ -1,0 +1,6 @@
+flowchart LR
+    Contract["External API OpenAPI Contract"] -->|"defines response shapes"| Models["External Device Dto Models"]
+    Models --> DeviceTag["DeviceTagResponse"]
+    Models --> FilterItem["TagFilterItem"]
+    DeviceTag -->|"device tag metadata and values"| TestService["OpenFrame Test Service"]
+    FilterItem -->|"filter option and count"| TestService

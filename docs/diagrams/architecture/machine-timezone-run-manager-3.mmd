@@ -1,0 +1,23 @@
+sequenceDiagram
+    participant Manager as Machine Timezone Run Manager
+    participant Nats as NATS Connection Manager
+    participant Fetcher as Device Data Fetcher
+    participant Publisher as Machine Timezone Publisher
+    participant Bus as NATS
+
+    Manager->>Nats: Wait for connected client
+    Nats-->>Manager: Connected
+    loop Every five minutes or after reconnect
+        Manager->>Fetcher: Resolve local timezone
+        Fetcher-->>Manager: IANA timezone or no value
+        alt Timezone unavailable
+            Manager->>Manager: Log warning and skip attempt
+        else Stable interval value
+            Manager->>Manager: Skip duplicate value
+        else New value or reconnect
+            Manager->>Publisher: Publish timezone with timeout
+            Publisher->>Bus: Publish acknowledged message
+            Bus-->>Publisher: Acknowledgement or error
+            Publisher-->>Manager: Success or failure
+        end
+    end

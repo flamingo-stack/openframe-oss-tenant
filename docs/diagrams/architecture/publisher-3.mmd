@@ -1,0 +1,6 @@
+flowchart TD
+    Application["Spring application startup"] --> Check{{"Custom EventLogsPublisher present?"}}
+    Check -->|"No"| Default["Register DefaultEventLogsPublisher"]
+    Check -->|"Yes"| Custom["Use application-provided publisher"]
+    Default --> OssKafka["Publish through OSS tenant Kafka"]
+    Custom --> SharedKafka["Publish through deployment-specific transport"]

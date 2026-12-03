@@ -1,0 +1,5 @@
+flowchart TD
+    Args["InstallArgs parsed by clap"] --> Convert["InstallArgs::to_params()"]
+    Convert --> Params["InstallConfigParams"]
+    Params --> InstallFlow["Installation configuration flow"]
+    Args --> AuthFlow["Authentication command flow"]

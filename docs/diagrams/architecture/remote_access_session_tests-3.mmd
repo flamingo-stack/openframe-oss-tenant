@@ -1,0 +1,24 @@
+sequenceDiagram
+    participant Test as RemoteAccessSessionTest
+    participant Api as Technician API
+    participant Machine as Device API
+    participant Agent as Enrolled Agent
+    participant Store as Remote Access Store
+
+    Test->>Api: Create request for machine
+    Api->>Store: Persist request and resolve policy
+    Store-->>Api: Request status and mode
+    Api-->>Test: Request payload
+    Test->>Machine: Acknowledge and approve when required
+    Machine->>Agent: Device-side approval
+    Agent->>Store: Submit device decision
+    Store-->>Machine: Approved status
+    Machine-->>Test: Status response
+    Test->>Api: Read active session
+    Api->>Store: Load session for machine
+    Store-->>Api: Active session
+    Api-->>Test: Session record
+    Test->>Api: End session
+    Api->>Store: Mark session ended and expire request
+    Store-->>Api: Ended session
+    Api-->>Test: Session payload

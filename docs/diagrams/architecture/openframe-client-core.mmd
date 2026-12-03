@@ -1,0 +1,15 @@
+flowchart LR
+    Entry["CLI Entrypoint"] --> Client["Core Client Structs"]
+    Client --> Config["Configuration Services"]
+    Client --> Auth["Registration and Authentication"]
+    Client --> Messaging["NATS Messaging"]
+    Client --> Operations["Tool and Command Operations"]
+    Client --> Reporting["Logging and Reporting"]
+    Client --> Platform["Platform Services"]
+    Client --> Recovery["Update and Recovery"]
+
+    Auth --> Gateway["OpenFrame Gateway"]
+    Messaging --> Gateway
+    Reporting --> Gateway
+    Operations --> Platform
+    Recovery --> Platform

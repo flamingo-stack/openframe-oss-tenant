@@ -1,0 +1,8 @@
+stateDiagram-v2
+    [*] --> ExistingMode
+    ExistingMode --> SilentMode: allowSilentRemoteAccess
+    SilentMode --> RemoteSessionTests: Remote sessions run without approval gate
+    RemoteSessionTests --> RestoreDecision: restoreRemoteAccessMode
+    RestoreDecision --> ExistingMode: Previous mode is non-null and not SILENT_ACCESS
+    RestoreDecision --> [*]: Nothing to restore
+    ExistingMode --> [*]: Setup is skipped or never invoked

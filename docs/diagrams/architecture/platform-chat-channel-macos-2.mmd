@@ -1,0 +1,9 @@
+flowchart TD
+    Start["Bind endpoint"] --> Parent["Resolve parent directory"]
+    Parent --> Prepare["Create or validate directory"]
+    Prepare --> Owner{"Owner and directory valid?"}
+    Owner -->|"No"| Fail["Return error"]
+    Owner -->|"Yes"| Remove["Remove stale socket"]
+    Remove --> Bind["Bind Unix listener"]
+    Bind --> Mode["Set socket mode to 0666"]
+    Mode --> Ready["Return Listener"]

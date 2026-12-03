@@ -1,0 +1,11 @@
+flowchart TD
+    PackageCommands["Package adoption and update commands"] --> PackageWorkflows["Package Manager workflows"]
+    PackageWorkflows --> Core["Package Manager Core"]
+    Core --> PackageRef["Package references"]
+    Core --> ManagerInventory["Manager and dependency inventories"]
+    Core --> PresenceProbes["Presence probes"]
+    PresenceProbes --> BrewProbe["Brew filesystem probe"]
+    PresenceProbes --> ChocoProbe["Choco Windows installation probe"]
+    PresenceProbes --> WingetProbe["Winget PowerShell probe"]
+    PresenceProbes --> DependencyProbe["Winget client module probe"]
+    Core --> Reports["Package reports and update-gate decisions"]

@@ -1,0 +1,13 @@
+flowchart LR
+    Agent["OpenFrame Client Agent"] --> Message["MachineOsUpdatesMessage"]
+    Context["ReportingDevice context"] --> Parsers["Osupdate Parsers"]
+    Message --> Parsers
+    Parsers --> Updates["OsUpdate documents"]
+    Parsers --> Pending["DeviceOsPendingUpdate documents"]
+    Parsers --> State["DeviceOsState document"]
+    Parsers --> History["DeviceOsUpdateHistoryEntry documents"]
+    Parsers --> Metrics["Unknown enum metrics"]
+    Updates --> Services["OS update services"]
+    Pending --> Services
+    State --> Services
+    History --> Services

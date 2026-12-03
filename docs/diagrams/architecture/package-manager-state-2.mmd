@@ -1,0 +1,12 @@
+flowchart TD
+    Start["Start state evaluation"] --> Detect["Await manager presence"]
+    Detect --> Present{"Presence is PRESENT?"}
+    Present -->|"Yes"| PresentState["Return PRESENT"]
+    Present -->|"No"| Support["Evaluate platform support"]
+    Support --> Supported{"Manager is supported?"}
+    Supported -->|"No"| UnsupportedState["Return UNSUPPORTED"]
+    Supported -->|"Yes"| PresenceKnown{"Presence is ABSENT?"}
+    PresenceKnown -->|"No"| UnknownState["Return UNKNOWN"]
+    PresenceKnown -->|"Yes"| Session{"Console user present?"}
+    Session -->|"Yes"| MissingState["Return MISSING"]
+    Session -->|"No"| SessionUnknown["Return UNKNOWN"]

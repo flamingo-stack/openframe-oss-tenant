@@ -1,0 +1,10 @@
+flowchart LR
+    Cli["OpenFrame Client CLI"] --> Doctor["Doctor Core"]
+    Doctor --> Checks["Doctor Checks"]
+    Checks --> Args["Install Config Params"]
+    Checks --> Permissions["Platform Permissions"]
+    Checks --> Filesystem["Filesystem And Disks"]
+    Checks --> Network["DNS TCP TLS WebSocket"]
+    Checks --> Runtime["Windows WebView2 Registry"]
+    Checks --> Results["Check Results"]
+    Results --> Doctor

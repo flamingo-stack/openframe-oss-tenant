@@ -1,0 +1,12 @@
+sequenceDiagram
+    participant Test as "Test Scenario"
+    participant Fixture as "Tenant Fixture"
+    participant Dto as "Tenant Dto Enums"
+    participant Assert as "Assertions"
+
+    Test->>Fixture: Build tenant test data
+    Fixture->>Dto: Select TenantPlan and TenantStatus
+    Dto-->>Fixture: Return typed enum values
+    Fixture-->>Test: Provide tenant context
+    Test->>Assert: Verify tenant behavior
+    Assert-->>Test: Report scenario result

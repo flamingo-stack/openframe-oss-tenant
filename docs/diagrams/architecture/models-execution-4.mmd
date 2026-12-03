@@ -1,0 +1,6 @@
+flowchart TD
+    Subject["Incoming subject"] --> MatchExecution{{"Execution acknowledgement?"}}
+    MatchExecution -->|"Yes"| Ack["Require stream acknowledgement"]
+    MatchExecution -->|"No"| MatchDelivery{{"Delivery or package status?"}}
+    MatchDelivery -->|"Yes"| Ack
+    MatchDelivery -->|"No"| Continue["Continue without stream acknowledgement"]

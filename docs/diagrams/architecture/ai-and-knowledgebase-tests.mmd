@@ -1,0 +1,12 @@
+flowchart LR
+    Runner["JUnit 5 Test Runner"] --> Suites["Ai Settings, Dialogs, Knowledge Base"]
+    Suites --> Clients["Domain API Clients"]
+    Clients --> Gateway["OpenFrame Gateway"]
+    Gateway --> GraphQL["GraphQL Services"]
+    Gateway --> REST["REST AI Configuration"]
+    Gateway --> Storage["Knowledge Base Storage and Attachments"]
+    Dialogs["Dialogs Suite"] --> Identity["Admin, Client, and Agent Sessions"]
+    Identity --> Gateway
+    Storage --> Assertions["DTO Assertions and Cleanup"]
+    GraphQL --> Assertions
+    REST --> Assertions

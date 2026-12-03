@@ -1,0 +1,10 @@
+flowchart LR
+    Request["Package Update Request"] --> Orders["Package Update Orders"]
+    Orders --> RunManager["Package Update Run Manager"]
+    RunManager --> Reporter["StatusReporter"]
+    Reporter --> Builder["Status Event Builder"]
+    Builder --> Outbox["StatusOutbox"]
+    Outbox --> Store["ResultStore"]
+    Outbox --> Publisher["NatsMessagePublisher"]
+    Publisher --> Subject["Machine Package Update Status Subject"]
+    Subject --> Backend["OpenFrame Backend"]

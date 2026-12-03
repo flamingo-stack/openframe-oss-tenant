@@ -1,0 +1,10 @@
+flowchart TD
+    Start["Client Restart"] --> Recover["recover()"]
+    Recover --> Scan["Read Journal Records"]
+    Scan --> Started{{"Record Started?"}}
+    Started -->|"No"| NotStarted["Create Not-Executed Result"]
+    Started -->|"Yes"| Interrupted["Create Interrupted Result"]
+    NotStarted --> Encode["Encode Within Payload Limit"]
+    Interrupted --> Encode
+    Encode --> Complete["complete()"]
+    Complete --> Pending["Pending Outbox Result"]

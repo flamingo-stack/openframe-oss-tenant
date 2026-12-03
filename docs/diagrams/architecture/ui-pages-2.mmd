@@ -1,0 +1,14 @@
+sequenceDiagram
+    participant Test as "Test"
+    participant List as "Devices Page"
+    participant Detail as "Device Details Page"
+    participant Session as "Remote Session Page"
+    participant Target as "Device or File Service"
+
+    Test->>List: Search and select a device
+    List->>List: Wait for network idle and settled row
+    List->>Detail: Navigate to device details
+    Detail->>Session: Open remote desktop, shell, or files
+    Session->>Target: Establish remote session
+    Target-->>Session: Stream output or file listing
+    Session-->>Detail: Return to device details

@@ -1,0 +1,6 @@
+flowchart LR
+    ClientService["OpenFrame Client Service"] --> SessionModule["Platform User Session Macos"]
+    SessionModule --> Console["macOS Console Session"]
+    SessionModule --> Process["User-Owned Process"]
+    SessionModule --> Launchctl["launchctl asuser"]
+    SessionModule --> Sudo["sudo -u Fallback"]

@@ -1,0 +1,5 @@
+flowchart TD
+    Secured["Secured directory"] --> Anchor["last_known_good.json"]
+    Secured --> Boot["boot.marker"]
+    Executable["Current executable"] --> Reserve["Executable with .lkg suffix"]
+    Logs["Logs directory"] --> Transcript["updater-version-timestamp.log"]

@@ -1,0 +1,12 @@
+flowchart LR
+    Report["Client OS Update Report"] --> Catalog["OsUpdateService"]
+    Catalog --> Classifier["OsUpdateClassifier"]
+    Catalog --> Refresher["StoredOsUpdateRefresher"]
+    Catalog --> CatalogRepository["OsUpdateRepository"]
+    Catalog --> Metrics["DeviceOsReportMetrics"]
+    Refresher --> Classifier
+    DeviceReport["Device Pending Updates and History"] --> DeviceService["OsUpdateDeviceService"]
+    DeviceService --> HistoryService["DeviceOsUpdateHistoryService"]
+    DeviceService --> DeviceRepository["OsUpdateDeviceRepository"]
+    Classifier --> CatalogModel["OsUpdate Classification"]
+    DeviceService --> DeviceModel["OsUpdateDevice Projection"]

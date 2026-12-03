@@ -1,0 +1,12 @@
+flowchart TD
+    Start["Email Address Submitted"] --> Normalize["Extract Lowercase Domain"]
+    Normalize --> Consumer["Email Domain Policy Consumer"]
+    Consumer --> PolicyEnabled{{"Policy Enabled?"}}
+    PolicyEnabled -->|"no"| Allow["Allow Email Domain"]
+    PolicyEnabled -->|"yes"| Allowlist{{"Allowed Domain?"}}
+    Allowlist -->|"yes"| Allow
+    Allowlist -->|"no"| Blocklist{{"Built-in Blocked Domain?"}}
+    Blocklist -->|"yes"| Block["Block Email Domain"]
+    Blocklist -->|"no"| External["DisposableDomainChecker"]
+    External -->|"true"| Block
+    External -->|"false"| Allow

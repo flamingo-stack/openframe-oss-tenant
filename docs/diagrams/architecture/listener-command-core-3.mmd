@@ -1,0 +1,23 @@
+sequenceDiagram
+    participant Bus as NATS
+    participant L as CommandListener
+    participant T as Command transport
+    participant H as CommandHandler
+    participant D as Delivery
+    participant S as Result store
+
+    Bus->>L: command delivery
+    L->>T: deserialize and dispatch
+    T->>H: begin(command)
+    alt accepted
+        H-->>T: Accepted(guard)
+        T->>H: run(machine, delivery, command, guard)
+        H-->>T: Outcome
+        T->>D: settle outcome
+        D->>S: journal or remove result state
+        D-->>Bus: acknowledgement or result publication
+    else busy
+        H-->>T: Busy(reason)
+        T->>D: record busy result
+        D-->>Bus: acknowledgement or retry response
+    end

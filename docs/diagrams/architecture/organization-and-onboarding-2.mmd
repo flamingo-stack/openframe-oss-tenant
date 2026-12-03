@@ -1,0 +1,6 @@
+flowchart TD
+    TenantStart["Tenant Initial Setup"] --> MspSetup["MSP Setup"]
+    MspSetup --> CustomersSetup["Customers Setup"]
+    CustomersSetup --> DeviceManagement["Device Management"]
+    DeviceManagement --> MeetMingo["Meet Mingo"]
+    MeetMingo --> TenantComplete["Tenant Setup Complete"]

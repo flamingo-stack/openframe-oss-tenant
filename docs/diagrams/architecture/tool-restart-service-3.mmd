@@ -1,0 +1,29 @@
+sequenceDiagram
+    participant Caller as Restart requester
+    participant Restart as Tool Restart Service
+    participant Ops as Tool operation coordinator
+    participant Registry as Installed tools registry
+    participant Kill as Tool kill service
+    participant Run as Tool run manager
+
+    Caller->>Restart: restart_guarded(tool agent ID)
+    Restart->>Ops: try_lock(tool agent ID)
+    alt Tool is busy
+        Ops-->>Restart: lock rejected
+        Restart-->>Caller: Busy
+    else Lock acquired
+        Restart->>Ops: mark operation busy
+        Restart->>Registry: get_by_tool_agent_id
+        alt Tool is not installed
+            Registry-->>Restart: no record
+            Restart-->>Caller: NotInstalled
+        else Tool record found
+            Restart->>Kill: stop_installed_tool
+            alt Service installation
+                Restart->>Kill: start_service_tool
+            else Other installation
+                Restart->>Run: run_new_tool
+            end
+            Restart-->>Caller: Restarted or error
+        end
+    end

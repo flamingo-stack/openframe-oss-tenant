@@ -1,0 +1,11 @@
+flowchart TD
+    Service["OpenFrame Client Update Service"] --> Info["Client Info Service"]
+    Service --> Downloads["GitHub Download Service"]
+    Service --> StateSvc["Update State Service"]
+    Service --> Good["Last Known Good Service"]
+    Service --> Tools["Tool Run Manager"]
+    Service --> Operations["Tool Operations"]
+    Service --> Packages["Package Upgrade Activity"]
+    Service --> Handler["Update Handler Service"]
+    Service --> Launcher["Platform Updater Launcher"]
+    Service --> Version["Version Comparator and Binary Probe"]

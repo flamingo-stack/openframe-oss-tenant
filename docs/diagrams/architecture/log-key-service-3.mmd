@@ -1,0 +1,17 @@
+sequenceDiagram
+    participant Service as Log Key Service
+    participant Config as Agent Configuration Service
+    participant API as Tenant API
+    participant Parser as Response Parser
+    Service->>Config: Request access token
+    Config-->>Service: Return agent access token
+    Service->>API: GET /clients/agent/log-key with bearer token
+    API-->>Service: HTTP response
+    alt HTTP status is successful
+        Service->>Parser: Decode response JSON
+        Parser-->>Service: Log key response
+        Service->>Service: Validate non-empty key
+    else HTTP status is unsuccessful
+        Service->>Service: Read and truncate error body
+        Service-->>Service: Return HTTP error
+    end

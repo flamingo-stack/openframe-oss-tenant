@@ -1,0 +1,11 @@
+sequenceDiagram
+    participant Workflow as Package workflow
+    participant Core as Package Manager Core
+    participant Probe as Platform probe
+    participant Host as Host operating system
+    Workflow->>Core: Request manager presence
+    Core->>Probe: Select manager-specific probe
+    Probe->>Host: Inspect paths, registry, or PowerShell
+    Host-->>Probe: Probe result
+    Probe-->>Core: Present, Absent, or Unknown
+    Core-->>Workflow: Presence

@@ -1,0 +1,6 @@
+flowchart LR
+    Caller["OpenFrame Client Caller"] --> Pool["Timed Permit Pool"]
+    Pool --> Semaphore["Tokio Semaphore"]
+    Pool --> Blocking["Tokio Blocking Task"]
+    Blocking --> Operation["Blocking Closure"]
+    Operation --> External["Operating System Or Library"]

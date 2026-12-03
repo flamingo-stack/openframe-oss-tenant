@@ -1,0 +1,7 @@
+flowchart TD
+    Start["Caller enters print()"] --> Open["Emit initial newline"]
+    Open --> Logo["Emit ASCII-art lines with F"]
+    Logo --> Highlight["Emit highlighted text with W"]
+    Highlight --> Reset["Emit R terminal reset"]
+    Reset --> Close["Emit final newline"]
+    Close --> Return["Return ()"]

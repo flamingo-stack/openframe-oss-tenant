@@ -1,0 +1,12 @@
+flowchart LR
+    Runtime["OpenFrame Client Runtime"] --> Manager["Tool Run Manager"]
+    Manager --> Registry["Installed Tools Service"]
+    Manager --> Resolver["Tool Command Params Resolver"]
+    Manager --> Killer["Tool Kill Service"]
+    Manager --> Ops["Tool Operations"]
+    Manager --> System["System Service Adapter"]
+    Manager --> Process["Managed Tool Processes"]
+    Manager --> Gui["GUI User Session"]
+    Registry --> Records["Installed Tool Records"]
+    Resolver --> Commands["Executable Path and Arguments"]
+    Ops --> Updates["Install or Update Operations"]

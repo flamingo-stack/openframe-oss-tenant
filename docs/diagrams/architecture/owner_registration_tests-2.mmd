@@ -1,0 +1,8 @@
+sequenceDiagram
+    participant JUnit
+    participant Config
+    participant RegistrationTest
+    JUnit->>RegistrationTest: Run @BeforeAll setup
+    RegistrationTest->>Config: Randomize environment configuration
+    RegistrationTest->>Config: Randomize user configuration
+    Config-->>RegistrationTest: Shared test values available

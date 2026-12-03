@@ -1,0 +1,6 @@
+flowchart TD
+    Probe["Open temporary script"] --> Readable{{"Readable?"}}
+    Readable -->|"yes"| Launch["Continue to launch"]
+    Readable -->|"transient lock and retries remain"| Delay["Wait 200 milliseconds"]
+    Delay --> Probe
+    Readable -->|"persistent lock or final retry"| Locked["Return locked-file error"]

@@ -1,0 +1,8 @@
+flowchart LR
+    App["OpenFrame Client Application"] --> Transport["Transport and Listener Components"]
+    Transport --> Services["Client and RMM Services"]
+    Services --> Models["Client, Device, Tool, and Update Models"]
+    Services --> Data["Repositories and External Services"]
+    Services --> Platform["Platform and Execution Components"]
+    Services --> Messaging["NATS, JetStream, and Kafka Publishers"]
+    Messaging --> Transport

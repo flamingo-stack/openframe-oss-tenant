@@ -1,0 +1,23 @@
+flowchart LR
+    Registration["Agent Registration"] --> Identity["Identity Preparation"]
+    Registration --> Configuration["Registration Configuration"]
+    Registration --> Tools["Tool Installation"]
+    Registration --> Tags["Tag Assignment"]
+
+    Identity --> MachineId["Machine ID Generator"]
+    Identity --> Secret["Agent Secret Generator"]
+    Identity --> Organization["Organization ID Resolver"]
+
+    Configuration --> Flags["Feature Flags Service"]
+    Configuration --> Update["Client Update Service"]
+    Flags --> ConfigStore["Client Configuration Service"]
+    Update --> ConfigStore
+    Flags --> Delivery["Delivery Router"]
+    Update --> Delivery
+
+    Tools --> ToolCatalog["Enabled Tool Agents"]
+    Tools --> Installer["Tool Installation Service"]
+    Tools --> Audit["Audit Context and Recorder"]
+
+    Tags --> TagStore["Tag and Assignment Repositories"]
+    Tags --> Audit

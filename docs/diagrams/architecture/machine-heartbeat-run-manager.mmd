@@ -1,0 +1,7 @@
+flowchart LR
+    ClientRuntime["OpenFrame Client Runtime"] --> Manager["Machine Heartbeat Run Manager"]
+    Manager --> Publisher["Machine Heartbeat Publisher"]
+    Publisher --> NatsPublisher["NATS Message Publisher"]
+    NatsPublisher --> NatsConnection["NATS Connection Manager"]
+    Publisher --> Config["Agent Configuration Service"]
+    NatsConnection --> Auth["Authentication And TLS Services"]

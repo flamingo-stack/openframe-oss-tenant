@@ -1,0 +1,7 @@
+flowchart LR
+    UpdateHandler["Update Handler Service"] --> Cleanup["Update Cleanup Service"]
+    UpdateClient["OpenFrame Client Update Service"] --> Cleanup
+    Cleanup --> BinaryDir["Executable Directory"]
+    Cleanup --> TempDir["System Temporary Directory"]
+    Cleanup --> StagingDir["Update Staging Directory"]
+    Cleanup --> Logs["Structured Logs"]

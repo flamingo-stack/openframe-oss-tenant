@@ -1,0 +1,13 @@
+flowchart LR
+    Caller["RMM service or API caller"] --> Contracts["Repository contracts"]
+    Contracts --> State["Device OS state repository"]
+    Contracts --> History["OS update history repository"]
+    Contracts --> Devices["OS update device repository"]
+    Contracts --> Catalog["OS update catalog repository"]
+    State --> Mongo["MongoTemplate"]
+    History --> Mongo
+    Devices --> Mongo
+    Catalog --> Mongo
+    Mongo --> Database["MongoDB OS update collections"]
+    Cursor["OsUpdateKeysetCursor"] --> Devices
+    Cursor --> Catalog

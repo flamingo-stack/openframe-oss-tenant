@@ -1,0 +1,11 @@
+sequenceDiagram
+    participant Source as "Fleet MDM or osquery source"
+    participant Client as "Consuming OpenFrame service"
+    participant Jackson as "Jackson mapper"
+    participant Model as "Sdk Fleetmdm model"
+
+    Source->>Client: Return JSON payload
+    Client->>Jackson: Deserialize response
+    Jackson->>Model: Construct typed model
+    Model-->>Client: Expose host or schema data
+    Client->>Client: Apply service-specific validation and processing

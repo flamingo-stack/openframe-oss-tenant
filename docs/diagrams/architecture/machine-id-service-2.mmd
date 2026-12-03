@@ -1,0 +1,16 @@
+flowchart TD
+    Request["Request Machine ID"] --> Cached{{"Cached ID Available?"}}
+    Cached -->|"Yes"| ReturnCached["Return Cached ID"]
+    Cached -->|"No"| ReadFile["Read machine_id File"]
+    ReadFile --> Valid{{"Valid UUID?"}}
+    Valid -->|"Yes"| SaveCopy["Save ID With Machine Information"]
+    Valid -->|"No"| ReadSaved["Read Persisted Machine Information"]
+    ReadSaved --> SavedValid{{"Valid Saved UUID?"}}
+    SavedValid -->|"Yes"| Restore["Restore Saved UUID to File"]
+    SavedValid -->|"No"| Generate["Generate UUIDv4"]
+    Generate --> Write["Atomically Write File"]
+    Restore --> Write
+    Write --> SaveCopy
+    SaveCopy --> Cache["Update In-Memory Cache"]
+    Cache --> Return["Return ID"]
+    ReturnCached --> Return

@@ -1,0 +1,7 @@
+flowchart TD
+    Application["Openframe Config Applications"] --> Bootstrap["Spring Boot Bootstrap"]
+    Bootstrap --> ConfigArtifact["openframe-config-core 7.0.11"]
+    ConfigArtifact --> Server["Configuration Server"]
+    ConfigArtifact --> Recovery["Git Cache Repair"]
+    ConfigArtifact --> Logging["Logging Configuration Controller"]
+    Server --> Consumers["OpenFrame Services"]

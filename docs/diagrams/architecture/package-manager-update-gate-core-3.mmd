@@ -1,0 +1,8 @@
+flowchart TD
+    IdentityResult["Identity Result"] --> Inputs{"Both Results Successful?"}
+    ProcessResult["Process Result"] --> Inputs
+    Inputs -->|"No"| Conservative["Blocked: Undetermined"]
+    Inputs -->|"Yes"| Decide["Internal Decision Policy"]
+    Decide --> Running{"Relevant Holder Found?"}
+    Running -->|"Yes"| Blocked["Blocked: Running"]
+    Running -->|"No"| Clear["Clear"]

@@ -1,0 +1,9 @@
+flowchart TD
+    Entry["New History Entry"] --> Complete{"Operation and Result Known?"}
+    Complete -->|"No"| Skip["Skip Event"]
+    Complete -->|"Yes"| DomainEvent["Build OsUpdateHistoryEvent"]
+    DomainEvent --> Json["Convert Event to JSON Tree"]
+    Json --> Payload["Create Debezium Payload"]
+    Payload --> Message["Set Create Operation and Timestamp"]
+    Message --> Headers["Add OS_UPDATE_HISTORY_EVENT Header"]
+    Headers --> Publish["Publish with Machine ID"]

@@ -1,0 +1,19 @@
+flowchart LR
+    Test["End-to-End Test"] --> Auth["Authentication Pages"]
+    Test --> Devices["Device Pages"]
+    Test --> Monitoring["Monitoring Page"]
+    Test --> Scripts["Script Pages"]
+    Auth --> Sso["Sso Login Page"]
+    Auth --> AuthMethod["Auth Method Page"]
+    Devices --> DeviceList["Devices Page"]
+    Devices --> NewDevice["New Device Page"]
+    Devices --> Details["Device Details Page"]
+    Details --> Desktop["Remote Desktop Page"]
+    Details --> Shell["Remote Shell Page"]
+    Details --> Files["File Manager Page"]
+    Details --> Run["Run Script Page"]
+    Scripts --> ScriptList["Scripts Page"]
+    ScriptList --> Run
+    AuthMethod --> Sso
+    DeviceList --> Details
+    DeviceList --> NewDevice

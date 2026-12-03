@@ -1,0 +1,14 @@
+sequenceDiagram
+    participant Caller as "API Controller or Data Fetcher"
+    participant Service as "Openframe Api Lib Service"
+    participant Tenant as "Tenant ID Provider"
+    participant Store as "Repository or Read Model"
+    participant Agent as "NATS Delivery"
+
+    Caller->>Service: Validate and execute request
+    Service->>Tenant: Resolve current tenant
+    Tenant-->>Service: Tenant identifier
+    Service->>Store: Read or persist tenant-scoped data
+    Store-->>Service: Domain rows or aggregates
+    Service->>Agent: Publish operation when required
+    Service-->>Caller: DTO, result, or validation error

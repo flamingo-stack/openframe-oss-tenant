@@ -1,0 +1,15 @@
+stateDiagram-v2
+    [*] --> OriginalRead
+    OriginalRead --> Clean: reset
+    Clean --> AllSteps: complete each step
+    AllSteps --> Finished: finish
+    Finished --> Clean: reset
+    Clean --> Skipped: complete TICKETS, then skip
+    Skipped --> Clean: reset
+    Clean --> TourStarted: set tour dialog
+    TourStarted --> Clean: reset
+    Clean --> Restored: restore original progress
+    Finished --> Restored: restore original progress
+    Skipped --> Restored: restore original progress
+    TourStarted --> Restored: restore original progress
+    Restored --> [*]

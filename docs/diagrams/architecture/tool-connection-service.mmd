@@ -1,0 +1,9 @@
+flowchart LR
+    ClientServices["OpenFrame Client Services"] --> ToolService["Tool Connection Service"]
+    ToolService --> ConnectionModel["ToolConnection Model"]
+    ToolService --> DirectoryManager["DirectoryManager"]
+    ToolService --> JsonReader["read_json_or_quarantine"]
+    ToolService --> AtomicWriter["atomic_write"]
+    DirectoryManager --> SecuredDir["Secured Directory"]
+    AtomicWriter --> ConnectionsFile["tool_connections.json"]
+    JsonReader --> ConnectionsFile

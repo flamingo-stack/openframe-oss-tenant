@@ -1,0 +1,13 @@
+sequenceDiagram
+    participant Service as OpenFrame Service
+    participant Client as Client Transport
+    participant Model as Models Execution
+    participant Executor as Execution Service
+    participant Publisher as Result Publisher
+    Service->>Client: Publish script-execution payload
+    Client->>Model: Call ScriptMessage.from_payload
+    Model->>Model: Convert ScriptSpec to ExecutionRequest
+    Model->>Executor: Submit normalized request
+    Executor->>Executor: Run selected shell with policy and timeout
+    Executor-->>Publisher: Provide RmmResult
+    Publisher-->>Service: Publish serialized result

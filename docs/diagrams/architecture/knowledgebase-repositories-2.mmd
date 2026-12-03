@@ -1,0 +1,14 @@
+flowchart TD
+    Request["List request"] --> Filters["Build parent, search, ID, and status filters"]
+    Filters --> CursorCheck{{"Cursor supplied?"}}
+    CursorCheck -->|"No"| Boundary["Select the beginning of the requested direction"]
+    CursorCheck -->|"Yes"| Resolve["Resolve cursor item"]
+    Resolve --> Compare["Compare ordered fields and item ID"]
+    Boundary --> Sort["Apply folder or article ordering"]
+    Compare --> Sort
+    Sort --> Direction{{"Backward fetch?"}}
+    Direction -->|"No"| Forward["Read forward page"]
+    Direction -->|"Yes"| Backward["Read reverse page"]
+    Forward --> Limit["Apply limit"]
+    Backward --> Limit
+    Limit --> Result["Return knowledge-base items"]

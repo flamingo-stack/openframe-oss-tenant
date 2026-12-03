@@ -1,0 +1,11 @@
+sequenceDiagram
+    participant Service as Application service
+    participant Repo as AuditEventRepository
+    participant Data as Spring Data MongoDB
+    participant Db as MongoDB
+    Service->>Repo: Save or query AuditEvent
+    Repo->>Data: Invoke inherited repository operation
+    Data->>Db: Execute MongoDB operation
+    Db-->>Data: Return document or operation result
+    Data-->>Repo: Map result to AuditEvent or repository result
+    Repo-->>Service: Return operation result

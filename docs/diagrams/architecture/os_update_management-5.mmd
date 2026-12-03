@@ -1,0 +1,10 @@
+flowchart LR
+    PolicyClient["Policy Client"] --> PolicyFetcher["OsUpdatePolicyDataFetcher"]
+    PolicyFetcher --> PolicyService["OsUpdatePolicyService"]
+    PolicyService --> PolicyStore["Policy Repository"]
+    PolicyService --> DeviceStore["Machine Repository"]
+    PolicyStore --> PolicyResult["Policy Response"]
+    DeviceStore --> DeviceResult["Assignable Devices and Counts"]
+    PolicyResult --> PolicyFetcher
+    DeviceResult --> PolicyFetcher
+    PolicyFetcher --> PolicyClient

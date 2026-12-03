@@ -1,0 +1,17 @@
+sequenceDiagram
+    participant Client as GraphQL Client
+    participant Fetcher as Data Fetcher
+    participant Codec as Relay ID Codec
+    participant Mapper as GraphQL Mapper
+    participant Service as RMM Service
+    participant Loader as Data Loader
+
+    Client->>Fetcher: Send query with global IDs and connection arguments
+    Fetcher->>Codec: Decode typed global IDs
+    Fetcher->>Mapper: Convert connection arguments
+    Fetcher->>Service: List using raw IDs, filters, and cursor criteria
+    Service-->>Fetcher: Return counted domain results
+    Fetcher->>Mapper: Map results to GraphQL connection
+    Fetcher->>Loader: Batch related user, tag, script, or machine lookups
+    Loader-->>Client: Return resolved GraphQL fields
+    Fetcher-->>Client: Return connection and facets

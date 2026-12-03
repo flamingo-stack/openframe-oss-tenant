@@ -1,0 +1,14 @@
+flowchart LR
+    Install["install()"] --> PlatformGate{{"Windows?"}}
+    PlatformGate -->|"No"| Unsupported["Failed: Windows only"]
+    PlatformGate -->|"Yes"| TryInstall["try_install()"]
+    TryInstall --> Stage["Create secured UUID path"]
+    Stage --> Download["Stream bootstrapper to disk"]
+    Download --> Signature["Verify Microsoft signature"]
+    Signature --> Execute["Run silent installer"]
+    Execute --> Poll["Poll machine-wide runtime check"]
+    Poll -->|"Pass"| Healed["Healed"]
+    Poll -->|"No pass"| Status["Inspect installer result"]
+    Status --> Failed["Failed with diagnostic"]
+    Healed --> Cleanup["Remove staged executable"]
+    Failed --> Cleanup

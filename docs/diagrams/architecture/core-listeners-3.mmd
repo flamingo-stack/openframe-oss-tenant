@@ -1,0 +1,7 @@
+flowchart TD
+    Models["NATS Message Models"] --> Listeners["Core Listeners"]
+    Nats["NATS Connection"] --> Listeners
+    Extractors["Subject Identity Extractors"] --> Listeners
+    Listeners --> Domain["Client Domain Services"]
+    Domain --> State["Machine, Agent, Tool, and User State"]
+    Delivery["Delivery Done Events"] --> Listeners

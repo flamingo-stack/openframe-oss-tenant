@@ -1,0 +1,13 @@
+sequenceDiagram
+    participant Workflow as "Tool Workflow"
+    participant Record as "InstalledTool"
+    participant Install as "Installation"
+    participant Asset as "InstalledAsset"
+    participant Store as "Record Storage Or Transport"
+    Workflow->>Record: Create or load tool record
+    Workflow->>Install: Select installation strategy
+    Workflow->>Asset: Associate installed assets
+    Workflow->>Record: Set metadata and lifecycle state
+    Record->>Store: Serialize record
+    Store-->>Record: Deserialize record
+    Record-->>Workflow: Provide typed tool state

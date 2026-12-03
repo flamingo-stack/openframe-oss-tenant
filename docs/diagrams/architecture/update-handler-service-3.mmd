@@ -1,0 +1,8 @@
+flowchart TD
+    Start["Load persisted update state"] --> HasState{{"State exists?"}}
+    HasState -->|"No"| Interrupted["Report interrupted-before-launch failure"]
+    HasState -->|"Yes"| Compare["Compare target version with running version"]
+    Compare -->|"Equal"| Success["Handle successful update"]
+    Compare -->|"Different"| Phase["Inspect update phase"]
+    Phase -->|"UpdaterLaunched or Verifying"| Keep["Keep state for next boot"]
+    Phase -->|"Other phase"| Failure["Handle failed update"]

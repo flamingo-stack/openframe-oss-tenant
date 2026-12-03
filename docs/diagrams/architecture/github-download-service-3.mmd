@@ -1,0 +1,13 @@
+flowchart TD
+    Start["Start download"] --> Attempt["Send HTTP GET"]
+    Attempt --> Success{{"Request succeeds?"}}
+    Success -->|"Yes"| Bytes["Read response bytes"]
+    Success -->|"No"| Status{{"Retryable error or status?"}}
+    Status -->|"No"| Fail["Return error"]
+    Status -->|"Yes"| Budget{{"Budget allows another delay?"}}
+    Budget -->|"No"| Fail
+    Budget -->|"Yes"| Sleep["Sleep with exponential backoff"]
+    Sleep --> Attempt
+    Bytes --> Size{{"Large enough?"}}
+    Size -->|"No"| Fail
+    Size -->|"Yes"| Ready["Archive bytes ready"]

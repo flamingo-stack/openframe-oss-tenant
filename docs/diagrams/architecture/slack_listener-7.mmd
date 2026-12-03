@@ -1,0 +1,7 @@
+flowchart LR
+    Listener["Slack Listener"] -->|"summary and details"| Client["Slack Client"]
+    Client --> BotCheck{{"Bot Credentials Configured?"}}
+    BotCheck -->|"Yes"| Bot["Slack Bot API"]
+    BotCheck -->|"No"| WebhookCheck{{"Webhook Configured?"}}
+    WebhookCheck -->|"Yes"| Webhook["Slack Webhook"]
+    WebhookCheck -->|"No"| Log["Log Report Locally"]

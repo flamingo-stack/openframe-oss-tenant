@@ -1,0 +1,18 @@
+sequenceDiagram
+    participant Caller as Client Caller
+    participant Acl as Platform File Acl
+    participant Windows as Windows Utilities
+    Caller->>Acl: ensure_writable(path)
+    Acl->>Windows: Run attrib
+    Windows-->>Acl: Exit status or launch error
+    Acl->>Windows: Run takeown
+    Windows-->>Acl: Exit status or launch error
+    Acl->>Windows: Run icacls
+    Windows-->>Acl: Exit status or launch error
+    Acl-->>Caller: Ok or warning-backed Ok
+    Caller->>Acl: harden_executable(path)
+    Acl->>Windows: Run takeown with Administrators ownership
+    Windows-->>Acl: Exit status or launch error
+    Acl->>Windows: Run icacls with explicit ACL
+    Windows-->>Acl: Exit status or launch error
+    Acl-->>Caller: Ok or warning-backed Ok

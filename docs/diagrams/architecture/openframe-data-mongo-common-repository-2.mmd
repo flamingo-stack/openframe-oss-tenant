@@ -1,0 +1,9 @@
+flowchart TD
+    Request["Search request"] --> ManagerFilter["Filter by package manager"]
+    ManagerFilter --> Score["Score exact, prefix, or contains"]
+    Score --> Match["Keep score greater than zero"]
+    Match --> Sort["Sort by score and requested order"]
+    Sort --> Cursor["Apply continuation cursor"]
+    Cursor --> Facet["Fetch limit plus one and count all"]
+    Facet --> Shape["Trim page and calculate hasMore"]
+    Shape --> Response["PackageCatalogPage"]

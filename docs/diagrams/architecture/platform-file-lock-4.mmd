@@ -1,0 +1,13 @@
+flowchart TD
+    Directory["Directory Path"] --> Traverse["Recursive Directory Traversal"]
+    Traverse --> Limit{"Reached 1024 Files?"}
+    Limit -->|"No"| RegisterFiles["Register Collected Files"]
+    Limit -->|"Yes"| RegisterFiles
+    Traverse --> Empty{"No Files Found?"}
+    Empty -->|"Yes"| RegisterDirectory["Register Directory Fallback"]
+    Empty -->|"No"| RegisterFiles
+    RegisterDirectory --> Query["Restart Manager Query"]
+    RegisterFiles --> Query
+    Query --> Sort["Sort Holders by PID"]
+    Sort --> Dedupe["Deduplicate by PID"]
+    Dedupe --> Result["Return LockHolder Results"]

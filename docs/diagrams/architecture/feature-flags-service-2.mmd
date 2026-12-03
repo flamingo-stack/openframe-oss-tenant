@@ -1,0 +1,8 @@
+flowchart TD
+    Start["Client startup"] --> Read["Read state JSON"]
+    Read --> Valid{{"State readable and parseable?"}}
+    Valid -->|"Yes"| Parsed["Use persisted state"]
+    Valid -->|"No"| Empty["Use default empty state"]
+    Parsed --> Resolve["Resolve flags for running version"]
+    Empty --> Resolve
+    Resolve --> Ready["Expose effective flags"]

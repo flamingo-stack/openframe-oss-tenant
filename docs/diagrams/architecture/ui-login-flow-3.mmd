@@ -1,0 +1,14 @@
+flowchart TD
+    Start["Credentials supplied"] --> Entry["Navigate to authentication entry"]
+    Entry --> LoginTab["Select Login tab"]
+    LoginTab --> Email["Enter and submit email"]
+    Email --> Provider["Wait for OpenFrame SSO provider"]
+    Provider --> Credentials["Submit credentials to SSO"]
+    Credentials --> Poll["Poll Dashboard.isLoaded"]
+    Poll --> UrlCheck{"Dashboard URL?"}
+    UrlCheck -->|"No"| Poll
+    UrlCheck -->|"Yes"| ShellCheck{"Navigation sidebar visible?"}
+    ShellCheck -->|"No"| Poll
+    ShellCheck -->|"Yes"| ActiveCheck{"Dashboard item active?"}
+    ActiveCheck -->|"No"| Poll
+    ActiveCheck -->|"Yes"| Ready["Return NavigationSidebar"]

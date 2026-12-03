@@ -1,0 +1,14 @@
+classDiagram
+    class LogSortInput {
+        +LogSortField field
+        +SortDirection direction
+    }
+    class LogSortField {
+        <<enumeration>>
+        TIMESTAMP
+    }
+    class SortDirection {
+        <<shared contract>>
+    }
+    LogSortInput --> LogSortField : selects
+    LogSortInput --> SortDirection : orders

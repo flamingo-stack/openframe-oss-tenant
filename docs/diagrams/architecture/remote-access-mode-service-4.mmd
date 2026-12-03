@@ -1,0 +1,19 @@
+sequenceDiagram
+    participant Caller
+    participant Service as RemoteAccessModeService
+    participant Config as InitialConfigurationService
+    participant Retry as Retry helper
+    participant Client as RemoteAccessClient
+    participant Backend
+
+    Caller->>Service: start()
+    Service->>Config: get_remote_access_mode()
+    Config-->>Service: pending wire name
+    Service->>Service: from_wire_name(name)
+    Service->>Retry: retry_until_settled(operation)
+    Retry->>Client: set_device_mode(mode)
+    Client->>Backend: Set device mode
+    Backend-->>Client: DeviceModeOutcome
+    Client-->>Retry: outcome
+    Retry-->>Service: settled outcome
+    Service->>Config: clear_remote_access_mode()

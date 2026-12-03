@@ -1,0 +1,10 @@
+flowchart TD
+    Input["Generated test input"] --> Mutation["Knowledgebase mutation"]
+    Mutation --> Response["Mutation response"]
+    Response --> Immediate["Validate identifier, type, status, and fields"]
+    Response --> FollowUp["Follow-up read"]
+    FollowUp --> Persisted["Validate persisted state"]
+    Input --> Binary["Generated attachment file"]
+    Binary --> Upload["Upload URL"]
+    Upload --> Download["Download URL"]
+    Download --> Size["Compare byte count"]

@@ -1,0 +1,8 @@
+sequenceDiagram
+    participant API as "OpenFrame API"
+    participant Provider as "Key Provider"
+    participant Service as "Key Lifecycle Service"
+    API->>Provider: current()
+    Provider->>Service: Read active key
+    Service-->>Provider: Key and creation time
+    Provider-->>API: AgentKeyResponse

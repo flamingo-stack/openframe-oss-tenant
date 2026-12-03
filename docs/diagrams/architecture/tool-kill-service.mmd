@@ -1,0 +1,8 @@
+flowchart LR
+    Caller["Client Lifecycle Caller"] --> Kill["Tool Kill Service"]
+    Kill --> Models["Installed Tool And Installation Models"]
+    Kill --> Process["Process Discovery And Termination"]
+    Kill --> Service["Operating System Service Manager"]
+    Kill --> Paths["Tool Directory And Binary Naming"]
+    Process --> OS["Operating System Processes"]
+    Service --> Services["Managed Tool Services"]

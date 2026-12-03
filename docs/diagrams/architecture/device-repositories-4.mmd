@@ -1,0 +1,8 @@
+stateDiagram-v2
+    [*] --> NoActiveWipe
+    NoActiveWipe --> Pending: startWipe
+    Pending --> NoActiveWipe: takeBackWipe
+    Pending --> Wiped: completeWipe
+    Pending --> Failed: failWipe
+    Failed --> Wiped: completeWipe
+    Wiped --> Wiped: repeat matching completion

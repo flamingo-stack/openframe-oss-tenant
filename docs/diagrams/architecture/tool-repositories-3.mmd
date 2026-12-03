@@ -1,0 +1,14 @@
+sequenceDiagram
+    participant Caller as "Catalog service"
+    participant Repo as "Custom repository"
+    participant Mongo as "MongoTemplate"
+    participant DB as "MongoDB"
+
+    Caller->>Repo: Request tools with filter, search, and sort
+    Repo->>Repo: Build equality and text criteria
+    Repo->>Repo: Apply direction and deterministic tie-breaker
+    Repo->>Mongo: Execute find with IntegratedTool mapping
+    Mongo->>DB: Run query
+    DB-->>Mongo: Matching documents
+    Mongo-->>Repo: IntegratedTool list
+    Repo-->>Caller: Return catalog results

@@ -1,0 +1,9 @@
+flowchart TD
+    Start["Matching schedule"] --> Lookup["Look up dispatch marker"]
+    Lookup --> Exists{"Marker exists?"}
+    Exists -->|"Yes"| Ignore["Leave existing marker unchanged"]
+    Exists -->|"No"| Save["Save NEW marker"]
+    Save --> Saved["Marker persisted"]
+    Save --> Duplicate{"Duplicate key race?"}
+    Duplicate -->|"Yes"| Concurrent["Treat as already armed"]
+    Duplicate -->|"No"| Failure["Propagate unexpected persistence failure"]

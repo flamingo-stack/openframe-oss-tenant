@@ -1,0 +1,10 @@
+flowchart TD
+    Script["Script Definition"] --> Schedule["Script Schedule"]
+    Schedule --> Targeting["Device Assignment or Criteria"]
+    Script --> ManualDispatch["Manual Script Dispatch"]
+    Schedule --> ScheduledDispatch["Scheduled or Immediate Dispatch"]
+    ManualDispatch --> Execution["Script Execution"]
+    ScheduledDispatch --> Execution
+    Schedule --> ScheduleRun["Schedule Run"]
+    Execution --> Output["Standard Output and Error"]
+    Execution --> Machine["Machine and Initiator"]

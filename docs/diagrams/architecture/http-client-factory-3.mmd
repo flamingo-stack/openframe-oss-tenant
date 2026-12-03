@@ -1,0 +1,12 @@
+sequenceDiagram
+    participant Service as OpenFrame Client Service
+    participant Factory as Http Client Factory
+    participant Client as reqwest Client
+    participant Server as OpenFrame Server
+    Service->>Factory: Provide machine_id, timeout, and TLS policy
+    Factory->>Client: Build client with default header and transport policy
+    Factory-->>Service: Return Client or error
+    Service->>Client: Create and send request
+    Client->>Server: Request with machine identity header
+    Server-->>Client: HTTP response
+    Client-->>Service: Response or transport error

@@ -1,0 +1,13 @@
+flowchart TD
+    Input["Caller Provides Subject And Payload"] --> Mode{{"Typed Or Raw?"}}
+    Mode -->|"Typed"| Serialize["Serialize As JSON"]
+    Mode -->|"Raw"| Bytes["Use Supplied Bytes"]
+    Serialize --> GetClient["Get Current Client"]
+    Bytes --> GetClient
+    GetClient --> CoreMode{{"Acknowledgement Required?"}}
+    CoreMode -->|"No"| CorePublish["Publish Through NATS Core"]
+    CorePublish --> Flush["Flush Client"]
+    Flush --> Done["Return Result"]
+    CoreMode -->|"Yes"| JetStream["Publish Through JetStream"]
+    JetStream --> WaitAck["Wait For JetStream Ack"]
+    WaitAck --> Done

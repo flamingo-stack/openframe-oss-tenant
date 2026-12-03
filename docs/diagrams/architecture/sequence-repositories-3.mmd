@@ -1,0 +1,9 @@
+flowchart TD
+    Request["Tenant Request"] --> Repository["SequenceRepositoryImpl"]
+    Repository --> Query["Query by sequence name"]
+    Query --> Scope["TenantAwareMongoTemplate injects tenant scope"]
+    Scope --> Existing["Find tenant counter"]
+    Scope --> Upsert["Upsert tenant-stamped counter"]
+    Existing --> Increment["Increment value"]
+    Upsert --> Increment
+    Increment --> Result["Return new value"]

@@ -1,0 +1,17 @@
+sequenceDiagram
+    participant C as Coordinator
+    participant U as StandardToolUpdater
+    participant K as Tool kill service
+    participant D as Directory manager
+    participant H as Backup helpers
+
+    C->>U: prepare(installed tool)
+    U->>K: stop_tool(tool agent id)
+    K-->>U: stopped or error
+    U->>D: get_tool_executable_path(tool, installation)
+    D-->>U: executable path
+    U->>H: clear aside binary
+    U->>H: log update survivors
+    U->>H: backup binary
+    H-->>U: backup path
+    U-->>C: UpdateContext(backup path, restart required)

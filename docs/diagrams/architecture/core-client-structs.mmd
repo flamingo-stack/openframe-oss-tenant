@@ -1,0 +1,17 @@
+flowchart LR
+    Config["ClientConfiguration"] --> Client["Client"]
+    Directories["DirectoryManager"] --> Client
+    Client --> Identity["Registration and Authentication"]
+    Client --> Messaging["NATS Connection and Publishers"]
+    Client --> Commands["Command Listeners"]
+    Client --> Execution["Execution Listeners"]
+    Client --> Tools["Tool and Package Services"]
+    Client --> Reports["Heartbeat and Device Reports"]
+    Client --> Updates["Update and Recovery Services"]
+    Client --> Logging["Log Streaming and Metrics"]
+    Messaging --> Commands
+    Messaging --> Execution
+    Messaging --> Reports
+    Identity --> Messaging
+    Directories --> Tools
+    Directories --> Updates

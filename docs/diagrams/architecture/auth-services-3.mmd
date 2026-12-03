@@ -1,0 +1,7 @@
+flowchart TD
+    failure["Authentication Failure"] --> jwtFailure{"Bad JWT Exception?"}
+    jwtFailure -->|"yes"| refused["Outcome: REFUSED"]
+    jwtFailure -->|"no"| resolve["Resolve Failure Outcome"]
+    refused --> target["Remove agent_ Prefix From Client ID"]
+    resolve --> target
+    target --> record["Record DEVICE_AUTH_FAIL Once"]

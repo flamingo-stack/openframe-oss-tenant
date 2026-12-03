@@ -1,0 +1,9 @@
+flowchart TD
+    Start["Raw Bytes And Subject"] --> Client["Get Current NATS Client"]
+    Client --> Context["Create JetStream Context"]
+    Context --> Publish["Submit JetStream Publish"]
+    Publish --> Ack["Await Publish Acknowledgement"]
+    Ack --> Success["Return Success"]
+    Client --> Failure["Return Connection Error"]
+    Publish --> PublishFailure["Return JetStream Publish Error"]
+    Ack --> AckFailure["Return Acknowledgement Error"]

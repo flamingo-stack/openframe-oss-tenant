@@ -1,0 +1,16 @@
+flowchart TD
+    Start["Start timer"] --> Running["RUNNING entry"]
+    Running --> Pause["Pause timer"]
+    Pause --> Paused["PAUSED entry"]
+    Paused --> Resume["Resume timer"]
+    Resume --> Running
+    Running --> Stop["Stop timer"]
+    Stop --> Completed["COMPLETED timer entry"]
+    Running --> Guard["Second start or edit"]
+    Guard --> Error["GraphQL validation error"]
+    Start --> Manual["Create manual entry"]
+    Manual --> CompletedManual["COMPLETED manual entry"]
+    CompletedManual --> Edit["Edit duration or notes"]
+    Edit --> Delete["Delete entry"]
+    Completed --> Delete
+    Delete --> EndState["Entry removed"]

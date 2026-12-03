@@ -1,0 +1,16 @@
+flowchart TD
+    Start["Install Requested"] --> Existing{{"Already Installed?"}}
+    Existing -->|"Yes"| Preserve["Read Or Backfill Machine Info"]
+    Preserve --> KeepId["Keep Machine Identity"]
+    KeepId --> OldPath["Resolve Existing Binary"]
+    OldPath --> OldUninstall["Launch Old Binary Uninstall"]
+    OldUninstall --> WaitCleanup["Wait For Cleanup"]
+    Existing -->|"No"| Health["Run Directory Health Check"]
+    WaitCleanup --> Health
+    Health --> Config{{"Parameterless Install?"}}
+    Config -->|"No"| SaveConfig["Build And Save Initial Configuration"]
+    Config -->|"Yes"| Copy["Copy Binary To Install Location"]
+    SaveConfig --> Copy
+    Copy --> ServiceSettings["Build Service Configuration"]
+    ServiceSettings --> Register["Register Native Service"]
+    Register --> Complete["Installation Complete"]

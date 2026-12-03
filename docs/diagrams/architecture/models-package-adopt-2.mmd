@@ -1,0 +1,8 @@
+flowchart TD
+    Start["Incoming Package Adoption Request"] --> Kind["Recognize package-adopt Kind"]
+    Kind --> Decode["Deserialize CamelCase Payload"]
+    Decode --> Valid["Construct PackageAdoptMessage"]
+    Valid --> Dispatch["Dispatch to Package Adopt Handler"]
+    Dispatch --> Adopt["Submit Package to Adoption Runner"]
+    Adopt --> Inspect["Use PackageRef and Optional Bundle"]
+    Inspect --> Complete["Produce Downstream Adoption Outcome"]

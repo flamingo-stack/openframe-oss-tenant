@@ -1,0 +1,15 @@
+sequenceDiagram
+    participant Caller as Client Caller
+    participant Info as SystemInfo
+    participant Sys as sysinfo System
+    participant Disk as sys_info
+    participant Clock as System Clock
+    Caller->>Info: collect_metrics()
+    Info->>Sys: lock sampler
+    Info->>Sys: refresh CPU and memory
+    Sys-->>Info: CPU and memory values
+    Info->>Disk: disk_info()
+    Disk-->>Info: total and free space or error
+    Info->>Clock: current Unix time
+    Clock-->>Info: timestamp in seconds
+    Info-->>Caller: SystemMetrics snapshot

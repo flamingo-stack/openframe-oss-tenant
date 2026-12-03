@@ -1,0 +1,14 @@
+sequenceDiagram
+    participant Caller as "Client Caller"
+    participant Module as "Platform App Bundle"
+    participant FS as "Filesystem"
+    participant Plist as "plist Parser"
+
+    Caller->>Module: Request bundle identifier or short version
+    Module->>Module: Build Contents/Info.plist path
+    Module->>FS: Read Info.plist
+    FS-->>Module: File contents or read error
+    Module->>Plist: Parse property list
+    Plist-->>Module: Dictionary or parse error
+    Module->>Module: Find requested string key
+    Module-->>Caller: String result or contextual error

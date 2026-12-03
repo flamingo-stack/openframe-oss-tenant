@@ -1,0 +1,10 @@
+flowchart LR
+    Gateway["Token Endpoint"] --> Status["on_gateway_status"]
+    Status --> State["Protected Deactivation State"]
+    State --> Decision["Lifecycle Decision"]
+    Decision --> Command["Internal Command Channel"]
+    Command --> Supervisor["Deactivation Supervisor"]
+    Supervisor --> ToolManager["ToolRunManager"]
+    Supervisor --> Uninstall["Detached Client Uninstall"]
+    State --> Probe["Suspension Probe Backoff"]
+    Probe --> Gateway

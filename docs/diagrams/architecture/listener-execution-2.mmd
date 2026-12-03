@@ -1,0 +1,14 @@
+sequenceDiagram
+    participant L as Listener Execution
+    participant C as NATS Connection Manager
+    participant A as Agent Configuration
+    participant N as NATS Server
+    participant S as Subscription
+    L->>C: Get current client
+    L->>A: Get machine ID
+    L->>N: Subscribe to machine ID and message kind
+    N-->>S: Deliver execution messages
+    C-->>L: Signal client replacement
+    L->>S: Stop current listen attempt
+    L->>L: Wait for reconnection delay
+    L->>C: Obtain replacement client

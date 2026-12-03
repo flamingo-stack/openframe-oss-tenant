@@ -1,0 +1,13 @@
+sequenceDiagram
+    participant Service as RMM Software Service
+    participant Handler as Package Manager Handler
+    participant Script as Software Script Catalog
+    participant Executor as Software Executor
+    Service->>Handler: Resolve by PackageManagerType
+    Service->>Handler: scriptCode(action)
+    Handler-->>Service: SoftwareScriptCode
+    Service->>Handler: buildArgs(packageName, packageType)
+    Handler-->>Service: Argument list or BadRequestException
+    Service->>Script: Resolve script code
+    Script-->>Service: Script definition
+    Service->>Executor: Execute script with arguments

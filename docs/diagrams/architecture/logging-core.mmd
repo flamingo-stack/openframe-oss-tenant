@@ -1,0 +1,12 @@
+flowchart LR
+    ClientServices["OpenFrame Client Services"] --> Tracing["Tracing Events"]
+    Tracing --> LoggingCore["Logging Core"]
+    LoggingCore --> TextOutput["Compact Text Output"]
+    LoggingCore --> JsonOutput["Structured JSON Output"]
+    LoggingCore --> Metrics["Metrics Store"]
+    LoggingCore --> ManualFallback["Manual File Fallback"]
+    LoggingCore --> Shipping["Optional Log Shipping"]
+    LogSources["Logging Sources"] --> Parser["Log Parser"]
+    Parser --> Rotation["Log Rotation"]
+    Rotation --> Shipping
+    Metrics --> Observability["Client Observability"]

@@ -1,0 +1,9 @@
+flowchart LR
+    Client["API Client"] --> Gateway["OpenFrame Gateway"]
+    Gateway --> Controller["Api Controllers"]
+    Controller --> Security["Spring Security and AuthPrincipal"]
+    Controller --> Validation["Jakarta Validation"]
+    Controller --> Services["Application Services"]
+    Services --> Data["OpenFrame Data and Domain Services"]
+    Services --> Messaging["Messaging and Agent Operations"]
+    Controller --> Audit["Audit Interceptors"]

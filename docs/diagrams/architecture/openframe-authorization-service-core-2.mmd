@@ -1,0 +1,18 @@
+flowchart TD
+    Request["Incoming Request"] --> Session["Spring Session Filter"]
+    Session --> Tenant["Tenant Context Filter"]
+    Tenant --> Unknown["Unknown Tenant Filter"]
+    Unknown --> Prefix["Tenant Forwarded Prefix Filter"]
+    Prefix --> Forwarded["Forwarded Header Filter"]
+    Forwarded --> Chains["Spring Security Filter Chains"]
+    Chains --> AuthChain["Authorization Server Chain"]
+    Chains --> LoginChain["Browser and OIDC Login Chain"]
+    AuthChain --> ClientRepo["Mongo Registered Client Repository"]
+    AuthChain --> TokenGen["Tenant Keyed Token Generator"]
+    LoginChain --> SsoRepo["Dynamic OIDC Client Registration"]
+    LoginChain --> Controllers["Registration and Login Controllers"]
+    TokenGen --> Jwks["Tenant JWK Source"]
+    ClientRepo --> Mongo["MongoDB"]
+    SsoRepo --> Mongo
+    Controllers --> Mongo
+    Controllers --> Redis["Redis Sessions and Flow State"]

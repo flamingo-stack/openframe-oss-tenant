@@ -1,0 +1,11 @@
+flowchart LR
+    Runner["JUnit 5 Test Runner"] --> Suite["ScriptScheduleDevicesTest"]
+    Suite --> DeviceApi["DeviceApi"]
+    Suite --> ScriptApi["ScriptApi"]
+    Suite --> ScheduleApi["ScriptScheduleApi"]
+    Suite --> Generators["Device, Script, and Schedule Generators"]
+    Suite --> Assertions["AssertJ Assertions"]
+    Suite --> Assumptions["JUnit Assumptions"]
+    DeviceApi --> Tenant["OpenFrame Test Tenant"]
+    ScriptApi --> Tenant
+    ScheduleApi --> Tenant

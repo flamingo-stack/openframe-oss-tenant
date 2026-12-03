@@ -1,0 +1,8 @@
+stateDiagram-v2
+    [*] --> Uninitialized
+    Uninitialized --> Detecting: First current() call
+    Detecting --> Resolved: Probe succeeds or returns partial data
+    Detecting --> Empty: Probe fails or target is unsupported
+    Resolved --> Cached
+    Empty --> Cached
+    Cached --> Cached: Later current() calls

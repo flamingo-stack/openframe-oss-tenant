@@ -1,0 +1,7 @@
+stateDiagram-v2
+    [*] --> Running
+    Running --> AwaitingRestart: apply changes effective flags
+    Running --> Running: apply leaves effective flags unchanged
+    AwaitingRestart --> AwaitingRestart: apply another changed configuration
+    AwaitingRestart --> Running: restart_reported
+    Running --> Running: load after restart resolves persisted flags

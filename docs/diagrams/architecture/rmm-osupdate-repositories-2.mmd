@@ -1,0 +1,7 @@
+flowchart TD
+    Request["OS version page request"] --> Match["Match tenant, platform, and optional machines"]
+    Match --> Version["Require non-null OS version"]
+    Version --> GroupDetails["Group by version, build, and product name"]
+    GroupDetails --> GroupVersion["Group by OS version"]
+    GroupVersion --> Sort["Sort versions descending"]
+    Sort --> Page["Return limited aggregate page"]

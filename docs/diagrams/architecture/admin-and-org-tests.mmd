@@ -1,0 +1,16 @@
+flowchart LR
+    Runner["JUnit 5 Test Runner"] --> Registration["Owner Registration Tests"]
+    Runner --> Admin["Admin Fixture Tests"]
+    Runner --> Organizations["Organization Tests"]
+    Runner --> Negative["Negative Registration Tests"]
+    Registration --> Auth["Registration and Auth APIs"]
+    Admin --> Invitation["Invitation and User APIs"]
+    Organizations --> OrgApi["Organization API"]
+    Negative --> RegistrationApi["Registration API"]
+    Auth --> Tenant["Tenant and Default Organization"]
+    Invitation --> Tenant
+    OrgApi --> Tenant
+    RegistrationApi --> Tenant
+    Registration --> Context["Pipeline Context"]
+    Admin --> Context
+    Organizations --> Context

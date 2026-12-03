@@ -1,0 +1,11 @@
+flowchart LR
+    DeviceEvents["Device Software Observations"] --> Aggregation["Device Software Aggregation Repository"]
+    Aggregation --> SoftwareProjector["Software Projector"]
+    Aggregation --> VulnerabilityProjector["Vulnerability Projector"]
+    SoftwareProjector --> Matching["Software Package Matcher"]
+    SoftwareProjector --> SoftwareRepository["Software Repository"]
+    VulnerabilityProjector --> VulnerabilityRepository["Vulnerability Repository"]
+    SoftwareRepository --> SoftwareRecords["Tenant Software Records"]
+    VulnerabilityRepository --> VulnerabilityRecords["Tenant Vulnerability Records"]
+    PackageAction["Package Action Request"] --> Handlers["Package Manager Handlers"]
+    Handlers --> ScriptSelection["Script Code and Arguments"]

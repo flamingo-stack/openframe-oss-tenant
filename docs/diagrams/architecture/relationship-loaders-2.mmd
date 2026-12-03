@@ -1,0 +1,11 @@
+sequenceDiagram
+    participant Resolver as GraphQL resolver
+    participant Loader as Relationship loader
+    participant Service as Domain service
+    participant Store as Data access
+    Resolver->>Loader: Request relationship values for parent IDs
+    Loader->>Service: Submit the complete ID batch
+    Service->>Store: Fetch relationship assignments
+    Store-->>Service: Return grouped relationship data
+    Service-->>Loader: Return one collection per parent ID
+    Loader-->>Resolver: Complete the asynchronous stage

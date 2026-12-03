@@ -1,0 +1,12 @@
+flowchart TD
+    Event["Interval tick or reconnect event"] --> Resolve["Resolve system timezone"]
+    Resolve --> Available{"Timezone available?"}
+    Available -->|"No"| Skip["Warn and skip cycle"]
+    Available -->|"Yes"| Reconnect{"Reconnect event?"}
+    Reconnect -->|"No"| Same{"Equals last sent?"}
+    Reconnect -->|"Yes"| Publish["Publish with 30-second timeout"]
+    Same -->|"Yes"| SkipDuplicate["Skip duplicate report"]
+    Same -->|"No"| Publish
+    Publish --> Result{"Publish succeeded?"}
+    Result -->|"Yes"| Remember["Remember timezone as last sent"]
+    Result -->|"No"| Log["Log error and retain prior state"]

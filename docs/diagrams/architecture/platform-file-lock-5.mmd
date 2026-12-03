@@ -1,0 +1,13 @@
+flowchart TD
+    OperationError["File Operation Error"] --> CheckCode["Read Raw OS Error"]
+    CheckCode --> Sharing{"Code 32?"}
+    Sharing -->|"No"| NotLock["Return false"]
+    Sharing -->|"Yes"| QueryFile["Query Locking Processes"]
+    QueryFile --> Found{"Processes Found?"}
+    Found -->|"Yes"| LogHolders["Log Names and PIDs"]
+    Found -->|"No"| LogUnknown["Log Unknown Lock Holder"]
+    QueryFile --> QueryFailure["Restart Manager Failure"]
+    QueryFailure --> LogQueryFailure["Log Query Failure"]
+    LogHolders --> ReturnLock["Return true"]
+    LogUnknown --> ReturnLock
+    LogQueryFailure --> ReturnLock

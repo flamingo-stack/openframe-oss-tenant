@@ -1,0 +1,11 @@
+sequenceDiagram
+    participant API as "External API"
+    participant Test as "OpenFrame Test Service"
+    participant Jackson
+    participant DTO as "External Tool Dto"
+
+    API-->>Test: Tool configuration response
+    Test->>Jackson: Deserialize response body
+    Jackson->>DTO: Construct response model
+    DTO-->>Test: Tool URL or credentials data
+    Test->>Test: Assert or use mapped fields

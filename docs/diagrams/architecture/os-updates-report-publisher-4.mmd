@@ -1,0 +1,8 @@
+flowchart TD
+    Oversize["JSON Size Exceeds Limit"] --> Warn["Warn With Size and Limit"]
+    Warn --> HasState{{"Report Has Update State?"}}
+    HasState -->|"Yes"| Mark["Set Confidence to Too Large"]
+    HasState -->|"No"| Reencode["Re-encode Existing Metadata"]
+    Mark --> Remove["Remove Update Items"]
+    Remove --> Reencode
+    Reencode --> Publish["Publish Reduced Report"]

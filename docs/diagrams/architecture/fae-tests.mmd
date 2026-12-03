@@ -1,0 +1,12 @@
+flowchart LR
+    TestCase["Fae Test Case"] --> Base["Fae Base Test"]
+    Base --> Agent["Agent Session"]
+    Agent --> Dialog["Client Chat Dialog"]
+    Dialog --> Assistant["Fae Assistant"]
+    Assistant --> Tools["Client Tool Providers"]
+    Tools --> Machine["Target Machine"]
+    TestCase --> Admin["Administrator APIs"]
+    Admin --> Tenant["Tenant Entities and AI Settings"]
+    TestCase --> Ssh["SSH Machine Verifier"]
+    Ssh --> Machine
+    Base --> Cleanup["Dialog and Identity Cleanup"]

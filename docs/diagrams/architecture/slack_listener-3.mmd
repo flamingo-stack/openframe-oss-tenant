@@ -1,0 +1,19 @@
+sequenceDiagram
+    participant JUnit as JUnit Platform
+    participant Listener as Slack Listener
+    participant Client as Slack Client
+    participant Slack as Slack
+    JUnit->>Listener: testPlanExecutionStarted(testPlan)
+    Listener->>Listener: Store plan and reset prior report state
+    JUnit->>Listener: executionFinished(identifier, result)
+    Listener->>Listener: Increment counter and append detail
+    JUnit->>Listener: executionSkipped(identifier, reason)
+    Listener->>Listener: Count test or descendants and append skip detail
+    Note over JUnit,Listener: Callbacks may arrive concurrently during parallel execution
+    JUnit-->>Listener: Test plan execution completes
+    Listener->>Listener: Build summary and stable severity ordering
+    Listener->>Client: postThreadedReport(summary, details)
+    Client->>Slack: Post summary and detail chunks
+    Slack-->>Client: Delivery response
+    Client-->>Listener: Return after delivery attempt
+    Listener->>Listener: Mark report as reported

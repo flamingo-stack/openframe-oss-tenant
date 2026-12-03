@@ -1,0 +1,23 @@
+classDiagram
+    class SoftwareActionRunEdge {
+        +SoftwareActionRun node
+        +String cursor
+        +builder() SoftwareActionRunEdgeBuilder
+    }
+    class SoftwareActionRun {
+        +String id
+        +String executionId
+        +String software
+        +String action
+        +String engine
+        +String status
+        +Integer totalMachineCount
+        +Integer respondedMachineCount
+        +String scheduledAt
+        +String dispatchedAt
+        +String finishedAt
+        +String initiatedBy
+        +String bundleId
+        +String scheduleId
+    }
+    SoftwareActionRunEdge --> SoftwareActionRun : contains node

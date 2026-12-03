@@ -1,0 +1,13 @@
+flowchart LR
+    Request["Package Operation Request"] --> Orchestrator["Package Management Orchestrator"]
+    Orchestrator --> Type["PackageManagerType"]
+    Type --> Brew["BrewPackageManagerHandler"]
+    Type --> Winget["WingetPackageManagerHandler"]
+    Brew --> Action["SoftwareAction"]
+    Winget --> Action
+    Action --> ScriptCode["SoftwareScriptCode"]
+    Brew --> Arguments["Command Arguments"]
+    Winget --> Arguments
+    ScriptCode --> Execution["Script Execution Layer"]
+    Arguments --> Execution
+    Execution --> Report["Operation Result and Reporting"]

@@ -1,0 +1,10 @@
+flowchart TD
+    Start["Client::new"] --> Defaults["Create default configuration"]
+    Defaults --> Paths["Select and health-check directories"]
+    Paths --> LocalConfig["Load initial and agent configuration"]
+    LocalConfig --> Identity["Create machine ID and HTTP clients"]
+    Identity --> Auth["Build registration and authentication"]
+    Auth --> Transport["Build NATS and TLS services"]
+    Transport --> Domain["Build tools, updates, logging, and reporting"]
+    Domain --> Listeners["Build command and execution listeners"]
+    Listeners --> Ready["Return composed Client"]

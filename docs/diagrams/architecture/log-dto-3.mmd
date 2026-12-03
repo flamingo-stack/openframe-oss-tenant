@@ -1,0 +1,10 @@
+sequenceDiagram
+    participant Flow as Log Test Flow
+    participant Dto as OrganizationFilterOption
+    participant Jackson as Jackson Mapper
+    participant Boundary as Log Boundary
+    Flow->>Dto: Build organization option
+    Flow->>Jackson: Serialize DTO
+    Jackson-->>Flow: JSON with id and name
+    Flow->>Boundary: Submit or inspect filter data
+    Boundary-->>Flow: Log response or test result

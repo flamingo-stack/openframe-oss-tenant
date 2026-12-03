@@ -1,0 +1,18 @@
+sequenceDiagram
+    participant Test as "TicketsTest"
+    participant APIs as "Domain API Clients"
+    participant Tenant as "Tenant GraphQL API"
+    participant Store as "Tenant Data Store"
+
+    Test->>APIs: Select pipeline-scoped device and admin user
+    APIs->>Tenant: Query devices, users, and ticket tags
+    Tenant-->>APIs: Return tenant fixtures
+    Test->>APIs: Create ticket with organization, device, assignee, and tag
+    APIs->>Tenant: Mutate ticket
+    Tenant->>Store: Persist ticket and relationships
+    Store-->>Tenant: Return ticket DTO
+    Tenant-->>APIs: Return ticket
+    Test->>APIs: Transition, edit, filter, or attach resources
+    APIs->>Tenant: Execute GraphQL operation
+    Tenant-->>Test: Return DTO or GraphQL errors
+    Test->>APIs: Archive or delete run-owned fixtures

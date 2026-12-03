@@ -1,0 +1,10 @@
+flowchart TD
+    Start["OSS Flow Starts"] --> Discover["Discover Tenant"]
+    Discover --> Build["Build AuthParts"]
+    Build --> Begin["Start OAuth Flow"]
+    Begin --> Capture["Capture State, Code Challenge, And Cookies"]
+    Capture --> Init["Initialize Authorization"]
+    Init --> Credentials["Post Credentials"]
+    Credentials --> Code["Get Authorization Code"]
+    Code --> Exchange["Exchange Code For Tokens"]
+    Exchange --> Result["Return Access And Refresh Token Cookies"]

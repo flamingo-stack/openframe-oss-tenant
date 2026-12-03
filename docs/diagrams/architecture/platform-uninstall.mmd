@@ -1,0 +1,14 @@
+flowchart LR
+    Caller["Client Uninstall Caller"] --> Dispatch["Platform Uninstall Dispatch"]
+    Dispatch --> Windows["Windows Uninstall"]
+    Dispatch --> MacOS["macOS Uninstall"]
+    Windows --> Service["Service Manager"]
+    MacOS --> Service
+    Windows --> Deregistration["Deregistration Service"]
+    MacOS --> Deregistration
+    Windows --> Tools["Integrated Tool Uninstall"]
+    MacOS --> Tools
+    Tools --> ToolServices["Tool Services"]
+    Windows --> Cleanup["Files And Update Cleanup"]
+    MacOS --> Cleanup
+    Cleanup --> Binary["Binary Removal"]

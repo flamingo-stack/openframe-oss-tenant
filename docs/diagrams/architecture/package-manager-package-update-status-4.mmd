@@ -1,0 +1,10 @@
+flowchart TD
+    Incoming["Incoming Package Update"] --> Accepted{{"Accepted Into Orders?"}}
+    Accepted -->|"No"| Rejected["Build Failed Status With Rejection Reason"]
+    Accepted -->|"Yes"| Pending["Pending Order"]
+    Pending --> Newer{{"Newer Request For Same Package?"}}
+    Newer -->|"Yes"| Superseded["Build Failed Status With Superseded Reason"]
+    Newer -->|"No"| Execute["Continue Package Update"]
+    Rejected --> Report["Report Through StatusReporter"]
+    Superseded --> Report
+    Report --> Outbox["Status Outbox"]

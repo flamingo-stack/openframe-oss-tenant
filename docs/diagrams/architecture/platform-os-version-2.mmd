@@ -1,0 +1,13 @@
+flowchart TD
+    Start["First call to current()"] --> Lock["Acquire OnceLock"]
+    Lock --> Target{{"Target is macOS or Windows?"}}
+    Target -->|"macOS"| Command["Run /usr/bin/sw_vers"]
+    Target -->|"Windows"| Registry["Read CurrentVersion registry values"]
+    Target -->|"Other"| Empty["Use default OsVersion"]
+    Command --> ParseMac["Parse ProductVersion and BuildVersion"]
+    Registry --> ParseWin["Build normalized version and build"]
+    ParseMac --> Store["Store OsVersion"]
+    ParseWin --> Store
+    Empty --> Store
+    Store --> Log["Log resolved values"]
+    Log --> Return["Return cached static reference"]

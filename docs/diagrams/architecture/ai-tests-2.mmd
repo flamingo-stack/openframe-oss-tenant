@@ -1,0 +1,11 @@
+flowchart TD
+    Library["OpenFrame OSS Library test-service-core"] --> TestApp["Tenant openframe-test service"]
+    TestApp --> Auth["ADMIN or AGENT authentication"]
+    TestApp --> Dialogs["Assistant dialog and run APIs"]
+    TestApp --> DomainAPIs["Ticket, script, KB, device, and MDM APIs"]
+    TestApp --> SSH["Independent SSH verifier"]
+    Dialogs --> AssistantRuntime["Fae or Mingo runtime"]
+    AssistantRuntime --> TargetData["Tenant entities and machine tools"]
+    DomainAPIs --> Assertions["Persisted-state assertions"]
+    SSH --> Assertions
+    TargetData --> Assertions

@@ -1,0 +1,11 @@
+stateDiagram-v2
+    [*] --> Inspecting
+    Inspecting --> Inspecting: Allowed command
+    Inspecting --> Inspecting: Refused command in observe mode
+    Inspecting --> Unfiltered: Filtering disabled
+    Inspecting --> Rejected: Enforced close or protocol violation
+    Unfiltered --> Unfiltered: Relay frames unchanged
+    Rejected --> Rejected: Drop later frames
+    Inspecting --> [*]: Session closes normally
+    Unfiltered --> [*]: Session closes normally
+    Rejected --> [*]: WebSocket is closed

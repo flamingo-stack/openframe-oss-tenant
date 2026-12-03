@@ -1,0 +1,6 @@
+flowchart LR
+    DeviceReport["Device OS Update Report"] --> Reconciler["DeviceOsPendingUpdateService"]
+    InstallHistory["Reported Install History"] --> Reconciler
+    Reconciler --> PendingRepository["DeviceOsPendingUpdateRepository"]
+    Reconciler --> ReportMetrics["DeviceOsReportMetrics"]
+    PendingRepository --> PendingState["Persisted Pending Update State"]

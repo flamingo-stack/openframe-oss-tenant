@@ -1,0 +1,10 @@
+flowchart TD
+    DeviceOverride["Device Override"] --> DeviceDecision{{"Override Present?"}}
+    DeviceDecision -->|"Yes"| DeviceMode["Effective Device Mode"]
+    DeviceDecision -->|"No"| OrganizationOverride["Organization Override"]
+    OrganizationOverride --> OrganizationDecision{{"Override Present?"}}
+    OrganizationDecision -->|"Yes"| OrganizationMode["Effective Organization Mode"]
+    OrganizationDecision -->|"No"| TenantMode["Tenant Mode"]
+    TenantMode --> TenantDecision{{"Tenant Override Present?"}}
+    TenantDecision -->|"Yes"| TenantEffective["Effective Tenant Mode"]
+    TenantDecision -->|"No"| DefaultMode["Code Default"]

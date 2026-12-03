@@ -1,0 +1,7 @@
+flowchart TD
+    Input["List Request"] --> Limit{"1 <= limit <= 100?"}
+    Limit -->|"No"| BadLimit["400 Validation Error"]
+    Limit -->|"Yes"| Cursor{"Cursor Parseable?"}
+    Cursor -->|"No"| BadCursor["400 Cursor Error"]
+    Cursor -->|"Yes"| Query["Query Collection"]
+    Query --> Page["Items and Page Info"]

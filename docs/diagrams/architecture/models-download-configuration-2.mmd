@@ -1,0 +1,9 @@
+flowchart TD
+    Start["Read minOsVersion"] --> Present{{"Value present?"}}
+    Present -->|"No"| None["Use None"]
+    Present -->|"Yes"| Blank{{"Blank after trimming?"}}
+    Blank -->|"Yes"| None
+    Blank -->|"No"| Parse{{"Parses as OsVersionNumber?"}}
+    Parse -->|"Yes"| VersionValue["Store parsed version"]
+    Parse -->|"No"| Warn["Emit tracing warning"]
+    Warn --> None

@@ -1,0 +1,12 @@
+flowchart TD
+    Start["SaaS Flow Starts"] --> Discover["Discover Tenant"]
+    Discover --> Login["GET oauth/login With tenantId"]
+    Login --> Init["Follow Redirect"]
+    Init --> Page["GET Login Page"]
+    Page --> Csrf{{"CSRF Field Present?"}}
+    Csrf -->|"Yes"| PostToken["POST Credentials And CSRF Token"]
+    Csrf -->|"No"| PostPlain["POST Credentials"]
+    PostToken --> Code["Follow Authorization Redirect"]
+    PostPlain --> Code
+    Code --> Final["GET Final Redirect With Cookies"]
+    Final --> Result["Return Access And Refresh Token Cookies"]

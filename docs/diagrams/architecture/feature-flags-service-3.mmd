@@ -1,0 +1,12 @@
+flowchart TD
+    Incoming["Incoming feature flag message"] --> Convert["Deserialize each value"]
+    Convert --> Semver["Validate minimum version"]
+    Semver --> Accepted["Build validated flag map"]
+    Accepted --> Compare["Resolve against running client version"]
+    Compare --> Same{{"Effective set unchanged?"}}
+    Same -->|"Yes"| NoRestart["Persist without restart delivery"]
+    Same -->|"No"| Restart["Persist awaiting restart delivery"]
+    NoRestart --> Write["Atomic state write"]
+    Restart --> Write
+    Write --> Memory["Replace mutable persisted state"]
+    Memory --> Result["Return FlagsApplied"]

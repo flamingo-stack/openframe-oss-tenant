@@ -1,0 +1,13 @@
+flowchart TD
+    Start["Java process startup"] --> Main["OpenFrameAuthorizationServerApplication.main"]
+    Main --> Boot["SpringApplication.run"]
+    Boot --> Scan["Component scanning"]
+    Scan --> Authz["com.openframe.authz"]
+    Scan --> Core["com.openframe.core"]
+    Scan --> Data["com.openframe.data"]
+    Scan --> Notification["com.openframe.notification"]
+    Authz --> Context["Spring application context"]
+    Core --> Context
+    Data --> Context
+    Notification --> Context
+    Context --> Server["Running authorization-server service"]

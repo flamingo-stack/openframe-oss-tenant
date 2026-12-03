@@ -1,0 +1,6 @@
+flowchart LR
+    TestService["OpenFrame Test Service"] -->|"uses DTO shape"| TimeEntryEdge["TimeEntryEdge"]
+    TimeEntryEdge -->|"contains"| TimeEntry["TimeEntry node"]
+    TimeEntryEdge -->|"carries"| Cursor["Cursor string"]
+    TestService -->|"receives or asserts"| Connection["Time-tracking connection"]
+    Connection --> TimeEntryEdge

@@ -1,0 +1,18 @@
+sequenceDiagram
+    participant Consumer as TLS Client Consumer
+    participant Provider as Local Tls Config Provider
+    participant Config as Initial Configuration Service
+    participant File as Certificate File
+    participant Parser as PEM Parser
+    participant Rustls as Rustls Root Store
+
+    Consumer->>Provider: create_tls_config()
+    Provider->>Config: get_local_ca_cert_path()
+    Config-->>Provider: local_ca_cert_path
+    Provider->>File: Read certificate bytes
+    File-->>Provider: PEM bytes
+    Provider->>Parser: Parse certificate bytes
+    Parser-->>Provider: Parsed certificates
+    Provider->>Rustls: Add each certificate
+    Rustls-->>Provider: Root store
+    Provider-->>Consumer: ClientConfig with no client auth

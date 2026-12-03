@@ -1,0 +1,7 @@
+flowchart LR
+    Request["Organizations Query Request"] --> Contract["OrganizationSortField"]
+    Contract --> Mapping["Sort Mapping"]
+    Mapping --> Repository["Organization Query or Repository"]
+    Repository --> Storage["Organization Data Store"]
+    Storage --> Repository
+    Repository --> Response["Organizations Query Response"]

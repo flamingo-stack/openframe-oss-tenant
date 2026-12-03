@@ -1,0 +1,11 @@
+flowchart TD
+    Receive["Receive adoption order"] --> PackageKind{"Supported package kind?"}
+    PackageKind -->|"macOS Brew cask"| ManagerCheck{"Homebrew supported?"}
+    ManagerCheck -->|"Yes"| Gate["Enter install gate"]
+    ManagerCheck -->|"No"| Refuse["Refuse as not supported"]
+    PackageKind -->|"Other package reference"| Refuse
+    Gate --> Adopt["Run Homebrew adoption"]
+    Adopt --> Outcome["Build adoption outcome"]
+    Refuse --> Failure["Build refusal state"]
+    Outcome --> Report["Publish status and mark handled"]
+    Failure --> Report

@@ -1,0 +1,16 @@
+sequenceDiagram
+    participant Client as External API client
+    participant App as Spring Boot application
+    participant Controller as External API controller
+    participant Service as Shared API service
+    participant Data as Data repository
+    participant Event as Kafka integration
+
+    Client->>App: HTTP request
+    App->>Controller: Route request to discovered controller
+    Controller->>Service: Validate and execute operation
+    Service->>Data: Read or persist tenant data
+    Data-->>Service: Domain result
+    Service-->>Controller: Service result
+    Controller-->>Client: HTTP response
+    Service->>Event: Publish or consume integration event when required

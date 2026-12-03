@@ -1,0 +1,8 @@
+flowchart TD
+    InvitationFilter["InvitationListFilter"] --> Pending["status equals PENDING"]
+    Pending --> Expiry["Optional expiry condition"]
+    Expiry --> Roles["Optional roles condition"]
+    Roles --> Email["Optional case-insensitive email search"]
+    Email --> Cursor["Optional createdAt and _id boundary"]
+    Cursor --> InvitationOrder["createdAt and _id ordering"]
+    InvitationOrder --> InvitationPage["Limited Invitation page"]

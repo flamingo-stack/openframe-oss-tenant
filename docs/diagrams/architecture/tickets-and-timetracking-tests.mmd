@@ -1,0 +1,11 @@
+flowchart LR
+    Runner["JUnit 5 Test Runner"] --> TicketTest["TicketsTest"]
+    Runner --> TimeTest["TimeTrackingTest"]
+    TicketTest --> TicketApi["Ticket, Device, User, Tag, Attachment APIs"]
+    TimeTest --> TimeApi["TimeTracking API"]
+    TicketTest --> TicketDtos["Ticket and Shared DTOs"]
+    TimeTest --> TimeDtos["Time Tracking DTOs"]
+    TicketApi --> GraphQL["Tenant GraphQL API"]
+    TimeApi --> GraphQL
+    TicketTest --> Cleanup["Best-Effort Fixture Cleanup"]
+    TimeTest --> Cleanup

@@ -1,0 +1,9 @@
+flowchart TD
+    Detect["Detect Or Read Client Installation"] --> Mode["Installation Type"]
+    Mode --> Standard["STANDARD"]
+    Mode --> Gui["GUI_APP"]
+    Mode --> Service["SERVICE"]
+    Standard --> ClientFlow["Select Client Lifecycle Behavior"]
+    Gui --> ClientFlow
+    Service --> ClientFlow
+    ClientFlow --> Persist["Persist Or Publish Client State"]

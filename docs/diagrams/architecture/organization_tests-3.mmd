@@ -1,0 +1,7 @@
+flowchart TD
+    Request["Generated organization request"] --> CreateCall["OrganizationApi create or update"]
+    CreateCall --> Response["Organization response"]
+    Response --> Managed["Validate server-managed fields"]
+    Response --> Payload["Recursive comparison of business fields"]
+    Payload --> Address["Validate address initialization"]
+    Managed --> Status["Validate lifecycle status and timestamps"]

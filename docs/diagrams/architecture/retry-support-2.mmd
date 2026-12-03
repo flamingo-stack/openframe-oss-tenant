@@ -1,0 +1,20 @@
+sequenceDiagram
+    participant Callback as MongoDB Update Callback
+    participant Retry as Spring Retry
+    participant Listener as Retry Listener
+    participant Log as Application Log
+
+    Retry->>Callback: Invoke update
+    Callback-->>Retry: Retryable data-access failure
+    Retry->>Listener: onError(context, callback, throwable)
+    Listener->>Log: Warn with attempt and method
+    Retry->>Callback: Invoke update again
+    alt Update succeeds after retry
+        Callback-->>Retry: Success
+        Retry->>Listener: close(context, callback, null)
+        Listener->>Log: Info with retry count
+    else Retry attempts are exhausted
+        Callback-->>Retry: Retryable failure
+        Retry->>Listener: close(context, callback, throwable)
+        Listener->>Log: Error with stable unsaved-update marker
+    end

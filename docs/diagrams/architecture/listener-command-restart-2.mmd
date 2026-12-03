@@ -1,0 +1,10 @@
+flowchart TD
+    Start["Evaluate client activity"] --> Tools{{"Busy tools?"}}
+    Tools -->|"Yes"| Busy["Client is busy"]
+    Tools -->|"No"| Scripts{{"Running scripts?"}}
+    Scripts -->|"Yes"| Busy
+    Scripts -->|"No"| Packages{{"Package upgrade active?"}}
+    Packages -->|"Yes"| Busy
+    Packages -->|"No"| Update{{"Client update pending?"}}
+    Update -->|"Yes"| Busy
+    Update -->|"No"| Idle["Client is idle"]

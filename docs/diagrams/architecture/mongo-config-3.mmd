@@ -1,0 +1,17 @@
+sequenceDiagram
+    participant App as "Application Context"
+    participant Infra as "Mongo Infra Config"
+    participant Conv as "Custom Conversions"
+    participant Index as "Mongo Index Config"
+    participant DB as "MongoDB"
+
+    App->>Infra: Create Mongo infrastructure
+    Infra->>Conv: Build one conversion registry
+    Conv-->>Infra: UTC dates and Decimal128 enabled
+    Infra-->>App: Register mapping converter
+    App->>Index: Start lifecycle phase zero
+    Index->>DB: Ensure required indexes
+    Index->>DB: Update changed TTL metadata
+    Index->>DB: Drop known stale indexes
+    DB-->>Index: Index state available
+    Index-->>App: Mark configuration running

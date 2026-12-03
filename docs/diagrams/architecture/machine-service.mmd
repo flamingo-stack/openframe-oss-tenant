@@ -1,0 +1,5 @@
+flowchart LR
+    Caller["Machine-domain caller"] --> VersionGate["AgentVersion.isAtLeast()"]
+    VersionGate --> InputRules["Blank-input rules"]
+    VersionGate --> Comparator["Dotted-part comparator"]
+    Comparator --> Decision["Boolean version decision"]

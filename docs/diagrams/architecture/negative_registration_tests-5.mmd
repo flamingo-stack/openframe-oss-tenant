@@ -1,0 +1,8 @@
+flowchart TD
+    Discover["JUnit 5 Discovery"] --> Select["Select tagged test class"]
+    Select --> Closed["Run closed-registration scenario"]
+    Select --> Duplicate["Run duplicate-owner scenario"]
+    Closed --> ClosedResult["Record rejection assertion result"]
+    Duplicate --> DuplicateResult["Record precondition and rejection results"]
+    ClosedResult --> Report["Publish test report"]
+    DuplicateResult --> Report

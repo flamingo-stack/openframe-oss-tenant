@@ -1,0 +1,21 @@
+sequenceDiagram
+    participant Client as OpenFrame Client
+    participant Rust as Cleanup Function
+    participant Disk as Staging Directory
+    participant PS as PowerShell Helper
+    participant OS as Windows Process Manager
+    participant FS as Install Filesystem
+
+    Client->>Rust: Request cleanup for binary path
+    Rust->>OS: Read current process ID
+    Rust->>Disk: Create staging directory
+    Rust->>Disk: Write UUID-named PowerShell script
+    Rust->>PS: Spawn hidden detached process
+    Rust-->>Client: Return after spawn
+    PS->>OS: Poll captured client process ID
+    OS-->>PS: Process exited or timeout reached
+    PS->>FS: Retry forced binary deletion
+    PS->>FS: Escalate with takeown and icacls if needed
+    PS->>Disk: Delete its own script
+    PS->>FS: Remove empty binary and staging directories
+    PS-->>OS: Exit

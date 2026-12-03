@@ -1,0 +1,7 @@
+flowchart TD
+    Reading["Inventory Reading"] --> Valid{{"Reading Successful?"}}
+    Valid -->|"Yes"| Value["Evaluate Value"]
+    Valid -->|"No"| Unreadable["Add Unreadable"]
+    Value --> Continue["Continue Other Checks"]
+    Unreadable --> Continue
+    Continue --> Final["Final Decision"]

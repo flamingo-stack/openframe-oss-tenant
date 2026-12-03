@@ -1,0 +1,12 @@
+flowchart TD
+    Start["Application Startup"] --> Scan["Spring Scans Configuration"]
+    Scan --> PasswordConfig["Create Password Encoder Bean"]
+    Scan --> LockConfig["Enable Scheduling and Scheduler Locks"]
+    Scan --> KafkaCondition{"Kafka Enabled and Dispatch Topic Set?"}
+    KafkaCondition -->|"Yes"| KafkaConfig["Create Delivery Listener Factory"]
+    KafkaCondition -->|"No"| KafkaDisabled["Do Not Register Delivery Listener Factory"]
+    KafkaConfig --> Consumer["Consume Delivery Records"]
+    Consumer --> RecordOutcome{"Record Processing Outcome"}
+    RecordOutcome -->|"Successful persistence"| Ack["Acknowledge Record"]
+    RecordOutcome -->|"Mongo unavailable"| MongoRetry["Retry with Extended Backoff"]
+    RecordOutcome -->|"Other repeated failure"| Reject["Record Rejected and Counted"]

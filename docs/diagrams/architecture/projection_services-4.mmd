@@ -1,0 +1,12 @@
+flowchart TD
+    CveRequest["Tenant And CVE Identifier"] --> CveValidation{"Input Valid?"}
+    CveValidation -->|"No"| CveNoOp["Return Zero"]
+    CveValidation -->|"Yes"| CveAggregation["Roll Up CVE"]
+    CveAggregation --> CveExists{"Rollup Exists?"}
+    CveExists -->|"No"| CveDelete["Delete Vulnerability Projection"]
+    CveExists -->|"Yes"| Affected["Map Affected Software Titles"]
+    Affected --> Preserve["Preserve Discovery Timestamp"]
+    Preserve --> CveSave["Save Vulnerability Projection"]
+    CveDelete --> CveResult["Return Device Count Or Zero"]
+    CveSave --> CveResult
+    CveNoOp --> CveResult

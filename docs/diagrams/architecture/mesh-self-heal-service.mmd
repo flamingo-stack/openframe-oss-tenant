@@ -1,0 +1,11 @@
+flowchart LR
+    ClientRuntime["OpenFrame Client Runtime"] -->|"run()"| HealService["Mesh Self Heal Service"]
+    HealService -->|"poll and parse"| AgentLog["MeshCentral Agent Log"]
+    HealService -->|"read installation and .msh"| ToolRegistry["Installed Tools Service"]
+    HealService -->|"check update lock"| ToolOps["Tool Operations"]
+    HealService -->|"check suspension"| Deactivation["Deactivation Service"]
+    HealService -->|"refresh configuration"| ConfigServices["Initial and Agent Configuration"]
+    HealService -->|"restart guarded"| RestartService["Tool Restart Service"]
+    RestartService -->|"fallback kill"| KillService["Tool Kill Service"]
+    HealService -->|"write .msh"| MeshConfig["MeshCentral .msh File"]
+    HealService -->|"authenticated request"| Server["Configured OpenFrame Server"]

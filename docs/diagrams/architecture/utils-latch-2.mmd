@@ -1,0 +1,5 @@
+stateDiagram-v2
+    [*] --> Unset
+    Unset --> Set : Latch.set
+    Set --> Set : Repeated set
+    Set --> [*]

@@ -1,0 +1,13 @@
+flowchart TD
+    Request["Incoming request"] --> Metrics["Record client-version metrics"]
+    Metrics --> Upgrade["Check minimum client version"]
+    Upgrade --> Security["Authenticate JWT or permitted public path"]
+    Security --> ApiKey{{"External API?"}}
+    ApiKey -->|"yes"| Key["Validate API key and rate limit"]
+    ApiKey -->|"no"| Route["Resolve route or WebSocket upstream"]
+    Key --> Route
+    Route --> Policy{{"Protocol or endpoint policy?"}}
+    Policy -->|"yes"| Filter["Validate command or endpoint allowlist"]
+    Policy -->|"no"| Forward["Forward request"]
+    Filter --> Forward
+    Forward --> Audit["Record metrics and audit events"]

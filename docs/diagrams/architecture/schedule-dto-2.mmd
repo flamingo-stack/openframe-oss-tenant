@@ -1,0 +1,15 @@
+sequenceDiagram
+    participant Test as "Schedule Test"
+    participant Api as "Schedule API"
+    participant Jackson as "Jackson Mapper"
+    participant Edge as "ScriptScheduleEdge"
+    participant Node as "ScriptSchedule"
+
+    Test->>Api: Request script schedules
+    Api-->>Test: Return connection JSON
+    Test->>Jackson: Deserialize one edge
+    Jackson->>Edge: Populate node and cursor
+    Edge->>Node: Expose schedule payload
+    Node-->>Test: Read schedule details
+    Test->>Node: Inspect criteria when present
+    Node-->>Test: Return organization, device, and OS constraints

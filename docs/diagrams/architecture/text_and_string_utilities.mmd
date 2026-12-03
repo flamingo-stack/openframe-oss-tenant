@@ -1,0 +1,9 @@
+flowchart LR
+    Tenant["OpenFrame OSS Tenant"] --> Core["openframe-core library"]
+    Core --> Utilities["Text And String Utilities"]
+    Utilities --> PlainText["PlainText"]
+    Utilities --> Strings["Strings"]
+    Utilities --> Disconnect["ClientDisconnectClassifier"]
+    PlainText --> Notifications["Notification and push text"]
+    Strings --> Keys["Normalized identifiers"]
+    Disconnect --> ErrorHandling["Reactive connection error handling"]

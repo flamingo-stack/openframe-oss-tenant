@@ -1,0 +1,10 @@
+flowchart TD
+    Start["Retry lifecycle closes"] --> Count["Read retry count"]
+    Count --> Zero{"Retry count is zero?"}
+    Zero -->|"Yes"| NoLog["Return without log"]
+    Zero -->|"No"| Throwable["Inspect final throwable"]
+    Throwable --> Success{"Final throwable is null?"}
+    Success -->|"Yes"| Recovered["Info: retry succeeded"]
+    Success -->|"No"| Retryable{"Throwable is retryable?"}
+    Retryable -->|"Yes"| Exhausted["Error: update not saved"]
+    Retryable -->|"No"| Ignore["Do not classify as OLE exhaustion"]

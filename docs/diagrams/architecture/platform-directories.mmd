@@ -1,0 +1,10 @@
+flowchart LR
+    Client["OpenFrame Client"] --> Directories["Platform Directories"]
+    Directories --> Paths["Path Resolution"]
+    Directories --> Lifecycle["Directory Lifecycle"]
+    Directories --> Security["Permissions And Ownership"]
+    Directories --> Artifacts["Tool And Bundle Artifacts"]
+    Paths --> Filesystem["Operating-System Filesystem"]
+    Lifecycle --> Filesystem
+    Security --> Filesystem
+    Artifacts --> Filesystem

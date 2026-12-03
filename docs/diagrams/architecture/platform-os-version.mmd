@@ -1,0 +1,11 @@
+flowchart LR
+    Caller["OpenFrame Client Caller"] --> Current["current()"]
+    Current --> Cache["Process-Local OnceLock"]
+    Cache --> Detect["detect()"]
+    Detect --> Mac["macOS Detector"]
+    Detect --> Win["Windows Detector"]
+    Detect --> Other["Unsupported Target"]
+    Mac --> Result["OsVersion"]
+    Win --> Result
+    Other --> Result
+    Result --> Cache

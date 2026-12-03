@@ -1,0 +1,11 @@
+flowchart TD
+    Start["Adoption Request"] --> Evaluate["Evaluate Target Installation"]
+    Evaluate --> Decision{"Adoption Completed?"}
+    Decision -->|"Yes"| Outcome["Select Adoption Outcome"]
+    Outcome --> Restart["Set Restart Requirement"]
+    Restart --> Done["Build DONE Status"]
+    Decision -->|"No"| Reason["Select Failure Reason"]
+    Reason --> Failed["Build FAILED Status"]
+    Done --> Serialize["Serialize Status Message"]
+    Failed --> Serialize
+    Serialize --> Publish["Publish Machine Status Event"]

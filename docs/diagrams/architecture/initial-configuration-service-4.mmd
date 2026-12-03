@@ -1,0 +1,14 @@
+sequenceDiagram
+    participant Caller as Configuration consumer
+    participant Lock as Shared write lock
+    participant Service as InitialConfigurationService
+    participant Disk as initial_config.json
+    Caller->>Service: save_log_key or clear field
+    Service->>Lock: Acquire
+    Service->>Disk: Read current JSON
+    Disk-->>Service: InitialConfiguration
+    Service->>Service: Modify selected field
+    Service->>Disk: Serialize and atomic_write
+    Disk-->>Service: Persisted replacement
+    Service->>Lock: Release
+    Service-->>Caller: Result

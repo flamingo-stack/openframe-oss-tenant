@@ -1,0 +1,20 @@
+sequenceDiagram
+    participant User as User or Agent
+    participant Gateway as OpenFrame Gateway
+    participant Service as OpenFrame Service
+    participant Mongo as MongoDB
+    participant Kafka as Kafka
+    participant Nats as NATS
+    participant Stream as Stream Service
+    participant Pinot as Pinot
+
+    User->>Gateway: Authenticated request or client message
+    Gateway->>Service: Route request
+    Service->>Mongo: Read or write tenant data
+    Service->>Nats: Publish operational command or event
+    Service->>Kafka: Publish durable domain event
+    Kafka->>Stream: Consume normalized event
+    Stream->>Mongo: Store execution or operational history
+    Stream->>Pinot: Update analytics projection
+    Service-->>Gateway: Response
+    Gateway-->>User: Result

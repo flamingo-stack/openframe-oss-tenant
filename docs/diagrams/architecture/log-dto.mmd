@@ -1,0 +1,5 @@
+flowchart LR
+    TestFlow["Log Test Flow"] --> FilterModel["OrganizationFilterOption"]
+    FilterModel --> Serialization["JSON Serialization"]
+    Serialization --> LogEndpoint["Log API or Test Boundary"]
+    TestService["openframe-test-service-core"] --> FilterModel

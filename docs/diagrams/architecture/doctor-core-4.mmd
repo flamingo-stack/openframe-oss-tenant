@@ -1,0 +1,15 @@
+sequenceDiagram
+    participant Caller as "Health command"
+    participant Doctor as "Doctor Core"
+    participant Disk as "Secured configuration"
+    participant Endpoint as "Configured server"
+    Caller->>Doctor: run_healthcheck()
+    Doctor->>Disk: Read and parse initial_config.json
+    alt Config is missing
+        Doctor-->>Caller: Info report awaiting authentication
+    else Config is invalid or unreadable
+        Doctor-->>Caller: Failure report with configuration hint
+    else Config is valid
+        Doctor->>Endpoint: Run network checks for server_host
+        Doctor-->>Caller: Health check report
+    end

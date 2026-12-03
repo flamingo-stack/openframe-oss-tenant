@@ -1,0 +1,12 @@
+flowchart TD
+    Refresh["Successful Reauthentication"] --> Read["Read expires_in and JWT timing claims"]
+    Read --> Both{{"Both lifetimes available?"}}
+    Both -->|"Yes"| Shorter["Select the shorter lifetime"]
+    Both -->|"No"| One["Use the available lifetime"]
+    One --> Cap["Cap at 24 hours"]
+    Shorter --> Cap
+    Cap --> Lead["Subtract normal or short-token lead"]
+    Lead --> Floor["Apply 60-second minimum interval"]
+    Both -->|"Neither"| Fallback["Use 30-minute fallback"]
+    Floor --> Schedule["Schedule next refresh"]
+    Fallback --> Schedule

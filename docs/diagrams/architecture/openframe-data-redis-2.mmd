@@ -1,0 +1,13 @@
+flowchart TD
+    Request["Key Request"] --> Kind{{"Tenant or Global?"}}
+    Kind -->|"tenant"| Tenant["Resolve Tenant ID"]
+    Kind -->|"global"| Global["Omit Tenant Segment"]
+    Tenant --> Valid{{"Tenant Present?"}}
+    Valid -->|"no"| Fail["Fail Fast"]
+    Valid -->|"yes"| Hash{{"Cluster Hash Tag Enabled?"}}
+    Hash -->|"yes"| Hashed["Use Braced Tenant Segment"]
+    Hash -->|"no"| Plain["Use Plain Tenant Segment"]
+    Hashed --> Join["Join Prefix and Relative Key"]
+    Plain --> Join
+    Global --> Join
+    Join --> Result["Redis Key"]

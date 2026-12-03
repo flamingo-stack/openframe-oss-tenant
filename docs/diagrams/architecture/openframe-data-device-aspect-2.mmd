@@ -1,0 +1,15 @@
+sequenceDiagram
+    participant Caller
+    participant Repo as "Spring repository or MachineWriter"
+    participant Aspect as "MachineTagEventAspect"
+    participant Service as "MachineTagEventServiceImpl"
+    participant Store as "Device repositories"
+    participant Kafka as "Kafka producer"
+
+    Caller->>Repo: Save or update device data
+    Repo-->>Aspect: Successful return
+    Aspect->>Service: Process affected entity
+    Service->>Store: Load machine, tags, and assignments
+    Store-->>Service: Current device state
+    Service->>Kafka: Publish MachinePinotMessage
+    Kafka-->>Service: Publish result

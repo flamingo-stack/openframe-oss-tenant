@@ -1,0 +1,12 @@
+flowchart LR
+    inventory["Installed program inventory"] --> selector["Source-specific matcher"]
+    selector --> brew["Homebrew matching"]
+    selector --> winget["Winget matching"]
+    selector --> choco["Chocolatey adoption"]
+    brew --> catalog["Package catalog repository"]
+    winget --> catalog
+    choco --> catalog
+    brew --> result["PackageMatch"]
+    winget --> result
+    choco --> result
+    result --> projector["Software projection and RMM workflows"]

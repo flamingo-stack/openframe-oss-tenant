@@ -1,0 +1,13 @@
+flowchart TD
+    Public["Public Process API"] --> Record["RunningProcess"]
+    Public --> Capture["snapshot()"]
+    Public --> Check["alive(pids)"]
+    Capture --> Refresh["Refresh process executable metadata"]
+    Refresh --> Filter["Keep processes with readable images"]
+    Filter --> Parent["Resolve parent image"]
+    Parent --> Service["Detect Windows service parent"]
+    Service --> Session["Resolve platform session"]
+    Session --> Records["Return process records"]
+    Check --> Capture
+    Records --> Match["Match requested process IDs"]
+    Match --> IDs["Return running IDs"]

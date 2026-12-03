@@ -1,0 +1,12 @@
+sequenceDiagram
+    participant Test as Assignment Test
+    participant Api as Assignment API
+    participant Store as Assignment Store
+    Test->>Api: Request article assignments, ascending, page size one
+    Api->>Store: Filter and sort assignments
+    Store-->>Api: First page and end cursor
+    Api-->>Test: First page, count two, has next page
+    Test->>Api: Request using end cursor
+    Api->>Store: Continue after cursor
+    Store-->>Api: Second page
+    Api-->>Test: Second page, has previous page

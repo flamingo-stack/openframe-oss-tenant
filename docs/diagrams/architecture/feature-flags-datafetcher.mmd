@@ -1,0 +1,8 @@
+flowchart LR
+    Client["OpenFrame Client"] -->|"GraphQL query: clientFeatureFlags"| Dgs["Netflix DGS Runtime"]
+    Dgs -->|"Invokes @DgsQuery"| Fetcher["ClientFeatureFlagsDataFetcher"]
+    Fetcher -->|"getFeatureFlags()"| Config["OpenFrameClientConfigurationService"]
+    Config --> Flags["Map of ClientFeatureFlag values"]
+    Fetcher --> Response["List of ClientFeatureFlagResponse values"]
+    Response --> Dgs
+    Dgs --> Client

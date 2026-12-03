@@ -1,0 +1,7 @@
+flowchart TD
+    Start["Count is zero"] --> First["First begin increments to one"]
+    First --> Second["Second begin increments to two"]
+    Second --> DropOne["One guard drops, count becomes one"]
+    DropOne --> StillActive["is_active() returns true"]
+    StillActive --> DropLast["Last guard drops, count becomes zero"]
+    DropLast --> Inactive["is_active() returns false"]

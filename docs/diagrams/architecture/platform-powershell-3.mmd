@@ -1,0 +1,13 @@
+flowchart TD
+    Start["Request executable path"] --> Windir["Read WINDIR"]
+    Windir --> WindirPresent{{"WINDIR available?"}}
+    WindirPresent -->|"Yes"| Root["Use WINDIR"]
+    WindirPresent -->|"No"| SystemRoot["Read SystemRoot"]
+    SystemRoot --> SystemRootPresent{{"SystemRoot available?"}}
+    SystemRootPresent -->|"Yes"| RootFallback["Use SystemRoot"]
+    SystemRootPresent -->|"No"| Bare["Return bare name"]
+    Root --> Join["Join Windows root and relative path"]
+    RootFallback --> Join
+    Join --> Exists{{"Path is a file?"}}
+    Exists -->|"Yes"| Absolute["Return absolute path"]
+    Exists -->|"No"| Bare

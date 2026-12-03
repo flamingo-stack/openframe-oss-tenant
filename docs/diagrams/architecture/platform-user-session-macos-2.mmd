@@ -1,0 +1,13 @@
+flowchart TD
+    Discover["Discover Console User"] --> Validate["Validate Login Identity"]
+    Validate --> Resolve["Resolve Username and UID"]
+    Resolve --> Ready["Check Dock and Finder"]
+    Ready --> Running["Check Existing Process"]
+    Running --> Launch["Launch as Console User"]
+    Launch --> Bundle{{"Application Bundle?"}}
+    Bundle -->|"Yes"| Open["launchctl asuser plus open -g -a"]
+    Bundle -->|"No"| Direct["launchctl asuser plus executable"]
+    Open --> Started["Return Child Process"]
+    Direct --> Started
+    Launch --> Fallback["Fallback to sudo -u"]
+    Fallback --> Started

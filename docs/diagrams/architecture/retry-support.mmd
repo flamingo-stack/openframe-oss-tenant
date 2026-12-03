@@ -1,0 +1,7 @@
+flowchart LR
+    Config["Retry Configuration"] -->|"Enables Spring Retry"| Retry["Spring Retry Infrastructure"]
+    Operation["MongoDB Update Callback"] --> Retry
+    Retry -->|"Lifecycle events"| Listener["Optimistic Locking Retry Listener"]
+    Listener -->|"Retryable failures"| Logs["Structured Operational Logs"]
+    Retry -->|"Final callback outcome"| Outcome["Success or Exhaustion"]
+    Outcome --> Listener

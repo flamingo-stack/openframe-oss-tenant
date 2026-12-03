@@ -1,0 +1,22 @@
+classDiagram
+    class KnowledgeBaseAuthor {
+        +String id
+        +String firstName
+        +String lastName
+        +String email
+        +KnowledgeBaseImage image
+    }
+
+    class KnowledgeBaseImage {
+        +String imageUrl
+        +String hash
+    }
+
+    class TagEntityType {
+        <<enumeration>>
+        DEVICE
+        TICKET
+        KNOWLEDGE_ARTICLE
+    }
+
+    KnowledgeBaseAuthor --> KnowledgeBaseImage : contains

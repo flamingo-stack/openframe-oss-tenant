@@ -1,0 +1,6 @@
+flowchart LR
+    Connection["Paginated software-action results"] --> EdgeOne["Edge 1: node plus cursor"]
+    Connection --> EdgeTwo["Edge 2: node plus cursor"]
+    EdgeOne --> RunOne["SoftwareActionRun"]
+    EdgeTwo --> RunTwo["SoftwareActionRun"]
+    EdgeTwo --> Next["Cursor used by pagination logic"]

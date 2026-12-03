@@ -1,0 +1,20 @@
+classDiagram
+    class RegistrationProcessor {
+        -AgentRegistrationService registration_service
+        -AgentConfigurationService config_service
+        +new(registration_service, config_service) RegistrationProcessor
+        +process() Result
+        -attempt_registration() Result
+    }
+    class AgentRegistrationService {
+        +read_persisted_credentials() Credentials
+        +register_agent() AgentRegistrationResponse
+    }
+    class AgentConfigurationService {
+        +get_machine_id() String
+        +replace_corrupt(credentials) Result
+    }
+    class AgentRegistrationResponse
+    RegistrationProcessor --> AgentRegistrationService : delegates registration
+    RegistrationProcessor --> AgentConfigurationService : reads and repairs configuration
+    AgentRegistrationService --> AgentRegistrationResponse : produces

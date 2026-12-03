@@ -1,0 +1,15 @@
+flowchart TD
+    Start["Management service starts"] --> Enabled{"IDP initialization enabled?"}
+    Enabled -->|"No"| Disabled["Scheduler is not registered"]
+    Enabled -->|"Yes"| Delay["Wait 5 seconds"]
+    Delay --> Lock["Acquire ShedLock"]
+    Lock --> Lookup["Find client by configured client ID"]
+    Lookup --> Exists{"Client exists?"}
+    Exists -->|"No"| Create["Create and save default client"]
+    Exists -->|"Yes"| Reconcile["Reconcile grants, auth methods, and secret"]
+    Reconcile --> Changed{"Any value changed?"}
+    Changed -->|"No"| Complete["Log client already matches"]
+    Changed -->|"Yes"| Save["Save updated client"]
+    Create --> Complete
+    Save --> Complete
+    Complete --> Release["Release lock"]

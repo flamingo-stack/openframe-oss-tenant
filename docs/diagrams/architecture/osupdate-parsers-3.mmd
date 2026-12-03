@@ -1,0 +1,9 @@
+flowchart TD
+    Start["Receive update set"] --> Exists{"Set and items present?"}
+    Exists -->|"No"| Empty["Return no pending updates"]
+    Exists -->|"Yes"| Confidence["Normalize confidence"]
+    Confidence --> Confirmed{"Confidence confirmed?"}
+    Confirmed -->|"No"| Empty
+    Confirmed -->|"Yes"| Filter["Drop null items and blank identifiers"]
+    Filter --> Unique["Keep first item per identifier"]
+    Unique --> Parse["Map update and pending documents"]

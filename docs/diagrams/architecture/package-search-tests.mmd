@@ -1,0 +1,9 @@
+flowchart LR
+    TestClass["PackageSearchTest"] --> TestApi["PackageSearchApi"]
+    TestApi --> GraphQL["Package Search GraphQL API"]
+    GraphQL --> Catalog["Package Catalog Providers"]
+    Catalog --> Brew["Homebrew"]
+    Catalog --> Winget["WinGet CDN"]
+    GraphQL --> Errors["GraphQL Error Mapping"]
+    GraphQL --> Config["Package Manager Configuration"]
+    Config --> Choco["Chocolatey Enabled Flag"]

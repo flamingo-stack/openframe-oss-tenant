@@ -1,0 +1,7 @@
+flowchart TD
+    Input["Incoming JSON payload"] --> Decode["from_payload"]
+    Decode --> Message["Typed execution message"]
+    Message --> Normalize["to_requests"]
+    Normalize --> Defaults["Apply privilege and timeout defaults"]
+    Defaults --> Request["ExecutionRequest"]
+    Request --> Local["Local execution layer"]

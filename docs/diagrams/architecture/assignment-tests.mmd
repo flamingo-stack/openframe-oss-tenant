@@ -1,0 +1,11 @@
+flowchart LR
+    TestRunner["JUnit Test Runner"] --> AssignmentTest["AssignmentsTest"]
+    AssignmentTest --> AssignmentApi["AssignmentApi"]
+    AssignmentTest --> KnowledgeBaseApi["KnowledgeBaseApi"]
+    AssignmentTest --> TicketApi["TicketApi"]
+    AssignmentTest --> DeviceApi["DeviceApi"]
+    AssignmentApi --> ApiService["OpenFrame API Service"]
+    KnowledgeBaseApi --> ApiService
+    TicketApi --> ApiService
+    DeviceApi --> ApiService
+    ApiService --> AssignmentData["Assignment And Domain Data"]

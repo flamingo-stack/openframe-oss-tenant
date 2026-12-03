@@ -1,0 +1,8 @@
+flowchart LR
+    AgentRuntime["OpenFrame Client Runtime"] --> AuthService["Agent Auth Service"]
+    AuthService --> AuthClient["Auth Client"]
+    AuthService --> ConfigService["Agent Configuration Service"]
+    AuthService --> SharedToken["Shared Token Service"]
+    AuthClient --> TokenEndpoint["/clients/oauth/token"]
+    ConfigService --> ConfigFile["Agent Configuration File"]
+    SharedToken --> SecureStore["Secured Shared-Token File"]

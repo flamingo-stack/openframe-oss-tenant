@@ -1,0 +1,6 @@
+flowchart LR
+    Runtime["OpenFrame Client Runtime"] --> Model["Models Openframe Client Info"]
+    Model --> Status["ClientUpdateStatus"]
+    Model --> Info["OpenFrameClientInfo"]
+    Runtime --> Services["Client Update And Info Services"]
+    Services --> Model

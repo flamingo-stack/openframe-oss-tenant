@@ -1,0 +1,13 @@
+flowchart TD
+    Start["Client Starts Or Loads State"] --> Snapshot["OpenFrameClientInfo Snapshot"]
+    Snapshot --> Check["Update Check"]
+    Check --> Decision{{"Update Needed?"}}
+    Decision -->|"No"| Current["status = current"]
+    Decision -->|"Yes"| Plan["Set target_version"]
+    Plan --> Updating["status = updating"]
+    Updating --> Outcome{{"Update Succeeds?"}}
+    Outcome -->|"Yes"| Updated["status = updated"]
+    Outcome -->|"No"| Failed["status = failed"]
+    Current --> Save["Persist Or Publish Snapshot"]
+    Updated --> Save
+    Failed --> Save

@@ -1,0 +1,18 @@
+flowchart TD
+    Start["Receive ScriptParams"] --> Interpreter["Resolve powershell or cmd"]
+    Interpreter --> Supported{{"Interpreter found?"}}
+    Supported -->|"no"| Unsupported["ExecResult with retcode 85"]
+    Supported -->|"yes"| Write["Create and write temporary script"]
+    Write --> Written{{"Write succeeded?"}}
+    Written -->|"no"| WriteError["ExecResult with retcode 85"]
+    Written -->|"yes"| Guard["Install TempFileGuard"]
+    Guard --> Check["Check readability with bounded retries"]
+    Check --> Available{{"File available?"}}
+    Available -->|"no"| LockError["ExecResult with retcode 85"]
+    Available -->|"yes"| Select["Map privilege to runner"]
+    Select --> Run["Run interpreter"]
+    Run --> Return["Return delegated ExecResult"]
+    Unsupported --> Cleanup["Guard cleanup when present"]
+    WriteError --> Cleanup
+    LockError --> Cleanup
+    Return --> Cleanup

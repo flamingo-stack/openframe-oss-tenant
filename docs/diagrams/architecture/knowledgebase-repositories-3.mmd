@@ -1,0 +1,19 @@
+sequenceDiagram
+    participant Service as Knowledgebase service
+    participant Repo as CustomKnowledgeBaseItemRepository
+    participant Store as MongoDB adapter
+
+    Service->>Repo: findFolders(parent, search, IDs, cursor, direction, limit)
+    Repo->>Store: Execute folder query with stable ordering
+    Store-->>Repo: Folder page
+    Repo-->>Service: List of folders
+
+    Service->>Repo: countArticles(parent, search, IDs, statuses)
+    Repo->>Store: Execute article count query
+    Store-->>Repo: Matching count
+    Repo-->>Service: Article count
+
+    Service->>Repo: findFolderLinks()
+    Repo->>Store: Read folder ID and parent ID projection
+    Store-->>Repo: Folder links
+    Repo-->>Service: Hierarchy links

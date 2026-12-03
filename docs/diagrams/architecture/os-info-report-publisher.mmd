@@ -1,0 +1,8 @@
+flowchart LR
+    ClientRuntime["OpenFrame Client Runtime"] --> Publisher["Os Info Report Publisher"]
+    Publisher --> OsVersion["OS Version Provider"]
+    Publisher --> Config["Agent Configuration Service"]
+    Publisher --> Message["Os Info Report Message"]
+    Publisher --> Nats["NATS Message Publisher"]
+    Nats --> Subject["machine.<machine_id>.os-info"]
+    Subject --> Consumers["Downstream OpenFrame Consumers"]

@@ -1,0 +1,10 @@
+flowchart TD
+    Transport["Client Message Transport"] --> Decode["Deserialize ToolAgentUpdateMessage"]
+    Decode --> Model["Models Tool Agent Update"]
+    Model --> Service["Tool Agent Update Service"]
+    Service --> Guard["Tool Operations Guard"]
+    Guard --> Kill["Tool Kill Service"]
+    Kill --> Install["Tool Installation Service"]
+    Install --> Restart["Tool Restart Service"]
+    Restart --> Inventory["Installed Tools Service"]
+    Service --> Publish["Publish Installed Versions"]

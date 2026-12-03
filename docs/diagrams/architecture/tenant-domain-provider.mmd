@@ -1,0 +1,7 @@
+flowchart LR
+    Gateway["Shared Gateway"] -->|"X-Tenant-Domain"| Request["Current HTTP Request"]
+    Request --> Context["Spring RequestContextHolder"]
+    Context --> Provider["GatewayTenantDomainProvider"]
+    Provider --> Contract["RequestTenantDomainProvider"]
+    Contract --> TenantFlow["Tenant Domain Resolution Flow"]
+    TenantFlow --> Fallback["Tenant Record Fallback"]

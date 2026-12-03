@@ -1,0 +1,11 @@
+flowchart TD
+    Startup["Management Startup"] --> Load["Load Agent Configuration"]
+    Load --> Overrides["Apply Version and Platform Overrides"]
+    Overrides --> Update["Update Integrated Tool-Agent"]
+    Update --> Change{{"Version or Assets Changed?"}}
+    Change -->|"Yes"| Reset["Set Publish State to pending"]
+    Change -->|"No"| Save["Save Document"]
+    Reset --> Save
+    Save --> Before["Log save-before"]
+    Before --> Mongo["Write MongoDB Document"]
+    Mongo --> After["Log save-after"]

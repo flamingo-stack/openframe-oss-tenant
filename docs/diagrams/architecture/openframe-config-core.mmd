@@ -1,0 +1,9 @@
+flowchart TD
+    Service["OpenFrame Config Service"] --> Boot["Spring Boot Startup"]
+    Boot --> Enable["Config Server Enablement"]
+    Boot --> Repair["Git Cache Repair"]
+    ServiceRequest["Downstream Service Request"] --> ConfigEndpoint["Spring Cloud Config Server"]
+    ServiceRequest --> LoggingEndpoint["GET /logging/{filename}"]
+    Repair --> Cache["Persistent Git Cache"]
+    LoggingEndpoint --> Resource["Classpath logging/*.xml"]
+    LoggingEndpoint --> Rewrite["Rewrite classpath includes to server URLs"]

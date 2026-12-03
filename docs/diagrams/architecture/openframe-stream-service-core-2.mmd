@@ -1,0 +1,16 @@
+sequenceDiagram
+    participant Kafka as "Kafka Broker"
+    participant Listener as "Json Kafka Listener"
+    participant Processor as "Generic JSON Processor"
+    participant Decoder as "Message Type Deserializer"
+    participant Enricher as "Enrichment Service"
+    participant Handler as "Destination Handler"
+
+    Kafka->>Listener: Debezium payload and MessageType header
+    Listener->>Processor: process payload and type
+    Processor->>Decoder: deserialize source row
+    Decoder-->>Processor: normalized event
+    Processor->>Enricher: resolve contextual data
+    Enricher-->>Processor: enriched event context
+    Processor->>Handler: dispatch by destination
+    Handler-->>Kafka: publish derived event when required

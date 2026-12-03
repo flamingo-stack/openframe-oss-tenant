@@ -1,0 +1,7 @@
+flowchart TD
+    Request["GraphQL Request"] --> Resolver["DGS Resolver"]
+    Resolver --> Validate["Validate Input"]
+    Validate --> Decode["Decode Relay IDs and Build Criteria"]
+    Decode --> Service["Invoke Tenant-Scoped Service"]
+    Service --> Shape["Map Result to GraphQL DTO or Connection"]
+    Shape --> Response["GraphQL Response"]

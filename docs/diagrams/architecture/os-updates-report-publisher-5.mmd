@@ -1,0 +1,18 @@
+sequenceDiagram
+    participant Run as Report Run Manager
+    participant Pub as Os Updates Report Publisher
+    participant Config as Agent Configuration Service
+    participant Nats as NATS Message Publisher
+    participant Bus as NATS Subject
+
+    Run->>Pub: publish(message)
+    Pub->>Config: get_machine_id()
+    Config-->>Pub: machine ID
+    Pub->>Nats: max_payload()
+    Nats-->>Pub: maximum payload
+    Pub->>Pub: serialize and apply size policy
+    Pub->>Nats: publish_acked(subject, bytes)
+    Nats->>Bus: publish report
+    Bus-->>Nats: acknowledgement
+    Nats-->>Pub: delivery result
+    Pub-->>Run: success or error

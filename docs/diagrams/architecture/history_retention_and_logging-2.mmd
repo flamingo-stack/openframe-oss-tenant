@@ -1,0 +1,12 @@
+flowchart TD
+    Start["Reported History Entries"] --> Filter["Filter by Retention"]
+    Filter --> Count["Record Outside-Retention Count"]
+    Count --> Empty{"Any Retained Entries?"}
+    Empty -->|"No"| EmptyResult["Return Empty List"]
+    Empty -->|"Yes"| Keys["Extract Entry Keys"]
+    Keys --> Lookup["Find by Tenant, Machine, and Keys"]
+    Lookup --> Stored["Build Stored-Key Set"]
+    Stored --> Missing["Select Missing Entries"]
+    Missing --> Save["Save All Missing Entries"]
+    Save --> SavedMetrics["Record Saved Entries"]
+    SavedMetrics --> Result["Return Saved Entries"]

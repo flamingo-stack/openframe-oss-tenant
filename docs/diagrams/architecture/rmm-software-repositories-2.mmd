@@ -1,0 +1,15 @@
+flowchart TD
+    Request["Tenant-scoped RMM request"] --> Decision{"Search or aggregate?"}
+    Decision -->|"Search"| Query["Build MongoDB Criteria"]
+    Query --> Count["Count matching Software documents"]
+    Query --> Fetch["Fetch requested page"]
+    Count --> PageResult["Return Page of Software"]
+    Fetch --> PageResult
+    Decision -->|"Title rollup"| TitleMatch["Match connected DeviceSoftware rows"]
+    TitleMatch --> TitleFacet["Facet summary and version counts"]
+    TitleFacet --> TitleResult["Return SoftwareTitleRollup"]
+    Decision -->|"CVE rollup"| CveMatch["Match connected rows with CVE"]
+    CveMatch --> CveGroup["Group by title and union machine sets"]
+    CveGroup --> CveResult["Return CveRollup"]
+    Decision -->|"Device lookup"| Distinct["Distinct machine IDs"]
+    Distinct --> IdResult["Return device identifiers"]

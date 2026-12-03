@@ -1,0 +1,7 @@
+flowchart TD
+    App["OpenFrame Service"] --> Library["openframe-data-mongo-sync 7.0.11"]
+    Library --> Config["RetryConfiguration"]
+    Library --> Listener["OptimisticLockingRetryListener"]
+    Config --> SpringRetry["Spring Retry"]
+    SpringRetry --> Mongo["MongoDB Repository Operation"]
+    Listener --> Logs["Application Logs"]

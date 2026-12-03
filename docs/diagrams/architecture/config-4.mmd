@@ -1,0 +1,10 @@
+flowchart TD
+    Poll["Kafka Poll"] --> Deserialize["Deserialize Value"]
+    Deserialize -->|"Failure"| ErrorHandler["Common Error Handler"]
+    Deserialize -->|"Success"| Listener["Delivery Listener"]
+    Listener --> Persist["Persist Delivery Result"]
+    Persist -->|"Mongo unavailable"| LongRetry["Retry Every 5 Seconds Without Limit"]
+    Persist -->|"Other failure"| ShortRetry["Retry Every 1 Second, Up to 10 Attempts"]
+    ShortRetry -->|"Attempts Exhausted"| GiveUp["Count Rejection and Skip Record"]
+    Persist -->|"Success"| Acknowledge["Acknowledge Record"]
+    ErrorHandler -->|"Unrecoverable Deserialization"| GiveUp

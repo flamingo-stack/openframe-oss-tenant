@@ -1,0 +1,10 @@
+flowchart LR
+    Caller["Test Caller"] --> Contract["IAuthFlow Contract"]
+    Contract --> OSS["AuthFlowOSS"]
+    Contract --> SAAS["AuthFlowSAAS"]
+    OSS --> Tenant["Tenant Discovery"]
+    SAAS --> Tenant
+    OSS --> OAuthOSS["Shared OSS Auth API"]
+    SAAS --> AuthServer["SaaS Authorization Server"]
+    OAuthOSS --> Tokens["Access And Refresh Tokens"]
+    AuthServer --> Tokens

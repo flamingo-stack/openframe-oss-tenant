@@ -1,0 +1,11 @@
+flowchart TD
+    Start["Published user record"] --> Name["Build normalized full name"]
+    Name --> HasName{"Has usable name?"}
+    HasName -->|"No"| Keep["Keep existing ticket copies"]
+    HasName -->|"Yes"| Count["Count differing ticket copies"]
+    Count --> Batch["Apply bounded updates"]
+    Batch --> Done["Projection current"]
+    TicketView["TicketUserView batch"] --> Sources["Load users by tenant and id"]
+    Sources --> Lookup["Build TenantScopedId name map"]
+    Lookup --> Compare["Compare assigned and resolved copies"]
+    Compare --> Mismatch["Return reconciliation mismatches"]

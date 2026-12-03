@@ -1,0 +1,21 @@
+sequenceDiagram
+    participant Test as "LogsTest"
+    participant Api as "LogsApi"
+    participant Service as "Logs Service"
+    participant Assert as "AssertJ Assertions"
+
+    Test->>Api: Request filter metadata
+    Api->>Service: Get supported log filters
+    Service-->>Api: LogFilters
+    Api-->>Test: LogFilters
+    Test->>Assert: Verify filter collections are non-empty
+    Test->>Api: List logs or search logs
+    Api->>Service: Query log events
+    Service-->>Api: LogEvent list
+    Api-->>Test: LogEvent list
+    Test->>Assert: Verify required event fields
+    Test->>Api: Get details for selected event
+    Api->>Service: Resolve event details
+    Service-->>Api: LogDetails
+    Api-->>Test: LogDetails
+    Test->>Assert: Compare detail identity fields

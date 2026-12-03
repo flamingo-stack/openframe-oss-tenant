@@ -1,0 +1,7 @@
+flowchart LR
+    Caller["OpenFrame Client Caller"] --> SessionFunction["session_id()"]
+    SessionFunction --> SessionStore["SESSION_ID: OnceLock<String>"]
+    SessionStore --> UuidGenerator["Uuid::new_v4()"]
+    UuidGenerator --> SessionValue["UUID v4 String"]
+    SessionValue --> SessionFunction
+    SessionFunction --> Caller

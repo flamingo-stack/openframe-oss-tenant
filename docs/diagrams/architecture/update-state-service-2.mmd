@@ -1,0 +1,15 @@
+stateDiagram-v2
+    [*] --> Validating
+    Validating --> Downloading
+    Downloading --> Extracting
+    Extracting --> PreparingUpdater
+    PreparingUpdater --> UpdaterLaunched
+    UpdaterLaunched --> Verifying
+    Verifying --> Completed
+    Verifying --> RolledBack
+    Downloading --> Failed
+    Extracting --> Failed
+    UpdaterLaunched --> Failed
+    Failed --> [*]
+    Completed --> [*]
+    RolledBack --> [*]

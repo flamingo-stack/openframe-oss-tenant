@@ -1,0 +1,8 @@
+flowchart TD
+    start["Refresh Request"] --> validate["Validate Refresh Token"]
+    validate --> count{"Refresh Count Below Maximum?"}
+    count -->|"yes"| next["Generate Next Token"]
+    next --> increment["Set Count To Current Count Plus One"]
+    increment --> sign["Sign With JWT Service"]
+    sign --> response["Return Refresh Token"]
+    count -->|"no"| reject["Reject Refresh Request"]

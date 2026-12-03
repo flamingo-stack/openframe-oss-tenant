@@ -1,0 +1,8 @@
+flowchart TD
+    ClientRuntime["OpenFrame Client Runtime"] --> ConfigCore["Config Core"]
+    ConfigCore --> StopPolicy["service_stop Timing Policy"]
+    ConfigCore --> LegacyConfig["Legacy Configuration Models"]
+    StopPolicy --> ProcessLifecycle["Process and Tool Lifecycle"]
+    StopPolicy --> WindowsServices["Windows Service Operations"]
+    StopPolicy --> BinaryReplacement["Binary Replacement and Restart"]
+    LegacyConfig --> LoggingSettings["Logging Settings"]

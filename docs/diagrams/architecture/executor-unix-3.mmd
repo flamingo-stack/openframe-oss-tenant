@@ -1,0 +1,14 @@
+stateDiagram-v2
+    [*] --> ResolvingPath
+    ResolvingPath --> WritingScript
+    WritingScript --> SecuringScript
+    SecuringScript --> OwnershipReady
+    OwnershipReady --> Guarded
+    Guarded --> Running
+    Running --> Cleaned
+    Cleaned --> [*]
+    ResolvingPath --> SetupFailed
+    WritingScript --> SetupFailed
+    SecuringScript --> SetupFailed
+    OwnershipReady --> SetupFailed
+    SetupFailed --> [*]

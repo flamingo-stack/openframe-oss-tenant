@@ -1,0 +1,8 @@
+flowchart LR
+    Discovery["Timezone Discovery"] --> Model["MachineTimezoneMessage"]
+    Model --> Encoding["JSON Encoding"]
+    Encoding --> Delivery["Acknowledged NATS Delivery"]
+    Delivery --> Observation["Backend Machine State"]
+    Discovery -.->|"Device Data Fetcher"| Discovery
+    Encoding -.->|"Serde"| Encoding
+    Delivery -.->|"NATS Publisher"| Delivery

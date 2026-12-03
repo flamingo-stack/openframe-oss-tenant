@@ -1,0 +1,13 @@
+flowchart LR
+    Runner["JUnit 5 Runner"] --> Test["ScriptScheduleTest"]
+    Test --> ScriptApi["ScriptApi"]
+    Test --> ScheduleApi["ScriptScheduleApi"]
+    Test --> Generators["Script and Schedule Generators"]
+    Test --> Assertions["AssertJ Assertions"]
+    ScriptApi --> GraphQL["Tenant GraphQL API"]
+    ScheduleApi --> GraphQL
+    GraphQL --> ScheduleData["Script Schedule DTOs"]
+    GraphQL --> Errors["GraphQL Error DTOs"]
+    Test --> Cleanup["AfterAll Cleanup"]
+    Cleanup --> ScriptApi
+    Cleanup --> ScheduleApi

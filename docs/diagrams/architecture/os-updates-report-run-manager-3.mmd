@@ -1,0 +1,23 @@
+sequenceDiagram
+    participant Orchestrator as "Run Orchestrator"
+    participant Guard as "In Progress Guard"
+    participant ReaderThread as "OS Updates Read Thread"
+    participant Adapter as "Platform Adapter"
+    participant Builder as "Report Builder"
+    participant Publisher as "Report Publisher"
+
+    Orchestrator->>Guard: Check for active read
+    alt Read already active
+        Guard-->>Orchestrator: Report an error
+    else No active read
+        Orchestrator->>Guard: Begin read
+        Orchestrator->>ReaderThread: Spawn named reader thread
+        ReaderThread->>Adapter: Read platform inventory
+        Adapter-->>ReaderThread: Optional inventory and manageability
+        ReaderThread->>Guard: Release read guard
+        ReaderThread-->>Orchestrator: Send result through one-shot channel
+        Orchestrator->>Builder: Build machine OS updates message
+        Builder-->>Orchestrator: Return report message
+        Orchestrator->>Publisher: Publish with 30 second timeout
+        Publisher-->>Orchestrator: Acknowledgement or error
+    end

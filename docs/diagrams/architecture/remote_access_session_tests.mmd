@@ -1,0 +1,10 @@
+flowchart LR
+    Test["RemoteAccessSessionTest"] --> TechnicianApi["Technician RemoteAccessApi"]
+    Test --> MachineApi["Device RemoteAccessMachineApi"]
+    Test --> AuthApi["AgentAuthApi"]
+    TechnicianApi --> Service["OpenFrame Remote Access Service"]
+    MachineApi --> Service
+    AuthApi --> Agent["Enrolled Windows Agent"]
+    Agent --> Device["vm115982"]
+    Service --> RequestStore["Request State And Audit"]
+    Service --> SessionStore["Session State And History"]

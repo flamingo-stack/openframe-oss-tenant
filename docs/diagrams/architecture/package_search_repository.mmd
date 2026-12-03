@@ -1,0 +1,6 @@
+flowchart LR
+    Caller["Package Catalog Caller"] --> Contract["PackageCatalogRepositoryCustom"]
+    Contract --> Implementation["PackageCatalogRepositoryImpl"]
+    Implementation --> Template["Spring Data MongoTemplate"]
+    Template --> Mongo["MongoDB Package Catalog"]
+    Implementation --> Result["PackageCatalogPage"]

@@ -1,0 +1,8 @@
+flowchart LR
+    ClientUpdate["Client Update Orchestration"] -->|"renders templates"| Plist["launchd Plist"]
+    ClientUpdate -->|"stages binary and starts updater"| Script["UPDATE_SCRIPT_MACOS"]
+    Plist -->|"ProgramArguments"| Script
+    Script -->|"launchctl"| Service["OpenFrame Client Service"]
+    Script -->|"reads and writes"| State["Update State File"]
+    Script -->|"restores on failure"| Reserve["Last-Known-Good or Previous Binary"]
+    Script -->|"writes"| Transcript["Updater Transcript"]

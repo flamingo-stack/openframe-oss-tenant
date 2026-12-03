@@ -1,0 +1,19 @@
+sequenceDiagram
+    participant Runtime as Client Runtime
+    participant Manager as Report Run Manager
+    participant Publisher as Report Publisher
+    participant Config as Agent Configuration
+    participant Probe as Package Manager Probes
+    participant Nats as NATS Publisher
+
+    Runtime->>Manager: start()
+    Manager->>Manager: Wait for tick or wake notification
+    Runtime->>Manager: Notify wake handle, optional
+    Manager->>Publisher: publish(), bounded by timeout
+    Publisher->>Config: Get machine ID
+    Publisher->>Probe: Check manager and dependency state
+    Probe-->>Publisher: State results
+    Publisher->>Nats: Publish machine-scoped report
+    Nats-->>Publisher: Success or error
+    Publisher-->>Manager: Result
+    Manager->>Manager: Log error if needed, then wait again

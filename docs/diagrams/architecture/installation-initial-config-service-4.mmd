@@ -1,0 +1,19 @@
+flowchart TD
+    Begin["build_and_save(params)"] --> Required["Validate server URL, initial key, and organization ID"]
+    Required -->|"Invalid"| Error["Return Validation Error"]
+    Required -->|"Valid"| Assemble["Assemble InitialConfiguration"]
+    Assemble --> Local{{"local_mode?"}}
+    Local -->|"No"| Save["InitialConfigurationService.save"]
+    Local -->|"Yes"| Run["Run mkcert -CAROOT"]
+    Run --> Status{{"Command Succeeded?"}}
+    Status -->|"No"| ErrorMkcert["Return Command Error"]
+    Status -->|"Yes"| Root["Read And Trim CA Root"]
+    Root --> RootValid{{"Root Output Non-Empty?"}}
+    RootValid -->|"No"| ErrorRoot["Return Empty Root Error"]
+    RootValid -->|"Yes"| Cert["Append rootCA.pem"]
+    Cert --> Exists{{"Certificate Exists?"}}
+    Exists -->|"No"| ErrorCert["Return Missing Certificate Error"]
+    Exists -->|"Yes"| Save
+    Save --> Saved{{"Save Succeeded?"}}
+    Saved -->|"No"| ErrorSave["Return Persistence Error"]
+    Saved -->|"Yes"| Done["Return Ok"]

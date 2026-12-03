@@ -1,0 +1,8 @@
+flowchart LR
+    Caller["Client Update or Information Flow"] --> Version["Platform Binary Version"]
+    Version --> Writer["Binary Writer Permissions and Unlock Checks"]
+    Version --> Process["Version Process"]
+    Version --> Parser["Shared Version Parser"]
+    Process --> Binary["OpenFrame Client Binary"]
+    Parser --> Result["Semantic Version or None"]
+    Writer --> Process

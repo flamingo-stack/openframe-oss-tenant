@@ -1,0 +1,10 @@
+stateDiagram-v2
+    [*] --> Pending
+    Pending --> Installing: start_installing
+    Installing --> Completed: finish Done
+    Installing --> RetryableFailure: finish Retry
+    Pending --> Superseded: newer same-package order
+    Superseded --> [*]
+    Completed --> [*]
+    RetryableFailure --> [*]
+    Pending --> Pending: resend or newer sequence

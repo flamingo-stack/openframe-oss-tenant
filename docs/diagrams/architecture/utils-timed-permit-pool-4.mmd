@@ -1,0 +1,15 @@
+sequenceDiagram
+    participant Caller as Client Caller
+    participant Pool as Timed Permit Pool
+    participant Sem as Tokio Semaphore
+    participant Runtime as Tokio Runtime
+    participant Task as Blocking Task
+    Caller->>Pool: call(what, timeout, closure)
+    Pool->>Sem: acquire_owned()
+    Sem-->>Pool: owned permit
+    Pool->>Runtime: spawn_blocking(permit, closure)
+    Runtime->>Task: run closure
+    Task-->>Runtime: return value
+    Runtime-->>Pool: join result
+    Pool-->>Caller: Ok(value)
+    Note over Task: On execution timeout, the caller receives TimedOut while the task may keep running and retain the permit

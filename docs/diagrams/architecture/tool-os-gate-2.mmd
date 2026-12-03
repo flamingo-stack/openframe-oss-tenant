@@ -1,0 +1,10 @@
+flowchart TD
+    Start["Receive Configurations And Current Version"] --> Match["Find First Configuration Matching Current OS"]
+    Match --> Minimum{{"Minimum OS Version Present?"}}
+    Minimum -->|"No"| NoShortfall["Return No Shortfall"]
+    Minimum -->|"Yes"| Current{{"Current OS Version Present?"}}
+    Current -->|"No"| NoShortfall
+    Current -->|"Yes"| Compare["Compare Current Version With Minimum"]
+    Compare --> Meets{{"Current Version Meets Minimum?"}}
+    Meets -->|"Yes"| NoShortfall
+    Meets -->|"No"| Message["Return OS Version Shortfall Message"]

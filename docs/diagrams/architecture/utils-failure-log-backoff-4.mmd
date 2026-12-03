@@ -1,0 +1,12 @@
+flowchart TD
+    Start["Before Operation Attempt"] --> Decide["Call should_log()"]
+    Decide --> Attempt["Run Operation"]
+    Attempt --> Result{"Operation Succeeds?"}
+    Result -->|"Yes"| EndStreak["Call record_success()"]
+    EndStreak --> Summary{"Completed Streak Returned?"}
+    Summary -->|"Some"| Recovery["Emit Recovery Summary"]
+    Summary -->|"None"| Ready["Ready For Next Attempt"]
+    Recovery --> Ready
+    Result -->|"No"| Record["Call record_failure(logged)"]
+    Record --> Retry["Continue Existing Retry Cadence"]
+    Retry --> Start

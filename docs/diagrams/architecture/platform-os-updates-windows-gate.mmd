@@ -1,0 +1,6 @@
+flowchart LR
+    InventoryReader["Windows Inventory Reader"] --> Gate["Platform Os Updates Windows Gate"]
+    Gate --> Decision["Manageability Decision"]
+    Decision --> Report["OS Updates Report"]
+    Decision --> Orchestrator["Update Orchestration"]
+    WindowsModel["Windows Update Model"] --> Gate

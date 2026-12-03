@@ -1,0 +1,6 @@
+flowchart LR
+    Core["openframe-core"] --> Contract["AssetsBaseUrlProvider contract"]
+    Tenant["Downstream tenant deployment"] -->|"implements and registers bean"| Contract
+    Contract --> Resolver["Download link resolver"]
+    Config["openframe.assets.base-url property"] -->|"fallback"| Resolver
+    Resolver --> Links["Resolved download links"]

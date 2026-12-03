@@ -1,0 +1,8 @@
+sequenceDiagram
+    participant Runtime as Client Runtime
+    participant Init as Metrics Init
+    participant Log as Tracing Subscriber
+    Runtime->>Init: Call init()
+    Init->>Log: Emit info event
+    Log-->>Init: Return after event dispatch
+    Init-->>Runtime: Return Ok(())

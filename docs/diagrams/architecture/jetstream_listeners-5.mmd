@@ -1,0 +1,15 @@
+sequenceDiagram
+    participant Producer as RMM Producer
+    participant JetStream as NATS JetStream
+    participant Listener as JetStream Listener
+    participant Service as Domain Service
+    participant Metrics as OS Report Metrics
+
+    Producer->>JetStream: Publish RMM event
+    JetStream->>Listener: Deliver message
+    Listener->>Listener: Decode and validate payload
+    Listener->>Service: Apply domain operation
+    Service-->>Listener: Return or throw
+    Listener->>JetStream: Acknowledge on success or permanent invalidity
+    Listener->>Metrics: Record OS report outcome when applicable
+    JetStream-->>Listener: Redeliver when processing remains unacknowledged

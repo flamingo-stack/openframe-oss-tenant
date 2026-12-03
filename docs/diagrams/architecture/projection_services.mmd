@@ -1,0 +1,11 @@
+flowchart TD
+    DeviceObservations["Device Software Observations"] --> Aggregation["Device Software Aggregation Repository"]
+    Aggregation --> SoftwareRollup["Software Title Rollup"]
+    Aggregation --> CveRollup["CVE Rollup"]
+    SoftwareRollup --> SoftwareProjector["Software Projector"]
+    CveRollup --> VulnerabilityProjector["Vulnerability Projector"]
+    SoftwareProjector --> Matcher["Software Package Matcher"]
+    SoftwareProjector --> SoftwareRepository["Software Repository"]
+    VulnerabilityProjector --> VulnerabilityRepository["Vulnerability Repository"]
+    SoftwareRepository --> SoftwareReadModel["Software Read Model"]
+    VulnerabilityRepository --> VulnerabilityReadModel["Vulnerability Read Model"]

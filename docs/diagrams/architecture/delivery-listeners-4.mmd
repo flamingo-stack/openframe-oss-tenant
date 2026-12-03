@@ -1,0 +1,7 @@
+flowchart LR
+    Ref["DeliveryRef"] --> Type["Delivery type"]
+    Ref --> Target["Target ID"]
+    Ref --> DispatchId["Dispatch ID"]
+    Type --> Registry["DeliverySpecRegistry"]
+    DispatchId --> Processed["ProcessedCommandRepository"]
+    Ref --> Tracker["DeliveryTracker"]

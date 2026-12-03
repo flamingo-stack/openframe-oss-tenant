@@ -1,0 +1,11 @@
+sequenceDiagram
+    participant Runtime as Client Runtime
+    participant Processor as Processing Manager
+    participant Model as ToolConnection
+    participant Store as Connection Service
+    participant Publisher as Message Publisher
+    Runtime->>Processor: Provide tool connection event
+    Processor->>Model: Build or update connection value
+    Processor->>Store: Save connection
+    Processor->>Publisher: Publish connection state
+    Publisher-->>Processor: Publication outcome

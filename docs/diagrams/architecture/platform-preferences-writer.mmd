@@ -1,0 +1,12 @@
+flowchart LR
+    Args["CLI-style arguments"] --> Parser["args_to_pairs"]
+    Parser --> Pairs["Preference pairs"]
+    Bundle["Bundle identifier"] --> Writer["write"]
+    Pairs --> Writer
+    Writer --> Platform{"Target operating system?"}
+    Platform -->|"macOS"| User["Console user"]
+    User --> Launchctl["launchctl asuser"]
+    Launchctl --> Defaults["defaults write"]
+    Launchctl -->|"Failure"| Sudo["sudo -u fallback"]
+    Sudo --> Defaults
+    Platform -->|"Non-macOS"| Noop["Successful no-op"]

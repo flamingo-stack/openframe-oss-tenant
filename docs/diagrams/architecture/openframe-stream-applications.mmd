@@ -1,0 +1,10 @@
+flowchart LR
+    Kafka["Kafka logs.events topic"] --> Listener["LogsEventListener"]
+    Header["message-type header"] --> Listener
+    Listener --> Processor["GenericJsonMessageProcessor"]
+    Processor --> Handlers["OpenFrame stream handlers"]
+    Handlers --> Data["OpenFrame data components"]
+    App["StreamApplication"] --> Spring["Spring Boot context"]
+    Spring --> Listener
+    Spring --> KafkaConfig["Kafka listener configuration"]
+    KafkaConfig --> Kafka

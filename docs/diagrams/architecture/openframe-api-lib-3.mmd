@@ -1,0 +1,9 @@
+flowchart TD
+    Input["Software Bundle Input"] --> Resolve["Resolve Package Selection"]
+    Resolve --> Map["Map Action and Update Settings"]
+    Map --> Dispatch["Create Execution Rows and Publish NATS Messages"]
+    Dispatch --> Agent["Target Machine Agent"]
+    Agent --> State["Package Update State"]
+    State --> Adoption["Adoption Status"]
+    State --> Inventory["Device Software Read Model"]
+    Inventory --> Vulnerability["Device Vulnerability Read Model"]

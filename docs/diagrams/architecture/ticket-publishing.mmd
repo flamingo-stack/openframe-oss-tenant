@@ -1,0 +1,8 @@
+flowchart LR
+    TicketStore["Ticket projection repository"] --> TicketEvent["Ticket event"]
+    TicketEvent --> Projection["Ticket-on-time-entries projection"]
+    Projection --> TimeEntryStore["Time-entry projection repository"]
+    TimeEntryStore --> View["Time-entry ticket view"]
+    View --> Reconcile["Reconciliation"]
+    TicketStore --> Reconcile
+    Reconcile --> Result["Reconciliation result"]

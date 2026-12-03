@@ -1,0 +1,9 @@
+flowchart LR
+    Startup["Service Startup"] --> RecoverRead["read_json_or_quarantine"]
+    RecoverRead --> Existing["Use Existing State"]
+    RecoverRead --> Initialize["Initialize Fresh State"]
+    Existing --> StateChange["State Change"]
+    Initialize --> StateChange
+    StateChange --> Serialize["Serialize JSON"]
+    Serialize --> Atomic["atomic_write"]
+    Atomic --> Durable["Complete State File"]

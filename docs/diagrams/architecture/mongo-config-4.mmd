@@ -1,0 +1,13 @@
+flowchart TD
+    Domain["Domain Object"] --> Mapping["Mapping Mongo Converter"]
+    Mapping --> DateCheck{"LocalDate Value?"}
+    DateCheck -->|"Yes"| UtcWrite["Start of Day at UTC"]
+    DateCheck -->|"No"| DecimalCheck{"BigDecimal Value?"}
+    UtcWrite --> MongoDate["Mongo Date"]
+    DecimalCheck -->|"Yes"| Decimal128["Mongo Decimal128"]
+    DecimalCheck -->|"No"| DefaultMapping["Default Mapping"]
+    MongoDate --> Store["MongoDB Document"]
+    Decimal128 --> Store
+    DefaultMapping --> Store
+    Store --> Read["Read Through Converter"]
+    Read --> Domain

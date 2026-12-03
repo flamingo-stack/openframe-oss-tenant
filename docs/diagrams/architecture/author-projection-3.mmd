@@ -1,0 +1,7 @@
+flowchart LR
+    AuthorRecord["Author data selected for a script"] --> Populate["Populate ScriptAuthor"]
+    Populate --> ImageData["Populate optional Image"]
+    ImageData --> Serialize["Serialize with script data"]
+    Serialize --> Consumer["Script-data consumer"]
+    Consumer --> Deserialize["Deserialize ScriptAuthor"]
+    Deserialize --> Ignore["Ignore unknown properties"]

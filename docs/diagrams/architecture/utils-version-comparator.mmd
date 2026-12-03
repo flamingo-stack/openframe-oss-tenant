@@ -1,0 +1,7 @@
+flowchart LR
+    UpdateFlow["Client Update or Version Workflow"] --> Comparator["Utils Version Comparator"]
+    Comparator --> Parser["parse_version"]
+    Comparator --> Precedence["precedence"]
+    Parser --> Semver["Rust semver::Version"]
+    Precedence --> Decision["Ordering Result"]
+    Decision --> UpdateFlow

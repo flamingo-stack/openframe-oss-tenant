@@ -1,0 +1,10 @@
+flowchart LR
+    Client["OpenFrame Client Service"] --> Lifecycle["Device Lifecycle Service"]
+    Lifecycle --> MachineRepo["Machine Repository"]
+    Lifecycle --> ToolRepo["Tool Connection Repository"]
+    Lifecycle --> ToolSupport["Tool OS Support Service"]
+    Lifecycle --> MachineWriter["Machine Writer"]
+    Lifecycle --> EventBus["Application Event Publisher"]
+    MachineRepo --> Mongo["Machine State"]
+    ToolRepo --> MongoTools["Tool Connection State"]
+    EventBus --> FirstConnected["Device First Connected Event"]

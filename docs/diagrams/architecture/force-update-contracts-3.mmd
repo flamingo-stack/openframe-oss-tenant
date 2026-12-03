@@ -1,0 +1,13 @@
+sequenceDiagram
+    participant Caller as API Caller
+    participant Api as OpenFrame API Service
+    participant Contract as Force Update Contracts
+    participant Workflow as Update Workflow
+    Caller->>Api: Submit update request
+    Api->>Contract: Deserialize request DTO
+    Contract-->>Api: Typed request data
+    Api->>Workflow: Apply service rules and dispatch update
+    Workflow-->>Api: Update outcome data
+    Api->>Contract: Create response DTO when required
+    Contract-->>Api: Typed response data
+    Api-->>Caller: Serialize API response

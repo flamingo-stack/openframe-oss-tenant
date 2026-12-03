@@ -1,0 +1,15 @@
+sequenceDiagram
+    participant Backend as OpenFrame Backend
+    participant Delivery as Delivery Layer
+    participant Handler as Package Update Handler
+    participant Manager as Package Update Run Manager
+    participant Installer as Package Manager
+    participant Status as Status Publisher
+    Backend->>Delivery: Send package-update order
+    Delivery->>Handler: Provide envelope and payload
+    Handler->>Handler: Deserialize PackageUpdateMessage
+    Handler->>Handler: Inspect source, package, mode, and countdown
+    Handler->>Manager: Submit update request
+    Manager->>Installer: Apply package-manager-specific update
+    Installer-->>Manager: Return update outcome
+    Manager->>Status: Publish package-update status

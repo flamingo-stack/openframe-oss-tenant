@@ -1,0 +1,30 @@
+classDiagram
+    class LogRotationManager {
+        -PathBuf log_file_path
+        -PathBuf offset_file_path
+        +new(log_file_path, offset_file_path) LogRotationManager
+        +load_offset() u64
+        +save_offset(offset) void
+        +rotate_if_ready(current_offset) void
+        -rotate() io::Result
+    }
+
+    class ActiveLogFile {
+        +metadata() file_size
+        +read() bytes
+        +truncate() empty_file
+    }
+
+    class OffsetFile {
+        +read_text() offset
+        +write_text(offset) void
+    }
+
+    class GzipArchive {
+        +path openframe.log.gz
+        +write_compressed(bytes) void
+    }
+
+    LogRotationManager --> ActiveLogFile : manages
+    LogRotationManager --> OffsetFile : persists progress
+    LogRotationManager --> GzipArchive : creates

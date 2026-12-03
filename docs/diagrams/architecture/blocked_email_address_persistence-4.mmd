@@ -1,0 +1,12 @@
+sequenceDiagram
+    participant Policy as "Email Policy Consumer"
+    participant Source as StoredBlockedEmailAddressSource
+    participant Repository as BlockedEmailAddressRepository
+    participant Database as MongoDB
+    Policy->>Source: isBlocked(canonicalAddress)
+    Source->>Repository: existsById(canonicalAddress)
+    Repository->>Database: Exact ID lookup
+    Database-->>Repository: DataAccessException
+    Repository-->>Source: DataAccessException
+    Source->>Source: Log canonical domain only
+    Source-->>Policy: false

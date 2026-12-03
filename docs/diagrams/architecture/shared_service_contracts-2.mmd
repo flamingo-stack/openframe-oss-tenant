@@ -1,0 +1,8 @@
+flowchart TD
+    Template["Download-link template"] --> Resolve["Resolve assets base URL"]
+    Resolve --> Provider{"Provider returns a usable URL?"}
+    Provider -->|"yes"| Dynamic["Use AssetsBaseUrlProvider value"]
+    Provider -->|"no"| Static["Use openframe.assets.base-url"]
+    Dynamic --> Substitute["Substitute {assetsBaseUrl}"]
+    Static --> Substitute
+    Substitute --> Link["Final download link"]

@@ -1,0 +1,9 @@
+flowchart LR
+    ToolUpdater["Tool Updater"] --> MigrationFactory["Migration Factory"]
+    MigrationFactory --> Migrator["Standard To Gui App Migrator"]
+    Migrator --> KillService["Tool Kill Service"]
+    Migrator --> DownloadService["GitHub Download Service"]
+    Migrator --> DirectoryManager["Directory Manager"]
+    Migrator --> ParamsResolver["Command Params Resolver"]
+    Migrator --> UserSession["User Session Launcher"]
+    Migrator --> Installation["GuiApp Installation Record"]

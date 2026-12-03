@@ -1,0 +1,6 @@
+flowchart LR
+    Source["External-tool API response"] --> Decode["Jackson deserialization"]
+    Decode --> Model["Tool Api Key Response"]
+    Model --> Inspect["Read key metadata"]
+    Model --> Forward["Pass response to caller"]
+    Extra["Unknown JSON properties"] -->|"Ignored by annotation"| Decode

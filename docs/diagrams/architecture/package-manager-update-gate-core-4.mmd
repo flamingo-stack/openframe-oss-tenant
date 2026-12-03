@@ -1,0 +1,19 @@
+sequenceDiagram
+    participant Handler as Package Update Handler
+    participant Gate as Package Manager Update Gate Core
+    participant Resolver as Platform Resolver
+    participant OS as Operating System
+    participant Decision as Decision Policy
+
+    Handler->>Gate: resolve(package)
+    Gate->>Resolver: Resolve installation identity
+    Resolver->>OS: Inspect package installation
+    OS-->>Resolver: Installation metadata
+    Resolver-->>Gate: AppIdentity or Undetermined
+    Handler->>Gate: snapshot()
+    Gate->>OS: Enumerate running processes
+    OS-->>Gate: Process list or snapshot error
+    Handler->>Gate: check(identity, processes)
+    Gate->>Decision: Evaluate identity against snapshot
+    Decision-->>Gate: Clear or Blocked
+    Gate-->>Handler: GateDecision

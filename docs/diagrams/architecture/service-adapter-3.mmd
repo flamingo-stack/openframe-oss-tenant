@@ -1,0 +1,11 @@
+flowchart LR
+    Input["Caller Configuration"] --> ServiceConfig["ServiceConfig"]
+    RecoveryConfig["RecoveryConfig"] --> ServiceConfig
+    ServiceConfig --> Label["Service Label"]
+    ServiceConfig --> InstallCtx["ServiceInstallCtx"]
+    ServiceConfig --> PlatformConfig["Platform Configuration"]
+    InstallCtx --> NativeManager["Native Service Manager"]
+    PlatformConfig --> NativeManager
+    NativeManager --> Registered["Registered Service"]
+    Registered --> Process["Client Process"]
+    Process --> Logs["Configured Log Files"]

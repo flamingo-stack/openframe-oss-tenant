@@ -1,0 +1,14 @@
+sequenceDiagram
+    participant Service as Client Service
+    participant Publisher as Nats Message Publisher
+    participant Manager as NATS Connection Manager
+    participant Nats as NATS Server
+    Service->>Publisher: publish(subject, payload)
+    Publisher->>Publisher: Serialize payload as JSON
+    Publisher->>Manager: Get current client
+    Manager-->>Publisher: Return client or error
+    Publisher->>Nats: Publish JSON payload
+    Nats-->>Publisher: Accept publish
+    Publisher->>Nats: Flush pending publish
+    Nats-->>Publisher: Confirm flush
+    Publisher-->>Service: Return success or error

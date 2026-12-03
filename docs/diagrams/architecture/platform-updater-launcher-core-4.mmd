@@ -1,0 +1,13 @@
+flowchart TD
+    Request["Update Request"] --> Validate["Validate Version And Policy"]
+    Validate --> Stage["Stage Binary And Prepare State"]
+    Stage --> Build["Build UpdaterParams"]
+    Build --> Launch["Launch Platform Updater"]
+    Launch --> Stop["Updater Stops Or Suspends Client Service"]
+    Stop --> Replace["Updater Replaces Target Executable"]
+    Replace --> Boot["Updater Writes Boot And Recovery Markers"]
+    Boot --> Healthy{{"Post-Update Boot Healthy?"}}
+    Healthy -->|"Yes"| Promote["Promote Last-Known-Good State"]
+    Healthy -->|"No"| Rollback["Run Rollback Using Recovery Context"]
+    Promote --> Complete["Update Complete"]
+    Rollback --> Complete

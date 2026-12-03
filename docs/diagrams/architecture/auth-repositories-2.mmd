@@ -1,0 +1,6 @@
+flowchart TD
+    Start["Login Completed"] --> Query["Match email and tenantId"]
+    Query --> Update["Set lastLogin"]
+    Update --> Version["Increment version by zero"]
+    Version --> Write["MongoTemplate updateFirst"]
+    Write --> Result["AuthUser Updated"]

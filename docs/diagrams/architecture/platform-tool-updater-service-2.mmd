@@ -1,0 +1,12 @@
+flowchart TD
+    ServiceUpdater["Service Tool Updater"] --> DownloadService["GitHub Download Service"]
+    ServiceUpdater --> KillService["Tool Kill Service"]
+    ServiceUpdater --> DirectoryManager["Directory Manager"]
+    ServiceUpdater --> BinaryWriter["Binary Writer"]
+    ServiceUpdater --> SystemService["System Service Controls"]
+    ServiceUpdater --> BackupHelpers["Backup And Cleanup Helpers"]
+    DownloadService --> RemoteAsset["Configured Update Link"]
+    KillService --> RunningTool["Service And Tool Processes"]
+    DirectoryManager --> ToolPaths["Agent And Tool Paths"]
+    BinaryWriter --> Executable["Installed Executable"]
+    SystemService --> OperatingSystem["Operating-System Service Manager"]

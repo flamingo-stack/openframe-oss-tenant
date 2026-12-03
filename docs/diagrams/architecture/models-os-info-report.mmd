@@ -1,0 +1,6 @@
+flowchart LR
+    PlatformInfo["Platform OS information"] --> ReportService["OS information report service"]
+    ReportService --> Message["OsInfoReportMessage"]
+    Message --> Serializer["Serde serialization"]
+    Serializer --> Publisher["Client publisher or transport"]
+    Publisher --> Backend["OpenFrame backend"]

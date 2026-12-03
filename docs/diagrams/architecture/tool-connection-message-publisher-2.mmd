@@ -1,0 +1,7 @@
+flowchart TD
+    Input["machine_id"] --> Template["machine.<machine_id>.tool-connection"]
+    Template --> Subject["NATS Subject"]
+    Agent["agent_tool_id"] --> Body["ToolConnectionMessage"]
+    Type["tool_type"] --> Body
+    Subject --> Publish["NATS Publish"]
+    Body --> Publish

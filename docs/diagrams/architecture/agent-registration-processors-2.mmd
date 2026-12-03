@@ -1,0 +1,6 @@
+flowchart TD
+    Context["Spring Application Context"] --> Check["Look for AgentRegistrationProcessor Bean"]
+    Check -->|"Custom implementation exists"| Custom["Use Custom Processor"]
+    Check -->|"No custom implementation"| Fallback["Register DefaultAgentRegistrationProcessor"]
+    Custom --> Callback["Post-Registration Callback"]
+    Fallback --> Callback

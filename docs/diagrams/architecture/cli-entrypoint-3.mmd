@@ -1,0 +1,16 @@
+sequenceDiagram
+    participant Process as "Process"
+    participant Cli as "Cli Entrypoint"
+    participant Parser as "Clap parser"
+    participant Runtime as "Tokio runtime"
+    participant Command as "Selected command module"
+
+    Process->>Cli: Invoke run()
+    Cli->>Cli: Configure console
+    Cli->>Parser: Parse arguments
+    Parser-->>Cli: Cli with optional command
+    Cli->>Runtime: Create runtime
+    Runtime-->>Cli: Runtime handle
+    Cli->>Command: Dispatch command and arguments
+    Command-->>Cli: Complete command workflow
+    Cli-->>Process: Return top-level result

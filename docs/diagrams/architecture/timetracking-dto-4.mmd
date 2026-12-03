@@ -1,0 +1,9 @@
+sequenceDiagram
+    participant Producer as Time-tracking response producer
+    participant Binder as Jackson binder
+    participant Edge as TimeEntryEdge
+    participant Test as Test consumer
+    Producer->>Binder: Provide edge-shaped JSON
+    Binder->>Edge: Bind node and cursor
+    Edge-->>Test: Expose node and cursor
+    Test->>Edge: Read or compare values

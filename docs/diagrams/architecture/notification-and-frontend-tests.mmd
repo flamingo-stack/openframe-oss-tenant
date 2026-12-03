@@ -1,0 +1,12 @@
+flowchart LR
+    Runner["OpenFrame Test Runner"] --> NotificationSuite["NotificationsTest"]
+    Runner --> FrontendSuite["FrontendSupportTest"]
+    NotificationSuite --> NotificationApi["Notification API Client"]
+    NotificationSuite --> TicketApi["Ticket API Client"]
+    FrontendSuite --> FeatureFlagApi["Feature Flag API Client"]
+    FrontendSuite --> TenantEventApi["Tenant Event API Client"]
+    NotificationApi --> GraphQL["GraphQL Tenant API"]
+    TicketApi --> GraphQL
+    FeatureFlagApi --> GraphQL
+    TenantEventApi --> EventEndpoint["Tenant Event Endpoint"]
+    EventEndpoint --> Kafka["Kafka Event Delivery"]

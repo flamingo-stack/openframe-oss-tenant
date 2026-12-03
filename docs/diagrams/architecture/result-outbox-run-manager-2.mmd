@@ -1,0 +1,28 @@
+flowchart TD
+    Start["Start Manager"] --> Enabled{"Durable Store Enabled?"}
+    Enabled -->|"No"| Disabled["Log Disabled And Return"]
+    Enabled -->|"Yes"| Spawn["Spawn Tokio Flush Task"]
+    Spawn --> Wait["Wait For Interval Or Notify"]
+    Wait --> Keys["Read Pending Keys"]
+    Keys -->|"Read Error"| RetryKeys["Log Error And Wait Again"]
+    Keys -->|"Read Success"| Limit["Calculate Payload Limit"]
+    Limit --> Entry["Load Next Entry"]
+    Entry -->|"Missing"| RemoveMissing["Remove Stale Key"]
+    Entry -->|"Load Error"| StopBatch["Log Warning And End Batch"]
+    Entry -->|"Loaded"| Size{"Within Payload Limit?"}
+    Size -->|"No"| Skip["Warn And Skip Entry"]
+    Size -->|"Yes"| Ack{"Subject Requires Stream Ack?"}
+    Ack -->|"Yes"| PublishAck["Publish With Ack"]
+    Ack -->|"No"| PublishRaw["Publish Raw"]
+    PublishAck --> Outcome{"Published Successfully?"}
+    PublishRaw --> Outcome
+    Outcome -->|"Yes"| Remove["Remove Entry"]
+    Outcome -->|"No Or Timeout"| Keep["Keep Entry For Retry"]
+    Remove --> More{"More Entries?"}
+    RemoveMissing --> More
+    Skip --> More
+    Keep --> More
+    StopBatch --> Wait
+    More -->|"Yes"| Entry
+    More -->|"No"| Wait
+    RetryKeys --> Wait

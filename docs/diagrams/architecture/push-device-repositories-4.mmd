@@ -1,0 +1,7 @@
+flowchart TD
+    Delivery["Push Delivery Attempt"] --> Invalid["Identify Invalid Tokens"]
+    Invalid --> Tenant["Retain Tenant Context"]
+    Tenant --> Batch["Build Token Collection"]
+    Batch --> Repository["deleteByTokenIn(tokens)"]
+    Repository --> Count["Return Deleted Count"]
+    Count --> Metrics["Record Cleanup Outcome"]

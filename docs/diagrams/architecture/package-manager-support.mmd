@@ -1,0 +1,7 @@
+flowchart LR
+    Client["OpenFrame Client"] --> PackageFlow["Package Manager Flows"]
+    PackageFlow --> Support["Package Manager Support"]
+    Support --> Detect["Host Capability Detection"]
+    Support --> Verdict["Manager Support Verdict"]
+    Verdict --> PackageFlow
+    PackageFlow --> Operation["Adopt or Update Operation"]

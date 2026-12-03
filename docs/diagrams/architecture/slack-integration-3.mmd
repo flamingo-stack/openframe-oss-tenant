@@ -1,0 +1,14 @@
+sequenceDiagram
+    participant Runner as "JUnit runner"
+    participant Listener as "SlackListener"
+    participant Client as "SlackClient"
+    participant Slack as "Slack Web API"
+
+    Runner->>Listener: Test callbacks
+    Runner->>Listener: sendResults(tag, domain, baseUrl)
+    Listener->>Client: postThreadedReport(summary, details)
+    Client->>Slack: Post summary to channel
+    Slack-->>Client: Return thread timestamp
+    Client->>Slack: Post each detail chunk in thread
+    Slack-->>Client: Return message status
+    Client-->>Listener: Complete without raising delivery failure

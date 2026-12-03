@@ -1,0 +1,22 @@
+sequenceDiagram
+    participant Runner as Test Runner
+    participant Suite as Tickets Test
+    participant Users as User API
+    participant Devices as Device API
+    participant Tags as Tag API
+    participant Tickets as Ticket API
+    participant Files as Attachment API
+
+    Runner->>Suite: Start ordered scenario
+    Suite->>Users: Find administrator or current user
+    Suite->>Devices: Select pipeline-scoped device
+    Suite->>Tags: Read or create ticket tag
+    Suite->>Tickets: Create ticket with organization and device
+    Tickets-->>Suite: Return ticket DTO
+    Suite->>Tickets: Update, assign, transition, or filter
+    Tickets-->>Suite: Return mutation result
+    Suite->>Tickets: Reread ticket or connection
+    Tickets-->>Suite: Return persisted state
+    Suite->>Files: Upload or download attachment when required
+    Files-->>Suite: Return bytes or upload result
+    Suite->>Suite: Assert invariants

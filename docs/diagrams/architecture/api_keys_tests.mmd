@@ -1,0 +1,8 @@
+flowchart LR
+    TestRunner["JUnit 5 Test Runner"] --> ApiKeysTest["ApiKeysTest"]
+    ApiKeysTest --> BaseTest["BaseTest Context"]
+    ApiKeysTest --> ApiKeyApi["ApiKeyApi Resource Client"]
+    ApiKeyApi --> TestService["OpenFrame Test Service"]
+    TestService --> ApiKeysEndpoint["/api/api-keys"]
+    ApiKeysTest --> RequestDtos["Create And Update Request DTOs"]
+    ApiKeysTest --> ResponseDtos["API Key Response DTOs"]

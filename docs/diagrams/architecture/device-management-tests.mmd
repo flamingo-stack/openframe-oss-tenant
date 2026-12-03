@@ -1,0 +1,16 @@
+flowchart TD
+    Runner["OpenFrame Test Service"] --> Suite["Device Management Tests"]
+    Suite --> Inventory["Device Inventory and Integrations"]
+    Suite --> Logs["Device Logs"]
+    Suite --> Cleanup["Stale Device Cleanup"]
+    Suite --> Tags["Device Tag Definitions"]
+    Inventory --> DeviceApi["DeviceApi"]
+    Logs --> DeviceLogApi["DeviceLogApi"]
+    Cleanup --> DeviceApi
+    Tags --> TagApi["TagApi"]
+    DeviceApi --> GraphQL["GraphQL API"]
+    DeviceLogApi --> GraphQL
+    TagApi --> GraphQL
+    GraphQL --> Tenant["Tenant Device Data"]
+    DeviceApi --> Fleet["Fleet MDM"]
+    DeviceApi --> Mesh["MeshCentral"]

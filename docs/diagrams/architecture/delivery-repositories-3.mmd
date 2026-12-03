@@ -1,0 +1,15 @@
+sequenceDiagram
+    participant Scheduler
+    participant RolloutRepo as "Rollout repository"
+    participant DeliveryRepo as "Delivery repository"
+    participant Mongo as "Tenant-aware MongoDB"
+
+    Scheduler->>RolloutRepo: Read rollout by status
+    RolloutRepo->>Mongo: Find active rollout
+    Mongo-->>RolloutRepo: Rollout with sequence and cursor
+    Scheduler->>DeliveryRepo: Read due deliveries
+    DeliveryRepo->>Mongo: Primary read ordered by due time
+    Mongo-->>DeliveryRepo: Bounded delivery batch
+    Scheduler->>RolloutRepo: Advance ID and sequence
+    RolloutRepo->>Mongo: Set cursor and increment dispatched
+    Mongo-->>RolloutRepo: Modified count

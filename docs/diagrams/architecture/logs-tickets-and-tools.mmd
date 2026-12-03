@@ -1,0 +1,6 @@
+flowchart LR
+    Key["Validated API Key"] --> Principal["Derived User Principal"]
+    Principal --> Ticket["Ticket Operations"]
+    Ticket --> Notes["Author-aware Notes"]
+    Ticket --> Status["Advertised Status Transitions"]
+    Status --> Cleanup["Resolved then Archived"]

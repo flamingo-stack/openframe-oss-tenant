@@ -1,0 +1,17 @@
+sequenceDiagram
+    participant Run as Machine Timezone Run Manager
+    participant Fetch as Device Data Fetcher
+    participant Pub as Machine Timezone Publisher
+    participant Config as Agent Configuration Service
+    participant Model as MachineTimezoneMessage
+    participant Nats as NATS Message Publisher
+
+    Run->>Fetch: Resolve system timezone
+    Fetch-->>Run: Optional timezone string
+    Run->>Pub: Publish resolved timezone
+    Pub->>Config: Get machine ID
+    Config-->>Pub: Machine ID
+    Pub->>Model: Construct with timezone
+    Model-->>Pub: Serializable message
+    Pub->>Nats: Publish acknowledged JSON
+    Nats-->>Pub: Publish result

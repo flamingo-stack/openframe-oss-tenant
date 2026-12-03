@@ -1,0 +1,11 @@
+flowchart TD
+    Start["Start Test Class"] --> Create["1. Create API Key"]
+    Create --> List["2. List API Keys"]
+    List --> Get["3. Get API Key"]
+    Get --> Edit["4. Edit Metadata And Expiry"]
+    Edit --> Disable["5. Disable Key"]
+    Disable --> Enable["6. Re-enable Key"]
+    Enable --> Regenerate["7. Regenerate Key"]
+    Regenerate --> Replaced["8. Verify Replaced Id Is Gone"]
+    Replaced --> Delete["9. Delete Current Key"]
+    Delete --> Finish["Finish"]

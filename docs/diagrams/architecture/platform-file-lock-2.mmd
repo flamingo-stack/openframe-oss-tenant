@@ -1,0 +1,16 @@
+sequenceDiagram
+    participant Client as "Platform File Lock Caller"
+    participant Query as "Restart Manager Query"
+    participant RM as "Windows Restart Manager"
+    participant Cleanup as "Session Guard"
+    Client->>Query: Register UTF-16 resource paths
+    Query->>RM: RmStartSession
+    RM-->>Query: Session handle
+    Query->>RM: RmRegisterResources
+    Query->>RM: RmGetList for required count
+    RM-->>Query: ERROR_MORE_DATA with required size
+    Query->>RM: RmGetList with allocated process buffer
+    RM-->>Query: Process metadata
+    Query->>Cleanup: Return holder records
+    Cleanup->>RM: RmEndSession on drop
+    RM-->>Client: Results or error

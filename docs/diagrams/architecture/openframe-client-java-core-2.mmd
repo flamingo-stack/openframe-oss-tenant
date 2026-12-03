@@ -1,0 +1,16 @@
+sequenceDiagram
+    participant Agent as OpenFrame Client Agent
+    participant Listener as Client Listener
+    participant Service as Core Service
+    participant Store as Persistence Layer
+    participant Bus as Messaging Layer
+    participant Platform as Platform Adapter
+
+    Agent->>Listener: Registration, heartbeat, result, or status event
+    Listener->>Service: Validated typed message
+    Service->>Store: Read or update device state
+    Service->>Platform: Execute local operation when required
+    Platform-->>Service: Operation result
+    Service->>Store: Persist outcome and lifecycle state
+    Service->>Bus: Publish status, delivery, or event-log message
+    Bus-->>Listener: Follow-up command or result event

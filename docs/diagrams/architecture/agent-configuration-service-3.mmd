@@ -1,0 +1,12 @@
+sequenceDiagram
+    participant Caller as Client Service
+    participant Config as Agent Configuration Service
+    participant Disk as Secured Filesystem
+    Caller->>Config: save_registration_data or update_tokens
+    Config->>Config: Acquire shared write lock
+    Config->>Disk: Read current JSON
+    Disk-->>Config: Existing configuration or defaults
+    Config->>Config: Replace only operation-owned fields
+    Config->>Disk: Atomic write complete JSON
+    Disk-->>Config: Write result
+    Config-->>Caller: Success or error

@@ -1,0 +1,12 @@
+flowchart LR
+    Test["DialogsTest"] --> Fixture["DialogFixture"]
+    Test --> DialogApi["DialogApi"]
+    Test --> MessageApi["MessageApi"]
+    Test --> TicketApi["TicketApi"]
+    Test --> DeviceApi["DeviceApi"]
+    Test --> AgentSession["AgentSession"]
+    DialogApi --> DialogService["Dialog management API"]
+    MessageApi --> MessageService["Message API"]
+    TicketApi --> TicketService["Ticket API"]
+    DeviceApi --> DeviceService["Device API"]
+    AgentSession --> DeviceService

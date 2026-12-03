@@ -1,0 +1,17 @@
+sequenceDiagram
+    participant Updater as OpenFrame Client Updater
+    participant Script as Windows PowerShell Script
+    participant SCM as Windows Service Manager
+    participant Disk as Executable and State Files
+    Updater->>Script: Provide paths, service name, and target version
+    Script->>Disk: Validate staged and installed executables
+    Script->>SCM: Stop service
+    SCM-->>Script: Stopped state
+    Script->>Disk: Move target to reserve
+    Script->>Disk: Copy staged executable to target
+    Script->>SCM: Start service
+    SCM-->>Script: Running state
+    Script->>Disk: Read boot marker
+    Disk-->>Script: Report running version
+    Script->>Disk: Stamp verifying phase and remove staged file
+    Script-->>Updater: Exit status and transcript output

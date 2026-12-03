@@ -1,0 +1,6 @@
+flowchart LR
+    ConfigService["Agent configuration workflow"] -->|"creates or updates"| AgentConfig["AgentConfiguration"]
+    AuthService["Agent authentication workflow"] -->|"reads credentials and tokens"| AgentConfig
+    RegistrationService["Agent registration workflow"] -->|"supplies identity data"| AgentConfig
+    AgentConfig -->|"Serialize or deserialize"| Serde["Serde representation"]
+    AgentConfig -->|"Clone, compare, or default"| Runtime["Client runtime"]

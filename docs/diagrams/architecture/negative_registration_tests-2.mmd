@@ -1,0 +1,13 @@
+sequenceDiagram
+    participant Test as Negative Registration Test
+    participant Generator as Registration Generator
+    participant API as Registration API
+    participant Boundary as Registration Boundary
+
+    Test->>Generator: Create a registration request
+    Generator-->>Test: UserRegistrationRequest
+    Test->>API: Attempt registration
+    API->>Boundary: Submit registration request
+    Boundary-->>API: Rejection status
+    API-->>Test: HTTP status code
+    Test->>Test: Assert status is at least 400

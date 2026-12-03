@@ -1,0 +1,7 @@
+stateDiagram-v2
+    [*] --> Absent
+    Absent --> Registered: register
+    Registered --> Registered: register or refresh
+    Registered --> Absent: unregister
+    Absent --> Absent: unregister missing key
+    Registered --> Registered: refresh non-installed path is ignored

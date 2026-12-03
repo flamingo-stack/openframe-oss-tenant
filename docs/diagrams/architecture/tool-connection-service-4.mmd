@@ -1,0 +1,8 @@
+flowchart TD
+    Delete["Receive tool_agent_id"] --> Lock["Acquire Writer Lock"]
+    Lock --> Read["Read Existing Collection"]
+    Read --> Filter["Remove Matching Records"]
+    Filter --> Changed{"Collection Changed?"}
+    Changed -->|"No"| NotFound["Return false"]
+    Changed -->|"Yes"| Persist["Atomically Persist Collection"]
+    Persist --> Deleted["Return true"]

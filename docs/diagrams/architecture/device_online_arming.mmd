@@ -1,0 +1,7 @@
+flowchart LR
+    Event["Device came online"] --> Validate["Validate identity"]
+    Validate --> Schedules["Find active online schedules"]
+    Schedules --> Match["Match device criteria"]
+    Match --> Existing["Check dispatch marker"]
+    Existing -->|"Absent"| Save["Save NEW marker"]
+    Existing -->|"Present"| Skip["Leave existing marker unchanged"]

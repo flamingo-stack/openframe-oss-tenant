@@ -1,0 +1,7 @@
+flowchart LR
+    Reader["Windows Inventory Reader"] --> Inventory["WindowsInventory"]
+    Gate["Manageability Gate"] --> Report["Os Updates Report"]
+    Inventory --> Report
+    Report --> Message["MachineOsUpdatesMessage"]
+    Message --> Publisher["Os Updates Report Publisher"]
+    Publisher --> Transport["Client Reporting Transport"]

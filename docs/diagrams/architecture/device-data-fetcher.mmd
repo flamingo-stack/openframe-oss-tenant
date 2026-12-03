@@ -1,0 +1,8 @@
+flowchart LR
+    ClientRuntime["OpenFrame Client Runtime"] --> DeviceDataFetcher["Device Data Fetcher"]
+    DeviceDataFetcher --> HostnameSource["Kernel Hostname"]
+    DeviceDataFetcher --> MacOSSource["macOS scutil Fallback"]
+    DeviceDataFetcher --> TimezoneSource["IANA Timezone Library"]
+    DeviceDataFetcher --> VersionSource["OPENFRAME_VERSION"]
+    DeviceDataFetcher --> OsSource["Compile-Time OS Target"]
+    DeviceDataFetcher --> MetadataConsumers["Client Metadata Consumers"]

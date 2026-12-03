@@ -1,0 +1,5 @@
+flowchart LR
+    Caller["OpenFrame Client Caller"] -->|"invokes print()"| Banner["Banner Printing"]
+    Banner -->|"formatted println! calls"| Stdout["Process Standard Output"]
+    Banner --> Constants["ANSI Color Constants"]
+    Constants --> Stdout

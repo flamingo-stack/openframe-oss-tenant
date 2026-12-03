@@ -1,0 +1,7 @@
+flowchart TD
+    PermissionMonitor["PermissionMonitor"] --> DirectoryManager["platform::directories::DirectoryManager"]
+    PermissionMonitor --> MetricsStore["logging::metrics::MetricsStore"]
+    PermissionMonitor --> Tokio["Tokio Async Runtime"]
+    PermissionMonitor --> Tracing["Tracing Diagnostics"]
+    DirectoryManager --> Filesystem["Client Managed Directories"]
+    MetricsStore --> Observability["Client Metrics Pipeline"]

@@ -1,0 +1,7 @@
+flowchart LR
+    Config["Agent Configuration"] --> Initializer["Integrated Tool-Agent Initializer"]
+    Initializer --> Service["Integrated Tool-Agent Service"]
+    Service --> Repository["Mongo Repository"]
+    Repository --> Mongo["MongoDB integrated_tool_agents"]
+    Repository -.-> Listener["Integrated Tool-Agent Change Logger"]
+    Listener --> Logs["Application Logs"]

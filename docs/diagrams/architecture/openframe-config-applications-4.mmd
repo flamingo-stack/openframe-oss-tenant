@@ -1,0 +1,8 @@
+flowchart LR
+    ConfigService["Openframe Config Applications"] --> ConfigStore["Configuration Repository"]
+    ConfigService --> ConfigEndpoint["Configuration Server Endpoint"]
+    Api["Openframe API"] --> ConfigEndpoint
+    Client["Openframe Client"] --> ConfigEndpoint
+    Gateway["Openframe Gateway"] --> ConfigEndpoint
+    Management["Openframe Management"] --> ConfigEndpoint
+    Stream["Openframe Stream"] --> ConfigEndpoint

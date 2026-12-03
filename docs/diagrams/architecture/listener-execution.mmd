@@ -1,0 +1,10 @@
+flowchart LR
+    ControlPlane["Control Plane"] -->|"NATS execution message"| Nats["NATS Connection"]
+    Nats --> Listener["ExecutionListener<M>"]
+    Listener -->|"parse and convert"| Requests["Execution Requests"]
+    Requests --> Executor["ExecutionService"]
+    Executor --> Result["RMM Result"]
+    Listener -->|"receipt"| Ack["Execution Acknowledgement"]
+    Result --> Store["ResultStore"]
+    Store --> Publisher["NATS Message Publisher"]
+    Result --> Publisher

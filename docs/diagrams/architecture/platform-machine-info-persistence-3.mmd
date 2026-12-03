@@ -1,0 +1,10 @@
+sequenceDiagram
+    participant Caller
+    participant Persistence
+    participant PlatformStore
+    Caller->>Persistence: write(machine_info)
+    Persistence->>Persistence: Validate required fields
+    Persistence->>Persistence: Serialize JSON
+    Persistence->>PlatformStore: Replace single protected record
+    PlatformStore-->>Persistence: Write result
+    Persistence-->>Caller: Success or contextual error

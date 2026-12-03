@@ -1,0 +1,12 @@
+flowchart LR
+    Message["Tool Installation Message"] --> Service["Tool Installation Service"]
+    Service --> Download["GitHub Download Service"]
+    Service --> ToolApi["Tool API Client"]
+    Service --> Commands["Command And URL Resolvers"]
+    Service --> Processes["Tool Kill Service"]
+    Service --> Registry["Installed Tools Service"]
+    Service --> Files["Directory Manager"]
+    Service --> Runtime["Tool Run Manager"]
+    Service --> Connections["Tool Connection Processing Manager"]
+    Service --> Publisher["Installed Agent Message Publisher"]
+    Service --> OperatingSystem["Local Operating System"]

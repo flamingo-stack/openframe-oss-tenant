@@ -1,0 +1,5 @@
+flowchart TD
+    StoredText["Stored JSON Text"] --> Parse["Document.parse"]
+    Parse --> ParsedDocument["Parsed BSON Document"]
+    ParsedDocument --> AuditMap["Map<String, ?>"]
+    AuditMap --> Domain["Audit Domain Value"]

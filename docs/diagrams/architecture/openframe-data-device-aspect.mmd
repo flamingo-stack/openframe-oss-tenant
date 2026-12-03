@@ -1,0 +1,8 @@
+flowchart LR
+    Write["Machine, Tag, or TagAssignment write"] --> Aspect["MachineTagEventAspect"]
+    Aspect --> Service["MachineTagEventServiceImpl"]
+    Service --> Repositories["Machine, Tag, and TagAssignment repositories"]
+    Service --> Message["MachinePinotMessage"]
+    Message --> Producer["OssTenantRetryingKafkaProducer"]
+    Producer --> Kafka["Outbound devices Kafka topic"]
+    Kafka --> Projection["Device analytics and Pinot projection"]

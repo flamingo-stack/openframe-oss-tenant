@@ -1,0 +1,10 @@
+flowchart LR
+    TestClasses["Script And Schedule Tests"] --> ApiClients["ScriptApi, ScriptScheduleApi, DeviceApi, CommandApi"]
+    ApiClients --> GraphQL["Tenant GraphQL API"]
+    GraphQL --> Resources["Scripts and Schedules"]
+    GraphQL --> Devices["Enrolled Devices"]
+    Resources --> Dispatch["Dispatch and Schedule Processing"]
+    Dispatch --> Agent["Online Agent"]
+    Agent --> History["Execution History"]
+    History --> ApiClients
+    TestClasses --> Helpers["Generators, FleetWait, RelayIds"]

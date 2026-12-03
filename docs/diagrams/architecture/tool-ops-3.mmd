@@ -1,0 +1,17 @@
+sequenceDiagram
+    participant Workflow as Tool Workflow
+    participant Ops as ToolOps
+    participant Mutex as Per-Tool Mutex
+    participant State as Operation State
+
+    Workflow->>Ops: try_lock(tool_agent_id)
+    Ops->>Mutex: try_lock_owned()
+    Mutex-->>Ops: Owned mutex guard
+    Ops-->>Workflow: ToolLock
+    Workflow->>Ops: mark_busy()
+    Ops->>State: Insert tool ID into busy set
+    Workflow->>Workflow: Perform update
+    Workflow->>Ops: Drop ToolOpGuard
+    Ops->>State: Remove tool ID from busy set
+    Ops->>State: Insert tool ID into released set
+    Ops->>Mutex: Release owned mutex guard

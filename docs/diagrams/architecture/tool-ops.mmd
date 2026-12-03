@@ -1,0 +1,9 @@
+flowchart LR
+    Caller["Tool Workflow"] --> Ops["ToolOps"]
+    Ops --> Registry["Lock Registry"]
+    Registry --> PerTool["Per-Tool Tokio Mutex"]
+    Ops --> State["Operation State"]
+    State --> Busy["Busy Set"]
+    State --> Released["Released Set"]
+    PerTool --> Lock["ToolLock"]
+    Lock --> Guard["ToolOpGuard"]

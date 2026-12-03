@@ -1,0 +1,16 @@
+flowchart TD
+    Incoming["Incoming Package Update"] --> Sequence{"Has Sequence?"}
+    Sequence -->|"No"| Reject["Reject Request"]
+    Sequence -->|"Yes"| Duplicate{"Already Failed Dispatch?"}
+    Duplicate -->|"Yes"| Ignore["Return Already Failed"]
+    Duplicate -->|"No"| Existing{"Matching Pending Request?"}
+    Existing -->|"Yes"| Revision{"Newer Sequence?"}
+    Revision -->|"No"| Attach["Attach Delivery Once"]
+    Revision -->|"Yes"| Revise["Replace Payload And Bump Revision"]
+    Existing -->|"No"| PackageMatch{"Matching Package Pending?"}
+    PackageMatch -->|"Yes, Not Installing"| Supersede["Supersede Older Order"]
+    PackageMatch -->|"No Or Installing"| Enqueue["Enqueue New Order"]
+    Attach --> Persist["Persist And Notify Worker"]
+    Revise --> Persist
+    Supersede --> Persist
+    Enqueue --> Persist

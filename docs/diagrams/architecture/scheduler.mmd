@@ -1,0 +1,7 @@
+flowchart LR
+    Spring["Spring scheduling"] --> Scheduler["Scheduler components"]
+    ShedLock["ShedLock coordination"] --> Scheduler
+    Scheduler --> Services["RMM and maintenance services"]
+    Services --> Persistence["State and result persistence"]
+    Services --> Messaging["Device and delivery messaging"]
+    Services --> Fleet["Fleet and tool integrations"]

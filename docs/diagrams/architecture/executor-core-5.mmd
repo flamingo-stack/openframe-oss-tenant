@@ -1,0 +1,9 @@
+flowchart TD
+    Start["Execution attempt"] --> Setup["Resolve interpreter and privilege"]
+    Setup -->|"Setup failure"| Failed["ExecResult with error output"]
+    Setup -->|"Setup succeeds"| Run["Start script process"]
+    Run -->|"Timeout"| Timeout["ExecResult with timed_out true"]
+    Run -->|"Process exits"| Exit["ExecResult with retcode and output"]
+    Failed --> Service["ExecutionService maps result"]
+    Timeout --> Service
+    Exit --> Service

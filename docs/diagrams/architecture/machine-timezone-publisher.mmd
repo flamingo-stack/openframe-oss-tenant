@@ -1,0 +1,8 @@
+flowchart LR
+    Caller["Client Service Caller"] --> Publisher["Machine Timezone Publisher"]
+    Publisher --> Config["Agent Configuration Service"]
+    Config --> MachineId["Machine ID"]
+    Publisher --> Model["Machine Timezone Message"]
+    Model --> Serialize["JSON Serialization"]
+    Serialize --> Nats["NATS Message Publisher"]
+    Nats --> Subject["machine.<machine_id>.timezone"]

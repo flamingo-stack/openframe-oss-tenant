@@ -1,0 +1,12 @@
+sequenceDiagram
+    participant Spring as Spring Container
+    participant Provider as Default Tenant Id Provider
+    participant Consumer as Data Layer Consumer
+    participant Config as Application Configuration
+
+    Spring->>Config: Resolve TENANT_ID
+    Config-->>Spring: Configured value or oss
+    Spring->>Provider: Inject resolved tenant ID
+    Consumer->>Provider: Call getTenantId()
+    Provider-->>Consumer: Return tenant identifier
+    Consumer->>Consumer: Apply tenant identifier to data operation

@@ -1,0 +1,14 @@
+sequenceDiagram
+    participant Coordinator as Update Coordinator
+    participant Service as Update State Service
+    participant Json as JSON Serializer
+    participant Fs as Atomic Write
+    participant Disk as State File
+    Coordinator->>Service: save(state)
+    Service->>Json: Serialize complete state
+    Json-->>Service: Pretty JSON or error
+    Service->>Fs: Replace state file atomically
+    Fs->>Disk: Write, flush, and rename
+    Disk-->>Fs: Persisted
+    Fs-->>Service: Success or filesystem error
+    Service-->>Coordinator: Result

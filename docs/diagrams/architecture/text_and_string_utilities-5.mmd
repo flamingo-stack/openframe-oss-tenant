@@ -1,0 +1,12 @@
+flowchart TD
+    Throwable["Throwable"] --> NullCheck{"Is null?"}
+    NullCheck -->|"Yes"| False["Return false"]
+    NullCheck -->|"No"| Unwrap["Reactor Exceptions.unwrap"]
+    Unwrap --> Seen["Track throwable identity"]
+    Seen --> TypeCheck{"Disconnect type?"}
+    TypeCheck -->|"Yes"| True["Return true"]
+    TypeCheck -->|"No"| IoCheck{"IOException message matches?"}
+    IoCheck -->|"Yes"| True
+    IoCheck -->|"No"| CauseCheck{"Unseen cause exists?"}
+    CauseCheck -->|"Yes"| Seen
+    CauseCheck -->|"No"| False

@@ -1,0 +1,10 @@
+flowchart LR
+    App["ClientApplication"] --> ClientRuntime["Client service components"]
+    ClientRuntime --> SharedData["Shared data components"]
+    ClientRuntime --> SharedCore["Shared core components"]
+    ClientRuntime --> SharedSecurity["Shared security components"]
+    ClientRuntime --> KafkaProducer["Kafka producer components"]
+    SharedData --> Mongo["MongoDB and data services"]
+    SharedData --> Redis["Redis and cache services"]
+    KafkaProducer --> Kafka["Kafka"]
+    SharedSecurity --> Auth["Authentication and authorization"]

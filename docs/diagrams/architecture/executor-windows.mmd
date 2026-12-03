@@ -1,0 +1,6 @@
+flowchart LR
+    Request["Execution request"] --> Params["ScriptParams"]
+    Params --> Service["Execution service"]
+    Service --> Adapter["Executor Windows"]
+    Adapter --> Result["ExecResult"]
+    Result --> Delivery["Result and delivery pipeline"]

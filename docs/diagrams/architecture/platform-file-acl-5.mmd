@@ -1,0 +1,6 @@
+flowchart TD
+    Build["Build Target"] --> Decision{{"Windows target?"}}
+    Decision -->|"Yes"| Native["Compile native command implementation"]
+    Decision -->|"No"| NoOp["Compile successful no-op implementation"]
+    Native --> Runtime["Uniform async Result API"]
+    NoOp --> Runtime

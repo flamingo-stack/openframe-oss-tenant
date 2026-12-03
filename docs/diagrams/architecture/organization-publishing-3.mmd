@@ -1,0 +1,10 @@
+flowchart TD
+    Start["Projected ticket views"] --> Filter["Keep views with organization ID"]
+    Filter --> Load["Load organizations by tenant and organization IDs"]
+    Load --> Match["Match by TenantScopedId"]
+    Match --> Exists{"Source exists?"}
+    Exists -->|"No"| Ignore["Ignore deleted source"]
+    Exists -->|"Yes"| Compare["Compare source and copied names"]
+    Compare --> Equal{"Names equal?"}
+    Equal -->|"Yes"| Valid["No mismatch"]
+    Equal -->|"No"| Report["Create mismatch"]

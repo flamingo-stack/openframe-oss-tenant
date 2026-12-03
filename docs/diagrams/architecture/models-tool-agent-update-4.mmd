@@ -1,0 +1,11 @@
+stateDiagram-v2
+    [*] --> Received
+    Received --> Decoded: valid payload
+    Received --> Rejected: decode failure
+    Decoded --> Resolved: configuration selected
+    Resolved --> Applying: update operation begins
+    Applying --> Published: installed versions reported
+    Applying --> Failed: platform or installation error
+    Failed --> [*]
+    Published --> [*]
+    Rejected --> [*]

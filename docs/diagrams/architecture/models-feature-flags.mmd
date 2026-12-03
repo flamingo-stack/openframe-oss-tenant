@@ -1,0 +1,8 @@
+flowchart LR
+    Source["Remote Feature Flag Update"] --> Message["FeatureFlagsMessage"]
+    Message --> State["FeatureFlagsState"]
+    State --> Resolver["FeatureFlags::resolve"]
+    Version["Running Client Version"] --> Resolver
+    Resolver --> Runtime["FeatureFlags"]
+    Runtime --> Check["FeatureFlags::is_enabled"]
+    Check --> Client["Client Behavior"]

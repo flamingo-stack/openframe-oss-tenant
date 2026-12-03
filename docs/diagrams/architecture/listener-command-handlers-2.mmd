@@ -1,0 +1,20 @@
+flowchart TD
+    Core["CommandHandler contract"] --> Flags["FeatureFlagsHandler"]
+    Core --> Install["ToolInstallationHandler"]
+    Core --> ToolUpdate["ToolUpdateHandler"]
+    Core --> ToolUninstall["ToolUninstallHandler"]
+    Core --> ClientUpdate["ClientUpdateHandler"]
+    Core --> ClientUninstall["ClientUninstallHandler"]
+    Flags --> FeatureService["FeatureFlagsService"]
+    Install --> InstallationService["ToolInstallationService"]
+    ToolUpdate --> AgentUpdateService["ToolAgentUpdateService"]
+    ToolUninstall --> UninstallService["ToolUninstallService"]
+    ClientUpdate --> ClientUpdateService["OpenFrameClientUpdateService"]
+    ClientUninstall --> DeactivationService["DeactivationService"]
+    Install --> ToolOps["ToolOps and ToolOpGuard"]
+    ToolUpdate --> ToolOps
+    ToolUninstall --> ToolOps
+    Install --> RunManager["ToolRunManager"]
+    ToolUpdate --> Pending["Client update pending state"]
+    ToolUninstall --> RunManager
+    ClientUpdate --> RunManager

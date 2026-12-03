@@ -1,0 +1,18 @@
+sequenceDiagram
+    participant Exec as Execution Service
+    participant Store as Result Store
+    participant DB as redb Database
+    participant Run as Outbox Run Manager
+    participant Pub as Result Publisher
+
+    Exec->>Store: journal_batch(execution_id, records)
+    Exec->>Store: journal_mark_started(key)
+    Exec->>Store: encode_result(result, limit)
+    Exec->>Store: complete(key, subject, bytes)
+    Store->>DB: Write outbox metadata and payload
+    Store->>DB: Remove journal record
+    Run->>Store: pending_keys()
+    Run->>Store: load_payload(key)
+    Run->>Pub: publish result bytes
+    Run->>Store: remove(key)
+    Store->>DB: Remove metadata and payload

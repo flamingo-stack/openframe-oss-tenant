@@ -1,0 +1,8 @@
+flowchart LR
+    Wua["Windows Update Agent Reader"] --> Read["read_inventory"]
+    Machine["Windows Machine Reader"] --> Read
+    Cim["CIM Security And Filter Reader"] --> Read
+    Read --> Inventory["WindowsInventory"]
+    Inventory --> Gate["Manageability Gate"]
+    Inventory --> Report["OS Updates Report"]
+    Gate --> Report

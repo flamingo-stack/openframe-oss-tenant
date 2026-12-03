@@ -1,0 +1,15 @@
+sequenceDiagram
+    participant Caller as Client Service
+    participant Model as Permissions
+    participant FS as Filesystem
+    participant Error as PermissionError
+    Caller->>Model: Create standard file or directory mode
+    Caller->>Model: apply(path) or verify(path)
+    Model->>FS: Read metadata or set permissions
+    alt Filesystem operation succeeds
+        FS-->>Model: Metadata or success
+        Model-->>Caller: Result
+    else Filesystem operation fails
+        FS-->>Error: I/O failure
+        Error-->>Caller: Err(PermissionError::Io)
+    end

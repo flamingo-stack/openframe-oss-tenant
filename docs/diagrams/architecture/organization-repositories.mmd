@@ -1,0 +1,14 @@
+flowchart TD
+    Caller["Organization query service<br/>e.g. OrganizationQueryService in openframe-api-lib"] -->|"buildOrganizationQuery(filter, search)"| CustomRepo["CustomOrganizationRepository"]
+    CustomRepo -.->|"implemented by"| Impl["CustomOrganizationRepositoryImpl"]
+    Impl -->|"MongoTemplate.find / count"| Mongo[("MongoDB<br/>organizations collection")]
+    Impl -->|"encode / parse cursor"| Cursor["OrganizationKeysetCursor"]
+    Impl -->|"reads / writes"| Doc["Organization document"]
+    Impl -->|"validates input"| Filter["OrganizationQueryFilter"]
+    Impl -->|"on bad cursor"| Exc["InvalidCursorException"]
+
+    subgraph lib["openframe-data-mongo-sync (OpenFrame OSS Library)"]
+        CustomRepo
+        Impl
+        Cursor
+    end

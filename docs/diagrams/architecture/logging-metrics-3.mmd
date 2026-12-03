@@ -1,0 +1,15 @@
+flowchart TD
+    Start["Tracing event arrives"] --> Create["Create default metric visitor"]
+    Create --> Record["Record event fields into visitor"]
+    Record --> Found{{"Metric recognized?"}}
+    Found -->|"No"| Ignore["Ignore event"]
+    Found -->|"Yes"| Write["Acquire blocking write lock"]
+    Write --> Type{{"Metric type"}}
+    Type -->|"Counter"| Counter["Record or replace counter"]
+    Type -->|"Gauge"| Gauge["Record or replace gauge"]
+    Type -->|"Histogram"| Histogram["Append each sample"]
+    Counter --> Release["Release lock"]
+    Gauge --> Release
+    Histogram --> Release
+    Release --> End["Event processing complete"]
+    Ignore --> End

@@ -1,0 +1,11 @@
+flowchart LR
+    Device["Managed Device"] --> Nats["NATS and JetStream"]
+    Nats --> Results["Execution Result Listeners"]
+    Nats --> Reports["JetStream Report Listeners"]
+    Results --> ResultParser["RMM Result Parser"]
+    ResultParser --> ResultService["RMM Result Service"]
+    Reports --> ReportServices["RMM Report Services"]
+    ResultService --> Persistence["RMM State and Result Persistence"]
+    ReportServices --> Persistence
+    DeviceEvent["Device Came Online Event"] --> Online["Online Criteria Listener"]
+    Online --> ScheduleStore["Schedule and Dispatch Repositories"]

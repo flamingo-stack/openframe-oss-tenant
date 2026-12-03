@@ -1,0 +1,14 @@
+flowchart LR
+    Installer["Installation Arguments"] --> Params["InstallConfigParams"]
+    Params --> Service["InstallationInitialConfigService"]
+    Service --> Validate["Required Parameter Validation"]
+    Validate --> Build["InitialConfiguration Builder"]
+    Build --> Tags["DeviceTag Parsing"]
+    Build --> Mode["Remote Access Wire Name"]
+    Service --> LocalGate{{"Local Mode Enabled?"}}
+    LocalGate -->|"Yes"| Mkcert["mkcert -CAROOT"]
+    Mkcert --> Cert["rootCA.pem Path"]
+    Cert --> Build
+    LocalGate -->|"No"| Build
+    Build --> Persist["InitialConfigurationService.save"]
+    Persist --> Stored["Persisted Initial Configuration"]

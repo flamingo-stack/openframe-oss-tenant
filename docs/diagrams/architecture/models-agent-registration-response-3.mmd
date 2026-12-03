@@ -1,0 +1,9 @@
+flowchart TD
+    RegistrationRequest["Registration request"] --> RegistrationService["Registration workflow"]
+    RegistrationService --> RegistrationResponse["AgentRegistrationResponse"]
+    RegistrationResponse --> MachineIdentity["machineId"]
+    RegistrationResponse --> ClientIdentity["clientId"]
+    RegistrationResponse --> ClientSecret["clientSecret"]
+    MachineIdentity --> Configuration["Client configuration"]
+    ClientIdentity --> Authentication["Future authentication"]
+    ClientSecret --> Authentication

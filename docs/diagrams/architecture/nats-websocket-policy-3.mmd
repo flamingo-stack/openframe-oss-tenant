@@ -1,0 +1,18 @@
+flowchart TD
+    Receive["Receive WebSocket Frame"] --> Copy["Copy Payload Bytes"]
+    Copy --> Inspect{"Inspection Enabled"}
+    Inspect -->|"No"| RelayFrame["Relay Frame Unchanged"]
+    Inspect -->|"Yes"| Assemble["Feed NATS Command Assembler"]
+    Assemble --> Commands["Produce Complete Commands"]
+    Commands --> Ordered["Validate Commands In Order"]
+    Ordered --> Decision{"Validation Result"}
+    Decision -->|"Allowed"| Forward["Append Original Command Bytes"]
+    Decision -->|"Refused"| Refuse["Report and Emit Permission Error"]
+    Decision -->|"Close Session"| Close["Close with Policy Violation"]
+    Decision -->|"Protocol Violation"| Violation["Reject in Enforce Mode"]
+    Decision -->|"Undecided"| Unknown["Relay in Observe Mode or Refuse in Enforce Mode"]
+    Forward --> Output["Relay Resulting Message"]
+    Refuse --> Output
+    Unknown --> Output
+    Close --> Stop["Stop Relaying"]
+    Violation --> Stop

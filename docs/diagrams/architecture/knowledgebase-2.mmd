@@ -1,0 +1,10 @@
+flowchart LR
+    Setup["Create folder"] --> Draft["Create draft article"]
+    Draft --> Reads["Read folders, trees, and items"]
+    Reads --> Files["Exercise attachment flows"]
+    Files --> FolderMutations["Rename and move folders"]
+    FolderMutations --> ArticleMutations["Update and change article status"]
+    ArticleMutations --> TempFiles["Manage temporary attachments"]
+    TempFiles --> Tags["Tag and untag article"]
+    Tags --> Unpublish["Unpublish published article"]
+    Unpublish --> Cleanup["Archive created articles"]

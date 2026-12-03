@@ -1,0 +1,12 @@
+flowchart TD
+    Start["uninstall_reserved"] --> Lookup["Look up installed tool"]
+    Lookup -->|"Missing"| Noop["Log no-op and return success"]
+    Lookup -->|"Found"| Uninstall["Run uninstall command workflow"]
+    Uninstall --> ServiceCleanup["Remove leftover operating-system service"]
+    ServiceCleanup --> StopFolder["Stop processes under tool folder"]
+    StopFolder --> RemoveFolder["Remove tool folder with retry"]
+    RemoveFolder --> Fleet["Remove Fleet Orbit state when applicable"]
+    Fleet --> Connection["Delete tool connection"]
+    Connection --> Record["Delete installed-tool record"]
+    Record --> RunState["Clear running-tool state"]
+    RunState --> Done["Return success"]

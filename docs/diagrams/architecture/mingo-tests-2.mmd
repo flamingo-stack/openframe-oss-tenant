@@ -1,0 +1,18 @@
+sequenceDiagram
+    participant Test as Test Case
+    participant Base as MingoBaseTest
+    participant Dialog as Dialog Fixture
+    participant Mingo as Mingo Assistant
+    participant System as Product or Agent System
+    participant Truth as Independent Verifier
+    Test->>Base: Build prompt and approval policy
+    Base->>Dialog: Open fresh dialog
+    Base->>Mingo: Ask prompt
+    Mingo->>System: Search, read, or request a tool action
+    System-->>Mingo: Tool result or approval request
+    Base-->>Mingo: Auto approve or auto reject
+    Mingo-->>Base: RunResult
+    Base->>Truth: Read persisted state or machine state
+    Truth-->>Test: Ground-truth observation
+    Test->>Base: Assert behavior and register cleanup
+    Base->>Dialog: Archive dialog after test

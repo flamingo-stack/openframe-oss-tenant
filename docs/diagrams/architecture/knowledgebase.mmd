@@ -1,0 +1,8 @@
+flowchart TD
+    TestRunner["OpenFrame Test Runner"] --> KnowledgeBaseTest["KnowledgeBaseTest"]
+    KnowledgeBaseTest --> KnowledgeBaseApi["KnowledgeBaseApi"]
+    KnowledgeBaseTest --> AttachmentApi["AttachmentApi"]
+    KnowledgeBaseTest --> TagApi["TagApi"]
+    KnowledgeBaseApi --> KnowledgeBaseService["Knowledgebase API"]
+    AttachmentApi --> ObjectStorage["Attachment Storage"]
+    TagApi --> KnowledgeBaseService

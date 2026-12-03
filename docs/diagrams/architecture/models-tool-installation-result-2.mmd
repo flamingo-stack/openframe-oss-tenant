@@ -1,0 +1,12 @@
+sequenceDiagram
+    participant Source as Command Source
+    participant Handler as Installation Handler
+    participant Service as Installation Service
+    participant Model as Result Model
+    participant Publisher as Result Publisher
+    Source->>Handler: Receive installation request
+    Handler->>Service: Start installation workflow
+    Service-->>Handler: Installation outcome and tool agent identity
+    Handler->>Model: Construct ToolInstallationResult
+    Model-->>Publisher: Serialize result payload
+    Publisher-->>Source: Publish or return installation result

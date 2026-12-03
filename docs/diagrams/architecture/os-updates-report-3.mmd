@@ -1,0 +1,10 @@
+flowchart TD
+    Scan["Last Successful Scan"] --> Present{"Timestamp Present?"}
+    Present -->|"No"| Unknown["Unknown"]
+    Present -->|"Yes"| Future{"Timestamp In The Future?"}
+    Future -->|"Yes"| Unknown
+    Future -->|"No"| Fresh{"Age At Most 48 Hours?"}
+    Fresh -->|"Yes"| FreshState["Fresh"]
+    Fresh -->|"No"| Aging{"Age At Most 7 Days?"}
+    Aging -->|"Yes"| AgingState["Aging"]
+    Aging -->|"No"| Stale["Stale"]

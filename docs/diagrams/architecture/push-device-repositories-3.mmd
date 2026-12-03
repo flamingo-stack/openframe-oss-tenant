@@ -1,0 +1,6 @@
+flowchart TD
+    Request["Deregistration Request"] --> Context["Establish Tenant Context"]
+    Context --> Match["Match userId and token"]
+    Match --> Delete["Delete Matching PushDevice"]
+    Delete --> Count["Return Deleted Count"]
+    Count --> Result["0 or 1 Result"]

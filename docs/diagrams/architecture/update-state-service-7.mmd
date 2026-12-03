@@ -1,0 +1,13 @@
+flowchart TD
+    Request["Update request"] --> Snapshot["Create UpdateState snapshot"]
+    Snapshot --> Persist["Save state"]
+    Persist --> Launch["Launch platform updater"]
+    Launch --> Boundary["Process or reboot boundary"]
+    Boundary --> Inspect["Read persisted state"]
+    Inspect --> Outcome{{"Update outcome"}}
+    Outcome -->|"Completed"| Verify["Verify running version"]
+    Outcome -->|"Failed"| HandleFailure["Handle failure and recovery"]
+    Outcome -->|"Rolled back"| Recover["Use recovery or last-known-good behavior"]
+    Verify --> Clear["Clear state"]
+    HandleFailure --> Clear
+    Recover --> Clear

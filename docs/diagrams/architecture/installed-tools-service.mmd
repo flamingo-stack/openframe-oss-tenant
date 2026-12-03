@@ -1,0 +1,6 @@
+flowchart LR
+    ClientServices["OpenFrame Client Services"] --> InstalledTools["Installed Tools Service"]
+    InstalledTools --> DirectoryManager["Directory Manager"]
+    InstalledTools --> ToolModel["Installed Tool Models"]
+    InstalledTools --> FileHelpers["JSON And Atomic Write Helpers"]
+    InstalledTools --> Registry["secured/installed_tools.json"]

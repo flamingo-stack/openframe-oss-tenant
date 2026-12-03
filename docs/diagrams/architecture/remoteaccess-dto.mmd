@@ -1,0 +1,7 @@
+flowchart LR
+    ApiResponse["Remote-access API response"] --> Jackson["Jackson deserialization"]
+    Jackson --> Edge["RemoteAccessRequestEdge"]
+    Edge --> Audit["RemoteAccessRequestAudit node"]
+    Audit --> Technician["RemoteAccessTechnician snapshot"]
+    Edge --> Cursor["Pagination cursor"]
+    Edge --> TestFlow["OpenFrame test-service flow"]

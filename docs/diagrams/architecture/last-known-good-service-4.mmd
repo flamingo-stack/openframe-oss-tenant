@@ -1,0 +1,11 @@
+sequenceDiagram
+    participant Caller
+    participant Service as Last Known Good Service
+    participant Disk
+    Caller->>Service: promote(version)
+    Service->>Disk: Copy executable to temporary reserve
+    Service->>Disk: Flush temporary reserve
+    Service->>Disk: Rename temporary reserve to .lkg
+    Service->>Disk: Atomically write version anchor
+    Disk-->>Service: Success or error
+    Service-->>Caller: Result

@@ -1,0 +1,9 @@
+flowchart LR
+    Input["Serialized Download Metadata"] --> Deserialize["Serde Deserialization"]
+    Deserialize --> Config["DownloadConfiguration"]
+    Config --> OsFilter["matches_current_os()"]
+    Config --> Version["with_version_override()"]
+    Config --> Target["is_folder_extraction()"]
+    OsFilter --> Installer["Client Download or Installation Flow"]
+    Version --> Installer
+    Target --> Installer

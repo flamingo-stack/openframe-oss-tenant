@@ -1,0 +1,31 @@
+sequenceDiagram
+    participant Command as Command listener
+    participant Reserve as reserve_tool
+    participant UpdateState as Client update pending
+    participant Locks as ToolOps
+    participant Service as Tool service
+
+    Command->>Reserve: begin(tool_agent_id)
+    Reserve->>UpdateState: is_pending()
+    alt client update is pending
+        UpdateState-->>Reserve: true
+        Reserve-->>Command: Busy(client update pending)
+    else no client update is pending
+        UpdateState-->>Reserve: false
+        Reserve->>Locks: try_lock(tool_agent_id)
+        alt tool lock unavailable
+            Locks-->>Reserve: lock rejected
+            Reserve-->>Command: Busy(tool busy)
+        else lock acquired
+            Locks-->>Reserve: ToolOpGuard
+            Reserve->>UpdateState: is_pending()
+            alt update became pending
+                UpdateState-->>Reserve: true
+                Reserve-->>Command: Busy(client update pending)
+            else update still clear
+                UpdateState-->>Reserve: false
+                Reserve-->>Command: Accepted(ToolOpGuard)
+                Command->>Service: run(command, guard)
+            end
+        end
+    end

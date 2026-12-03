@@ -1,0 +1,11 @@
+flowchart TD
+    WindowsStart["Windows Migration"] --> Resolve["Resolve Agent Path"]
+    Resolve --> Download["Download And Write Binary"]
+    Download --> GuiRecord["Create GuiApp Installation"]
+    GuiRecord --> ResolveArgs["Resolve Command Arguments"]
+    ResolveArgs --> ChatCheck{{"Is Chat Tool?"}}
+    ChatCheck -->|"Yes"| Background["Append --background"]
+    ChatCheck -->|"No"| ExistingArgs["Keep Resolved Arguments"]
+    Background --> Launch["Launch In User Session"]
+    ExistingArgs --> Launch
+    Launch --> Result["Log PID Or Warning"]

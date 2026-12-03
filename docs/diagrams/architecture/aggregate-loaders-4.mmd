@@ -1,0 +1,11 @@
+flowchart TD
+    Start["Receive update keys"] --> Group["Group keys by device scope"]
+    Group --> ScopeCall["Call countDevices once per scope"]
+    ScopeCall --> Index["Index results by update identifier and scope"]
+    Index --> Lookup["Look up each original key"]
+    Lookup --> Missing{{"Count missing?"}}
+    Missing -->|"Yes"| None["Use OsUpdateDeviceCounts.NONE"]
+    Missing -->|"No"| Value["Use returned device counts"]
+    None --> Ordered["Append in original key order"]
+    Value --> Ordered
+    Ordered --> Complete["Return completed future"]

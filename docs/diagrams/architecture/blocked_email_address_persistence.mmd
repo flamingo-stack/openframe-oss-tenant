@@ -1,0 +1,7 @@
+flowchart LR
+    Tenant["OpenFrame OSS Tenant"] -->|"7.0.11"| MongoSync["openframe-data-mongo-sync"]
+    MongoSync --> Repository["BlockedEmailAddressRepository"]
+    MongoSync --> Source["StoredBlockedEmailAddressSource"]
+    Source --> Contract["BlockedEmailAddressSource"]
+    Contract --> Policy["EmailDomainPolicy"]
+    Repository --> Mongo["MongoDB"]

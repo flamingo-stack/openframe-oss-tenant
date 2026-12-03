@@ -1,0 +1,6 @@
+flowchart TD
+    Create["Create Future Schedule"] --> ExecutionList["Read Schedule Executions"]
+    Create --> RunList["Read Schedule Runs"]
+    ExecutionList --> ExecutionEmpty["Zero Rows And Empty Status Facet"]
+    RunList --> RunEmpty["Zero Rows And Empty Status And Initiator Facets"]
+    ExecutionEmpty --> PageInfo["Page Information Still Present"]

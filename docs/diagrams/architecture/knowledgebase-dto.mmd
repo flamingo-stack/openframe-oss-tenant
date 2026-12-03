@@ -1,0 +1,7 @@
+flowchart TD
+    Library["OpenFrame OSS Library"] --> Artifact["openframe-test-service-core"]
+    Artifact --> Package["com.openframe.test.data.dto.knowledgebase"]
+    Package --> Author["KnowledgeBaseAuthor"]
+    Package --> Image["KnowledgeBaseImage"]
+    Package --> TagType["TagEntityType"]
+    TestService["OpenFrame Test Service"] --> Package

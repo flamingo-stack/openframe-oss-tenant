@@ -1,0 +1,8 @@
+flowchart LR
+    Request["API Request"] --> Controller["API Controller or Data Fetcher"]
+    Controller --> Domain["Domain Service and Repository"]
+    Domain --> Entity["Persisted Domain State"]
+    Domain --> Processor["Api Processor Hook"]
+    Processor --> DefaultBehavior["Default Debug Observation"]
+    Processor -.-> CustomBehavior["Optional Deployment Behavior"]
+    Entity --> Response["API Response"]

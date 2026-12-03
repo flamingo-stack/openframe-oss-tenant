@@ -1,0 +1,24 @@
+sequenceDiagram
+    participant Startup as Client Startup
+    participant Migration as Path Migration
+    participant Registry as Windows Registry
+    participant Trace as Tracing
+    Startup->>Migration: run()
+    Migration->>Registry: Open HKLM environment key
+    Registry-->>Migration: Read and write handle
+    Migration->>Registry: Read raw Path value
+    Registry-->>Migration: Type and UTF-16 bytes
+    alt Value is already expandable
+        Migration-->>Startup: Return without write
+    else Value is REG_SZ without percent reference
+        Migration-->>Startup: Return without write
+    else Value is REG_SZ with percent reference
+        Migration->>Trace: Log repair start
+        Migration->>Registry: Write same text as REG_EXPAND_SZ
+        Registry-->>Migration: Write result
+        Migration->>Trace: Log repair success
+        Migration-->>Startup: Return
+    else Registry operation fails
+        Migration->>Trace: Log warning with error
+        Migration-->>Startup: Return
+    end

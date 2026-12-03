@@ -1,0 +1,16 @@
+sequenceDiagram
+    participant JVM
+    participant App as ClientApplication
+    participant Boot as Spring Boot
+    participant Context as Application Context
+    participant Services as Client Service Components
+
+    JVM->>App: Invoke main(args)
+    App->>Boot: SpringApplication.run(ClientApplication, args)
+    Boot->>Context: Create and configure context
+    Context->>Context: Scan declared packages
+    Context->>Context: Skip CassandraHealthIndicator
+    Context->>Services: Register eligible components
+    Services-->>Context: Provide beans and infrastructure
+    Context-->>Boot: Application context ready
+    Boot-->>JVM: Start client service

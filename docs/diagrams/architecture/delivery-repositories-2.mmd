@@ -1,0 +1,13 @@
+stateDiagram-v2
+    [*] --> PENDING
+    PENDING --> PENDING: postpone or republish
+    PENDING --> ACKED: mark acknowledged
+    PENDING --> DONE: mark done
+    PENDING --> CANCELLED: cancel
+    PENDING --> FAILED: fail
+    ACKED --> DONE: mark done
+    ACKED --> FAILED: fail
+    PENDING --> PENDING: schedule rerun
+    DONE --> [*]
+    CANCELLED --> [*]
+    FAILED --> [*]

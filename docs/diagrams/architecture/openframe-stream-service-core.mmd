@@ -1,0 +1,12 @@
+flowchart LR
+    Producers["Debezium, RMM, Audit And Fleet Producers"] --> Kafka["Kafka Topics"]
+    Kafka --> Listener["JSON Kafka Listener"]
+    Listener --> Processor["Generic JSON Message Processor"]
+    Processor --> Deserializers["Message Type Deserializers"]
+    Deserializers --> Normalized["Deserialized Debezium Message"]
+    Normalized --> Enrichment["Tenant, Tool And RMM Enrichment"]
+    Enrichment --> Handlers["Destination Handlers"]
+    Handlers --> Loki["Loki Event Log"]
+    Handlers --> Pinot["Kafka And Pinot Event Stream"]
+    Handlers --> MongoHistory["MongoDB RMM History"]
+    Handlers --> MongoSoftware["MongoDB Device Software"]

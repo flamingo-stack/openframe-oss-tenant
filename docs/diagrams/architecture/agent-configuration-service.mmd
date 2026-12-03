@@ -1,0 +1,8 @@
+flowchart LR
+    AuthService["Agent Authentication Service"] --> ConfigService["Agent Configuration Service"]
+    RegistrationService["Agent Registration Service"] --> ConfigService
+    ConfigService --> AgentModel["Agent Configuration"]
+    ConfigService --> DirectoryManager["Directory Manager"]
+    ConfigService --> FsHelpers["JSON and Atomic Write Helpers"]
+    ConfigService --> ConfigFile["secured_dir/agent_config.json"]
+    MachineRecord["Persisted Machine Information"] --> ConfigService

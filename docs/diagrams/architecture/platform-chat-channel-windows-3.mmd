@@ -1,0 +1,9 @@
+flowchart TD
+    Start["Connected caller"] --> Read["Read process and session"]
+    Read --> Session{"Session is nonzero?"}
+    Session -->|"No"| RejectSession["Reject session 0"]
+    Session -->|"Yes"| Image["Read process image"]
+    Image --> Compare["Compare with installed path"]
+    Compare --> Result{"Same path?"}
+    Result -->|"No"| RejectBinary["Reject unexpected binary"]
+    Result -->|"Yes"| Accept["Accept caller"]

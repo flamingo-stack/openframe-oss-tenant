@@ -1,0 +1,9 @@
+flowchart TD
+    Start["Input String"] --> Trim["Trim Surrounding Whitespace"]
+    Trim --> Split["Split On Dots"]
+    Split --> Validate["Require Nonempty ASCII Digit Components"]
+    Validate --> Parse["Parse Each Component As u32"]
+    Parse --> TrimZeros["Remove Trailing Zero Parts While More Than One Part Remains"]
+    TrimZeros --> Construct["Store Trimmed Text And Numeric Parts"]
+    Validate --> Reject["Return Parse Error"]
+    Parse --> Reject

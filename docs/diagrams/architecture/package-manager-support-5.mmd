@@ -1,0 +1,7 @@
+flowchart LR
+    Request["Package operation request"] --> Identify["Resolve ManagerId"]
+    Identify --> Supported["is_supported(manager)"]
+    Supported -->|"false"| Report["Reject or report unsupported capability"]
+    Supported -->|"true"| Prepare["Prepare package operation"]
+    Prepare --> Execute["Run manager-specific operation"]
+    Execute --> Status["Publish operation status"]

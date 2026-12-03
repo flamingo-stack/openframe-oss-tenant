@@ -1,0 +1,8 @@
+flowchart LR
+    Result["Result Store Result"] --> Encode["Encode Result Bytes"]
+    Encode --> Raw["ResultPublisher.publish_raw"]
+    Encode --> Acked["ResultPublisher.publish_acked"]
+    Limit["Result Store Payload Check"] --> Max["ResultPublisher.max_payload"]
+    Raw --> Core["NATS Core Publish And Flush"]
+    Acked --> Stream["JetStream Publish And Ack"]
+    Max --> Server["NATS Server Max Payload"]

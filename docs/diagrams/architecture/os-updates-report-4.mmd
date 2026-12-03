@@ -1,0 +1,8 @@
+flowchart TD
+    History["Windows Update History"] --> Complete["Keep Entries With Date, Operation, And Result"]
+    Complete --> Recent["Keep Entries Within 30 Days"]
+    Complete --> InstallFilter["Select Successful Install Entries"]
+    InstallFilter --> KbFilter["Require KB In Title"]
+    KbFilter --> Exclude["Exclude Defender And Removal-Tool KBs"]
+    Exclude --> Latest["Select Most Recent OS Installation"]
+    Recent --> RecentHistory["Recent History List"]

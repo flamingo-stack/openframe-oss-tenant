@@ -1,0 +1,19 @@
+flowchart TD
+    Start["Receive Update Message"] --> Lock["Acquire Update Slot"]
+    Lock --> Conflict{"Update Slot Available?"}
+    Conflict -->|"No"| Duplicate["Reject Duplicate"]
+    Conflict -->|"Yes"| Busy["Check Tool and Package Activity"]
+    Busy --> BusyDecision{"Conflicting Work Active?"}
+    BusyDecision -->|"Yes"| Defer["Reject for Redelivery"]
+    BusyDecision -->|"No"| Validate["Validate and Parse Version"]
+    Validate --> Current{"Already Running?"}
+    Current -->|"Yes"| Skip["Clear Pending Flag and Skip"]
+    Current -->|"No"| Downgrade["Apply Downgrade Policy"]
+    Downgrade --> Download["Select, Download, and Extract"]
+    Download --> Stage["Stage Binary"]
+    Stage --> Probe["Probe Staged Version"]
+    Probe --> Recheck["Recheck Conflicting Work"]
+    Recheck --> Save["Save Updater-Launched State"]
+    Save --> Launch["Launch Platform Updater"]
+    Launch --> Shutdown["Signal Tool Shutdown"]
+    Shutdown --> Watch["Watch for Early Exit"]

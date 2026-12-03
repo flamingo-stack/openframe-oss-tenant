@@ -1,0 +1,6 @@
+stateDiagram-v2
+    [*] --> Healthy
+    Healthy --> Failing: record_failure(false or true)
+    Failing --> Failing: record_failure(false or true)
+    Failing --> Healthy: record_success()
+    Healthy --> Healthy: record_success() returns None

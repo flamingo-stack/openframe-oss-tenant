@@ -1,0 +1,5 @@
+flowchart TD
+    Start["Component construction"] --> ReadConfig["Read configured batch size"]
+    ReadConfig --> RegisterPending["Register pending gauge"]
+    RegisterPending --> RegisterBatch["Register batch-size gauge"]
+    RegisterBatch --> Ready["Metrics available to the registry"]

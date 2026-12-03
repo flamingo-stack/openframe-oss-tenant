@@ -1,0 +1,27 @@
+sequenceDiagram
+    participant Startup as Client Startup
+    participant Publisher as Hostname Report Publisher
+    participant Device as Device Data Fetcher
+    participant Config as Agent Configuration Service
+    participant Nats as NATS Message Publisher
+    Startup->>Publisher: publish()
+    Publisher->>Publisher: try_publish()
+    Publisher->>Device: get_hostname()
+    alt hostname unavailable
+        Device-->>Publisher: None
+        Publisher-->>Publisher: warn and return success
+    else hostname available
+        Device-->>Publisher: hostname
+        Publisher->>Config: get_machine_id()
+        Config-->>Publisher: machine ID or error
+        Publisher->>Publisher: create HostnameReportMessage
+        Publisher->>Nats: publish(subject, message)
+        alt NATS publish succeeds
+            Nats-->>Publisher: success
+            Publisher-->>Publisher: info log
+        else NATS publish fails
+            Nats-->>Publisher: error
+            Publisher-->>Publisher: warn log
+        end
+    end
+    Publisher-->>Startup: return

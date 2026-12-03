@@ -1,0 +1,13 @@
+flowchart LR
+    StateService["Update State Service"] --> Handler["Update Handler Service"]
+    ClientInfo["Client Info Service"] --> Handler
+    Cleanup["Update Cleanup Service"] --> Handler
+    LastGood["Last-Known-Good Service"] --> Handler
+    Config["Agent Configuration Service"] --> Handler
+    ResultStore["Result Store"] --> Handler
+    Handler --> Publisher["Installed-Agent Publisher"]
+    Handler --> Launcher["Platform Updater Launcher"]
+    Handler --> ClientInfo
+    Handler --> Cleanup
+    Handler --> LastGood
+    Handler --> ResultStore

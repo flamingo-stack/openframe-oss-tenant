@@ -1,0 +1,8 @@
+flowchart LR
+    Producer["Client Token Producer"] --> Service["Shared Token Service"]
+    Service --> Directory["Directory Manager"]
+    Directory --> Secured["Secured Directory"]
+    Service --> TokenLib["Shared Token Library"]
+    TokenLib --> Encrypted["Encrypted Token Bytes"]
+    Encrypted --> Atomic["Atomic Write Utility"]
+    Atomic --> TokenFile["Shared Token File"]

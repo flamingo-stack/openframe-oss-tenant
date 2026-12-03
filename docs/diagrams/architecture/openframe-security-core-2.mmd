@@ -1,0 +1,15 @@
+sequenceDiagram
+    participant App as "OpenFrame Service"
+    participant Config as "JwtSecurityConfig"
+    participant Keys as "JwtConfig"
+    participant Nimbus as "Nimbus JWT Components"
+
+    App->>Config: Start Spring application context
+    Config->>Keys: loadPublicKey()
+    Config->>Keys: loadPrivateKey()
+    Config->>Nimbus: Build RSA JWK and immutable JWK set
+    Nimbus-->>App: Register JwtEncoder bean
+    Config->>Keys: loadPublicKey()
+    Config->>Nimbus: Build decoder with RSA public key
+    Nimbus-->>App: Register JwtDecoder bean
+    App->>Nimbus: Encode or decode JWT

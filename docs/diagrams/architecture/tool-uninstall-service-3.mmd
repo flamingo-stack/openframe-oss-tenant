@@ -1,0 +1,13 @@
+flowchart TD
+    Start["uninstall_all"] --> GetAll["Load all installed tools"]
+    GetAll --> Empty{{"Any tools?"}}
+    Empty -->|"No"| ReturnEmpty["Log that there is nothing to uninstall"]
+    Empty -->|"Yes"| Next["Select next tool"]
+    Next --> Attempt["Run uninstall command and service cleanup"]
+    Attempt --> Result{{"Succeeded?"}}
+    Result -->|"Yes"| Success["Log successful tool uninstall"]
+    Result -->|"No"| Warn["Log warning and continue"]
+    Success --> More{{"More tools?"}}
+    Warn --> More
+    More -->|"Yes"| Next
+    More -->|"No"| Complete["Log completion and return success"]

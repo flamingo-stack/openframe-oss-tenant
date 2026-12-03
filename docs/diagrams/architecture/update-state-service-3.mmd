@@ -1,0 +1,6 @@
+flowchart TD
+    Construct["Construct Update State Service"] --> GetSecured["Resolve secured directory"]
+    GetSecured --> JoinPath["Append update_state.json"]
+    JoinPath --> EnsureDirs["Ensure client directories"]
+    EnsureDirs -->|"Success"| Ready["Service ready"]
+    EnsureDirs -->|"Failure"| ConstructError["Return construction error"]

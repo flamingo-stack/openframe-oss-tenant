@@ -1,0 +1,8 @@
+flowchart TD
+    Start["Execution acknowledgement arrives"] --> Decode["Decode UTF-8 payload"]
+    Decode --> Parse["Deserialize Script Execution Acknowledge Message"]
+    Parse --> Apply["Acknowledge through Script Execution Acknowledge Service"]
+    Apply --> Ack["Acknowledge NATS message"]
+    Parse --> Failure["Any processing exception"]
+    Apply --> Failure
+    Failure --> Log["Log error and leave message unacknowledged"]

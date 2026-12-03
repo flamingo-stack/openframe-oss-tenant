@@ -1,0 +1,18 @@
+sequenceDiagram
+    participant Update as Client Updater
+    participant Manager as Tool Run Manager
+    participant Ops as Tool Operations
+    participant Tool as Tool Process
+    Update->>Manager: signal_shutdown()
+    Manager-->>Tool: Stop launching and exit supervisor loop
+    Update->>Manager: stop_all() when client is deactivated
+    Manager->>Tool: Stop without uninstalling
+    Manager->>Manager: Reap orphaned helpers
+    alt Update succeeds
+        Update-->>Manager: Client process replaced
+    else Update fails
+        Update->>Manager: resume_after_update_failure()
+        Manager->>Ops: Check deactivation stop state
+        Ops-->>Manager: Resume only when tools were not deliberately stopped
+        Manager->>Tool: Relaunch missing supervisors
+    end

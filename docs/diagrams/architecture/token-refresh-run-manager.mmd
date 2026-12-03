@@ -1,0 +1,7 @@
+flowchart LR
+    ClientRuntime["OpenFrame Client Runtime"] --> Manager["Token Refresh Run Manager"]
+    Manager --> Auth["Agent Auth Service"]
+    Manager --> Deactivation["Deactivation Service"]
+    Auth --> Token["Agent Token Response"]
+    Auth --> Shared["shared_token.enc"]
+    Shared --> Tools["Connected Tools"]

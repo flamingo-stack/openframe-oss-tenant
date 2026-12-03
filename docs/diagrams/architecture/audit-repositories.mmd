@@ -1,0 +1,5 @@
+flowchart LR
+    Application["OpenFrame application service"] --> Repository["AuditEventRepository"]
+    Repository --> SpringData["Spring Data MongoDB"]
+    SpringData --> MongoDB["MongoDB audit-event storage"]
+    Repository -.-> Domain["AuditEvent document"]

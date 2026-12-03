@@ -1,0 +1,47 @@
+classDiagram
+    class Script {
+        id
+        name
+        shell
+        scriptBody
+        supportedPlatforms
+        status
+        envVars
+    }
+    class ScriptSchedule {
+        id
+        name
+        trigger
+        startAt
+        repeat
+        status
+        selectionMode
+        deviceCount
+    }
+    class Device {
+        id
+        machineId
+        hostname
+        osType
+        status
+    }
+    class ScriptExecution {
+        id
+        executionId
+        scriptId
+        scheduleId
+        status
+        dispatchedAt
+        finishedAt
+    }
+    class ScheduleRun {
+        id
+        status
+        initiator
+    }
+    ScriptSchedule --> Script : runs
+    ScriptSchedule --> Device : targets
+    Script --> ScriptExecution : produces
+    ScriptSchedule --> ScriptExecution : aggregates
+    ScriptSchedule --> ScheduleRun : fires
+    Device --> ScriptExecution : receives

@@ -1,0 +1,16 @@
+sequenceDiagram
+    participant Source as "Command Pipeline"
+    participant Runner as "PackageAdoptRunner"
+    participant Worker as "Adoption Worker"
+    participant Manager as "Homebrew Adapter"
+    participant Outbox as "Status Outbox"
+    participant Store as "Result Store"
+
+    Source->>Runner: Submit order and delivery reference
+    Runner->>Worker: Notify queued job
+    Worker->>Worker: Select oldest job and set running identifier
+    Worker->>Manager: Attempt supported adoption
+    Manager-->>Worker: Outcome or refusal
+    Worker->>Outbox: Publish machine-scoped status event
+    Worker->>Store: Record delivery as done
+    Worker->>Worker: Release guard and clear running marker

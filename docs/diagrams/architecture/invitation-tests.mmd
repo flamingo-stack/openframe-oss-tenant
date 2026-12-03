@@ -1,0 +1,9 @@
+flowchart LR
+    New["New Invitation"] --> Pending["PENDING"]
+    Pending --> Accepted["ACCEPTED"]
+    Pending --> Revoked["REVOKED"]
+    Accepted --> Conflict["Accept Refused"]
+    Revoked --> Conflict
+    Deleted["DELETED User"] --> Pending
+    Pending --> Listed["Active Listing"]
+    Revoked --> Hidden["Excluded From Listing"]

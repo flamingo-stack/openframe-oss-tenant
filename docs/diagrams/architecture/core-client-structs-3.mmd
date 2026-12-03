@@ -1,0 +1,18 @@
+sequenceDiagram
+    participant Client as Client
+    participant Identity as Registration and Auth
+    participant NATS as NATS Connection
+    participant Recovery as Result Recovery
+    participant Listeners as Runtime Listeners
+    Client->>Client: Start deactivation supervisor
+    Client->>Client: Initialize boot and update markers
+    Client->>Identity: Register and authenticate
+    Identity-->>Client: Agent credentials ready
+    Client->>NATS: Connect and start watchdog
+    NATS-->>Client: Transport ready
+    Client->>Recovery: Recover interrupted results
+    Recovery-->>Client: Recovery complete or logged failure
+    Client->>Listeners: Start command and execution listeners
+    Listeners-->>Client: Runtime processing active
+    Client->>Client: Start tool managers and reporting
+    Client->>Client: Run health checks and remain alive

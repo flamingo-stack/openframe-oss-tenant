@@ -1,0 +1,7 @@
+flowchart TD
+    Load["Load anchor"] --> Read["Read JSON or quarantine"]
+    Read --> Missing{{"File missing?"}}
+    Missing -->|"Yes"| Empty["Return no version"]
+    Missing -->|"No"| Parsed{{"JSON parsed?"}}
+    Parsed -->|"Yes"| Version["Return stored version"]
+    Parsed -->|"No"| Error["Return read or quarantine error"]

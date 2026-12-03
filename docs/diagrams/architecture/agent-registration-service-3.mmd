@@ -1,0 +1,13 @@
+sequenceDiagram
+    participant Service as Agent Registration Service
+    participant Data as Device Data Fetcher
+    participant Config as Initial Configuration Service
+    participant Client as Registration Client
+    participant Server as Registration Server
+    Service->>Config: Read initial key and registration metadata
+    Service->>Data: Read hostname, version, and OS type
+    Service->>Service: Read current OS version and build
+    Service->>Client: Register with initial key and no saved credentials
+    Client->>Server: Submit registration request
+    Server-->>Client: Return machine ID and client credentials
+    Client-->>Service: Return registration response

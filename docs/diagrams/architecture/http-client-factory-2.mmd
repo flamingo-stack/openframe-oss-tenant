@@ -1,0 +1,11 @@
+flowchart TD
+    Start["Receive machine_id, timeout, and TLS policy"] --> Headers["Create HeaderMap"]
+    Headers --> Validate["Convert machine_id to HeaderValue"]
+    Validate --> Valid{{"Header value valid?"}}
+    Valid -->|"No"| HeaderError["Return annotated header error"]
+    Valid -->|"Yes"| Insert["Insert MACHINE_ID_HEADER"]
+    Insert --> Builder["Configure reqwest ClientBuilder"]
+    Builder --> Build["Build client"]
+    Build --> Built{{"Client built?"}}
+    Built -->|"No"| BuildError["Return builder error"]
+    Built -->|"Yes"| Done["Return configured Client"]

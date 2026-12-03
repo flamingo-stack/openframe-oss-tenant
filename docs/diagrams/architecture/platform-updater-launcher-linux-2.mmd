@@ -1,0 +1,5 @@
+flowchart TD
+    Start["Caller invokes launch_updater"] --> Receive["Receive UpdaterParams"]
+    Receive --> Log["Write informational launch log"]
+    Log --> BuildError["Build anyhow error"]
+    BuildError --> ReturnError["Return Err to caller"]

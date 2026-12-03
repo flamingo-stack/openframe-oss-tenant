@@ -1,0 +1,17 @@
+sequenceDiagram
+    participant Caller
+    participant Fs as Utils Fs
+    participant Temp as Temporary File
+    participant Disk
+    Caller->>Fs: atomic_write(path, contents)
+    Fs->>Disk: create parent directory
+    Fs->>Temp: create in target directory
+    Fs->>Temp: write bytes
+    Fs->>Temp: sync_all
+    Fs->>Disk: persist temporary file over target
+    alt Windows target is held
+        Fs->>Disk: retry rename with bounded delays
+    else Replacement succeeds
+        Fs-->>Caller: success
+    end
+    Fs-->>Caller: result

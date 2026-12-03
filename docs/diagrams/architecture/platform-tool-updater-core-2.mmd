@@ -1,0 +1,10 @@
+flowchart TD
+    Installation["Installed Tool Installation"] --> Decision{"Installation Variant?"}
+    Decision -->|"Standard"| Standard["Create Standard Tool Updater"]
+    Decision -->|"Service"| Service["Create Service Tool Updater"]
+    Decision -->|"GUI App on macOS"| GuiApp["Create GUI App Tool Updater"]
+    Decision -->|"GUI App elsewhere"| Fallback["Use Standard Tool Updater Fallback"]
+    Standard --> Updater["Arc of ToolUpdater"]
+    Service --> Updater
+    GuiApp --> Updater
+    Fallback --> Updater

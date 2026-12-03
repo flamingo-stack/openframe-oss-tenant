@@ -1,0 +1,15 @@
+flowchart TD
+    Request["Incoming request"] --> Observe["Record client build and authenticated principal"]
+    Observe --> Exempt{{"Upgrade exemption?"}}
+    Exempt -->|"Yes"| Security["Spring Security chain"]
+    Exempt -->|"No"| Header["Read client identity"]
+    Header --> Policy{{"Mobile bundle below minimum?"}}
+    Policy -->|"Yes"| Upgrade["Return 426 upgrade required"]
+    Policy -->|"No"| Security
+    Security --> External{{"External API path?"}}
+    External -->|"Yes"| ApiKeyCheck["Validate API key and rate limit"]
+    External -->|"No"| Authorization["Apply JWT authorization rules"]
+    ApiKeyCheck --> Allowed{{"Allowed?"}}
+    Allowed -->|"No"| ApiError["Return 401, 429, or 500"]
+    Allowed -->|"Yes"| Authorization
+    Authorization --> Route["Forward to configured upstream"]

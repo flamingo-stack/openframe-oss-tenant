@@ -1,0 +1,10 @@
+sequenceDiagram
+    participant Bus as "Published event stream"
+    participant Projection as "Ticket-on-time-entries projection"
+    participant Entries as "Time-entry projection repository"
+
+    Bus->>Projection: Published ticket event
+    Projection->>Projection: Read tenant, ticket ID, and title
+    Projection->>Entries: Update matching ticket titles
+    Entries-->>Projection: Number of updated entries
+    Projection-->>Bus: Event application complete

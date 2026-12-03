@@ -1,0 +1,7 @@
+flowchart LR
+    PackageUpdate["Package Update Orchestration"] --> GateCore["Package Update Gate Core"]
+    GateCore --> Decide["Package Manager Update Gate Decide"]
+    Decide --> ProcessSnapshot["Running Process Snapshot"]
+    Decide --> Decision["Gate Decision"]
+    Decision --> Continue["Continue Update"]
+    Decision --> Defer["Defer Or Block Update"]

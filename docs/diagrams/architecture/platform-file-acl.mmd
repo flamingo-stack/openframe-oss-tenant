@@ -1,0 +1,9 @@
+flowchart LR
+    Caller["OpenFrame Client Caller"] --> Acl["Platform File Acl"]
+    Acl --> Writable["ensure_writable"]
+    Acl --> Harden["harden_executable"]
+    Writable --> Attr["attrib"]
+    Writable --> Own["takeown"]
+    Writable --> Grant["icacls"]
+    Harden --> OwnAdmin["takeown"]
+    Harden --> Restrict["icacls"]

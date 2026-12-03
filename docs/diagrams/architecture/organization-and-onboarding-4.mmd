@@ -1,0 +1,9 @@
+sequenceDiagram
+    participant Client as Client
+    participant Service as Organization or Onboarding Service
+    participant Mongo as MongoDB Document Store
+    Client->>Service: Submit organization details or onboarding action
+    Service->>Service: Build embedded document or select enum step
+    Service->>Mongo: Persist owning document or progress record
+    Mongo-->>Service: Return stored state
+    Service-->>Client: Return organization or onboarding status

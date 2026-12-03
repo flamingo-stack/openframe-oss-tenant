@@ -1,0 +1,5 @@
+flowchart LR
+    ProcessingManager["Tool Connection Processing Manager"] -->|"Builds connection event"| MessageModel["Tool Connection Message"]
+    ToolService["Tool Connection Service"] -->|"Provides connection context"| ProcessingManager
+    MessageModel -->|"Serde JSON camelCase"| Publisher["Tool Connection Message Publisher"]
+    Publisher -->|"Transport handled by client messaging"| ClientBoundary["OpenFrame Client Boundary"]

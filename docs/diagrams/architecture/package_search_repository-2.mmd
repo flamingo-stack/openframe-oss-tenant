@@ -1,0 +1,9 @@
+flowchart TD
+    Request["Search request"] --> ManagerFilter["Filter by package manager"]
+    ManagerFilter --> Score["Calculate name score"]
+    Score --> Match["Keep scores greater than zero"]
+    Match --> Order["Apply selected ordering"]
+    Order --> Cursor["Apply cursor boundary"]
+    Cursor --> Facet["Build hits and total facets"]
+    Facet --> Shape["Trim page and calculate hasMore"]
+    Shape --> Page["PackageCatalogPage"]

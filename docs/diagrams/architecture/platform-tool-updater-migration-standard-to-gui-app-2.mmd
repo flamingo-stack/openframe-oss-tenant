@@ -1,0 +1,11 @@
+flowchart TD
+    Start["Migration Requested"] --> Prepare["Prepare"]
+    Prepare --> Stop["Stop Existing Tool"]
+    Stop --> Delay["Wait Two Seconds"]
+    Delay --> Migrate["Migrate Platform Installation"]
+    Migrate --> Record["Return GuiApp Installation"]
+    Record --> Finalize["Finalize"]
+    Finalize --> Launch["Launch In User Session"]
+    Launch --> Complete["Migration Complete"]
+    Migrate -->|"Failure"| Rollback["Log Reinstall Required"]
+    Finalize -->|"Non-Fatal Launch Failure"| Complete

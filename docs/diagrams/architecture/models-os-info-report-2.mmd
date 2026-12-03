@@ -1,0 +1,13 @@
+sequenceDiagram
+    participant Collector as OS information collector
+    participant Reporter as OS report publisher
+    participant Model as OsInfoReportMessage
+    participant Serde as Serde serializer
+    participant Transport as Client transport
+
+    Collector->>Reporter: Provide version and build data
+    Reporter->>Model: Construct typed report
+    Model->>Serde: Serialize with camelCase names
+    Serde->>Serde: Omit osBuild when empty
+    Serde->>Transport: Return serialized payload
+    Transport-->>Reporter: Report delivery outcome

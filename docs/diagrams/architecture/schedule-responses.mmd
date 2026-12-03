@@ -1,0 +1,7 @@
+flowchart TD
+    Library["openframe-test-service-core library"] --> ScriptDto["Script DTOs"]
+    ScriptDto --> ScheduleResponses["Schedule Responses"]
+    ScheduleResponses --> Assignment["ScheduleAssignDeviceResponse"]
+    ScheduleResponses --> History["ScheduleExecutionHistory"]
+    ScheduleResponses --> Schedule["ScriptSchedule"]
+    TenantService["OpenFrame OSS Tenant openframe-test service"] --> Library

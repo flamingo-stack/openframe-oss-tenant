@@ -1,0 +1,21 @@
+sequenceDiagram
+    participant Caller
+    participant Unix as Executor Unix
+    participant Identity as Run-as Resolver
+    participant FS as Script File System
+    participant Process as Process Runner
+    Caller->>Unix: execute_script(ScriptParams)
+    Unix->>Identity: resolve_run_as(privilege)
+    Identity-->>Unix: RunAs or error
+    Unix->>Unix: Normalize CRLF to LF
+    Unix->>FS: Write temporary script
+    FS-->>Unix: Script path or error
+    Unix->>FS: Set mode 0700
+    Unix->>FS: Change ownership when RunAs is User
+    Unix->>Unix: Build command and append args
+    Unix->>Unix: Apply environment variables
+    Unix->>Identity: Configure pre-execution state
+    Identity-->>Unix: Success or error
+    Unix->>Process: Execute with timeout
+    Process-->>Unix: ExecResult
+    Unix-->>Caller: ExecResult

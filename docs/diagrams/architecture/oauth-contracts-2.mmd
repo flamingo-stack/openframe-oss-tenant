@@ -1,0 +1,9 @@
+flowchart TD
+    Input["Authorization-Code Input"] --> Social["SocialAuthRequest"]
+    Input --> Google["GoogleTokenRequest"]
+    Social --> Exchange["API Authentication Logic"]
+    Google --> Exchange
+    Exchange --> AuthResult["AuthorizationResponse"]
+    Exchange --> TokenResult["TokenResponse"]
+    AuthResult --> Output["Serialized API Output"]
+    TokenResult --> Output

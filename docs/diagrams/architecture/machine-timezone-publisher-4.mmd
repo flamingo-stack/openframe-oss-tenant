@@ -1,0 +1,13 @@
+flowchart TD
+    Start["Start publish_timezone"] --> Lookup["Look up machine ID"]
+    Lookup --> LookupResult{{"Lookup succeeds?"}}
+    LookupResult -->|"No"| ReturnLookup["Return configuration error"]
+    LookupResult -->|"Yes"| Build["Build timezone message"]
+    Build --> Encode["Serialize JSON bytes"]
+    Encode --> EncodeResult{{"Serialization succeeds?"}}
+    EncodeResult -->|"No"| ReturnEncode["Return serialization error"]
+    EncodeResult -->|"Yes"| Publish["Publish with acknowledgement"]
+    Publish --> PublishResult{{"Publication succeeds?"}}
+    PublishResult -->|"No"| ReturnPublish["Return NATS error"]
+    PublishResult -->|"Yes"| Log["Log reported timezone"]
+    Log --> Success["Return success"]

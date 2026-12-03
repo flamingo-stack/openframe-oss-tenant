@@ -1,0 +1,8 @@
+flowchart TD
+    Build["Build Agent Registration Request"] --> Required["Collect Required Identity Fields"]
+    Required --> Optional["Add Optional Context and Platform Fields"]
+    Optional --> Tags["Add Device Tags When Available"]
+    Tags --> Serialize["Serialize with Serde"]
+    Serialize --> Names["Apply camelCase Property Names"]
+    Names --> Omit["Omit Empty Optional Values"]
+    Omit --> Payload["Registration JSON Payload"]

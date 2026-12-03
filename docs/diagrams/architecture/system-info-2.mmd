@@ -1,0 +1,5 @@
+flowchart TD
+    Start["Create SystemInfo"] --> Configure["Configure CPU and Memory Refresh"]
+    Configure --> Build["Create sysinfo System"]
+    Build --> Wrap["Store in Mutex<System>"]
+    Wrap --> Ready["Return Collector"]

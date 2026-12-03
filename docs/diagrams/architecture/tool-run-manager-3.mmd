@@ -1,0 +1,17 @@
+flowchart TD
+    Start["Supervisor starts"] --> Shutdown{{"Shutdown signalled?"}}
+    Shutdown -->|"Yes"| Stop["Remove supervision and stop"]
+    Shutdown -->|"No"| Busy{{"Tool operation busy?"}}
+    Busy -->|"Yes"| Wait["Wait and recheck"]
+    Wait --> Shutdown
+    Busy -->|"No"| Refresh["Refresh tool record"]
+    Refresh --> Resolve["Resolve command arguments"]
+    Resolve --> Leftovers["Stop leftover processes when required"]
+    Leftovers --> Launch["Launch tool"]
+    Launch --> Observe["Observe process lifetime"]
+    Observe --> Quick{{"Exited before 60 seconds?"}}
+    Quick -->|"Yes"| Backoff["Record failed start and back off"]
+    Quick -->|"No"| Healthy["Record successful start"]
+    Healthy --> Exit["Wait for process exit"]
+    Exit --> Backoff
+    Backoff --> Shutdown

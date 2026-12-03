@@ -1,0 +1,10 @@
+flowchart TD
+    app["Openframe Management Applications"] --> management["Management service core"]
+    app --> data["Shared data components"]
+    app --> core["Shared core components"]
+    management --> data
+    management --> core
+    data --> mongo["MongoDB persistence"]
+    data --> redis["Redis infrastructure"]
+    management --> nats["NATS messaging"]
+    management --> kafka["Kafka integration"]

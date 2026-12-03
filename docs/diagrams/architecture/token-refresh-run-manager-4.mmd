@@ -1,0 +1,10 @@
+stateDiagram-v2
+    [*] --> Scheduled
+    Scheduled --> Refreshing: Deadline reached
+    Scheduled --> SuspendedProbe: Deactivation becomes active
+    Refreshing --> Scheduled: Refresh succeeds
+    Refreshing --> Retrying: Error or timeout
+    Retrying --> Refreshing: Retry interval elapsed
+    Retrying --> SuspendedProbe: Deactivation becomes active
+    SuspendedProbe --> SuspendedProbe: Probe fails
+    SuspendedProbe --> Scheduled: Probe succeeds

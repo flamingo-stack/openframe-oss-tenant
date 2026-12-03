@@ -1,0 +1,5 @@
+flowchart TD
+    Start["Caller requests presence check"] --> Query["Run empty MongoDB filter"]
+    Query --> Match{{"Any AgentLogKey record?"}}
+    Match -->|"yes"| True["Return true"]
+    Match -->|"no"| False["Return false"]

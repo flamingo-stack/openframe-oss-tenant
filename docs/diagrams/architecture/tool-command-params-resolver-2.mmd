@@ -1,0 +1,32 @@
+classDiagram
+    class ToolCommandParamsResolver {
+        +DirectoryManager directory_manager
+        +InitialConfigurationService initial_configuration_service
+        +AgentConfigurationService agent_configuration_service
+        +new(directory_manager, initial_configuration_service, agent_configuration_service)
+        +process(tool_agent_id, command_args)
+        +missing_command_asset(tool)
+        -build_token_path()
+        -command_asset_path(tool_agent_id, asset_name)
+        -process_assets_placeholders(arg, tool_agent_id)
+    }
+    class DirectoryManager {
+        +secured_dir()
+        +get_asset_path(tool_agent_id, asset_name, create)
+        +tool_artifact_present(path, include_metadata)
+    }
+    class InitialConfigurationService {
+        +get_server_url()
+    }
+    class AgentConfigurationService {
+        +get_machine_id()
+    }
+    class InstalledTool {
+        +tool_agent_id
+        +tool_agent_id_command_args
+        +run_command_args
+    }
+    ToolCommandParamsResolver --> DirectoryManager
+    ToolCommandParamsResolver --> InitialConfigurationService
+    ToolCommandParamsResolver --> AgentConfigurationService
+    ToolCommandParamsResolver ..> InstalledTool

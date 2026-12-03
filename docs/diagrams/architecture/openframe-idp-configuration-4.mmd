@@ -1,0 +1,10 @@
+flowchart LR
+    Existing["Existing registered client"] --> Grants["Add missing custom grants"]
+    Grants --> Methods["Set authentication methods to client_secret_basic"]
+    Methods --> Secret["Compare configured secret with stored hash"]
+    Secret --> Match{"Secret matches?"}
+    Match -->|"Yes"| Decision["Save only if grants or methods changed"]
+    Match -->|"No"| Encode["Encode configured secret"]
+    Encode --> Decision2["Save updated client"]
+    Decision --> Persist["Persist when changed"]
+    Decision2 --> Persist

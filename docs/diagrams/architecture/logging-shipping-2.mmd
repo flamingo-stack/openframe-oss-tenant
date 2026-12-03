@@ -1,0 +1,14 @@
+flowchart TD
+    Start["Receive LogShipper"] --> Enqueue["Enqueue One Log"]
+    Enqueue --> Wait["Wait for Log or 30-Second Timer"]
+    Wait -->|"Log received"| Add["Append Log to Batch"]
+    Add --> Full{"Batch Has 100 Logs?"}
+    Full -->|"No"| Wait
+    Full -->|"Yes"| SendFull["POST Full Batch"]
+    SendFull --> ClearFull["Clear Batch"]
+    ClearFull --> Wait
+    Wait -->|"Timer fires"| Pending{"Batch Is Non-Empty?"}
+    Pending -->|"No"| Wait
+    Pending -->|"Yes"| SendTimed["POST Timed Batch"]
+    SendTimed --> ClearTimed["Clear Batch"]
+    ClearTimed --> Wait

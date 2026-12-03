@@ -1,0 +1,8 @@
+flowchart LR
+    RemoteAccessPublisher["Remote Access Publisher"] -->|"machine-specific NATS event"| NatsClient["NATS Client"]
+    NatsManager["NATS Connection Manager"] -->|"current client"| Listener["Remote Access Message Listener"]
+    NatsManager -->|"client replacement signal"| Listener
+    ConfigService["Agent Configuration Service"] -->|"machine ID"| Listener
+    NatsClient -->|"remote-access subject"| Listener
+    Listener -->|"ensure chat app running"| ToolRuns["Tool Run Manager"]
+    ToolRuns --> ChatApp["Chat Application"]

@@ -1,0 +1,27 @@
+sequenceDiagram
+    participant Test as User Lifecycle Tests
+    participant User as UserApi
+    participant Invite as InvitationApi
+    participant Auth as AuthFlow
+    participant Service as User and Auth Services
+
+    Test->>User: List or retrieve users
+    User->>Service: User request
+    Service-->>User: User DTOs
+    User-->>Test: Users and status
+    Test->>Invite: Create invitation
+    Invite->>Service: Invitation request
+    Service-->>Invite: Invitation
+    Invite-->>Test: Pending invitation
+    Test->>Invite: Accept invitation
+    Invite->>Service: Acceptance request
+    Service-->>Invite: Active user
+    Invite-->>Test: Throwaway user
+    Test->>Auth: Login throwaway user
+    Auth->>Service: Credentials
+    Service-->>Auth: Session cookies
+    Auth-->>Test: Access token cookie
+    Test->>User: Transfer ownership with session
+    User->>Service: Ownership request
+    Service-->>User: HTTP status and error or success
+    User-->>Test: Transfer result

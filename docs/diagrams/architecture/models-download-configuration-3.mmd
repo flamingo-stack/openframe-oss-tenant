@@ -1,0 +1,6 @@
+flowchart LR
+    ConfigOs["Configured os"] --> Compare["Case-insensitive comparison"]
+    CurrentTarget["Compiled target OS"] --> Compare
+    Compare --> Match{{"Same supported OS?"}}
+    Match -->|"Yes"| Include["Configuration eligible for current OS"]
+    Match -->|"No"| Exclude["Configuration not eligible"]

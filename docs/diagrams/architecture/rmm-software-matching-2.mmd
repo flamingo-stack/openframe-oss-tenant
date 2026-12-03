@@ -1,0 +1,24 @@
+sequenceDiagram
+    participant Device as "Device inventory"
+    participant Matcher as "Rmm Software Matching"
+    participant Cache as "Brew cask index cache"
+    participant Catalog as "Package catalog repository"
+    participant Result as "Software projection"
+
+    Device->>Matcher: InstalledProgram list
+    Matcher->>Matcher: Select source-specific strategy
+    alt Homebrew application inventory
+        Matcher->>Cache: Get tenant-scoped cask index
+        Cache->>Catalog: Load BREW cask entries on cache miss
+        Catalog-->>Cache: PackageCatalogEntry list
+        Cache-->>Matcher: BrewCaskIndex
+        Matcher->>Matcher: Correlate bundle ID and names
+    else Token or package ID inventory
+        Matcher->>Catalog: Query manager and package IDs
+        Catalog-->>Matcher: PackageCatalogEntry list
+    else Generic program inventory
+        Matcher->>Catalog: Query correlation keys
+        Catalog-->>Matcher: Candidate entries
+        Matcher->>Matcher: Apply strong-key and tie-break rules
+    end
+    Matcher-->>Result: Ordered PackageMatch list

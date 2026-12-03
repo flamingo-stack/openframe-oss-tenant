@@ -1,0 +1,11 @@
+flowchart TD
+    Input["Receive Bundle Path"] --> Select["Select Metadata Key"]
+    Select --> Construct["Construct Info.plist Path"]
+    Construct --> Read["Read Property List"]
+    Read --> ReadOk{{"Readable?"}}
+    ReadOk -->|"No"| ReadFailure["Error: Cannot Read Info.plist"]
+    ReadOk -->|"Yes"| Dictionary["Access Root Dictionary"]
+    Dictionary --> Key["Find Requested Key"]
+    Key --> Valid{{"String Value Present?"}}
+    Valid -->|"No"| KeyFailure["Error: Missing or Invalid Key"]
+    Valid -->|"Yes"| Success["Return Owned String"]

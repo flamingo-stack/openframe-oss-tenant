@@ -1,0 +1,6 @@
+flowchart LR
+    Owner["TicketOwner"] -->|"machineId"| MachineRef["Machine Reference"]
+    Owner -->|"machine"| Machine["TicketMachine"]
+    Owner -->|"userId"| UserRef["User Reference"]
+    Owner -->|"user"| User["TicketUser"]
+    Machine -->|"organizationId"| Organization["Organization Context"]

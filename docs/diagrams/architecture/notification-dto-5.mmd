@@ -1,0 +1,5 @@
+flowchart LR
+    Tenant["OpenFrame OSS Tenant"] -->|"consumes version 7.0.11"| Artifact["openframe-test-service-core"]
+    Artifact --> Edge["NotificationEdge"]
+    Edge --> Jackson["Jackson Annotations"]
+    Edge --> Lombok["Lombok Generated API"]

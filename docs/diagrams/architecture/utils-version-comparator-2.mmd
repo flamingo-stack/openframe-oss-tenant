@@ -1,0 +1,7 @@
+flowchart TD
+    Raw["Raw version string"] --> Trim["Trim whitespace"]
+    Trim --> Prefix["Remove one leading v or V"]
+    Prefix --> Parse["Parse with semver::Version"]
+    Parse --> Valid{"Valid SemVer?"}
+    Valid -->|"Yes"| Version["Some Version"]
+    Valid -->|"No"| Invalid["None"]

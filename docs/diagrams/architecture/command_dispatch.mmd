@@ -1,0 +1,11 @@
+sequenceDiagram
+    participant Client as GraphQL Client
+    participant Fetcher as CommandDataFetcher
+    participant Security as Spring Security
+    participant Service as CommandDispatchService
+    Client->>Fetcher: Submit validated mutation
+    Fetcher->>Security: Read authenticated JWT for user-scoped calls
+    Security-->>Fetcher: Return AuthPrincipal identifier
+    Fetcher->>Service: Delegate command or cancellation
+    Service-->>Fetcher: Return DispatchResponse
+    Fetcher-->>Client: Serialize GraphQL result

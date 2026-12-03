@@ -1,0 +1,7 @@
+flowchart TD
+    Payload["Time-tracking JSON payload"] -->|"binds"| Jackson["Jackson deserialization"]
+    Jackson -->|"creates"| Edge["TimeEntryEdge"]
+    Edge -->|"exposes"| Node["TimeEntry node"]
+    Edge -->|"exposes"| EdgeCursor["Cursor"]
+    Node --> Assertions["Test assertions or response handling"]
+    EdgeCursor --> Assertions

@@ -1,0 +1,15 @@
+flowchart TD
+    Start["JVM starts ExternalApiApplication"] --> Run["SpringApplication.run"]
+    Run --> Boot["Spring Boot creates application context"]
+    Boot --> Scan["Component scan"]
+    Scan --> External["com.openframe.external"]
+    Scan --> Data["com.openframe.data"]
+    Scan --> Core["com.openframe.core"]
+    Scan --> Api["com.openframe.api"]
+    Scan --> Kafka["com.openframe.kafka"]
+    External --> Context["External API service context"]
+    Data --> Context
+    Core --> Context
+    Api --> Context
+    Kafka --> Context
+    Context --> Ready["Service ready"]

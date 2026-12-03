@@ -1,0 +1,11 @@
+flowchart TD
+    LifecycleDelivery["Client lifecycle delivery"] --> LifecycleKind{{"Update or uninstall?"}}
+    LifecycleKind -->|"Update"| ReserveUpdate["Reserve update"]
+    ReserveUpdate --> UpdateApply["Apply update"]
+    UpdateApply -->|"Launched"| Restarting["Restarting"]
+    UpdateApply -->|"Skipped"| UpdateDone["Done"]
+    UpdateApply -->|"Error"| UpdateFailed["Failed and clear pending marker"]
+    LifecycleKind -->|"Uninstall"| PlatformGate["Check supported platform"]
+    PlatformGate -->|"macOS or Windows"| UninstallDone["Done"]
+    PlatformGate -->|"Other platform"| UninstallFailed["Failed"]
+    UninstallDone --> RequestRemoval["Request deactivation uninstall"]

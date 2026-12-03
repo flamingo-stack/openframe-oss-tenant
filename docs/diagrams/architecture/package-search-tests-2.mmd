@@ -1,0 +1,14 @@
+classDiagram
+    class PackageSearchTest
+    class PackageSearchApi
+    class PackageSearchConnection
+    class PackageSearchItem
+    class PackageDetails
+    class PackageVersion
+    class GraphqlError
+    PackageSearchTest --> PackageSearchApi : calls
+    PackageSearchApi --> PackageSearchConnection : returns
+    PackageSearchConnection "1" --> "many" PackageSearchItem : nodes
+    PackageSearchApi --> PackageDetails : returns
+    PackageDetails "1" --> "many" PackageVersion : versions
+    PackageSearchApi --> GraphqlError : captures

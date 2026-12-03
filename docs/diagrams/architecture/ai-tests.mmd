@@ -1,0 +1,15 @@
+flowchart LR
+    Runner["JUnit Test Runner"] --> Mingo["Mingo Tests"]
+    Runner --> Fae["Fae Tests"]
+    Mingo --> AdminDialog["ADMIN Dialog"]
+    Fae --> AgentSession["AGENT Session"]
+    AgentSession --> ClientDialog["CLIENT Dialog"]
+    AdminDialog --> AssistantAPI["Assistant and Dialog APIs"]
+    ClientDialog --> AssistantAPI
+    AssistantAPI --> Tools["Assistant Tool Providers"]
+    Tools --> ProductData["Tickets, Scripts, KB, Policies"]
+    Tools --> Machine["Target Machine"]
+    ProductData --> Assertions["Independent API Assertions"]
+    Machine --> Assertions
+    AssistantAPI --> Conversation["Run, Approval, Compaction, Stop State"]
+    Conversation --> Assertions

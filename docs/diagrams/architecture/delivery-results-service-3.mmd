@@ -1,0 +1,11 @@
+flowchart TD
+    Start["Settle Delivery Result"] --> Enabled{{"Result Store Enabled?"}}
+    Enabled -->|"Yes"| Persist["Persist Settled Delivery"]
+    Persist --> Persisted{{"Persistence Succeeded?"}}
+    Persisted -->|"Yes"| Notify["Notify Outbox Flush"]
+    Notify --> ReturnTrue["Return True"]
+    Persisted -->|"No"| ReturnFalse["Log Error And Return False"]
+    Enabled -->|"No"| Publish["Publish Immediately"]
+    Publish --> Published{{"Publication Succeeded?"}}
+    Published -->|"Yes"| ReturnTrue
+    Published -->|"No"| ReturnFalse

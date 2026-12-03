@@ -1,0 +1,15 @@
+flowchart TD
+    Start["publish_heartbeat()"] --> Identity["Read machine ID"]
+    Identity --> Message["Create heartbeat message"]
+    Message --> Serialize["Serialize as JSON"]
+    Serialize --> Subject["Build machine heartbeat subject"]
+    Subject --> Publish["Await NATS publish"]
+    Publish --> Count["Increment sent counter"]
+    Count --> LogDecision{{"Every 60th logging interval?"}}
+    LogDecision -->|"Yes"| Info["Emit healthy info log"]
+    LogDecision -->|"No"| Debug["Emit debug log"]
+    Info --> Success["Return success"]
+    Debug --> Success
+    Identity -->|"Error"| Failure["Return error"]
+    Serialize -->|"Error"| Failure
+    Publish -->|"Error"| Failure

@@ -1,0 +1,21 @@
+sequenceDiagram
+    participant Gateway as Token Endpoint
+    participant Service as Deactivation Service
+    participant Tools as ToolRunManager
+    participant Probe as Suspension Probe
+
+    Gateway->>Service: 410 Gone or 403 Forbidden
+    Service->>Service: Increment status-specific counter
+    Service->>Service: Persist first 410 when applicable
+    Service->>Service: Confirm five consecutive responses
+    Service->>Tools: Enqueue StopTools
+    Service-->>Service: Set suspended flag
+    loop While suspended
+        Service->>Probe: Request next probe delay
+        Probe->>Gateway: Probe token endpoint
+        Gateway-->>Service: Gateway status
+    end
+    Gateway-->>Service: 2xx success
+    Service->>Service: Reset counters and backoff
+    Service->>Service: Clear gone marker
+    Service->>Tools: Enqueue RestartTools

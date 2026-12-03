@@ -1,0 +1,5 @@
+flowchart LR
+    Input["PackageRef"] --> Kind{{"Package kind?"}}
+    Kind -->|"Brew"| Brew["ManagerId::Brew"]
+    Kind -->|"Choco"| Choco["ManagerId::Choco"]
+    Kind -->|"Winget"| Winget["ManagerId::Winget"]

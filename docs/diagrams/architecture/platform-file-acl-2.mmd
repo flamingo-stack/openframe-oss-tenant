@@ -1,0 +1,8 @@
+flowchart TD
+    Start["ensure_writable(path)"] --> Attributes["Clear read-only, system, and hidden attributes"]
+    Attributes --> Ownership["Take recursive ownership"]
+    Ownership --> Access["Grant full access to Administrators and LocalSystem"]
+    Access --> Result["Return Ok"]
+    Attributes -.-> Warning["Warn when command fails"]
+    Ownership -.-> Warning
+    Access -.-> Warning

@@ -1,0 +1,19 @@
+classDiagram
+    class MachineTimezonePublisher {
+        -NatsMessagePublisher nats_publisher
+        -AgentConfigurationService config_service
+        +new(nats_publisher, config_service) MachineTimezonePublisher
+        +publish_timezone(timezone) Result
+    }
+    class AgentConfigurationService {
+        +get_machine_id() Result
+    }
+    class MachineTimezoneMessage {
+        +String timezone
+    }
+    class NatsMessagePublisher {
+        +publish_acked(subject, bytes) Result
+    }
+    MachineTimezonePublisher --> AgentConfigurationService : resolves identity
+    MachineTimezonePublisher --> MachineTimezoneMessage : constructs
+    MachineTimezonePublisher --> NatsMessagePublisher : publishes

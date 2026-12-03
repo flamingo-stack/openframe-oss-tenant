@@ -1,0 +1,10 @@
+flowchart TD
+    Start["Caller selects tags or a request"] --> Build["Build discovery request"]
+    Build --> Scan["Scan configured package on classpath"]
+    Scan --> Found{{"Test classes found?"}}
+    Found -->|"yes"| Classes["Select discovered top-level classes"]
+    Found -->|"no"| Package["Select configured package"]
+    Classes --> Filters["Apply include and exclude tag filters"]
+    Package --> Filters
+    Filters --> Discover["JUnit launcher discovers TestPlan"]
+    Discover --> Inspect["Inspect plan or execute plan"]

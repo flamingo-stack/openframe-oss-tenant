@@ -1,0 +1,6 @@
+flowchart LR
+    First["department=finance"] --> Map["Keyed accumulation"]
+    Second["department=remote"] --> Map
+    Third["region=west"] --> Map
+    Map --> Department["DeviceTag: department, values finance and remote"]
+    Map --> Region["DeviceTag: region, values west"]

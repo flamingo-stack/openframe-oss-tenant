@@ -1,0 +1,7 @@
+flowchart LR
+    Client["OIDC Client"] -->|"Discovery or user information request"| Api["OpenFrame API Service"]
+    Api -->|"Serialize and deserialize"| Contracts["Oidc Contracts"]
+    Contracts --> Configuration["OpenIDConfiguration"]
+    Contracts --> UserRequest["UserInfoRequest"]
+    Contracts --> UserResponse["UserInfo"]
+    Api -->|"Provider and user data"| Provider["Identity Provider"]

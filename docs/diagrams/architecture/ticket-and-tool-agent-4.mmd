@@ -1,0 +1,11 @@
+sequenceDiagram
+    participant Task as Installation Task
+    participant Status as Task Status
+    participant Config as Local Filename Configuration
+    participant Source as Asset Source
+    participant Session as Session Context
+    Task->>Source: Select asset origin
+    Task->>Config: Select operating-system filename
+    Task->>Session: Determine execution context
+    Task->>Status: Mark PROCESSING
+    Task->>Status: Mark PROCESSED or FAILED

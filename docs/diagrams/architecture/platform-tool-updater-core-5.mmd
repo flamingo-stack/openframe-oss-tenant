@@ -1,0 +1,10 @@
+flowchart LR
+    Current["Current Installation"] --> Factory["Create Migrator"]
+    Target["Target Installation Type"] --> Factory
+    Factory -->|"No migrator"| NoMigration["Return No Migration Needed"]
+    Factory -->|"Migrator found"| Prepare["Prepare"]
+    Prepare --> Migrate["Migrate"]
+    Migrate -->|"Success"| Finalize["Finalize New Installation"]
+    Migrate -->|"Failure"| Rollback["Rollback Migration"]
+    Finalize --> Result["Return New Installation"]
+    Rollback --> Failure["Return Migration Error"]

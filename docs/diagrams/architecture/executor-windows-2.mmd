@@ -1,0 +1,10 @@
+flowchart TD
+    Entry["execute_script"] --> Resolve["Resolve interpreter"]
+    Resolve --> Temp["Create temporary script"]
+    Temp --> Lock["Check script readability"]
+    Lock --> Privilege["Select execution context"]
+    Privilege --> Normal["Run in agent context"]
+    Privilege --> Interactive["Run as logged-on or elevated user"]
+    Normal --> Outcome["ExecResult"]
+    Interactive --> Outcome
+    Temp --> Cleanup["TempFileGuard cleanup"]

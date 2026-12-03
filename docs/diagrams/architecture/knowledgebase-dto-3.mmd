@@ -1,0 +1,11 @@
+sequenceDiagram
+    participant Service as "OpenFrame Test Service"
+    participant Jackson as "Jackson Mapper"
+    participant Dto as "Knowledgebase Dto"
+    participant Test as "Knowledge-Base Test"
+
+    Service->>Jackson: Receive knowledge-base JSON
+    Jackson->>Dto: Construct KnowledgeBaseAuthor and KnowledgeBaseImage
+    Jackson->>Dto: Convert tag entity type to TagEntityType
+    Dto-->>Test: Provide typed test data
+    Test->>Dto: Read fields for assertions or request fixtures

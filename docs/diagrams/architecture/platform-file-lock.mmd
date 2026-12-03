@@ -1,0 +1,13 @@
+flowchart TD
+    Caller["OpenFrame Client Operation"] --> ErrorCheck["Check File Operation Error"]
+    Caller --> DirectoryQuery["Query Directory Lock Holders"]
+    ErrorCheck --> Violation{"Sharing Violation?"}
+    Violation -->|"No"| ReturnFalse["Return false"]
+    Violation -->|"Yes"| FileQuery["Query Locked File"]
+    FileQuery --> RestartManager["Windows Restart Manager"]
+    DirectoryQuery --> FileCollection["Bounded Recursive File Collection"]
+    FileCollection --> RestartManager
+    RestartManager --> HolderModels["LockHolder Records"]
+    HolderModels --> ProcessModels["LockingProcess Records"]
+    ProcessModels --> Formatter["Format Process Diagnostics"]
+    Formatter --> Logger["Tracing Error Log"]

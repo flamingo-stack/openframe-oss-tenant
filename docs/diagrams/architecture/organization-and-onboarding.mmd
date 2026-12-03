@@ -1,0 +1,7 @@
+flowchart LR
+    TenantDocument["Tenant or Organization Document"] --> ContactInformation["Contact Information"]
+    ContactInformation --> ContactPerson["Contact Person"]
+    ContactInformation --> PhysicalAddress["Physical Address"]
+    ContactInformation --> MailingAddress["Mailing Address"]
+    TenantProgress["Tenant Onboarding Progress"] --> TenantStep["Tenant Onboarding Step"]
+    UserProgress["User Onboarding Progress"] --> UserStep["User Onboarding Step"]

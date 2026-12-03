@@ -1,0 +1,13 @@
+flowchart TD
+    Start["Caller Invokes Read"] --> Probe["Target-Specific Read"]
+    Probe --> Missing{{"Store Missing?"}}
+    Missing -->|"Yes"| Empty["Return Ok(None)"]
+    Missing -->|"No"| Decode["Decode JSON and Validate Required Fields"]
+    Decode --> Valid{{"Record Valid?"}}
+    Valid -->|"Yes"| Found["Return Ok(Some(Info))"]
+    Valid -->|"No"| Failure["Return Corrupt or Incomplete Error"]
+    Probe --> Permission{{"Permission Denied?"}}
+    Permission -->|"Yes"| Repair["Repair Platform Permissions"]
+    Repair --> Retry["Retry Target-Specific Read"]
+    Retry --> Decode
+    Permission -->|"No"| Failure

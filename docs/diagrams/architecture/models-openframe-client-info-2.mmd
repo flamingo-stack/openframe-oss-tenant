@@ -1,0 +1,19 @@
+classDiagram
+    class OpenFrameClientInfo {
+        +String current_version
+        +Option~String~ target_version
+        +ClientUpdateStatus status
+        +String binary_path
+        +Option~String~ last_update_check
+        +Option~String~ last_updated
+    }
+
+    class ClientUpdateStatus {
+        <<enumeration>>
+        Current
+        Updating
+        Updated
+        Failed
+    }
+
+    OpenFrameClientInfo --> ClientUpdateStatus : status

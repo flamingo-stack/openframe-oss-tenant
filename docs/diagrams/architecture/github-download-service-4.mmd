@@ -1,0 +1,16 @@
+flowchart TD
+    Archive["Downloaded archive"] --> Format{{"macOS format?"}}
+    Format -->|"tar.gz or tgz"| Entries["Iterate tar entries"]
+    Format -->|"dmg"| Extractor["Injected DMG extractor"]
+    Format -->|"Other"| Unsupported["Return unsupported-format error"]
+    Entries --> Safe{{"Path components safe?"}}
+    Safe -->|"No"| Reject["Reject archive"]
+    Safe -->|"Yes"| Type{{"Directory entry?"}}
+    Type -->|"Yes"| MakeDir["Create directory"]
+    Type -->|"No"| Write["Create file and copy bytes"]
+    MakeDir --> More{{"More entries?"}}
+    Write --> Permissions["Attempt to preserve Unix mode"]
+    Permissions --> More
+    More -->|"Yes"| Entries
+    More -->|"No"| Complete["Extraction complete"]
+    Extractor --> Complete

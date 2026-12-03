@@ -1,0 +1,7 @@
+flowchart TD
+    App["Tenant Applications"] --> TenantModules["Tenant Services And Repositories"]
+    TenantModules --> MongoCommon["openframe-data-mongo-common 7.0.11"]
+    MongoCommon --> ClientVocabulary["InstallationType"]
+    MongoCommon --> RmmVocabulary["OsUpdateIncidentSeverity"]
+    ClientVocabulary --> ClientContract["Client Configuration Contract"]
+    RmmVocabulary --> RmmContract["RMM OS Update Contract"]

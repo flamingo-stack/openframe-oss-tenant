@@ -1,0 +1,10 @@
+stateDiagram-v2
+    [*] --> Healthy
+    Healthy --> Healthy: "Transient or unrelated status"
+    Healthy --> Healthy: "Successful response resets counters"
+    Healthy --> Suspended: "Five consecutive 410s or 403s"
+    Suspended --> Suspended: "410 or 403, probe with backoff"
+    Suspended --> Healthy: "Successful response"
+    Suspended --> Uninstalling: "Five 410s, gone deadline, grace elapsed"
+    Healthy --> Uninstalling: "Explicit request_uninstall"
+    Uninstalling --> [*]

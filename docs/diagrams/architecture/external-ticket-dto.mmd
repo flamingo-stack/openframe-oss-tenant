@@ -1,0 +1,10 @@
+flowchart LR
+    Api["OpenFrame External API"] --> Json["JSON Ticket Response"]
+    Json --> Jackson["Jackson Deserialization"]
+    Jackson --> Status["StatusDefinitionCount"]
+    Jackson --> Attachment["TicketAttachmentResponse"]
+    Jackson --> Owner["TicketOwnerResponse"]
+    Status --> StatusModel["TicketStatusResponse"]
+    Status --> Assertions["External API Test Assertions"]
+    Attachment --> Assertions
+    Owner --> Assertions

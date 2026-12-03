@@ -1,0 +1,10 @@
+flowchart LR
+    TestRunner["OpenFrame Test Runner"] --> AiSettingsTest["Ai Settings Test"]
+    AiSettingsTest --> GraphQLApi["Ai Settings GraphQL API"]
+    AiSettingsTest --> RestApi["AI Configuration REST API"]
+    AiSettingsTest --> OrganizationApi["Organization API"]
+    GraphQLApi --> TenantConfig["Tenant Assistant Config"]
+    GraphQLApi --> OrganizationConfig["Organization Overrides"]
+    GraphQLApi --> Guardrails["Guardrails and Templates"]
+    RestApi --> ProviderConfig["Provider and Model Config"]
+    OrganizationApi --> OrganizationState["Throwaway Organization"]

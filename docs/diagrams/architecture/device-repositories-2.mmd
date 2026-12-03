@@ -1,0 +1,13 @@
+flowchart TD
+    Caller["Service or API Caller"] --> Contract["Custom Machine Repository"]
+    Contract --> Impl["Custom Machine Repository Implementation"]
+    Impl --> QueryBuilder["Tenant and Device Query Builder"]
+    Impl --> CursorEngine["Keyset Cursor and Rank Pagination"]
+    Impl --> Aggregations["Facets and Scheduling Aggregations"]
+    Impl --> AtomicWrites["Atomic Field and Wipe Updates"]
+    QueryBuilder --> MongoTemplate["Spring MongoTemplate"]
+    CursorEngine --> MongoTemplate
+    Aggregations --> MongoTemplate
+    AtomicWrites --> MongoTemplate
+    MongoTemplate --> Machines["Machine Collection"]
+    MongoTemplate --> Tags["Tag and Tag Assignment Collections"]

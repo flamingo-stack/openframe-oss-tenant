@@ -1,0 +1,6 @@
+flowchart LR
+    EventSource["Client event producer"] --> Contract["EventLogsPublisher contract"]
+    Contract --> Publisher["DefaultEventLogsPublisher"]
+    Publisher --> Producer["OssTenantRetryingKafkaProducer"]
+    Producer --> Kafka["OSS tenant Kafka"]
+    Config["openframe.oss-tenant.kafka.topics.outbound.logs-events"] --> Publisher

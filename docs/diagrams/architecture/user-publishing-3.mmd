@@ -1,0 +1,18 @@
+sequenceDiagram
+    participant Source as User repository
+    participant Spec as User aggregate specification
+    participant Bus as Publishing framework
+    participant Projection as User ticket projection
+    participant Tickets as Ticket projection repository
+
+    Source->>Spec: User changes
+    Spec->>Spec: Map User to UserEvent
+    Spec->>Bus: Publish aggregate type users
+    Bus->>Projection: Apply UserEvent
+    Projection->>Projection: Derive normalized full name
+    alt Usable name exists
+        Projection->>Tickets: Update assigned and resolved name copies
+        Tickets-->>Projection: Updated count
+    else Name is empty
+        Projection-->>Bus: Preserve existing ticket copies
+    end

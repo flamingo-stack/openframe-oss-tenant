@@ -1,0 +1,7 @@
+flowchart TD
+    AppsFeature["Windows Apps and Features"] --> Interactive["UninstallString"]
+    Interactive --> PowerShell["PowerShell without profile"]
+    PowerShell --> StartProcess["Start-Process with RunAs"]
+    StartProcess --> Client["OpenFrame Client uninstall"]
+    AppsFeature --> Quiet["QuietUninstallString"]
+    Quiet --> Client

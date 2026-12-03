@@ -1,0 +1,11 @@
+flowchart TD
+    Start["detect_actual_installation"] --> Type["Read installation type"]
+    Type -->|"Service"| Service["Detect configured service"]
+    Type -->|"GUI application"| Gui["Return None"]
+    Type -->|"Standard"| Standard["Return None"]
+    Service --> Name["Read optional service name"]
+    Name -->|"Missing"| Missing["Return None"]
+    Name -->|"Present"| Platform["Run target-platform check"]
+    Platform -->|"Found"| Path["Resolve executable path"]
+    Platform -->|"Not found"| NotFound["Return None"]
+    Path --> Result["Return Installation Service"]

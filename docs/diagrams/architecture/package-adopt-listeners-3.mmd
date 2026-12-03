@@ -1,0 +1,29 @@
+sequenceDiagram
+    participant Nats as "NATS JetStream"
+    participant Listener as "Status Listener"
+    participant Processor as "Status Processor"
+    participant Repos as "Machine and request repositories"
+    participant State as "Device state repository"
+    participant Delivery as "Delivery tracker"
+
+    Nats->>Listener: Package-adopt status event
+    Listener->>Listener: Extract subject machine ID and validate payload
+    Listener->>Processor: process(machine ID, event)
+    Processor->>Repos: Find machine and ADOPT request
+    Repos-->>Processor: Matching request or no match
+    alt No matching adoption request
+        Processor-->>Listener: Ignore event
+    else State is DONE
+        Processor->>State: Finish in-progress state as COMPLETED
+        State-->>Processor: State transition result
+        Processor->>Processor: Record success and roll up request
+        Processor->>Delivery: Mark package adoption delivery done
+        Processor-->>Listener: Processing complete
+    else State is not DONE
+        Processor->>State: Finish in-progress state as FAILED
+        State-->>Processor: State transition result
+        Processor->>Processor: Record failure and roll up request
+        Processor->>Delivery: Fail package adoption delivery
+        Processor-->>Listener: Processing complete
+    end
+    Listener->>Nats: Acknowledge message

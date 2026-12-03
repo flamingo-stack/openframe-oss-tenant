@@ -1,0 +1,11 @@
+stateDiagram-v2
+    [*] --> Discovered
+    Discovered --> GracefulTermination
+    GracefulTermination --> Stopped: Process exits
+    GracefulTermination --> ForceTermination: Timeout or kill error
+    ForceTermination --> Stopped: Process exits or is absent
+    ForceTermination --> RetryWait: Still running
+    RetryWait --> ForceTermination: Retry remains
+    RetryWait --> Failed: Retry limit reached
+    Stopped --> [*]
+    Failed --> [*]

@@ -1,0 +1,18 @@
+sequenceDiagram
+    participant Service as Update Service
+    participant State as Models Update State
+    participant Store as State Persistence
+    participant Updater as Updater Script
+    participant Handler as Update Handler
+
+    Service->>State: Create target-version state
+    State-->>Service: Validating state with start time
+    Service->>State: Set phase
+    Service->>Store: Save serialized state
+    Store-->>Updater: State available for updater handoff
+    Updater->>State: Record outcome phase and error
+    State->>Store: Save updated state
+    Handler->>Store: Load state during startup
+    Store-->>Handler: Phase, attempts, and diagnostics
+    Handler->>State: Set recovery or terminal phase
+    Handler->>Store: Save or clear state

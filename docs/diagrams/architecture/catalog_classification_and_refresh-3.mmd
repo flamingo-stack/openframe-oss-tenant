@@ -1,0 +1,23 @@
+sequenceDiagram
+    participant Client as Client Report
+    participant Service as OsUpdateService
+    participant Repo as OsUpdateRepository
+    participant Refresh as StoredOsUpdateRefresher
+    participant Classifier as OsUpdateClassifier
+    participant Metrics as DeviceOsReportMetrics
+    Client->>Service: saveReported(updates)
+    Service->>Repo: Find by tenant, platform, and identifiers
+    alt Update is new
+        Service->>Classifier: classify(update)
+        Classifier-->>Service: Classification
+        Service->>Repo: Save update
+        Repo-->>Service: Saved or duplicate key
+        Service->>Metrics: Record saved update
+    else Update already exists
+        Service->>Refresh: refresh(stored, reported)
+        Refresh->>Classifier: Reclassify stored update
+        Classifier-->>Refresh: Classification
+        Refresh-->>Service: Changed or unchanged
+        Service->>Repo: Save changed entries
+        Service->>Metrics: Record reclassified updates
+    end

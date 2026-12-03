@@ -1,0 +1,7 @@
+flowchart LR
+    Source["Raw log line"] --> Parser["Logging Parser"]
+    Parser --> Entry["LogEntry"]
+    Entry --> Collection["Entry collection"]
+    Collection --> Dedup["Tool deduplication"]
+    Dedup --> Batch["LogBatchMessage"]
+    Batch --> Shipping["Logging shipping or streaming"]

@@ -1,0 +1,6 @@
+flowchart LR
+    SearchFilter["UserQueryFilter"] --> SearchCriteria["Status, email, and name criteria"]
+    SearchCriteria --> SearchSort["createdAt descending, id descending"]
+    SearchAfter["UserSortKey"] --> AfterCriteria["After-position criteria"]
+    AfterCriteria --> SearchSort
+    SearchSort --> SearchResults["Bounded User results"]

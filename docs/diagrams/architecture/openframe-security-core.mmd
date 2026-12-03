@@ -1,0 +1,10 @@
+flowchart LR
+    App["OpenFrame Service"] --> Security["Openframe Security Core"]
+    Security --> Config["JWT Key Configuration"]
+    Config --> PublicKey["RSA Public Key"]
+    Config --> PrivateKey["RSA Private Key"]
+    PublicKey --> Decoder["Nimbus JWT Decoder"]
+    PublicKey --> Encoder["Nimbus JWT Encoder"]
+    PrivateKey --> Encoder
+    App --> Denied["Access Denied Handling"]
+    Denied --> Observer["AccessDeniedObserver"]

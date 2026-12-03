@@ -1,0 +1,10 @@
+flowchart TD
+    Start["Start cleanup_all"] --> Backups["Find executable backups"]
+    Backups --> RemoveBackups["Remove matching backup files"]
+    RemoveBackups --> TempSweep["Sweep temporary leftovers"]
+    TempSweep --> AgeCheck{{"Older than configured age?"}}
+    AgeCheck -->|"No"| Skip["Keep artifact"]
+    AgeCheck -->|"Yes"| RemoveArtifact["Remove file or directory"]
+    Skip --> Summary["Log cleanup summary when files were removed"]
+    RemoveArtifact --> Summary
+    Summary --> Finish["Finish"]

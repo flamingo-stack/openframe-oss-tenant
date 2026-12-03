@@ -1,0 +1,13 @@
+flowchart LR
+    Client["Agent or Client"] --> Gateway["HTTP Entry Point"]
+    Gateway --> Auth["AgentAuthController"]
+    Gateway --> Agent["AgentController"]
+    Gateway --> LogKey["AgentLogKeyController"]
+    Auth --> AuthService["AgentAuthService"]
+    Agent --> Registration["AgentRegistrationService"]
+    Agent --> Uninstall["AgentUninstallService"]
+    LogKey --> LogService["AgentLogKeyFetchService"]
+    AuthService --> Domain["Client Service Domain"]
+    Registration --> Domain
+    Uninstall --> Domain
+    LogService --> Domain

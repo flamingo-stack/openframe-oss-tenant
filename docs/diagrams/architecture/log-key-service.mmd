@@ -1,0 +1,10 @@
+flowchart LR
+    ClientRuntime["OpenFrame Client Runtime"] --> LogKeyService["Log Key Service"]
+    LogKeyService --> InitialConfig["Initial Configuration Service"]
+    LogKeyService --> AgentConfig["Agent Configuration Service"]
+    LogKeyService --> Deactivation["Deactivation Service"]
+    LogKeyService --> HttpClient["HTTP Client"]
+    HttpClient --> TenantApi["Tenant API"]
+    LogStream["Log Stream"] -->|"connection failure"| LogKeyService
+    LogKeyService --> RestartGate["Restart Gate"]
+    RestartGate --> ClientRuntime

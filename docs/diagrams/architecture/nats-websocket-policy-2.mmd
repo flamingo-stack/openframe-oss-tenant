@@ -1,0 +1,7 @@
+flowchart TD
+    Tenant["OpenFrame OSS Tenant"] --> GatewayApp["openframe-gateway service"]
+    GatewayApp --> GatewayCore["openframe-gateway-service-core 7.0.11"]
+    GatewayCore --> Policy["Nats Websocket Policy"]
+    GatewayCore --> Protocol["NATS command protocol"]
+    GatewayCore --> JetStream["JetStream authorization support"]
+    GatewayCore --> Reactive["Spring WebFlux and Reactor"]

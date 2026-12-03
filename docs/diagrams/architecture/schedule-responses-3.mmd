@@ -1,0 +1,12 @@
+sequenceDiagram
+    participant Consumer as "Test consumer"
+    participant Service as "openframe-test service"
+    participant Schedule as "ScriptSchedule"
+    participant Assignment as "ScheduleAssignDeviceResponse"
+    participant History as "ScheduleExecutionHistory"
+    Consumer->>Service: Request schedule information
+    Service-->>Consumer: Return schedule summary
+    Consumer->>Service: Assign schedule to agents
+    Service-->>Consumer: Return assignment counts
+    Consumer->>Service: Request execution history
+    Service-->>Consumer: Return paginated result records

@@ -1,0 +1,8 @@
+flowchart LR
+    Caller["Push registration caller"] --> Contract["CustomPushDeviceRepository"]
+    Contract --> Impl["CustomPushDeviceRepositoryImpl"]
+    Impl --> Support["TenantAwareRepositorySupport"]
+    Support --> Template["TenantAwareMongoTemplate"]
+    Template --> Mongo["MongoDB PushDevice collection"]
+    Impl --> Document["PushDevice document"]
+    Impl --> Platform["PushPlatform value"]

@@ -1,0 +1,10 @@
+flowchart LR
+    RunAs["Service::run_as_service"] --> Platform{{"Operating System"}}
+    Platform -->|"Windows"| Dispatcher["Windows Service Dispatcher"]
+    Dispatcher --> Main["Windows Service Main"]
+    Main --> Tokio["Tokio Runtime"]
+    Tokio --> Run["Service::run"]
+    Platform -->|"macOS"| MacRuntime["Tokio Runtime"]
+    Platform -->|"Linux"| LinuxRuntime["Tokio Runtime"]
+    MacRuntime --> Run
+    LinuxRuntime --> Run

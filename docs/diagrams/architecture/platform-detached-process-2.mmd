@@ -1,0 +1,18 @@
+sequenceDiagram
+    participant Caller as Client Caller
+    participant API as spawn_detached
+    participant OS as Operating System
+    participant Child as Detached Client
+    Caller->>API: Provide install path and subcommand
+    API->>API: Select compiled platform implementation
+    alt macOS
+        API->>OS: Spawn with null standard streams
+        API->>OS: Run setsid before exec
+        OS-->>Child: Start in a new session
+    else Windows
+        API->>OS: Spawn with detached and no-window flags
+        OS-->>Child: Start outside the service console
+    else Unsupported platform
+        API-->>Caller: Return unsupported-platform error
+    end
+    API-->>Caller: Return Child handle or spawn error

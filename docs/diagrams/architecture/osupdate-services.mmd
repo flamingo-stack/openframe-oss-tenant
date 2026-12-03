@@ -1,0 +1,15 @@
+flowchart LR
+    report["Device OS report"] --> state["Device Os State Service"]
+    report --> pending["Device Os Pending Update Service"]
+    report --> history["Device Os Update History Service"]
+    report --> catalog["Os Update Service"]
+    state --> projection["Os Update Device Service"]
+    pending --> projection
+    history --> projection
+    catalog --> projection
+    history --> log["Device Os Update History Log Service"]
+    log --> events["Event Logs Publisher"]
+    state --> metrics["Device OS Report Metrics"]
+    pending --> metrics
+    history --> metrics
+    catalog --> metrics

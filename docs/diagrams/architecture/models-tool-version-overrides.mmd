@@ -1,0 +1,7 @@
+flowchart LR
+    BuildConfig["Cargo features and environment"] --> Compile["Rust compilation"]
+    Compile --> OverrideModel["Models Tool Version Overrides"]
+    ClientFlow["Client installation or update flow"] --> Lookup["lookup(tool key)"]
+    Lookup --> OverrideModel
+    OverrideModel --> Result["Optional static version"]
+    Result --> ClientFlow

@@ -1,0 +1,10 @@
+flowchart TD
+    Start["Receive Delivery Sequence"] --> Read["Read type and target sequence"]
+    Read --> Match{"Machine ID matches?"}
+    Match -->|"No"| Accept["Treat applied sequence as 0"]
+    Match -->|"Yes"| Compare["Compare incoming sequence"]
+    Accept --> Apply["Apply incoming sequence"]
+    Compare --> Newer{"Incoming sequence is newer?"}
+    Newer -->|"Yes"| Apply
+    Newer -->|"No"| Ignore["Keep stored sequence"]
+    Apply --> Record["Record machine and sequence"]

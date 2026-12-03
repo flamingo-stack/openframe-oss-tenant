@@ -1,0 +1,18 @@
+sequenceDiagram
+    participant Watchdog as "Watchdog caller"
+    participant Registry as "Republisher registry"
+    participant Republisher as "Channel republisher"
+    participant Mapper as "Object mapper"
+    participant Crypto as "Encryption service"
+    participant Publisher as "NATS publisher"
+
+    Watchdog->>Registry: Resolve delivery channel
+    Registry->>Republisher: Return channel strategy
+    Watchdog->>Republisher: republish machineId and messageJson
+    Republisher->>Mapper: Deserialize persisted JSON
+    alt Scheduled delivery
+        Republisher->>Crypto: Decrypt protected script values
+        Crypto-->>Republisher: Revealed schedule message
+    end
+    Republisher->>Publisher: Publish reconstructed message
+    Publisher-->>Watchdog: Return from republish attempt

@@ -1,0 +1,8 @@
+flowchart TD
+    Start["Candidate Machines"] --> Assigned{{"Already Assigned?"}}
+    Assigned -->|"yes"| OnlineAssigned{{"Telemetry Online?"}}
+    Assigned -->|"no"| OnlineUnassigned{{"Telemetry Online?"}}
+    OnlineAssigned -->|"yes"| Bucket0["Bucket 0: Assigned and Online"]
+    OnlineAssigned -->|"no"| Bucket1["Bucket 1: Assigned and Offline"]
+    OnlineUnassigned -->|"yes"| Bucket2["Bucket 2: Unassigned and Online"]
+    OnlineUnassigned -->|"no"| Bucket3["Bucket 3: Unassigned and Offline"]

@@ -1,0 +1,12 @@
+sequenceDiagram
+    participant Caller as Client Service
+    participant Store as Installed Tools Service
+    participant FS as Secured JSON Registry
+    Caller->>Store: save(installed tool)
+    Store->>Store: Acquire writer mutex
+    Store->>FS: Read current JSON array
+    FS-->>Store: Existing records or empty array
+    Store->>Store: Replace matching record or append new record
+    Store->>FS: Atomically write serialized array
+    FS-->>Store: Write result
+    Store-->>Caller: Success or error

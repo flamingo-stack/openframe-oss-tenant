@@ -1,0 +1,10 @@
+flowchart TD
+    Constraint["Constraint Annotation"] --> Initialize["Initialize Validator"]
+    Initialize --> Compile["Compile Configured Regex"]
+    Compile --> Candidate["Receive Candidate Email"]
+    Candidate --> NullCheck{"Candidate Is Null?"}
+    NullCheck -->|"Yes"| Invalid["Invalid"]
+    NullCheck -->|"No"| Match["Apply Complete Match"]
+    Match --> Decision{"Regex Matches?"}
+    Decision -->|"Yes"| Valid["Valid"]
+    Decision -->|"No"| Invalid

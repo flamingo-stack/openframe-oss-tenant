@@ -1,0 +1,7 @@
+flowchart TD
+    Source["Tenant source"] --> Build["Build openframe-external-api"]
+    Library["OpenFrame OSS Library 7.0.11"] --> Build
+    Build --> Artifact["Maven artifact"]
+    Build --> Image["External API container image"]
+    Image --> Chart["Tenant Helm deployment"]
+    Chart --> Runtime["External API runtime"]

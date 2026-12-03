@@ -1,0 +1,5 @@
+flowchart TD
+    Stage["Stage or Locate Binary"] --> Probe["Platform Binary Version"]
+    Probe -->|"Some Version"| Reconcile["Higher-Level Version Reconciliation"]
+    Probe -->|"None"| Recovery["Update Failure or Recovery Handling"]
+    Reconcile --> Publish["Client Status or Inventory Publication"]

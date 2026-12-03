@@ -1,0 +1,10 @@
+flowchart TD
+    Request["OpenFrameClientUpdateMessage"] --> Coordinator["OpenFrame Client Update Service"]
+    Coordinator --> Info["Client Information"]
+    Coordinator --> Download["Download And Extraction"]
+    Coordinator --> UpdateState["Persistent Update State"]
+    Coordinator --> LastGood["Last-Known-Good Recovery"]
+    Coordinator --> ToolOps["Tool Operation Coordination"]
+    Coordinator --> Launch["Platform Update Launcher"]
+    Launch --> Result["Restart And Reconcile Result"]
+    Result --> Info

@@ -1,0 +1,6 @@
+flowchart TD
+    Source["External API response"] --> Mapper["Jackson ObjectMapper"]
+    Mapper --> Response["Tool Url Response"]
+    Response --> Assertions["Test assertions or fixture consumers"]
+    Response --> Output["Jackson JSON output"]
+    Output --> Contract["External API contract shape"]

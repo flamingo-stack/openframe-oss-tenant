@@ -1,0 +1,7 @@
+flowchart TD
+    Pool["TimedPermitPool"] --> Shared["Arc of Semaphore"]
+    Shared --> Permit["Owned Permit"]
+    Permit --> Task["spawn_blocking Task"]
+    Task --> Guard["Permit Held By Closure"]
+    Guard --> Return["Closure Returns"]
+    Return --> Release["Permit Dropped And Released"]

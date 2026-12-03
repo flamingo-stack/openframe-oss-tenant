@@ -1,0 +1,6 @@
+flowchart LR
+    Email["Inbound Email"] --> Owner["Email Ticket Owner"]
+    Owner --> Match["Requester Match"]
+    Match --> Ticket["Ticket Document"]
+    Ticket --> Activity["Ticket Activity State"]
+    Activity --> Workflow["Ticket Workflow"]

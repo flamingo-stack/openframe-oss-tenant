@@ -1,0 +1,20 @@
+sequenceDiagram
+    participant Test as Test Class
+    participant API as GraphQL Test Client
+    participant Tenant as Tenant Services
+    participant Agent as Online Agent
+    participant Store as Execution History
+
+    Test->>API: Create script or schedule
+    API->>Tenant: Submit GraphQL mutation
+    Tenant-->>API: Return resource and identifier
+    Test->>API: Assign device or dispatch script
+    API->>Tenant: Submit targeting or dispatch mutation
+    Tenant-->>API: Return assignment or execution identifier
+    Tenant->>Agent: Deliver execution
+    Agent->>Store: Report execution result
+    Test->>API: Poll execution connection
+    API->>Store: Read execution history
+    Store-->>API: Return connection and facets
+    API-->>Test: Return terminal row or empty contract
+    Test->>Test: Assert state and cleanup

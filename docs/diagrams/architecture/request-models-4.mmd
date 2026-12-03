@@ -1,0 +1,11 @@
+sequenceDiagram
+    participant Caller as Caller
+    participant Mapper as Jackson Mapper
+    participant Model as Request Model
+    participant Consumer as Test-Service Consumer
+    Caller->>Mapper: Submit JSON payload
+    Mapper->>Model: Construct with no-argument constructor
+    Mapper->>Model: Set mapped properties
+    Mapper-->>Consumer: Return populated request object
+    Consumer->>Model: Read getters and nested values
+    Consumer-->>Caller: Return service result

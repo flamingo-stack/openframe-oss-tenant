@@ -1,0 +1,7 @@
+flowchart LR
+    AuthService["Agent authentication service"] --> AuthClient["Auth Client"]
+    TokenRefresh["Token refresh run manager"] --> AuthClient
+    AuthClient --> HttpClient["Configured reqwest client"]
+    HttpClient --> AuthEndpoint["Tenant authorization endpoint"]
+    AuthClient --> Deactivation["Deactivation service"]
+    AuthClient --> TokenModel["Agent token response"]

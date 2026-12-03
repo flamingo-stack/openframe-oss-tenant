@@ -1,0 +1,11 @@
+flowchart LR
+    Registration["Agent Registration Workflow"] --> Selector["Tool Type Selection"]
+    Selector --> Contract["Tool Agent ID Transformer"]
+    Contract --> Fleet["Fleet MDM Transformer"]
+    Contract --> Mesh["MeshCentral Transformer"]
+    Fleet --> FleetSdk["Fleet MDM SDK"]
+    Fleet --> Facts["Fleet Host Facts Writer"]
+    Fleet --> Canonical["Canonical Tool ID"]
+    Mesh --> MeshConfig["MeshCentral Configuration"]
+    Mesh --> Canonical
+    Canonical --> RegistrationState["Registration and Tool Connection State"]

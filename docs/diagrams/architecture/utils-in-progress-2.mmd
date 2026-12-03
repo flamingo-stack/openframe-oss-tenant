@@ -1,0 +1,16 @@
+sequenceDiagram
+    participant Service as Client service
+    participant State as InProgress
+    participant View as InProgressView
+    participant Guard as InProgressGuard
+    Service->>State: begin()
+    State->>State: AtomicUsize increment
+    State-->>Service: Guard
+    Service->>View: is_active()
+    View->>State: AtomicUsize load
+    State-->>View: count greater than zero
+    Service->>Guard: operation completes
+    Guard->>State: drop and decrement
+    Service->>View: is_active()
+    View->>State: AtomicUsize load
+    State-->>View: false when no guards remain

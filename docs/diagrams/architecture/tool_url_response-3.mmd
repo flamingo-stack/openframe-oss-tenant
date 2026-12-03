@@ -1,0 +1,10 @@
+sequenceDiagram
+    participant Api as External API contract
+    participant Mapper as Jackson mapper
+    participant Dto as Tool Url Response
+    participant Test as Test consumer
+    Api-->>Mapper: JSON with url, port, and type
+    Mapper->>Dto: Populate response fields
+    Dto-->>Test: Expose getters and equality methods
+    Test->>Dto: Build or mutate fixture when needed
+    Dto-->>Mapper: Provide fields for serialization

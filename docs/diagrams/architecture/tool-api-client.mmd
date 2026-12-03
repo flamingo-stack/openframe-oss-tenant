@@ -1,0 +1,8 @@
+flowchart LR
+    Workflow["OpenFrame Client Tool Workflow"] --> Client["Tool Api Client"]
+    Client --> Config["Agent Configuration Service"]
+    Config --> Token["Access Token"]
+    Client --> Http["Reqwest HTTP Client"]
+    Http --> Api["Tool API"]
+    Api --> Asset["Tool Asset Bytes"]
+    Asset --> Client

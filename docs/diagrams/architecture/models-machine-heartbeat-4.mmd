@@ -1,0 +1,10 @@
+flowchart TD
+    Timer["Configured heartbeat interval"] --> Run["Machine Heartbeat Run Manager"]
+    Run --> Timeout["Publish with timeout"]
+    Timeout --> Publisher["Machine Heartbeat Publisher"]
+    Publisher --> Identity["Machine ID from configuration"]
+    Publisher --> Heartbeat["Machine Heartbeat Message"]
+    Heartbeat --> SessionId["Stable process sessionId"]
+    Publisher --> Wire["NATS subject machine.<machineId>.heartbeat"]
+    Wire --> Result["Success or transport error"]
+    Result --> Logs["Heartbeat log or failure log"]

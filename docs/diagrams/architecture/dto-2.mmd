@@ -1,0 +1,14 @@
+sequenceDiagram
+    participant Caller as "Client or Service Caller"
+    participant API as "Client API"
+    participant Request as "CreateClientRequest"
+    participant Metrics as "MetricsMessage"
+    participant Pipeline as "Client Processing Pipeline"
+
+    Caller->>API: Submit client creation data
+    API->>Request: Bind grant types and scopes
+    Request-->>Pipeline: Provide client configuration
+    Pipeline-->>API: Return creation outcome
+    Caller->>Metrics: Produce machine observation
+    Metrics->>Pipeline: Publish machine ID, measurements, and timestamp
+    Pipeline-->>Metrics: Consume or route metrics event

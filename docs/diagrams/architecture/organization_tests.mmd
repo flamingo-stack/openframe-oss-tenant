@@ -1,0 +1,10 @@
+flowchart LR
+    Runner["JUnit 5 Test Runner"] --> Suite["OrganizationsTest"]
+    Suite --> Base["BaseTest"]
+    Suite --> Generator["OrganizationGenerator"]
+    Suite --> OrgApi["OrganizationApi"]
+    Suite --> AgentApi["AgentApi"]
+    Suite --> Context["PipelineContext"]
+    Suite --> Relay["RelayIds"]
+    OrgApi --> Service["OpenFrame Organization API"]
+    Service --> Store["Organization Data Store"]

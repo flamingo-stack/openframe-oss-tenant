@@ -1,0 +1,37 @@
+sequenceDiagram
+    participant Test as DialogsTest
+    participant Fixture as DialogFixture
+    participant Dialog as DialogApi
+    participant Ticket as TicketApi
+    participant Message as MessageApi
+    participant Agent as AgentSession
+
+    Test->>Fixture: Open administrator dialog
+    Fixture-->>Test: DialogFixture
+    Test->>Dialog: Rename dialog
+    Dialog-->>Test: ACTIVE dialog response
+    Test->>Dialog: List and search dialogs
+    Dialog-->>Test: Matching connections
+    Test->>Dialog: Read statistics
+    Dialog-->>Test: Status counts and resolution average
+    Test->>Dialog: Archive then unarchive
+    Dialog-->>Test: ARCHIVED then ACTIVE
+    Test->>Fixture: Open client dialog
+    Fixture-->>Test: Client dialog
+    Test->>Agent: Open verified agent session
+    Agent-->>Test: Enrolled machine identity
+    Test->>Agent: Release agent bearer
+    Test->>Dialog: Set mode to DIRECT
+    Dialog-->>Test: Direct client dialog
+    Test->>Ticket: Set ticket to TECH_REQUIRED
+    Ticket-->>Test: Technician-held ticket
+    Test->>Agent: Open agent session
+    Test->>Message: Send CLIENT_CHAT message
+    Message-->>Test: Message accepted
+    Test->>Agent: Release agent bearer
+    Test->>Dialog: Read as client and technician
+    Dialog-->>Test: Role-specific unread counts
+    Test->>Dialog: Mark messages read
+    Dialog-->>Test: Unread count zero
+    Test->>Dialog: Set ON_HOLD then RESOLVED
+    Dialog-->>Test: Resolved dialog with resolvedAt

@@ -1,0 +1,11 @@
+flowchart TD
+    Start["start called"] --> Spawn["Spawn Tokio task"]
+    Spawn --> Tick["Wait for interval tick"]
+    Tick --> Attempt["Call publish_heartbeat"]
+    Attempt --> Deadline{{"Completes within 30 seconds?"}}
+    Deadline -->|"Yes, success"| Next["Wait for next 60-second tick"]
+    Deadline -->|"Yes, error"| LogError["Log publish failure"]
+    Deadline -->|"No"| LogTimeout["Log timeout and NATS warning"]
+    LogError --> Next
+    LogTimeout --> Next
+    Next --> Tick

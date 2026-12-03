@@ -1,0 +1,10 @@
+flowchart TD
+    Caller["OpenFrame Client Caller"] --> BundleApi["Platform App Bundle API"]
+    BundleApi --> BundleId["bundle_id"]
+    BundleApi --> ShortVersion["short_version"]
+    BundleApi --> OwnerUid["owner_uid"]
+    BundleId --> InfoReader["info_string"]
+    ShortVersion --> InfoReader
+    InfoReader --> InfoPlist["Contents/Info.plist"]
+    InfoPlist --> PlistParser["plist Parser"]
+    OwnerUid --> FilesystemMetadata["Filesystem Metadata"]

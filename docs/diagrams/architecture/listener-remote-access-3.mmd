@@ -1,0 +1,23 @@
+sequenceDiagram
+    participant Bootstrap as Client Bootstrap
+    participant Listener as Remote Access Listener
+    participant Config as Agent Configuration Service
+    participant Nats as NATS Connection Manager
+    participant Broker as NATS Broker
+    participant Tools as Tool Run Manager
+    participant Chat as Chat Application
+
+    Bootstrap->>Listener: start()
+    Listener->>Nats: get current client
+    Listener->>Config: get machine ID
+    Config-->>Listener: machine ID
+    Listener->>Broker: subscribe to machine-scoped subject
+    Broker-->>Listener: subscription active
+    Broker-->>Listener: remote-access event
+    Listener->>Listener: spawn message task
+    Listener->>Tools: ensure_gui_app_running(chat agent)
+    Tools->>Chat: start or reuse application
+    Nats-->>Listener: client replaced
+    Listener->>Broker: end current subscription
+    Listener->>Listener: wait for reconnection delay
+    Listener->>Nats: acquire replacement client

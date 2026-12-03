@@ -1,0 +1,24 @@
+sequenceDiagram
+    participant Caller
+    participant Projector as Software Projector
+    participant Aggregator as Aggregation Repository
+    participant Matcher as Software Package Matcher
+    participant Store as Software Repository
+    Caller->>Projector: project tenant and software title
+    Projector->>Aggregator: roll up title for tenant
+    Aggregator-->>Projector: title rollup or empty
+    alt no rollup
+        Projector->>Store: delete tenant and software title
+        Store-->>Projector: deletion complete
+    else rollup exists
+        Projector->>Store: find existing software projection
+        Store-->>Projector: existing document or empty
+        Projector->>Projector: build program and apply summary fields
+        opt keys changed or matches stale
+            Projector->>Matcher: match installed program
+            Matcher-->>Projector: package and adoption matches
+        end
+        Projector->>Store: save software projection
+        Store-->>Projector: save complete
+    end
+    Projector-->>Caller: device count or zero

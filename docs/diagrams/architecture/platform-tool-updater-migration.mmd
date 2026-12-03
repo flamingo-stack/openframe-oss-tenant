@@ -1,0 +1,9 @@
+flowchart LR
+    Config["Download Configuration"] --> Decision["needs_migration"]
+    Installed["Installed Tool"] --> Decision
+    Decision -->|"different installation type"| Factory["create_migrator"]
+    Decision -->|"same installation type"| Stable["Normal Version Update"]
+    Factory --> Migrator["ToolMigrator"]
+    Migrator --> Deps["ToolUpdaterDeps"]
+    Migrator --> Result["New Installation"]
+    Stable --> Updater["ToolUpdater"]

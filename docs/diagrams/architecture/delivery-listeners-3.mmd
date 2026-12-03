@@ -1,0 +1,13 @@
+flowchart TD
+    Received["JetStream result received"] --> Decode["Extract machine ID and decode JSON"]
+    Decode --> Valid{"Result complete?"}
+    Valid -->|"No"| BadContract["Record incomplete rejection, log, and acknowledge"]
+    Valid -->|"Yes"| ResultType{"Result state"}
+    ResultType -->|"ACKED"| Acknowledge["DeliveryTracker.acknowledge"]
+    ResultType -->|"DONE"| Done["DeliveryTracker.done"]
+    ResultType -->|"FAILED"| Failed["DeliveryTracker.fail with error"]
+    Acknowledge --> Ack["Acknowledge NATS message"]
+    Done --> Ack
+    Failed --> Ack
+    Decode -->|"Malformed JSON or argument"| Malformed["Record malformed rejection, log, and acknowledge"]
+    Decode -->|"Unexpected processing error"| Retry["Log without explicit acknowledgement"]

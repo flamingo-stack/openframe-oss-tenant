@@ -1,0 +1,12 @@
+flowchart TD
+    Audit["Audit Contracts"] --> LogQuery["Log Query Boundary"]
+    Force["Force Update Contracts"] --> UpdateApi["Update API Boundary"]
+    Invitation["Invitation Contracts"] --> InvitationApi["Invitation API Boundary"]
+    OAuth["OAuth Contracts"] --> Identity["Identity Provider Flow"]
+    OIDC["OIDC Contracts"] --> Identity
+    Organization["Organization Contracts"] --> OrganizationQuery["Organization Query Boundary"]
+    Identity --> Security["Authentication and Authorization"]
+    LogQuery --> Services["API Services"]
+    UpdateApi --> Services
+    InvitationApi --> Services
+    OrganizationQuery --> Services

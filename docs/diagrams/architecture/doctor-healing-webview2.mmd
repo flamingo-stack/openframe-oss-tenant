@@ -1,0 +1,7 @@
+flowchart TD
+    DoctorCore["Doctor Core"] --> DoctorHealing["Doctor Healing"]
+    DoctorHealing --> WebviewHealing["Doctor Healing Webview2"]
+    WebviewHealing --> RuntimeCheck["WebView2 Runtime Check"]
+    WebviewHealing --> DirectoryManager["Secured Directory"]
+    WebviewHealing --> PowerShell["PowerShell Authenticode Probe"]
+    WebviewHealing --> Bootstrapper["Microsoft WebView2 Bootstrapper"]

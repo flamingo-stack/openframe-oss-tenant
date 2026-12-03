@@ -1,0 +1,7 @@
+flowchart LR
+    CommandSource["Installation Command"] --> Handler["Tool Installation Handler"]
+    Handler --> InstallService["Tool Installation Service"]
+    InstallService --> Result["Tool Installation Result"]
+    Result --> ResultStore["Result Store Or Publisher"]
+    ResultStore --> Consumer["Remote Or Local Consumer"]
+    InstallService --> InstalledTools["Installed Tools State"]

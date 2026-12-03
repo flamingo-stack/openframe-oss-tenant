@@ -1,0 +1,10 @@
+flowchart TD
+    Event["Authentication or Profile Event"] --> Select["Select Repository Operation"]
+    Select --> Login["Last Login Update"]
+    Select --> Image["Image URL Update"]
+    Login --> LoginQuery["Query by email and tenantId"]
+    LoginQuery --> LoginWrite["Set lastLogin and preserve version"]
+    Image --> ImageQuery["Query by userId"]
+    ImageQuery --> ImageWrite["Set imageUrl"]
+    LoginWrite --> Mongo["MongoDB AuthUser Document"]
+    ImageWrite --> Mongo

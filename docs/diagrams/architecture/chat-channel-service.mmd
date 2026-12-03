@@ -1,0 +1,10 @@
+flowchart LR
+    Client["OpenFrame Client Process"] --> Service["Chat Channel Service"]
+    Service --> Listener["Platform Listener"]
+    Listener --> Chat["Installed Chat Application"]
+    Service --> AgentConfig["Agent Configuration Service"]
+    Service --> InitialConfig["Initial Configuration Service"]
+    Service --> Tools["Installed Tools Service"]
+    Service --> Directories["Directory Manager"]
+    Listener --> Mac["macOS Chat Channel"]
+    Listener --> Windows["Windows Chat Channel"]

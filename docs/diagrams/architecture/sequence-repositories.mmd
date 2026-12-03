@@ -1,0 +1,9 @@
+flowchart LR
+    Caller["Sequence Consumer"] --> Contract["SequenceRepository"]
+    Contract --> Decision{"Tenant Isolation Enabled?"}
+    Decision -->|"false or missing"| Default["DefaultSequenceRepository"]
+    Decision -->|"true"| Tenant["SequenceRepositoryImpl"]
+    Default --> Mongo["MongoDB"]
+    Tenant --> Scoped["TenantAwareMongoTemplate"]
+    Scoped --> Mongo
+    Mongo --> Counter["TenantSequence Counter"]

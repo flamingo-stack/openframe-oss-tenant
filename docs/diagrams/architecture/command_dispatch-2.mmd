@@ -1,0 +1,20 @@
+sequenceDiagram
+    participant C as GraphQL Client
+    participant G as OpenFrame Gateway
+    participant D as DGS Runtime
+    participant F as CommandDataFetcher
+    participant S as Spring Security
+    participant V as CommandDispatchService
+
+    C->>G: Submit command mutation
+    G->>D: Forward authenticated GraphQL request
+    D->>F: Invoke resolver method
+    F->>F: Bind input argument
+    F->>F: Validate input with @Valid
+    F->>S: Read SecurityContextHolder
+    S-->>F: Return JWT principal
+    F->>F: Convert JWT to AuthPrincipal
+    F->>V: Delegate command operation and user ID
+    V-->>F: Return DispatchResponse
+    F-->>D: Return response
+    D-->>C: Serialize GraphQL response

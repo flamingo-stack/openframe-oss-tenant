@@ -1,0 +1,6 @@
+flowchart TD
+    Input["Incoming invitation update"] --> Binding["Bind to request contract"]
+    Binding --> Validation{{"status is non-null?"}}
+    Validation -->|"No"| Rejected["Validation failure"]
+    Validation -->|"Yes"| Accepted["Request available to application logic"]
+    Accepted --> Transition["Domain transition handling"]

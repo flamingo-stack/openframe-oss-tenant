@@ -1,0 +1,6 @@
+flowchart TD
+    Line["Input line"] --> Timestamp["Find first Z"]
+    Timestamp --> Validate["Validate prefix as RFC 3339"]
+    Validate --> Level["Read level after timestamp"]
+    Level --> Message["Read remaining message"]
+    Message --> Entry["Create LogEntry"]

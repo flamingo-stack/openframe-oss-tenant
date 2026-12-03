@@ -1,0 +1,13 @@
+flowchart LR
+    ApiServiceCore["Openframe API Service Core"] --> ApiLib["Openframe Api Lib"]
+    ApiLib --> Contracts["DTOs and Contracts"]
+    ApiLib --> Policies["Validation and Policy Services"]
+    ApiLib --> Queries["Read Model Queries"]
+    ApiLib --> Workflows["Ticket, RMM, and Lifecycle Services"]
+    Contracts --> DataModels["OpenFrame Data Models"]
+    Policies --> DataModels
+    Queries --> Repositories["Mongo and Notification Repositories"]
+    Workflows --> Repositories
+    Workflows --> Messaging["NATS and Delivery Services"]
+    ApiServiceCore --> Security["Authentication and Tenant Context"]
+    Security --> Policies

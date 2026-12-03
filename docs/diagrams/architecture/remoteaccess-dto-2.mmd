@@ -1,0 +1,7 @@
+flowchart TD
+    Payload["Serialized remote-access payload"] --> EdgeDecode["Deserialize edge"]
+    EdgeDecode --> NodeDecode["Deserialize audit node"]
+    NodeDecode --> TechnicianDecode["Deserialize technician snapshot"]
+    EdgeDecode --> CursorRead["Read cursor"]
+    TechnicianDecode --> Assertions["Test assertions"]
+    CursorRead --> Pagination["Connection pagination checks"]

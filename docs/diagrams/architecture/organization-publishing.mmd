@@ -1,0 +1,9 @@
+flowchart LR
+    Organization["Organization document"] --> Aggregate["OrganizationAggregateSpec"]
+    Aggregate --> Event["OrganizationEvent"]
+    Event --> Stream["organizations event stream"]
+    Stream --> Projection["OrganizationOnTicketsProjection"]
+    Projection --> Tickets["Ticket projection repository"]
+    Tickets --> TicketView["TicketOrganizationView"]
+    TicketView --> Reconcile["Reconciliation result"]
+    Organization --> Reconcile

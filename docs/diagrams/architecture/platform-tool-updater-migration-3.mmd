@@ -1,0 +1,18 @@
+sequenceDiagram
+    participant Caller
+    participant Factory as Migrator Factory
+    participant Migrator
+    participant Dependencies as Platform Dependencies
+    participant Store as Installed Tool State
+
+    Caller->>Factory: Select current installation and target type
+    Factory-->>Caller: ToolMigrator
+    Caller->>Migrator: prepare(tool)
+    Migrator->>Dependencies: Check, stop, clean, or stage as required
+    Dependencies-->>Migrator: MigrationContext
+    Caller->>Migrator: migrate(tool, config, context)
+    Migrator->>Dependencies: Download and create target installation
+    Dependencies-->>Migrator: New Installation
+    Caller->>Migrator: finalize(tool, new installation, context)
+    Migrator->>Store: Complete local transition
+    Store-->>Caller: Migration completed

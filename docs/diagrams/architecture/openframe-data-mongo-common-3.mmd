@@ -1,0 +1,12 @@
+sequenceDiagram
+    participant Domain as "Audit Domain Value"
+    participant Context as "Mongo Conversion Context"
+    participant Converter as "AuditJsonTextConverter"
+    participant Store as "MongoDB Audit Field"
+
+    Domain->>Converter: write map
+    Converter->>Context: convert map to BSON Document
+    Context-->>Converter: BSON Document
+    Converter-->>Store: relaxed JSON text
+    Store->>Converter: read JSON text
+    Converter-->>Domain: parsed document map

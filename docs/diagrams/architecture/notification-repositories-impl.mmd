@@ -1,0 +1,14 @@
+flowchart LR
+    Service["Notification Service"] --> Contracts["Notification Repository Contracts"]
+    Contracts --> ReadState["Custom Notification Read-State Repository"]
+    Contracts --> Notifications["Custom Notification Repository"]
+    Contracts --> Settings["Custom Notification Settings Repository"]
+    ReadState --> Support["Tenant-Aware Repository Support"]
+    Notifications --> Support
+    Settings --> Support
+    Support --> Template["Tenant-Aware Mongo Template"]
+    Template --> Mongo["MongoDB Tenant Collections"]
+    Notifications --> State["Notification Read-State Documents"]
+    Notifications --> Document["Notification Documents"]
+    ReadState --> State
+    Settings --> SettingsDoc["Notification Settings Documents"]

@@ -1,0 +1,7 @@
+flowchart LR
+    Config["Persisted Client Configuration"] --> Resolver["Tool Command Params Resolver"]
+    Tool["Installed Tool Metadata"] --> Resolver
+    Resolver --> Args["Resolved Command Arguments"]
+    Args --> Executor["Tool Execution"]
+    Resolver --> AssetCheck["Missing Asset Check"]
+    AssetCheck --> Installer["Asset Provisioning"]

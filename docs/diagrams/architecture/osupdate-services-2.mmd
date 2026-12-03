@@ -1,0 +1,15 @@
+sequenceDiagram
+    participant Agent as "Client Agent"
+    participant Services as "Osupdate Services"
+    participant Stores as "OS Update Repositories"
+    participant Events as "Event Logs Publisher"
+    participant Metrics as "Device OS Report Metrics"
+
+    Agent->>Services: Report state, pending updates, history, and catalog entries
+    Services->>Stores: Reject stale state or save newest state
+    Services->>Stores: Reconcile pending snapshot
+    Services->>Stores: Save retained history missing by entry key
+    Services->>Stores: Rebuild device update projections
+    Services->>Stores: Save or refresh catalog metadata
+    Services->>Events: Publish known history outcomes
+    Services->>Metrics: Record writes, drops, and publications

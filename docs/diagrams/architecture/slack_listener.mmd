@@ -1,0 +1,8 @@
+flowchart TD
+    TestService["OpenFrame Test Service"] --> TestCore["openframe-test-service-core"]
+    TestCore --> SlackIntegration["Slack Integration"]
+    SlackIntegration --> SlackListener["Slack Listener"]
+    SlackIntegration --> SlackClient["Slack Client"]
+    SlackListener --> JUnit["JUnit Platform"]
+    SlackListener --> SlackClient
+    SlackClient --> Slack["Slack API or Webhook"]

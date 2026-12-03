@@ -1,0 +1,13 @@
+flowchart TD
+    Start["Argument slice"] --> Scan["Scan from left to right"]
+    Scan --> Option{"Argument starts with --?"}
+    Option -->|"No"| Advance["Advance by one"]
+    Advance --> Scan
+    Option -->|"Yes"| Value{"Next argument is a value?"}
+    Value -->|"Yes"| Pair["Emit key and supplied value"]
+    Value -->|"No"| Flag["Emit key and value 1"]
+    Pair --> Continue["Advance past key and value"]
+    Flag --> ContinueOne["Advance past key"]
+    Continue --> Scan
+    ContinueOne --> Scan
+    Scan --> Finish["Return ordered pairs"]

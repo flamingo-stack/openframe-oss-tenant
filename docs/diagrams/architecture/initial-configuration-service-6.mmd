@@ -1,0 +1,13 @@
+flowchart LR
+    Install["Installer or bootstrap input"] --> Save["Save InitialConfiguration"]
+    Save --> File["Secured initial_config.json"]
+    File --> Ready["is_configured"]
+    Ready --> Auth["Initial authentication"]
+    Auth --> Registration["Agent registration"]
+    Registration --> Runtime["Client runtime services"]
+    Auth --> ClearKey["clear_initial_key"]
+    Runtime --> SaveLog["save_log_key when refreshed"]
+    Runtime --> ClearMode["clear_remote_access_mode after acknowledgement"]
+    SaveLog --> File
+    ClearKey --> File
+    ClearMode --> File

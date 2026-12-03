@@ -1,0 +1,9 @@
+flowchart LR
+    InstalledTools["Installed Tools Registry"] --> Manager["Tool Connection Processing Manager"]
+    Resolver["Tool Command Params Resolver"] --> Manager
+    Config["Agent Configuration Service"] --> Manager
+    Ops["Tool Operations State"] --> Manager
+    Manager --> Publisher["Tool Connection Message Publisher"]
+    Manager --> ConnectionStore["Tool Connection Service"]
+    Publisher --> ControlPlane["OpenFrame Control Plane"]
+    Manager --> LocalProcess["Tool agentId Command"]

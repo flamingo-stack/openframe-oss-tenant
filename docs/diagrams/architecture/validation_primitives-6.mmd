@@ -1,0 +1,19 @@
+sequenceDiagram
+    participant Caller as "Tool Validation Caller"
+    participant Kind as "ToolArgumentValueKind"
+    participant Evaluator as "ToolArgumentValuePatterns"
+    participant Cache as "Pattern Cache"
+    participant Regex as "Java Pattern"
+    Caller->>Evaluator: isMatchingValue(kind, operand, value)
+    Evaluator->>Evaluator: verify value is String
+    Evaluator->>Kind: select predicate
+    alt predicate is PATTERN
+        Evaluator->>Cache: lookup expression
+        Cache->>Regex: compile on cache miss
+        Regex-->>Cache: compiled pattern
+        Cache-->>Evaluator: reusable pattern
+        Evaluator->>Regex: matches complete value
+    else predicate is text predicate
+        Evaluator->>Evaluator: apply text operation
+    end
+    Evaluator-->>Caller: boolean result

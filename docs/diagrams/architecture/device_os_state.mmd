@@ -1,0 +1,5 @@
+flowchart LR
+    Report["Reported Device OS State"] --> Service["Device OS State Service"]
+    Service --> Repository["Device OS State Repository"]
+    Service --> Metrics["Device OS Report Metrics"]
+    Repository --> Stored["Stored Device OS State"]

@@ -1,0 +1,15 @@
+sequenceDiagram
+    participant Caller as Configuration Service
+    participant Repo as Mongo Repository
+    participant Listener as Change Logger
+    participant DB as MongoDB
+    Caller->>Repo: save(agent)
+    Repo->>Listener: BeforeSaveEvent
+    Listener->>Listener: Format metadata
+    Listener-->>Repo: Log save-before
+    Repo->>DB: Persist integrated tool-agent document
+    DB-->>Repo: Save result
+    Repo->>Listener: AfterSaveEvent
+    Listener->>Listener: Format metadata
+    Listener-->>Repo: Log save-after
+    Repo-->>Caller: Saved agent

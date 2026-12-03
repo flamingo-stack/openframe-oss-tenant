@@ -1,0 +1,6 @@
+flowchart TD
+    ClientService["OpenFrame client service"] --> Progress["InProgress"]
+    Progress --> Guard["Operation guard"]
+    Progress --> Observer["InProgressView"]
+    Guard --> Completion["Automatic completion on drop"]
+    Observer --> Status["Active or inactive status"]

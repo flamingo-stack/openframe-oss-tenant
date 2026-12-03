@@ -1,0 +1,26 @@
+sequenceDiagram
+    participant Caller
+    participant Detector as Platform Installation Detector
+    participant Config as Download Configuration
+    participant Platform as Platform Service API
+    participant Dirs as Directory Manager
+
+    Caller->>Detector: detect_actual_installation(tool_id, config, directories)
+    Detector->>Config: Read installation type
+    alt installation type is Service
+        Detector->>Config: Read optional service name
+        alt service name is missing
+            Detector-->>Caller: None
+        else service name is present
+            Detector->>Platform: Check service or launch-daemon existence
+            alt service exists
+                Detector->>Dirs: Resolve tool executable path
+                Dirs-->>Detector: Executable path
+                Detector-->>Caller: Installation Service
+            else service does not exist
+                Detector-->>Caller: None
+            end
+        end
+    else installation type is GUI application or Standard
+        Detector-->>Caller: None
+    end

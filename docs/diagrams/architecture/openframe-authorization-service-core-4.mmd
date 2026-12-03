@@ -1,0 +1,12 @@
+flowchart TD
+    Start["Start SSO or Apple Flow"] --> Provider["Authenticate with Provider"]
+    Provider --> Verify["Verify ID Token and Trust Signals"]
+    Verify --> Existing{{"Existing Account?"}}
+    Existing -->|"Yes"| Resolve["Resolve Tenant and User"]
+    Existing -->|"No"| Consent["Collect Signup or Invitation Consent"]
+    Consent --> Register["Register Tenant or Invited User"]
+    Register --> Bind["Bind Session or Signup Ticket"]
+    Resolve --> Grant["OAuth Authorization or Custom Grant"]
+    Bind --> Grant
+    Grant --> Mint["Mint Access and Refresh Tokens"]
+    Mint --> Continue["Continue into Tenant"]

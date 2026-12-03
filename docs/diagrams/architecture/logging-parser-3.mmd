@@ -1,0 +1,12 @@
+flowchart TD
+    Input["Raw line"] --> ClientParser["parse_log_line"]
+    Input --> ChatParser["parse_chat_format"]
+    ClientParser --> Tracing{"Tracing format?"}
+    Tracing -->|"yes"| TracingEntry["Normalized client entry"]
+    Tracing -->|"no"| Prefix["Remove stdout prefix"]
+    Prefix --> Structured{"Structured tool format?"}
+    Structured -->|"yes"| ToolEntry["Normalized tool entry"]
+    Structured -->|"no"| NoClient["None"]
+    ChatParser --> ChatShape{"Chat format valid?"}
+    ChatShape -->|"yes"| ChatEntry["UTC chat entry"]
+    ChatShape -->|"no"| NoChat["None"]

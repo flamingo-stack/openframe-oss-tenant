@@ -1,0 +1,13 @@
+flowchart LR
+    App["Application class"] --> AuthzPkg["Authorization package"]
+    App --> CorePkg["Shared core package"]
+    App --> DataPkg["Data package"]
+    App --> NotificationPkg["Notification package"]
+    AuthzPkg --> AuthzBeans["Authorization beans"]
+    CorePkg --> CoreBeans["Shared infrastructure beans"]
+    DataPkg --> DataBeans["Persistence beans"]
+    NotificationPkg --> NotificationBeans["Email and notification beans"]
+    AuthzBeans --> Runtime["Authorization-server runtime"]
+    CoreBeans --> Runtime
+    DataBeans --> Runtime
+    NotificationBeans --> Runtime

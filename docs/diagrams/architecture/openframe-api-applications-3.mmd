@@ -1,0 +1,17 @@
+flowchart TD
+    App["Openframe Api Applications"] --> ApiCore["openframe-api-service-core"]
+    App --> ApiLib["openframe-api-lib"]
+    App --> DataCommon["openframe-data-mongo-common"]
+    App --> DataReactive["openframe-data-mongo-reactive"]
+    App --> DataSync["openframe-data-mongo-sync"]
+    App --> DataRedis["openframe-data-redis"]
+    App --> DataAspect["openframe-data-device-aspect"]
+    App --> CoreLib["openframe-core"]
+    App --> Notification["openframe-notification-mail"]
+    App --> Kafka["Kafka Integration"]
+    ApiCore --> CoreLib
+    ApiCore --> DataSync
+    ApiCore --> DataReactive
+    DataSync --> Mongo["MongoDB"]
+    DataRedis --> Redis["Redis"]
+    Kafka --> KafkaStore["Kafka"]

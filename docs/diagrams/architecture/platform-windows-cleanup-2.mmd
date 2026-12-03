@@ -1,0 +1,12 @@
+flowchart TD
+    Start["PowerShell Helper Starts"] --> Wait["Wait For Client Process"]
+    Wait --> Verify["Verify Process Has Exited"]
+    Verify -->|"Still Running After 30 Seconds"| Stop["Force Stop Process"]
+    Verify -->|"Exited"| Delete["Delete Binary With Retries"]
+    Stop --> Delete
+    Delete -->|"Normal Delete Fails"| Permissions["Run Takeown And Icacls"]
+    Permissions --> DeleteAgain["Retry Binary Delete"]
+    Delete --> ScriptDelete["Delete Cleanup Script"]
+    DeleteAgain --> ScriptDelete
+    ScriptDelete --> Empty["Remove Empty Directories"]
+    Empty --> Finish["Exit With Status 0"]

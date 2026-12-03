@@ -1,0 +1,20 @@
+sequenceDiagram
+    participant Store as Order Store
+    participant Worker as Run Manager
+    participant Config as Configuration
+    participant Machine as Machine Adapter
+    participant Status as Status Reporter
+    participant Results as Delivery Results
+
+    Worker->>Config: Get machine ID
+    Config-->>Worker: Machine ID or not ready
+    Worker->>Store: Read pending orders
+    Store-->>Worker: Ordered pending queue
+    Worker->>Worker: Check restart signals
+    Worker->>Store: Re-read current order
+    Worker->>Machine: Inspect or install package
+    Machine-->>Worker: Progress, wait, or ending
+    Worker->>Status: Report state transition
+    Worker->>Store: Finish ended order
+    Worker->>Results: Settle collected deliveries
+    Worker->>Store: Wait for change or next deadline

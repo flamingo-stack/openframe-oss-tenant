@@ -1,0 +1,13 @@
+stateDiagram-v2
+    [*] --> AdminDialog
+    AdminDialog --> RenamedActive: rename and list
+    RenamedActive --> Archived: archive
+    Archived --> RenamedActive: unarchive
+    RenamedActive --> ClientDialog: open client dialog
+    ClientDialog --> DirectMode: switch to DIRECT
+    DirectMode --> TechnicianRequired: ticket becomes TECH_REQUIRED
+    TechnicianRequired --> UnreadForTechnician: client sends message
+    UnreadForTechnician --> ReadForTechnician: mark messages read
+    ReadForTechnician --> OnHold: update status
+    OnHold --> Resolved: update status
+    Resolved --> [*]: cleanup

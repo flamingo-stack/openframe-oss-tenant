@@ -1,0 +1,6 @@
+stateDiagram-v2
+    [*] --> WAITING
+    WAITING --> DONE
+    WAITING --> FAILED
+    DONE --> [*]
+    FAILED --> [*]

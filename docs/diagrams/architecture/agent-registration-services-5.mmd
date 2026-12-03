@@ -1,0 +1,14 @@
+flowchart TD
+    Input["Registration tag inputs"] --> Empty{{"Any tags?"}}
+    Empty -->|"No"| EmptyResult["Return empty list"]
+    Empty -->|"Yes"| Validate["Validate key and values"]
+    Validate --> Find["Find DEVICE tag by key"]
+    Find --> Existing{{"Tag exists?"}}
+    Existing -->|"No"| Create["Create and save tag"]
+    Existing -->|"Yes"| Merge["Merge new values and save if changed"]
+    Create --> Assign["Save DEVICE tag assignment"]
+    Merge --> Assign
+    Assign --> Audit["Record relevant audit event"]
+    Audit --> Added["Add key to assigned results"]
+    Validate -->|"Invalid or duplicate"| Skip["Warn and skip tag"]
+    Assign -->|"Unexpected failure"| Error["Log error and continue"]

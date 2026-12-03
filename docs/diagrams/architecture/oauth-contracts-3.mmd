@@ -1,0 +1,10 @@
+sequenceDiagram
+    participant Client as OpenFrame Client
+    participant API as OpenFrame API Service
+    participant IdP as Identity Provider
+    Client->>API: Submit authorization code and PKCE data
+    API->>API: Deserialize request contract
+    API->>IdP: Exchange code with redirect URI and verifier
+    IdP-->>API: Return provider authorization or token data
+    API->>API: Build response contract
+    API-->>Client: Serialize authorization or token response

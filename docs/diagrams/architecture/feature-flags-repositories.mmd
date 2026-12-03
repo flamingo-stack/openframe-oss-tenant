@@ -1,0 +1,7 @@
+flowchart LR
+    Service["Feature Flag Service"] --> Repository["FeFeatureFlagsRepository"]
+    Repository --> SpringData["Spring Data MongoRepository"]
+    SpringData --> TenantAspect["Tenant Isolation Aspect"]
+    TenantAspect --> Mongo["MongoDB"]
+    Mongo --> Collection["fe_feature_flags collection"]
+    Collection --> Document["Tenant-scoped FeFeatureFlags document"]

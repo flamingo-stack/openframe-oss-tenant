@@ -1,0 +1,22 @@
+flowchart TD
+    Start["Read From Pending Offset"] --> Length["Inspect File Length"]
+    Length --> Truncated{"File Shorter Than Offset?"}
+    Truncated -->|"Yes"| Reset["Reset Position To Zero"]
+    Truncated -->|"No"| Seek["Seek To Pending Position"]
+    Reset --> Seek
+    Seek --> Line["Read Up To 64 KiB Or Newline"]
+    Line --> EOF{"No Bytes?"}
+    EOF -->|"Yes"| Return["Return Entries And Position"]
+    EOF -->|"No"| Complete{"Ends With Newline?"}
+    Complete -->|"No And Under Limit"| Wait["Keep Position Before Partial Line"]
+    Complete -->|"No And At Limit"| Skip["Skip Oversized Line"]
+    Complete -->|"Yes"| Decode["Decode UTF-8 And Parse"]
+    Decode --> Add{"Parsed Entry?"}
+    Add -->|"Yes"| Append["Append Entry"]
+    Add -->|"No"| Continue["Continue"]
+    Append --> Limit{"Reached Batch Limit?"}
+    Continue --> Limit
+    Skip --> Limit
+    Limit -->|"No"| Line
+    Limit -->|"Yes"| Return
+    Wait --> Return

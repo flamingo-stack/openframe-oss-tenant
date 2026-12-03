@@ -1,0 +1,17 @@
+sequenceDiagram
+    participant Spring as Spring scheduler
+    participant Lock as ShedLock
+    participant Scheduler as IdpConfigurationScheduler
+    participant Repo as RegisteredClientMongoRepository
+    participant Mongo as MongoDB
+
+    Spring->>Scheduler: Invoke after 5 seconds
+    Scheduler->>Lock: Acquire initialization lock
+    Lock-->>Scheduler: Lock granted
+    Scheduler->>Repo: findByClientId(gatewayClientId)
+    Repo->>Mongo: Query registered client
+    Mongo-->>Repo: Existing client or empty result
+    Repo-->>Scheduler: Optional client
+    Scheduler->>Repo: Create or reconcile, when required
+    Repo->>Mongo: Save changed client
+    Scheduler->>Lock: Release after invocation

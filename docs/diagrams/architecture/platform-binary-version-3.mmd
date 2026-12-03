@@ -1,0 +1,25 @@
+sequenceDiagram
+    participant Caller as Client Flow
+    participant Version as Platform Binary Version
+    participant Writer as Binary Writer
+    participant OS as Operating System
+    participant Binary as Client Binary
+    participant Parser as Version Comparator
+    Caller->>Version: reported_version(path, limit)
+    Version->>Writer: set executable permissions
+    Writer-->>Version: success or failure
+    alt Windows executable may be locked
+        Version->>Writer: wait until executable is unlocked
+        Writer-->>Version: wait complete
+    end
+    Version->>OS: spawn path with --version
+    OS->>Binary: execute command
+    Binary-->>OS: stdout and exit status
+    OS-->>Version: output within limit or timeout
+    alt command failed, timed out, or exited unsuccessfully
+        Version-->>Caller: None
+    else command succeeded
+        Version->>Parser: parse accepted version text
+        Parser-->>Version: Version or no match
+        Version-->>Caller: Some(Version) or None
+    end

@@ -1,0 +1,7 @@
+flowchart LR
+    Platform["OpenFrame Platform"] -->|"Update message"| Message["OpenFrameClientUpdateMessage"]
+    Message -->|"version and configurations"| UpdateService["OpenFrame Client Update Service"]
+    UpdateService --> Download["Download Service"]
+    UpdateService --> State["Update State Service"]
+    UpdateService --> Launcher["Platform Updater Launcher"]
+    Launcher --> Binary["Updated Client Binary"]

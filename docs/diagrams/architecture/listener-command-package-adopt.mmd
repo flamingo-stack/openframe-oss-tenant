@@ -1,0 +1,8 @@
+flowchart LR
+    ControlPlane["OpenFrame Control Plane"] -->|"Package adoption command"| Subject["machine.{machine_id}.package_adopt"]
+    Subject --> Listener["Command Listener"]
+    Listener --> Handler["PackageAdoptHandler"]
+    Handler --> Runner["PackageAdoptRunner"]
+    Runner --> Managers["Package Managers"]
+    Handler -->|"Deferred outcome"| Delivery["Delivery Tracking"]
+    Runner -->|"Adoption status"| Delivery

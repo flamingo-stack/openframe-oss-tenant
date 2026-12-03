@@ -1,0 +1,9 @@
+flowchart LR
+    Dgs["DGS @DgsDataLoader"] --> Loaders["Five relationship loaders"]
+    Batch["org.dataloader.BatchLoader"] --> Loaders
+    Loaders --> KnowledgeServices["Knowledge Base services"]
+    Loaders --> ScriptServices["Script tag service"]
+    Loaders --> MachineServices["Machine tag and connection services"]
+    KnowledgeServices --> KnowledgeDocuments["Knowledge Base attachment and tag documents"]
+    ScriptServices --> TagDocument["Tag documents"]
+    MachineServices --> MachineDocuments["Tag and tool connection documents"]

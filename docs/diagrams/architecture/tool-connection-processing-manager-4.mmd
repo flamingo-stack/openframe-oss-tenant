@@ -1,0 +1,9 @@
+flowchart LR
+    Identity["Resolved agent_tool_id"] --> Machine["Machine ID"]
+    Type["Tool Type"] --> Message["Tool Connection Message"]
+    Machine --> Message
+    Identity --> Message
+    Message --> Publish["Publish To Control Plane"]
+    Publish --> Save["Save Local Connection Record"]
+    Publish --> Retry["Retry After 15 Seconds On Failure"]
+    Save --> Hourly["Wait Up To 1 Hour"]

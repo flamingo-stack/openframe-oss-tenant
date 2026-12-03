@@ -1,0 +1,15 @@
+sequenceDiagram
+    participant App as "Management Application"
+    participant Agent as "Integrated Tool-Agent Initializer"
+    participant ClientConfig as "Client Configuration Initializer"
+    participant Version as "Client Version Initializer"
+    participant Flags as "Feature Flags Initializer"
+    participant Nats as "NATS Stream Initializer"
+
+    App->>Agent: Load resource configurations
+    Agent->>Agent: Apply versions, minimum OS versions, and extra arguments
+    App->>ClientConfig: Load client-configuration.json
+    App->>Version: Apply configured client version
+    Version->>Version: Republish release-version agents when required
+    App->>Flags: Apply configured feature flags
+    App->>Nats: Create configured streams and remove obsolete streams

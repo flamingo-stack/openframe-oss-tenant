@@ -1,0 +1,10 @@
+stateDiagram-v2
+    [*] --> NotStarted
+    NotStarted --> Running: start
+    Running --> Resolving: reporting cycle
+    Resolving --> Publishing: timezone available
+    Resolving --> Running: timezone unavailable
+    Publishing --> Running: publish acknowledged
+    Publishing --> Running: publish failed
+    Running --> Stopped: client shutdown
+    Stopped --> [*]

@@ -1,0 +1,10 @@
+stateDiagram-v2
+    [*] --> NotReported
+    NotReported --> Reported: Deregistered
+    NotReported --> Reported: AlreadyGone
+    NotReported --> NotReported: Request error and retry remains
+    NotReported --> FinalRetry: Post-wipe retry requested
+    FinalRetry --> Reported: Deregistered or AlreadyGone
+    FinalRetry --> NotReported: Final attempt fails
+    Reported --> [*]
+    NotReported --> [*]: Uninstall continues

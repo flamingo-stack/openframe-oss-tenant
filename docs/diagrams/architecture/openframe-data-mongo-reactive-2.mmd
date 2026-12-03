@@ -1,0 +1,8 @@
+flowchart TD
+    Config["MongoReactiveConfig"] --> Scan["Enable reactive repository scanning"]
+    Scan --> OAuth["ReactiveOAuthClientRepository"]
+    Scan --> Tenant["ReactiveTenantOnboardingProgressRepository"]
+    Scan --> User["ReactiveUserOnboardingProgressRepository"]
+    OAuth --> OAuthDoc["OAuthClient document"]
+    Tenant --> TenantDoc["TenantOnboardingProgress document"]
+    User --> UserDoc["UserOnboardingProgress document"]

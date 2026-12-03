@@ -1,0 +1,10 @@
+flowchart TD
+    Start["Load registration credentials"] --> AgentConfig["Read agent configuration"]
+    AgentConfig --> Valid{{"Machine ID and client secret usable?"}}
+    Valid -->|"Yes"| Snapshot["Create credential snapshot"]
+    Valid -->|"No"| Persisted["Read persisted machine information"]
+    Persisted --> Found{{"Persisted credentials available?"}}
+    Found -->|"Yes"| Snapshot
+    Found -->|"No"| None["Return no credentials"]
+    Snapshot --> Ready["Service can attempt deregistration"]
+    None --> Skip["Log and skip deregistration"]

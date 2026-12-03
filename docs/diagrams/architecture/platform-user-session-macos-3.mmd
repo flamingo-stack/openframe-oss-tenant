@@ -1,0 +1,21 @@
+sequenceDiagram
+    participant Service as Client Service
+    participant Module as Platform User Session Macos
+    participant Launchctl as launchctl
+    participant Desktop as macOS Desktop
+    participant Sudo as sudo
+    Service->>Module: launch_as_user(executable, args, user)
+    Module->>Module: Verify executable exists
+    Module->>Launchctl: Launch with UID
+    alt Application bundle
+        Launchctl->>Desktop: open -g -a bundle with args
+    else Ordinary executable
+        Launchctl->>Desktop: Execute binary with args
+    end
+    alt launchctl succeeds
+        Launchctl-->>Module: Child process
+    else launchctl fails
+        Module->>Sudo: sudo -u username executable
+        Sudo-->>Module: Child process or error
+    end
+    Module-->>Service: Return asynchronous child

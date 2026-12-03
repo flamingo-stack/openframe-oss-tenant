@@ -1,0 +1,8 @@
+flowchart LR
+    Config["Configuration"] --> Logging["LoggingConfig"]
+    Logging --> Level["level: String"]
+    Logging --> Json["json: bool"]
+    Logging --> Rotation["rotation_size_mb: u64"]
+    Logging --> Files["max_files: u32"]
+    Config --> Serialize["Serde Serialize and Deserialize"]
+    Logging --> Serialize

@@ -1,0 +1,15 @@
+classDiagram
+    class InvitationPageResponse {
+        +List~Invitation~ items
+        +int page
+        +int size
+        +long totalElements
+        +int totalPages
+        +boolean hasNext
+    }
+
+    class Invitation {
+        <<element type>>
+    }
+
+    InvitationPageResponse "1" o-- "0..*" Invitation : items

@@ -1,0 +1,7 @@
+flowchart TD
+    Start["Heartbeat cycle"] --> GetMachine["Read machine ID"]
+    GetMachine --> Construct["Construct MachineHeartbeatMessage"]
+    Construct --> GetSession["Read process session ID"]
+    GetSession --> Serialize["Serialize as sessionId"]
+    Serialize --> Publish["Publish through NATS"]
+    Publish --> Complete["Heartbeat cycle complete"]

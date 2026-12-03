@@ -1,0 +1,13 @@
+flowchart TD
+    Start["Receive tool ID and asset path"] --> Build["Build tool asset URL"]
+    Build --> Token["Request access token"]
+    Token --> TokenCheck{{"Token available?"}}
+    TokenCheck -->|"No"| TokenError["Return contextual token error"]
+    TokenCheck -->|"Yes"| Send["Send authenticated HTTP GET"]
+    Send --> TransportCheck{{"Request completed?"}}
+    TransportCheck -->|"No"| TransportError["Return contextual transport error"]
+    TransportCheck -->|"Yes"| StatusCheck{{"HTTP status successful?"}}
+    StatusCheck -->|"No"| ReadErrorBody["Read response text"]
+    ReadErrorBody --> ApiError["Return status and body error"]
+    StatusCheck -->|"Yes"| ReadBytes["Read response bytes"]
+    ReadBytes --> Result["Return asset bytes"]

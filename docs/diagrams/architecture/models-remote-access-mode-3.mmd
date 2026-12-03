@@ -1,0 +1,16 @@
+sequenceDiagram
+    participant Installer as Install Command
+    participant Config as Initial Configuration Service
+    participant Model as Remote Access Mode
+    participant Runtime as Remote Access Mode Service
+    participant Client as Remote Access Client
+    Installer->>Model: Parse selected mode with ValueEnum
+    Model-->>Installer: Typed mode
+    Installer->>Config: Save mode
+    Config->>Model: Call wire_name
+    Model-->>Config: Canonical persisted name
+    Runtime->>Config: Read configured name
+    Config->>Model: Call from_wire_name
+    Model-->>Config: Mode or None
+    Client->>Model: Convert requested mode for transport
+    Model-->>Client: Canonical wire name

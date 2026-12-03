@@ -1,0 +1,12 @@
+sequenceDiagram
+    participant T as Test
+    participant A as ScriptApi
+    participant S as Script service
+    participant D as Windows device
+    T->>A: runScript with override
+    A->>S: Dispatch saved script
+    S->>D: Execute script
+    D-->>S: Execution result
+    T->>A: Poll execution history
+    A-->>T: Terminal execution row
+    T->>T: Assert status, output, target, and metadata

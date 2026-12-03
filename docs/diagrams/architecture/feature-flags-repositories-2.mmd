@@ -1,0 +1,18 @@
+sequenceDiagram
+    participant Caller as Feature Flag Service
+    participant Repo as FeFeatureFlagsRepository
+    participant Aspect as Tenant Isolation Aspect
+    participant Mongo as MongoDB
+
+    Caller->>Repo: findFirstBy()
+    Repo->>Aspect: Build tenant-aware query
+    Aspect->>Mongo: Find one document for active tenantId
+    alt Document exists
+        Mongo-->>Aspect: FeFeatureFlags document
+        Aspect-->>Repo: Optional containing document
+        Repo-->>Caller: Tenant overrides
+    else Document is absent
+        Mongo-->>Aspect: No matching document
+        Aspect-->>Repo: Empty result
+        Repo-->>Caller: Optional.empty()
+    end

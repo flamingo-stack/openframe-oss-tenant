@@ -1,0 +1,13 @@
+flowchart TD
+    Start["Call With Operation And Timeout"] --> Acquire["Wait For Owned Permit"]
+    Acquire --> AcquireDecision{{"Permit Available In Time?"}}
+    AcquireDecision -->|"No"| Busy["Return Busy"]
+    AcquireDecision -->|"Pool Closed"| Closed["Return Closed"]
+    AcquireDecision -->|"Yes"| Spawn["Spawn Blocking Closure"]
+    Spawn --> Execute["Wait For Task Under Timeout"]
+    Execute --> ExecuteDecision{{"Task Finished In Time?"}}
+    ExecuteDecision -->|"Yes"| Value["Return Value"]
+    ExecuteDecision -->|"Timeout"| TimedOut["Return TimedOut, Task May Continue"]
+    ExecuteDecision -->|"Join Failure"| Failed["Return TaskFailed"]
+    TimedOut --> Release["Permit Releases When Closure Returns"]
+    Value --> Release

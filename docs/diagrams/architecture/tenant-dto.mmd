@@ -1,0 +1,5 @@
+flowchart TD
+    TestService["OpenFrame Test Service"] --> TestCore["openframe-test-service-core"]
+    TestCore --> TenantDto["Tenant Dto"]
+    TenantDto --> TenantPlan["TenantPlan"]
+    TenantDto --> TenantStatus["TenantStatus"]

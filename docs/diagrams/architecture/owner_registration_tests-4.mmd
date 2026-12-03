@@ -1,0 +1,11 @@
+sequenceDiagram
+    participant Test as Owner Registration Tests
+    participant Auth as AuthFlow
+    participant Helper as AuthHelper
+    participant User as UserApi
+    Test->>Auth: Login with configured owner
+    Auth-->>Test: Return session cookies
+    Test->>Helper: Store session cookies
+    Test->>User: Request current user with me
+    User-->>Test: Return MeResponse
+    Test->>Test: Assert authenticated is true

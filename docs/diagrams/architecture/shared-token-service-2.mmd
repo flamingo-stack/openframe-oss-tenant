@@ -1,0 +1,10 @@
+flowchart TD
+    Input["Plaintext Token"] --> Resolve["Resolve Secured Directory"]
+    Resolve --> Path["Build Token File Path"]
+    Input --> Encrypt["Encrypt With Shared Token Key"]
+    Encrypt --> Payload["Encrypted Payload"]
+    Path --> Write["Atomic Write"]
+    Payload --> Write
+    Write --> Success["Return Success"]
+    Encrypt -.-> Failure["Return Encryption Error"]
+    Write -.-> Failure

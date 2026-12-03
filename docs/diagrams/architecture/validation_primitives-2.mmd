@@ -1,0 +1,17 @@
+sequenceDiagram
+    participant BeanValidation as "Bean Validation"
+    participant Validator as "ValidEmailValidator"
+    participant Annotation as "ValidEmail Annotation"
+    participant Pattern as "Compiled Pattern"
+    BeanValidation->>Validator: initialize constraint
+    Validator->>Annotation: read regex()
+    Annotation-->>Validator: regex text
+    Validator->>Pattern: compile regex
+    BeanValidation->>Validator: isValid value
+    alt value is null
+        Validator-->>BeanValidation: false
+    else value is non-null
+        Validator->>Pattern: matches complete value
+        Pattern-->>Validator: boolean result
+        Validator-->>BeanValidation: result
+    end

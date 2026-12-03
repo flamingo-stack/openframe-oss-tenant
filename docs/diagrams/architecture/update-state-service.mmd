@@ -1,0 +1,11 @@
+flowchart LR
+    ClientApp["OpenFrame Client"] --> UpdateCoordinator["OpenFrame Client Update Service"]
+    UpdateCoordinator --> StateService["Update State Service"]
+    UpdateHandler["Update Handler Service"] --> StateService
+    StateService --> StateModel["Update State Model"]
+    StateService --> DirectoryManager["Directory Manager"]
+    StateService --> FsHelpers["Filesystem Helpers"]
+    StateService --> StateFile["secured_dir/update_state.json"]
+    UpdateCoordinator --> Updater["Platform Updater Launcher"]
+    UpdateHandler --> Cleanup["Update Cleanup Service"]
+    UpdateHandler --> LastGood["Last Known Good Service"]

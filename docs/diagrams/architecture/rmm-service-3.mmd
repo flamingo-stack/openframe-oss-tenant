@@ -1,0 +1,9 @@
+flowchart TD
+    Criteria["Schedule Criteria"] --> Scope["Build Platform Scope"]
+    Supported["Supported Platforms"] --> Scope
+    Scope --> Empty{{"Scope Empty?"}}
+    Empty -->|"yes"| None["Return No Matches"]
+    Empty -->|"no"| Filter["Build Managed Device Filter"]
+    Filter --> Optional["Apply Organization, Type, and Package Manager Rules"]
+    Optional --> Query["Query Machine Repository"]
+    Query --> Ids["Machine IDs or Count"]

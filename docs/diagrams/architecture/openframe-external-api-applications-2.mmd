@@ -1,0 +1,13 @@
+flowchart LR
+    Client["External API client"] --> App["Openframe External Api Applications"]
+    App --> External["External API components"]
+    App --> SharedApi["Shared API components"]
+    App --> Data["Shared data components"]
+    App --> Core["Shared core components"]
+    App --> Kafka["Kafka integration components"]
+    External --> Data
+    External --> Core
+    External --> SharedApi
+    SharedApi --> Data
+    SharedApi --> Core
+    External --> Kafka

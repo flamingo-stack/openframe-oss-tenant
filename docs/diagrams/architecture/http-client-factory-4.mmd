@@ -1,0 +1,7 @@
+flowchart LR
+    Request["Outgoing Request"] --> Proxy["Proxy Policy"]
+    Proxy -->|"no_proxy"| Direct["Direct Host Connection"]
+    Direct --> Pool["Idle Pool Limit: Zero"]
+    Pool --> DNS["Fresh DNS Lookup"]
+    DNS --> TLSCheck["TLS Certificate Policy"]
+    TLSCheck --> Remote["Remote Endpoint"]

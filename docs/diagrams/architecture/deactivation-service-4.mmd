@@ -1,0 +1,16 @@
+flowchart TD
+    Gone["Fresh 410 Gone"] --> Count{"Five consecutive 410s?"}
+    Count -->|"No"| Wait["Continue monitoring"]
+    Count -->|"Yes"| Age{"Gone for at least two hours?"}
+    Age -->|"No"| Wait
+    Age -->|"Yes"| Grace{"Process grace of one hour elapsed?"}
+    Grace -->|"No"| Defer["Defer uninstall"]
+    Grace -->|"Yes"| Request["request_uninstall"]
+    Request --> Guard{"Already triggered?"}
+    Guard -->|"Yes"| Done["No duplicate command"]
+    Guard -->|"No"| Queue["Queue Uninstall"]
+    Queue --> Spawn["Spawn detached uninstall"]
+    Spawn --> Retry{"Launch succeeded?"}
+    Retry -->|"No, attempts remain"| Delay["Wait thirty seconds"]
+    Delay --> Spawn
+    Retry -->|"Yes or attempts exhausted"| Done

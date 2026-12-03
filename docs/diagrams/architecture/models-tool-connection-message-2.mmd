@@ -1,0 +1,10 @@
+sequenceDiagram
+    participant Producer as Tool Connection Producer
+    participant Model as Tool Connection Message
+    participant Serde as Serde Serializer
+    participant Transport as Message Transport
+    Producer->>Model: Populate toolType and agentToolId values
+    Model->>Serde: Serialize the Rust struct
+    Serde->>Transport: Emit camelCase payload
+    Transport->>Serde: Receive payload at a consumer
+    Serde->>Model: Deserialize into ToolConnectionMessage

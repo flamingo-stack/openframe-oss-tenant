@@ -1,0 +1,16 @@
+sequenceDiagram
+    participant Client as GraphQL Client
+    participant Fetcher as OS Update Fetcher
+    participant Mapper as GraphQL Mapper
+    participant Service as OS Update Service
+    participant Store as Data Store
+    Client->>Fetcher: Submit query or mutation
+    Fetcher->>Mapper: Convert filters and cursor arguments
+    Mapper-->>Fetcher: Service filter and pagination types
+    Fetcher->>Service: Invoke domain operation
+    Service->>Store: Read or write OS update data
+    Store-->>Service: Domain result
+    Service-->>Fetcher: Response or query result
+    Fetcher->>Mapper: Convert response to GraphQL DTO
+    Mapper-->>Fetcher: Connection or response DTO
+    Fetcher-->>Client: GraphQL result

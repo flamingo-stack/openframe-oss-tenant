@@ -1,0 +1,11 @@
+flowchart LR
+    Operation["API Service Operation"] --> Hook["Processor Interface Hook"]
+    Hook --> Secret["Default Agent Registration Secret Processor"]
+    Hook --> Invite["Default Invitation Processor"]
+    Hook --> Sso["Default SSO Config Processor"]
+    Hook --> User["Default User Processor"]
+    Secret --> Log["Debug Logging"]
+    Invite --> Log
+    Sso --> Log
+    User --> Log
+    Override["Application Specific Processor"] -.-> Hook

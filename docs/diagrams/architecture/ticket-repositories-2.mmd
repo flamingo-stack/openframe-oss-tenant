@@ -1,0 +1,7 @@
+flowchart TD
+    Start["Build ticket query"] --> Filters["Apply structured filters"]
+    Filters --> Restriction["Apply ticket ID restriction"]
+    Restriction --> Owner["Apply machine and organization owner scope"]
+    Owner --> Created["Apply created-at range and assignment cutoff"]
+    Created --> Search["Apply text or ticket-number search"]
+    Search --> Query["Return Mongo Query"]

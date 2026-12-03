@@ -1,0 +1,10 @@
+flowchart LR
+    Config["DownloadConfiguration"] --> Select["find_config_for_current_os"]
+    Select --> Download["download_archive"]
+    Download --> Retry["download_with_retry"]
+    Retry --> Http["reqwest Client"]
+    Download --> Extract["Archive extraction"]
+    Extract --> Validate["Minimum-size validation"]
+    Validate --> Save["download_and_save"]
+    Save --> Writer["platform binary_writer"]
+    Save --> Folder["Tool folder"]

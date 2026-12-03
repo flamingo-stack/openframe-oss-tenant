@@ -1,0 +1,22 @@
+flowchart TD
+    Tick["Wait 15 Seconds"] --> Schedule{"Probe Gap Above 45 Seconds?"}
+    Schedule -->|"Yes"| Rearm["Re-arm and Refresh Activity"]
+    Rearm --> Tick
+    Schedule -->|"No"| Suspended{"Suspended or Within Grace Period?"}
+    Suspended -->|"Yes"| Grace["Refresh Activity and Skip Check"]
+    Grace --> Tick
+    Suspended -->|"No"| Client["Read Current Client"]
+    Client -->|"Unavailable"| Tick
+    Client -->|"Available"| Stats["Read Inbound and Outbound Bytes"]
+    Stats --> Active{"Counters Changed?"}
+    Active -->|"Yes"| Healthy["Refresh Activity and Reset Healthy State"]
+    Healthy --> Tick
+    Active -->|"No"| Idle["Measure Idle Duration"]
+    Idle --> Window{"Idle Exceeds Stall Window?"}
+    Window -->|"No"| Tick
+    Window -->|"Yes"| Replace["Drop Client and Call connect"]
+    Replace --> Result{"Replacement Succeeded?"}
+    Result -->|"Yes"| Widen["Widen Stall Window"]
+    Result -->|"No"| Log["Log Replacement Failure"]
+    Widen --> Tick
+    Log --> Tick

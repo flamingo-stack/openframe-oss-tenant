@@ -1,0 +1,12 @@
+flowchart TD
+    Input["Package Update Command"] --> Mode{"Mode Is Wait?"}
+    Mode -->|"Yes"| Immediate["Use 0 Seconds"]
+    Mode -->|"No"| Present{"Countdown Present?"}
+    Present -->|"No"| Default["Use 300 Seconds"]
+    Present -->|"Yes"| UserZero{"User Source And Value Is 0?"}
+    UserZero -->|"Yes"| Immediate
+    UserZero -->|"No"| Clamp["Clamp To 60–1800 Seconds"]
+    Clamp --> Log{"Value Changed?"}
+    Log -->|"Yes"| Warn["Log Warning"]
+    Log -->|"No"| Effective["Use Effective Countdown"]
+    Warn --> Effective

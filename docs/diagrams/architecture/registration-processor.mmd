@@ -1,0 +1,8 @@
+flowchart LR
+    Startup["OpenFrame Client Startup"] --> Processor["Registration Processor"]
+    Processor --> Config["Agent Configuration Service"]
+    Processor --> Registration["Agent Registration Service"]
+    Config --> Identity["Persisted Machine Identity"]
+    Registration --> Remote["Registration Backend"]
+    Registration --> Response["Agent Registration Response"]
+    Response --> Config

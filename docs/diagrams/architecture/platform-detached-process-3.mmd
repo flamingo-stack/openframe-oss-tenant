@@ -1,0 +1,12 @@
+stateDiagram-v2
+    [*] --> ServiceRunning
+    ServiceRunning --> SpawnRequested: Caller requests detached subcommand
+    SpawnRequested --> ChildRunning: Platform detachment succeeds
+    SpawnRequested --> SpawnFailed: Process creation fails
+    ServiceRunning --> ServiceStopping: Service manager stops client
+    ServiceStopping --> ServiceStopped: Parent service exits
+    ChildRunning --> ChildIndependent: Child is outside service lifecycle signaling
+    ServiceStopped --> ChildIndependent
+    ChildIndependent --> ChildFinished: Subcommand exits
+    SpawnFailed --> [*]
+    ChildFinished --> [*]

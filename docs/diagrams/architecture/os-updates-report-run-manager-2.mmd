@@ -1,0 +1,15 @@
+stateDiagram-v2
+    [*] --> WaitingFirstRun
+    WaitingFirstRun --> Reading: "2 minute delay"
+    Reading --> Unsupported: "reader returns None"
+    Reading --> ReadFailure: "read error or 5 minute timeout"
+    Reading --> Publishing: "inventory and manageability returned"
+    Publishing --> Published: "acknowledged within 30 seconds"
+    Publishing --> PublishFailure: "publish error or timeout"
+    Published --> WaitingHourly: "settled and readable"
+    Published --> WaitingRetry: "delivered but unreadable"
+    ReadFailure --> WaitingRetry: "15 minute retry"
+    PublishFailure --> WaitingRetry: "15 minute retry"
+    WaitingRetry --> Reading: "retry delay elapsed"
+    WaitingHourly --> Reading: "1 hour interval elapsed"
+    Unsupported --> [*]

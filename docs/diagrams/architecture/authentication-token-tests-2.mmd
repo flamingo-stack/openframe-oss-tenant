@@ -1,0 +1,18 @@
+sequenceDiagram
+    participant Test as AuthTokensTest
+    participant Config as UserConfig
+    participant Login as AuthFlow
+    participant Auth as AuthApi
+    participant Helper as AuthHelper
+    participant User as UserApi
+
+    Test->>Config: Get configured user
+    Test->>Login: Login user
+    Login-->>Test: Original cookie map
+    Test->>Auth: Refresh with or without tenantId
+    Auth-->>Test: Refreshed cookie map
+    Test->>Test: Compare cookie maps
+    Test->>Helper: Install refreshed cookies
+    Test->>User: Request current user
+    User-->>Test: MeResponse
+    Test->>Test: Assert authenticated

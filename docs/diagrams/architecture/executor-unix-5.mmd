@@ -1,0 +1,8 @@
+flowchart TD
+    Message["Remote execution message"] --> Service["Execution service"]
+    Service --> Params["ScriptParams"]
+    Params --> Unix["Executor Unix"]
+    Unix --> Child["Unix child process"]
+    Child --> Result["ExecResult"]
+    Result --> Service
+    Service --> Delivery["Execution result delivery"]

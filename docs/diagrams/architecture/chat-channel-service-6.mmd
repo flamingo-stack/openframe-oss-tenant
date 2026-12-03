@@ -1,0 +1,15 @@
+flowchart LR
+    Start["Service start"] --> Spawn["Spawn background run loop"]
+    Spawn --> Bind["Bind platform endpoint"]
+    Bind -->|"Failure"| Retry["Back off for three seconds"]
+    Retry --> Bind
+    Bind -->|"Success"| Accept["Accept callers"]
+    Accept --> Check["Check session and binary"]
+    Check -->|"Rejected"| Log["Record rate-controlled failure"]
+    Check -->|"Accepted"| Read["Read token, host, and machine ID"]
+    Read --> Ready{"Settings ready?"}
+    Ready -->|"No"| Wait["Return without answer"]
+    Ready -->|"Yes"| Reply["Send JSON settings"]
+    Log --> Accept
+    Wait --> Accept
+    Reply --> Accept

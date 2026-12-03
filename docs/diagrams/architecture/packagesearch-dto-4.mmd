@@ -1,0 +1,7 @@
+flowchart TD
+    First["First Search Page"] --> LastEdge["Last PackageSearchEdge"]
+    LastEdge --> EndCursor["PageInfo.endCursor"]
+    EndCursor --> NextRequest["Next Search Request after cursor"]
+    NextRequest --> Second["Next Search Page"]
+    First --> Ordered["Preserve result order"]
+    Second --> Ordered

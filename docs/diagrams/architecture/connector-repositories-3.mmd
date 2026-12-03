@@ -1,0 +1,6 @@
+flowchart LR
+    Common["openframe-data-mongo-common"] --> Documents["Connector Documents and Enums"]
+    Documents --> Repositories["Connector Repositories"]
+    Spring["Spring Data MongoDB"] --> Repositories
+    Repositories --> Persistence["MongoDB Persistence"]
+    Persistence --> Tenant["OpenFrame OSS Tenant Services"]

@@ -1,0 +1,14 @@
+stateDiagram-v2
+    [*] --> NoConsoleUser
+    NoConsoleUser --> ConsoleFound: Regular console user discovered
+    ConsoleFound --> DesktopStarting: Dock or Finder absent
+    DesktopStarting --> ConsoleFound: GUI processes become ready
+    ConsoleFound --> AlreadyRunning: Target process found
+    ConsoleFound --> Launching: Target process absent
+    Launching --> Running: Child spawned
+    Launching --> LaunchFallback: launchctl failed
+    LaunchFallback --> Running: sudo spawn succeeds
+    LaunchFallback --> Failed: Fallback spawn fails
+    AlreadyRunning --> [*]
+    Running --> [*]
+    Failed --> [*]

@@ -1,0 +1,13 @@
+flowchart LR
+    Caller["Tool Installation Caller"] --> Resolver["ToolCommandParamsResolver"]
+    Resolver --> Match["Match registration-secret placeholder"]
+    Match --> Provider["ToolAgentRegistrationSecretRetriever"]
+    Provider --> Fleet["FleetMdmAgentRegistrationSecretRetriever"]
+    Fleet --> Integrated["IntegratedToolService"]
+    Fleet --> Urls["ToolUrlService"]
+    Integrated --> Credentials["Fleet MDM API credentials"]
+    Urls --> ApiUrl["Fleet MDM API URL"]
+    Fleet --> Client["FleetMdmClient"]
+    Client --> Secret["Fleet MDM enrollment secret"]
+    Secret --> Resolver
+    Resolver --> Args["Resolved command arguments"]

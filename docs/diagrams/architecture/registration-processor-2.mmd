@@ -1,0 +1,15 @@
+flowchart TD
+    Start["process() called"] --> ReadMachine["Read machine ID"]
+    ReadMachine --> Corrupt{"Configuration is corrupt JSON?"}
+    Corrupt -->|"Yes"| ReadCredentials["Read persisted credentials"]
+    ReadCredentials --> Replace["Replace corrupt configuration"]
+    Replace --> ReadAgain["Read machine ID again"]
+    Corrupt -->|"No"| IdentityCheck{"Machine ID is non-empty?"}
+    ReadAgain --> IdentityCheck
+    IdentityCheck -->|"Yes"| AlreadyRegistered["Log already registered and return success"]
+    IdentityCheck -->|"No"| Attempt["Attempt registration"]
+    Attempt --> Registered{"Registration succeeds?"}
+    Registered -->|"Yes"| Success["Log success and return"]
+    Registered -->|"No"| Failure["Log error"]
+    Failure --> Wait["Wait 60 seconds"]
+    Wait --> Attempt

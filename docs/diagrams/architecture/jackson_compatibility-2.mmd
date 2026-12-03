@@ -1,0 +1,9 @@
+flowchart TD
+    Boot["Spring Boot startup"] --> Discover["Discover auto-configuration"]
+    Discover --> AutoConfig["Jackson2CompatibilityAutoConfiguration"]
+    AutoConfig --> Customizer["jackson2CompatibleReadsCustomizer"]
+    Customizer --> Apply["Jackson2Compatibility.apply"]
+    Apply --> Builder["JsonMapper builder"]
+    Builder --> Mapper["Configured JsonMapper"]
+    Mapper --> Introspector["PreferNoArgsConstructorIntrospector"]
+    Mapper --> Read["Jackson 2-compatible reads"]

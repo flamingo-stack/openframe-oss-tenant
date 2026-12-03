@@ -1,0 +1,6 @@
+flowchart LR
+    ClientLifecycle["Client Lifecycle"] --> AppsEntry["Platform Apps Entry"]
+    AppsEntry --> Registry["HKLM Uninstall Registry Key"]
+    AppsEntry --> PowerShell["Windows PowerShell"]
+    Registry --> AppsFeatures["Windows Apps and Features"]
+    PowerShell --> ElevatedUninstall["Elevated Client Uninstall"]

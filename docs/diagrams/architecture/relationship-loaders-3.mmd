@@ -1,0 +1,11 @@
+flowchart TD
+    KnowledgeBase["Knowledge Base item"] --> AttachmentLoader["Attachment loader"]
+    KnowledgeBase --> KnowledgeTagLoader["Knowledge Base tag loader"]
+    Script["Script"] --> ScriptTagLoader["Script tag loader"]
+    Machine["Machine"] --> MachineTagLoader["Machine tag loader"]
+    Machine --> ConnectionLoader["Tool connection loader"]
+    AttachmentLoader --> Attachments["Knowledge Base item attachments"]
+    KnowledgeTagLoader --> KnowledgeTags["Tags"]
+    ScriptTagLoader --> ScriptTags["Tags"]
+    MachineTagLoader --> MachineTags["Tags"]
+    ConnectionLoader --> ToolConnections["Tool connections"]

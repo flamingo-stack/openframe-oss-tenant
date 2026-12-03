@@ -1,0 +1,9 @@
+flowchart LR
+    Caller["Client Lifecycle Caller"] --> Detached["Platform Detached Process"]
+    Detached --> Selector{"Target Platform?"}
+    Selector -->|"macOS"| Mac["New Session With setsid"]
+    Selector -->|"Windows"| Win["Detached Process Flags"]
+    Selector -->|"Other"| Unsupported["Unsupported Platform Error"]
+    Mac --> Executable["Installed Client Executable"]
+    Win --> Executable
+    Executable --> Child["Detached Child Process"]

@@ -1,0 +1,8 @@
+flowchart LR
+    Command["Package command or inventory"] --> Construct["Construct PackageRef"]
+    Construct --> Compare["Compare with matches"]
+    Construct --> Serialize["Serialize with Serde"]
+    Serialize --> Message["Client message or stored payload"]
+    Message --> Deserialize["Deserialize PackageRef"]
+    Deserialize --> Service["Package manager service"]
+    Compare --> Decision["Determine same package target"]

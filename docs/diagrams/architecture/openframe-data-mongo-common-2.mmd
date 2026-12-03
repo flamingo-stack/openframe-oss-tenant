@@ -1,0 +1,10 @@
+flowchart TD
+    Device["Device document"] --> Identity["Identity and tenant fields"]
+    Device --> Runtime["Status and last check-in"]
+    Device --> Configuration["DeviceConfiguration"]
+    Device --> Health["DeviceHealth"]
+    Configuration --> Settings["Settings and network configuration"]
+    Configuration --> Software["Installed software"]
+    Configuration --> Security["SecuritySettings"]
+    Health --> Processes["Active processes"]
+    Health --> Alerts["Alert list"]

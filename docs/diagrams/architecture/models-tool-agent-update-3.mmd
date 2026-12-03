@@ -1,0 +1,14 @@
+sequenceDiagram
+    participant Source as Update Source
+    participant Client as OpenFrame Client
+    participant Model as Update Model
+    participant Service as Tool Update Service
+    participant Platform as Platform Updater
+    participant Reporter as Version Publisher
+    Source->>Client: Sends tool-agent update payload
+    Client->>Model: Deserializes camelCase fields
+    Model-->>Service: Provides typed update request
+    Service->>Service: Resolves asset and download configuration
+    Service->>Platform: Applies platform-specific update operations
+    Platform-->>Service: Returns update outcome
+    Service->>Reporter: Publishes installed versions

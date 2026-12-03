@@ -1,0 +1,16 @@
+flowchart TD
+    Start["Evaluate active device-local schedule"] --> Targets["Resolve target machines"]
+    Targets --> Machine["Load machine and sentinel"]
+    Machine --> Online{"Machine online?"}
+    Online -->|"yes"| Zone["Parse reported time zone"]
+    Online -->|"no"| Offline["Apply offline behavior"]
+    Zone --> Occurrence["Calculate current occurrence"]
+    Occurrence --> Seen{"Already handled?"}
+    Seen -->|"yes"| Stop["Stop for this machine"]
+    Seen -->|"no"| Window{"Within fire window?"}
+    Window -->|"no"| Missed["Persist MISSED"]
+    Window -->|"yes"| Fired["Persist FIRED"]
+    Fired --> ScriptFire["Dispatch script schedule fire"]
+    Offline --> Retry{"Retry on reconnect?"}
+    Retry -->|"yes"| Armed["Hold or arm reconnect retry"]
+    Retry -->|"no"| MissedOffline["Persist MISSED"]

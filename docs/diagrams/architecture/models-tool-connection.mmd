@@ -1,0 +1,7 @@
+flowchart LR
+    AgentRuntime["OpenFrame Client Runtime"] --> ToolConnection["ToolConnection Model"]
+    ToolConnection --> Processing["Tool Connection Processing"]
+    ToolConnection --> Storage["Tool Connection Storage"]
+    ToolConnection --> Publisher["Tool Connection Publisher"]
+    Processing --> Storage
+    Processing --> Publisher

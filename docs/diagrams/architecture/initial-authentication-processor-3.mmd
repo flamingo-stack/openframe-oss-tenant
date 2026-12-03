@@ -1,0 +1,23 @@
+sequenceDiagram
+    participant Caller as Client Startup
+    participant Processor as Initial Authentication Processor
+    participant Config as Agent Configuration Service
+    participant Auth as Agent Authentication Service
+
+    Caller->>Processor: process()
+    Processor->>Config: get_access_token()
+    Config-->>Processor: Token or read error
+    alt access token is present
+        Processor-->>Caller: Ok()
+    else access token is empty
+        loop until authentication succeeds
+            Processor->>Auth: authenticate_initial()
+            alt authentication succeeds
+                Auth-->>Processor: Success
+                Processor-->>Caller: Ok()
+            else authentication fails
+                Auth-->>Processor: Error
+                Processor-->>Processor: Wait 60 seconds
+            end
+        end
+    end

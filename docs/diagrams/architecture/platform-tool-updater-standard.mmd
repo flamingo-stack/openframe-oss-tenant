@@ -1,0 +1,10 @@
+flowchart LR
+    Coordinator["Tool updater coordinator"] --> Strategy["StandardToolUpdater"]
+    Strategy --> Contract["ToolUpdater contract"]
+    Strategy --> Download["GitHub download service"]
+    Strategy --> Kill["Tool kill service"]
+    Strategy --> Directories["Directory manager"]
+    Strategy --> Writer["Binary writer"]
+    Strategy --> Helpers["Backup and recovery helpers"]
+    Coordinator --> RunManager["Tool run manager"]
+    RunManager --> Restart["Tool restart"]

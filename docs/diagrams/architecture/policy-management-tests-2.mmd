@@ -1,0 +1,9 @@
+flowchart TD
+    Start["Suite Starts"] --> CreateEmpty["Create Empty Policy"]
+    CreateEmpty --> CreateWindows["Create Windows Version Policy"]
+    CreateWindows --> SelectDevice["Select Online Windows Device"]
+    SelectDevice --> Reevaluate["Refetch Hosts and Aggregate"]
+    Reevaluate --> AssertCounts["Assert Passing and Failing Counts"]
+    AssertCounts --> DeleteEmpty["Delete Empty Policy"]
+    DeleteEmpty --> DeleteWindows["Delete Policy With Devices"]
+    DeleteWindows --> EndState["Policy Records Removed"]
