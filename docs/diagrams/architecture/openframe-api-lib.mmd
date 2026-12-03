@@ -1,10 +1,7 @@
 flowchart LR
-    ApiService["OpenFrame API Service"] --> ApiLib["Openframe Api Lib"]
-    ApiLib --> Contracts["DTOs and Validation Contracts"]
-    ApiLib --> Queries["Query and Read Models"]
-    ApiLib --> Policies["RMM and Ticket Policies"]
-    Contracts --> Data["OpenFrame Data Repositories"]
-    Queries --> Data
-    Policies --> Data
-    Policies --> Messaging["NATS and Execution Publishers"]
-    ApiLib --> Core["OpenFrame Core Validation and Exceptions"]
+    EntryPoints["API Controllers and Data Fetchers"] --> Contracts["DTOs and Validation Contracts"]
+    Contracts --> Services["Ticket, Device, RMM, and Read-Model Services"]
+    Services --> Data["Repositories and Tenant Context"]
+    Services --> Messaging["NATS and Execution Publishers"]
+    Services --> Metrics["Micrometer Metrics"]
+    Data --> Documents["Mongo Domain Documents"]

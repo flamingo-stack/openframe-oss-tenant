@@ -1,0 +1,17 @@
+sequenceDiagram
+    participant Registry as Log Source Registry
+    participant Source as File Log Source
+    participant File as Log File
+    participant Offset as Offset File
+    Registry->>Source: read(max_count)
+    Source->>File: seek to pending offset
+    File-->>Source: complete lines
+    Source-->>Registry: entries and new pending offset
+    Registry->>Registry: process or ship batch
+    alt Batch accepted
+        Registry->>Source: commit()
+        Source->>Offset: write committed byte offset
+    else Batch rejected or retried
+        Registry->>Source: rollback()
+        Source-->>Registry: restore committed position in memory
+    end

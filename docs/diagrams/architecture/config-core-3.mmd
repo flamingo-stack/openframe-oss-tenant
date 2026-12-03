@@ -1,11 +1,13 @@
 sequenceDiagram
-    participant Caller as Client Operation
-    participant Policy as Config Core
-    participant Platform as Platform Adapter
-    participant Target as Process or Service
-    Caller->>Policy: Read stop or restart budget
-    Policy-->>Caller: Return timeout, retry, or polling constant
-    Caller->>Platform: Execute bounded operation
-    Platform->>Target: Stop, start, replace, or query state
-    Target-->>Platform: State or operation result
-    Platform-->>Caller: Success, retryable state, or failure
+    participant Updater
+    participant Config as Config Core
+    participant FileSystem
+    participant Service as Service Adapter
+    Updater->>Config: Read replacement and restart budgets
+    Updater->>FileSystem: Write replacement executable
+    FileSystem-->>Updater: Binary written
+    Updater->>FileSystem: Wait for exclusive executable access
+    FileSystem-->>Updater: Executable unlocked or timeout
+    Updater->>Service: Start or restart service
+    Service-->>Updater: Running, retryable failure, or timeout
+    Updater->>Config: Apply overall restart budget

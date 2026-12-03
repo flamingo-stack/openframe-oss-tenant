@@ -1,15 +1,10 @@
-sequenceDiagram
-    participant Agent as "OpenFrame Agent"
-    participant NATS as "NATS or JetStream"
-    participant Listener as "Core Listener"
-    participant Service as "Domain Service"
-    participant Store as "Persistent State"
-
-    Agent->>NATS: Publish event
-    NATS->>Listener: Deliver payload and subject
-    Listener->>Listener: Extract identifier and deserialize JSON
-    Listener->>Service: Apply machine, agent, or tool update
-    Service->>Store: Persist state
-    Store-->>Service: Confirm update
-    Service-->>Listener: Return success
-    Listener-->>NATS: Acknowledge message
+flowchart TD
+    Received["Message Received"] --> Identity["Extract Machine or User Identity"]
+    Identity --> Deserialize["Deserialize JSON Payload"]
+    Deserialize --> Validate["Validate Required Fields"]
+    Validate --> Delegate["Call Domain Service"]
+    Delegate --> Acknowledge["Acknowledge Message"]
+    Deserialize --> Invalid["Malformed or Invalid Input"]
+    Invalid --> Drop["Log and Acknowledge When Permanently Invalid"]
+    Delegate --> Failure["Transient Processing Failure"]
+    Failure --> Redeliver["Leave Unacked for Redelivery"]

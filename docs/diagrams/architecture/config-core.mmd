@@ -1,9 +1,7 @@
-flowchart TD
-    ClientRuntime["OpenFrame Client Runtime"] --> ConfigCore["Config Core"]
-    ConfigCore --> StopPolicy["Service Stop Policy"]
-    ConfigCore --> LoggingModel["Legacy Logging Model"]
-    StopPolicy --> ProcessOperations["Process Operations"]
-    StopPolicy --> WindowsServices["Windows Service Operations"]
-    StopPolicy --> BinaryReplacement["Binary Replacement"]
-    StopPolicy --> ToolRestarts["Guarded Tool Restarts"]
-    LoggingModel --> LoggingConsumers["Legacy Logging Consumers"]
+flowchart LR
+    Client["OpenFrame Client"] --> Config["Config Core"]
+    Config --> Stop["Service and Process Stop Logic"]
+    Config --> Update["Binary Replacement and Restart Logic"]
+    Config --> Legacy["Legacy Serializable Logging Models"]
+    Stop --> Platform["Platform Service Adapters"]
+    Update --> Platform

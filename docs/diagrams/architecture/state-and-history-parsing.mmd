@@ -1,9 +1,0 @@
-flowchart LR
-    Message["Machine OS Updates Message"] --> StateParser["Device OS State Parser"]
-    Message --> HistoryParser["Device OS Update History Parser"]
-    ReportingDevice["Reporting Device Context"] --> StateParser
-    ReportingDevice --> HistoryParser
-    EnumParser["Reported Enum Parser"] --> StateParser
-    EnumParser --> HistoryParser
-    StateParser --> StateDocument["Device OS State"]
-    HistoryParser --> HistoryDocuments["Device OS Update History Entries"]

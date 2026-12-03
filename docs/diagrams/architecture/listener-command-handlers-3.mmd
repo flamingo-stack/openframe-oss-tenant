@@ -2,8 +2,10 @@ sequenceDiagram
     participant Listener as Command Listener
     participant Handler as Feature Flags Handler
     participant Service as Feature Flags Service
-    Listener->>Handler: feature-flags delivery
-    Handler->>Handler: Require delivery sequence
+    participant Agent as Client Process
+    Listener->>Handler: feature-flags delivery with sequence
     Handler->>Service: apply(machine, delivery, sequence, command)
-    Service-->>Handler: Unchanged, RestartRequired, or error
-    Handler-->>Listener: Done, Restart Required, or Failed
+    Service-->>Handler: Unchanged or RestartRequired
+    Handler-->>Listener: Done or RestartRequired
+    Listener->>Agent: Restart when required
+    Agent->>Handler: Report restart completion

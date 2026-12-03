@@ -1,21 +1,21 @@
 sequenceDiagram
-    participant N as NATS
-    participant L as CommandListener
-    participant H as CommandHandler
+    participant Bus as NATS
+    participant L as Command Listener
+    participant H as Command Handler
     participant D as Delivery
-    participant S as ResultStore
-
-    N->>L: Command payload
-    L->>H: Deserialize and begin
-    alt command accepted
-        H-->>L: Begin::Accepted guard
-        L->>H: run machine, delivery, command, guard
+    participant S as Result Store
+    Bus->>L: Command message
+    L->>L: Deserialize typed command
+    L->>H: begin(command)
+    alt Command accepted
+        H-->>L: Accepted(guard)
+        L->>H: run(machine, delivery, command, guard)
         H-->>L: Outcome
-        L->>D: Record or publish outcome
-        D->>S: Persist delivery state
-        D-->>N: Delivery result
-    else command is busy
-        H-->>L: Begin::Busy reason
-        L->>D: Settle busy result
-        D-->>N: Delivery result
+        L->>D: Record outcome
+        D->>S: Journal or update delivery state
+        D-->>Bus: Publish result when ready
+    else Command is busy
+        H-->>L: Busy(detail)
+        L->>D: Record rejected or busy result
+        D-->>Bus: Publish result
     end

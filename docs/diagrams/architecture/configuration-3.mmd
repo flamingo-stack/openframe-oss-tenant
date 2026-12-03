@@ -1,0 +1,7 @@
+flowchart TD
+    Start["Create Spring Context"] --> Flag{"Script Error Status Enabled?"}
+    Flag -->|"true"| Script["Create Classifier with Script Error Handling"]
+    Flag -->|"false"| Legacy["Create Legacy Classifier"]
+    Flag -->|"missing"| Legacy
+    Script --> Outcome["ExecutionOutcomeClassifier Bean"]
+    Legacy --> Outcome

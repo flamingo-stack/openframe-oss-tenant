@@ -1,8 +1,0 @@
-flowchart TD
-    SoftwareRequest["Software Request"] --> Resolve["Resolve package selection"]
-    Resolve --> Validate["Validate action, privilege, timeout, and devices"]
-    Validate --> Record["Create execution rows"]
-    Record --> Publish["Publish per-machine NATS messages"]
-    Publish --> Agent["OpenFrame Agent"]
-    Inventory["Software Read Model"] --> SoftwareQuery["Device Software Query"]
-    SoftwareQuery --> Vulnerability["Device and Tenant Vulnerability Queries"]

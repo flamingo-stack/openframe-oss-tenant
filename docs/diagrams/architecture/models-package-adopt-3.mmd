@@ -1,0 +1,14 @@
+sequenceDiagram
+    participant Source as Command Source
+    participant Listener as Command Listener
+    participant Handler as PackageAdoptHandler
+    participant Runner as PackageAdoptRunner
+    participant Manager as Package Manager
+    participant Reporter as Status Reporter
+    Source->>Listener: Deliver package-adopt payload
+    Listener->>Handler: Route by message kind
+    Handler->>Runner: Submit adoption request
+    Runner->>Manager: Resolve package reference and adopt
+    Manager-->>Runner: Adoption outcome
+    Runner->>Reporter: Publish correlated status
+    Reporter-->>Source: Return request_id and state

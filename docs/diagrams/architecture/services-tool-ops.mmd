@@ -1,0 +1,12 @@
+flowchart LR
+    Caller["Tool Operation Caller"] --> TryLock["ToolOps::try_lock"]
+    TryLock --> LockMap["Per-Tool Lock Map"]
+    LockMap -->|"available"| ToolLock["ToolLock"]
+    LockMap -->|"already held"| BusyError["Busy"]
+    ToolLock --> MarkBusy["ToolLock::mark_busy"]
+    MarkBusy --> Guard["ToolOpGuard"]
+    Guard --> BusySet["Busy Set"]
+    Guard --> ReleaseSet["Released Set"]
+    Guard --> AsyncMutex["Tokio Mutex Guard"]
+    BusySet --> Observers["Busy-State Observers"]
+    ReleaseSet --> RunLoop["Run Loop Coordination"]

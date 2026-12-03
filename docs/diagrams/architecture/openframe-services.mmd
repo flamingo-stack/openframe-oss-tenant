@@ -1,0 +1,20 @@
+flowchart LR
+    Client["Browser or OpenFrame Client"] --> Gateway["OpenFrame Gateway"]
+    Gateway --> Auth["Authorization Server"]
+    Gateway --> Api["Internal API"]
+    Gateway --> External["External API"]
+    Gateway --> ClientSvc["Client Service"]
+    Gateway --> Frontend["OpenFrame Frontend"]
+    Api --> Data["Shared Data and Domain Libraries"]
+    External --> Data
+    ClientSvc --> Data
+    Management["Management Service"] --> Data
+    Stream["Stream Service"] --> Kafka["Kafka"]
+    Stream --> Data
+    Api --> Kafka
+    ClientSvc --> Nats["NATS and JetStream"]
+    Management --> Nats
+    Data --> Mongo["MongoDB"]
+    Data --> Redis["Redis Cluster"]
+    Data --> Cassandra["Cassandra"]
+    Data --> Pinot["Apache Pinot"]

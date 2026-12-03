@@ -1,0 +1,7 @@
+flowchart TD
+    Machine["Machine"] --> Managed["Managed Check"]
+    Managed --> Status["Device Status Is Connected"]
+    Machine --> Online["Online Check"]
+    Online --> Telemetry["Telemetry Status Is Online"]
+    Status --> Dispatchable["Dispatchable"]
+    Telemetry --> Dispatchable

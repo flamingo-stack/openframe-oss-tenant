@@ -1,17 +1,14 @@
-sequenceDiagram
-    participant Caller
-    participant Module as Platform File Lock
-    participant RM as Restart Manager
-    participant OS as Windows OS
-
-    Caller->>Module: Query file or directory paths
-    Module->>RM: RmStartSession
-    Module->>RM: RmRegisterResources(paths)
-    Module->>RM: RmGetList(count request)
-    RM-->>Module: Required holder count
-    Module->>RM: RmGetList(data request)
-    RM->>OS: Resolve processes and services
-    OS-->>RM: RM_PROCESS_INFO records
-    RM-->>Module: Holder records
-    Module-->>Caller: LockingProcess or LockHolder list
-    Module->>RM: RmEndSession via guard
+flowchart TD
+    Start["Directory Query"] --> Enumerate["Recursively Read Directory"]
+    Enumerate --> Limit{{"Reached 1,024 Files?"}}
+    Limit -->|"No"| Add["Add Entry Path"]
+    Add --> Enumerate
+    Limit -->|"Yes"| Register["Register Collected Files"]
+    Enumerate --> Empty{{"No Regular Files?"}}
+    Empty -->|"Yes"| Fallback["Register Directory Path"]
+    Empty -->|"No"| Register
+    Fallback --> Register
+    Register --> Results["Read Restart Manager Holders"]
+    Results --> Sort["Sort By PID"]
+    Sort --> Dedupe["Deduplicate By PID"]
+    Dedupe --> Return["Return LockHolder List"]

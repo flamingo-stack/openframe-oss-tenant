@@ -1,14 +1,18 @@
-flowchart TD
-    Failure["Update failure"] --> Before["Before binary swap?"]
-    Before -->|"Yes"| PreSwap["Stamp failed, restart untouched service, cleanup"]
-    Before -->|"No"| PostSwap["Stop service and restore reserve"]
-    PostSwap --> Reserve["Last-known-good reserve available?"]
-    Reserve -->|"Yes"| Restore["Copy reserve to target and set mode 755"]
-    Reserve -->|"No"| Previous["Try target.prev"]
-    Previous --> Restore
-    Restore --> Reload["Stamp rolled_back and reload service"]
-    Reload --> Healthy["Service loaded?"]
-    Healthy -->|"Yes"| RollbackDone["Rollback complete"]
-    Healthy -->|"No"| Failed["Stamp failed"]
-    PostSwap --> NoRestore["All restore attempts fail"]
-    NoRestore --> Failed
+stateDiagram-v2
+    [*] --> Validating
+    Validating --> PreSwapFailure: Input or plist invalid
+    Validating --> Stopping: Inputs valid
+    Stopping --> PreSwapFailure: Service will not stop
+    Stopping --> Swapping: Service stopped
+    Swapping --> Starting: Binary copied
+    Swapping --> RollingBack: Copy or permission failure
+    Starting --> Verifying: Service loaded
+    Starting --> RollingBack: Service unavailable
+    Verifying --> Completed: Matching boot marker
+    Verifying --> RollingBack: Timeout or wrong version
+    RollingBack --> RolledBack: Reserve restored and service loaded
+    RollingBack --> Failed: Restore or restart failed
+    PreSwapFailure --> Failed
+    Completed --> [*]
+    RolledBack --> [*]
+    Failed --> [*]

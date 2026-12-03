@@ -1,0 +1,10 @@
+flowchart TD
+    request["Repository Request"] --> scope["Resolve Caller Tenant"]
+    scope --> predicate["Apply Tenant Boundary"]
+    predicate --> operation{{"Requested Operation"}}
+    operation --> find["Find by User"]
+    operation --> deleteOne["Delete by User and Token"]
+    operation --> deleteMany["Delete Tokens in Collection"]
+    find --> result["Return Matching PushDevice Rows"]
+    deleteOne --> count["Return Deleted Row Count"]
+    deleteMany --> count

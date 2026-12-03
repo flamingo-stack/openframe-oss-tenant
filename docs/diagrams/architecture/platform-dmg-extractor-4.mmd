@@ -1,6 +1,0 @@
-flowchart TD
-    Build["Build OpenFrame Client"] --> Platform{"Target macOS?"}
-    Platform -->|"Yes"| Mac["Compile hdiutil, cp, and Tokio Filesystem Path"]
-    Platform -->|"No"| Other["Compile Unsupported-Platform Path"]
-    Mac --> Extract["Perform DMG Extraction"]
-    Other --> Error["Return Explicit Platform Error"]

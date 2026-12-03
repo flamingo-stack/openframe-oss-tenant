@@ -1,0 +1,9 @@
+flowchart TD
+    Inputs["Identity Result and Process Result"] --> Errors{{"Either Result Failed?"}}
+    Errors -->|"Yes"| Unknown["Blocked: Undetermined"]
+    Errors -->|"No"| IdentityKind{{"Identity Is NoApp?"}}
+    IdentityKind -->|"Yes"| Clear["Clear"]
+    IdentityKind -->|"No"| Filter["Filter Eligible Processes"]
+    Filter --> Holders{{"Matching Holders Found?"}}
+    Holders -->|"Yes"| Running["Blocked: Running"]
+    Holders -->|"No"| Clear

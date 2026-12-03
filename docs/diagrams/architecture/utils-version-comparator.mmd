@@ -1,6 +1,9 @@
 flowchart LR
-    ClientWorkflow["OpenFrame Client Workflow"] --> Comparator["Utils Version Comparator"]
-    Comparator --> Parser["Semantic Version Parser"]
-    Parser --> Result["Ordering Result or No Result"]
-    Result --> ClientWorkflow
-    Comparator -.-> Metadata["Build Metadata Ignored"]
+    Caller["OpenFrame Client Caller"] --> Compare["compare_versions"]
+    Compare --> ParseTo["parse_version(to)"]
+    Compare --> ParseFrom["parse_version(from)"]
+    ParseTo --> VersionTo["semver::Version"]
+    ParseFrom --> VersionFrom["semver::Version"]
+    VersionTo --> Precedence["precedence"]
+    VersionFrom --> Precedence
+    Precedence --> Result["std::cmp::Ordering"]

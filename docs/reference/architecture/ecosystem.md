@@ -169,6 +169,6 @@ flowchart LR
 
 ## Index state
 
-- Snapshot: `4ebe1453b77d` on `main`, indexed 2026-12-03T18:11:33.656+00:00
+- Snapshot: `491c28ca0f5f` on `main`, indexed 2026-12-03T20:22:32.062+00:00
 - Coverage: partial (some repositories have no fresh graph, so an empty consumer list proves nothing about them)
 - Not indexed: 1 repository not visible to this repository

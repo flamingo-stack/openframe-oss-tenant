@@ -1,12 +1,4 @@
-flowchart TD
-    InstalledTool["Installed Tool"] --> TypeMapper["Installation Type Mapper"]
-    TargetType["Target Installation Type"] --> Factory["Migrator Factory"]
-    TypeMapper --> Factory
-    Dependencies["Tool Updater Dependencies"] --> Factory
-    Factory --> Migrator["Tool Migrator"]
-    Migrator --> MigrationContext["Migration Context"]
-    Migrator --> NewInstallation["New Installation"]
-    DownloadConfig["Download Configuration"] --> Migrator
-    Migrator --> PlatformOperations["Platform Operations"]
-    PlatformOperations --> Filesystem["Directories And Artifacts"]
-    PlatformOperations --> Processes["Tool Processes"]
+flowchart LR
+    StandardInstallation["Installation::Standard"] --> StandardType["InstallationType::Standard"]
+    GuiInstallation["Installation::GuiApp"] --> GuiType["InstallationType::GuiApp"]
+    ServiceInstallation["Installation::Service"] --> ServiceType["InstallationType::Service"]

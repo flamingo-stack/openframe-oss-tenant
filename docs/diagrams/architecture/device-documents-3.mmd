@@ -1,12 +1,13 @@
-flowchart TD
-    Checkin["Device check-in or inventory input"] --> Identity["Device identity and tenant fields"]
-    Identity --> Root["Device document"]
-    Root --> Config["DeviceConfiguration"]
-    Root --> Health["DeviceHealth"]
-    Config --> Software["Installed software list"]
-    Config --> Network["Network configuration map"]
-    Config --> Security["SecuritySettings"]
-    Health --> Usage["Resource usage"]
-    Health --> Processes["Active processes"]
-    Health --> DeviceAlerts["Device alerts"]
-    Root --> Persist["Persisted in devices collection"]
+sequenceDiagram
+    participant Agent as Device Agent
+    participant Service as Device Service
+    participant Repository as Device Repository
+    participant Mongo as MongoDB
+    participant Api as API Consumer
+    Agent->>Service: Report identity configuration and health
+    Service->>Service: Map report into Device model
+    Service->>Repository: Save tenant-scoped Device
+    Repository->>Mongo: Upsert devices document
+    Mongo-->>Repository: Persisted document
+    Repository-->>Service: Device result
+    Service->>Api: Return device data and derived states

@@ -1,8 +1,11 @@
 flowchart LR
-    ClientConfig["Client Configuration or CLI Input"] --> Args["args_to_pairs"]
-    Args --> Pairs["Preference Pairs"]
-    Pairs --> Writer["write"]
-    Writer --> Session["Console User Lookup"]
-    Writer --> Defaults["macOS defaults Command"]
-    Defaults --> Domain["Application Preference Domain"]
-    Writer --> NoOp["Non-macOS No-Op"]
+    Args["CLI argument list"] --> Parse["args_to_pairs"]
+    Parse --> Pairs["Preference pairs"]
+    Pairs --> Write["write"]
+    Write --> Platform{"Target platform?"}
+    Platform -->|"macOS"| User["Console user"]
+    User --> Launch["launchctl asuser"]
+    Launch --> Defaults["defaults write"]
+    Launch -->|"failure"| Sudo["sudo -u fallback"]
+    Sudo --> Defaults
+    Platform -->|"non-macOS"| Noop["Successful no-op"]

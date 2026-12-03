@@ -1,0 +1,11 @@
+sequenceDiagram
+    participant ClientLoop as Streaming Loop
+    participant Sources as Source Registry
+    participant Broker as NATS JetStream
+    participant Rotator as Rotation Manager
+    ClientLoop->>Sources: Read up to 50 logs
+    Sources-->>ClientLoop: Return entries or an empty result
+    ClientLoop->>Broker: Publish JSON batch to agents.logs
+    Broker-->>ClientLoop: Return publish acknowledgment
+    ClientLoop->>Sources: Commit on success or roll back on failure
+    ClientLoop->>Rotator: Check offset and rotation readiness

@@ -1,0 +1,6 @@
+flowchart TD
+    TenantBuild["Tenant Build"] --> Artifact["openframe-data-mongo-common 7.0.11"]
+    Artifact --> SharedTypes["Shared Domain Types"]
+    SharedTypes --> Persistence["MongoDB Repositories"]
+    SharedTypes --> Services["Domain Services"]
+    SharedTypes --> Messages["API And Event Messages"]

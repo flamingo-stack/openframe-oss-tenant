@@ -1,187 +1,238 @@
 # Api Tenant Domain Provider
 
-The Api Tenant Domain Provider module supplies the tenant domain associated with the current HTTP request. It is implemented by `GatewayTenantDomainProvider`, a Spring component from the OpenFrame OSS Library and consumed by this repository's `openframe-api` service.
+## Overview
 
-The provider is intentionally small: it reads the tenant domain that the shared gateway places in the `X-Tenant-Domain` request header and exposes the value through the `RequestTenantDomainProvider` contract. When no servlet request is available, or when the header is absent, it returns an empty result so downstream tenant resolution can use its fallback behavior.
+The Api Tenant Domain Provider module supplies the tenant domain associated with the current HTTP request. It is implemented by `GatewayTenantDomainProvider`, a Spring component from the OpenFrame OSS Library's `openframe-api-service-core` artifact. In the OpenFrame OSS Tenant service, the component runs with the `openframe-api` service.
 
-## Module Scope
+The provider reads the `X-Tenant-Domain` request header that the shared gateway adds after resolving the inbound host. It returns the value as an `Optional<String>` when the code is executing inside a servlet request and returns an empty optional when no servlet request is available or when the header is absent.
 
-The Api Tenant Domain Provider module contains one core component:
+The implementation is intentionally small and request-scoped in behavior. It does not query a database, call another service, parse the host name, or retain tenant state between requests.
 
-| Component | Responsibility |
+## Module Identity
+
+| Property | Value |
 | --- | --- |
-| `GatewayTenantDomainProvider` | Reads the gateway-injected tenant domain from the current servlet request and returns it as an optional value. |
+| Display name | Api Tenant Domain Provider |
+| Java package | `com.openframe.api.tenant` |
+| Implementation | `GatewayTenantDomainProvider` |
+| Implemented contract | `RequestTenantDomainProvider` |
+| Spring stereotype | `@Component` |
+| Runtime artifact | `com.openframe.oss:openframe-api-service-core:7.0.11` |
+| Consuming service | `openframe-api` |
+| Gateway header | `X-Tenant-Domain` |
 
-The implementation is supplied by the `com.openframe.oss:openframe-api-service-core` artifact at version `7.0.11`. The source is maintained in the [OpenFrame OSS Library](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-api-service-core/src/main/java/com/openframe/api/tenant/GatewayTenantDomainProvider.java).
+The implementation source is maintained in the [OpenFrame OSS Library](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-api-service-core/src/main/java/com/openframe/api/tenant/GatewayTenantDomainProvider.java).
 
-## Architectural Role
+## Responsibilities
 
-The provider is an adapter between Spring's request context and the API service's tenant-domain abstraction. It does not parse the host name, query a database, authenticate a user, or select a tenant record. Instead, the gateway performs host-to-tenant-domain resolution before forwarding the request, and this component retrieves the resulting value at the API boundary.
+The Api Tenant Domain Provider has four responsibilities:
+
+1. Obtain the current request context through Spring's `RequestContextHolder`.
+2. Confirm that the context represents a servlet request by checking for `ServletRequestAttributes`.
+3. Read the gateway-controlled `X-Tenant-Domain` header.
+4. Represent a missing request or missing header as `Optional.empty()`.
+
+It does not establish trust by validating the header itself. The design relies on the shared gateway removing any inbound value for this header and injecting the value it resolved from the request host. Consequently, the provider treats the header as the gateway's tenant-resolution result.
+
+## Architecture Overview
+
+The provider sits between the servlet request context and tenant-aware API services. The gateway resolves a host to a tenant domain, stamps that result on the request, and forwards the request to `openframe-api`. Tenant-aware code asks the `RequestTenantDomainProvider` abstraction for the current domain rather than reading servlet APIs directly.
 
 ```mermaid
 flowchart LR
     Client["HTTP Client"] --> Gateway["Shared Gateway"]
-    Gateway -->|"X-Tenant-Domain"| Api["openframe-api"]
+    Gateway -->|"Resolve Host to Tenant Domain"| Header["X-Tenant-Domain Header"]
+    Header --> Api["openframe-api Service"]
     Api --> Provider["GatewayTenantDomainProvider"]
     Provider --> Contract["RequestTenantDomainProvider"]
-    Contract --> Tenant["Tenant Resolution"]
+    Contract --> TenantService["Tenant-Aware Service"]
 ```
 
-This separation keeps gateway-specific request handling out of tenant services while preserving a single tenant-domain contract for both request-scoped and non-request-scoped execution.
+The implementation is supplied by the OpenFrame OSS Library, while the surrounding service is run by OpenFrame OSS Tenant. The module therefore provides a reusable library-level adapter for tenant context rather than defining a tenant database model or a gateway route.
 
-## Request Trust Boundary
+## Component Structure
 
-The `X-Tenant-Domain` header is treated as trustworthy only because of the gateway's handling of it:
+### GatewayTenantDomainProvider
 
-1. The gateway removes the same header from inbound client requests.
-2. The gateway resolves the incoming request `Host` against its tenant-domain configuration.
-3. The gateway injects the resolved `tenants.domain` value into the forwarded request.
-4. `GatewayTenantDomainProvider` reads that injected value without re-resolving the host.
+`GatewayTenantDomainProvider` is a Spring-managed component that implements `RequestTenantDomainProvider`. Its only public behavior is `currentTenantDomain()`.
 
-Consequently, the API service relies on the gateway as the authority for the forwarded header. Direct requests that bypass the gateway do not receive this trust guarantee and may produce an empty result or an untrusted locally supplied header, depending on how the service is exposed. Production routing should therefore ensure that tenant-aware API traffic enters through the shared gateway.
-
-## Component Design
-
-`GatewayTenantDomainProvider` is a Spring `@Component` and implements `RequestTenantDomainProvider`. Its `currentTenantDomain()` method performs two checks:
-
-1. It obtains the current request attributes from `RequestContextHolder`.
-2. It verifies that the attributes are `ServletRequestAttributes`.
-3. If the current execution is not associated with a servlet request, it returns `Optional.empty()`.
-4. Otherwise, it reads `X-Tenant-Domain` from the servlet request and wraps the value with `Optional.ofNullable`.
+The implementation uses the following control flow:
 
 ```mermaid
 flowchart TD
-    Start["currentTenantDomain()"] --> Attributes["Read RequestContextHolder"]
-    Attributes --> ServletCheck{"Servlet request available?"}
-    ServletCheck -->|"No"| Empty["Return Optional.empty()"]
-    ServletCheck -->|"Yes"| Header["Read X-Tenant-Domain"]
-    Header --> Present{"Header present?"}
-    Present -->|"No"| Empty
-    Present -->|"Yes"| Value["Return Optional.of(domain)"]
+    Start["currentTenantDomain()"] --> ReadContext["Read RequestContextHolder"]
+    ReadContext --> IsServlet{{"Servlet Request Context?"}}
+    IsServlet -->|"No"| EmptyNoRequest["Return Optional.empty()"]
+    IsServlet -->|"Yes"| ReadHeader["Read X-Tenant-Domain Header"]
+    ReadHeader --> HeaderPresent{{"Header Present?"}}
+    HeaderPresent -->|"No"| EmptyNoHeader["Return Optional.empty()"]
+    HeaderPresent -->|"Yes"| ReturnDomain["Return Optional.of(domain)"]
 ```
 
-The method does not throw when called outside a request. This is important because the same application can execute scheduled work, message consumers, startup tasks, health probes, and local requests that do not have servlet request attributes.
+### RequestTenantDomainProvider
 
-## Runtime Behavior
+`RequestTenantDomainProvider` is the abstraction consumed by tenant-aware API logic. The supplied implementation allows that logic to obtain tenant context without depending directly on `HttpServletRequest` or on the gateway implementation.
 
-### Request-Scoped Execution
+The interface is part of the OpenFrame API service-core contract. Its concrete gateway-backed implementation is `GatewayTenantDomainProvider`.
 
-For a request forwarded by the shared gateway, `RequestContextHolder.getRequestAttributes()` resolves to `ServletRequestAttributes`. The provider reads the gateway's `X-Tenant-Domain` header and returns the domain as a non-empty optional.
+## Request Processing Flow
 
-The returned value is the domain string already associated with the tenant record. No additional normalization or host parsing occurs in this module.
-
-### Non-Request Execution
-
-For scheduled jobs, NATS consumers, asynchronous work without propagated servlet attributes, and other background execution, the current request attributes are not servlet request attributes. The provider returns `Optional.empty()`.
-
-The same empty result applies when a servlet request exists but does not contain `X-Tenant-Domain`, such as an actuator probe, a direct local run, or a request that bypassed the shared gateway.
-
-### Fallback Resolution
-
-The provider deliberately does not decide what an absent domain means. `TenantDomainService` is responsible for falling back to the tenant record when the provider returns an empty optional. This keeps request-context discovery separate from tenant persistence and fallback policy.
+A normal gateway-mediated request follows this sequence:
 
 ```mermaid
 sequenceDiagram
+    participant Client as HTTP Client
     participant Gateway as Shared Gateway
-    participant Api as openframe-api
-    participant Provider as GatewayTenantDomainProvider
-    participant Service as TenantDomainService
-
-    Gateway->>Api: Forward request with X-Tenant-Domain
-    Api->>Provider: currentTenantDomain()
-    Provider-->>Api: Optional containing tenant domain
-    Api->>Service: Resolve tenant using domain
-    Service-->>Api: Tenant record
-
-    Note over Provider,Service: Without a servlet request or header, the provider returns an empty optional and the service uses its tenant-record fallback.
+    participant API as openframe-api
+    participant Provider as Tenant Domain Provider
+    participant Service as Tenant-Aware Service
+    Client->>Gateway: Send request with host
+    Gateway->>Gateway: Resolve host to tenant domain
+    Gateway->>API: Forward request with X-Tenant-Domain
+    API->>Provider: Request current tenant domain
+    Provider->>Provider: Read servlet request attributes
+    Provider-->>API: Return Optional containing domain
+    API->>Service: Apply tenant context
+    Service-->>Client: Return API response
 ```
 
-## Dependencies And Collaborators
+The provider does not create the header. It only reads the header already present on the current servlet request. Header injection and host-to-tenant resolution are gateway responsibilities.
 
-The component has a narrow dependency surface:
+## Context Availability And Fallbacks
 
-| Dependency | Role |
-| --- | --- |
-| `RequestTenantDomainProvider` | Application-level contract implemented by the provider. |
-| `RequestContextHolder` | Spring access point for the request attributes bound to the current execution. |
-| `ServletRequestAttributes` | Servlet-specific request wrapper used to obtain the HTTP request. |
-| `HttpServletRequest` | Source of the `X-Tenant-Domain` header. |
-| `TenantDomainService` | Downstream fallback owner when the provider returns no domain. |
+The provider supports both request-bound and non-request execution environments:
 
-The provider has no direct dependency on a tenant repository, gateway client, database, cache, or network service. Its result is derived entirely from the current execution context.
+| Execution context | Result | Interpretation |
+| --- | --- | --- |
+| Gateway-forwarded servlet request with a header | `Optional` containing the header value | Use the gateway-resolved tenant domain |
+| Servlet request without the header | `Optional.empty()` | No gateway-provided tenant context is available |
+| Scheduled work | `Optional.empty()` | No current servlet request exists |
+| NATS consumer | `Optional.empty()` | Message processing is not servlet-bound |
+| Actuator probe or local request that bypasses the gateway | `Optional.empty()` | Gateway tenant context is unavailable |
 
-## Data Flow And Contract
+The class-level documentation states that `TenantDomainService` falls back to the tenant record when the provider has no request-derived value. This means callers must handle an empty optional rather than assuming every execution path has an HTTP tenant header.
 
-The data flow is intentionally one-way:
+## Detailed Behavior
+
+### Request Context Lookup
+
+`RequestContextHolder.getRequestAttributes()` returns the attributes bound to the current thread. The provider checks whether the returned object is a `ServletRequestAttributes` instance. This prevents servlet-specific access when the call occurs outside an HTTP servlet request.
+
+### Header Lookup
+
+For a servlet request, the provider reads the exact header name stored in `TENANT_DOMAIN_HEADER`:
+
+```java
+static final String TENANT_DOMAIN_HEADER = "X-Tenant-Domain";
+```
+
+`HttpServletRequest.getHeader` returns a string or `null`. The provider converts that result with `Optional.ofNullable`, preserving absence without exposing `null` to callers.
+
+### No Local State
+
+The component stores no mutable fields and does not cache the tenant domain. Each invocation reads the current request context and header. This avoids carrying one request's tenant identity into another request or into background work.
+
+## Trust Boundary
+
+The trust model is established before this module runs:
 
 ```mermaid
 flowchart TD
-    Host["Incoming Host"] --> GatewayLookup["Gateway tenant lookup"]
-    GatewayLookup --> Stamp["Gateway stamps X-Tenant-Domain"]
-    Stamp --> Request["Forwarded HTTP request"]
-    Request --> Context["Spring servlet request context"]
-    Context --> Read["GatewayTenantDomainProvider reads header"]
-    Read --> Optional["Optional tenant domain"]
-    Optional --> Resolution["Tenant-domain resolution"]
+    Incoming["Inbound Request"] --> Strip["Gateway Removes Client X-Tenant-Domain"]
+    Strip --> Resolve["Gateway Resolves Request Host"]
+    Resolve --> Inject["Gateway Injects Resolved Domain"]
+    Inject --> Forward["Forward to openframe-api"]
+    Forward --> Provider["Provider Reads Header"]
 ```
 
-The method's effective contract is:
+The provider itself does not verify that the header matches the host, look up the tenant, or authenticate the gateway. If the service is exposed through a path that does not provide the gateway's header, the provider correctly reports no request-derived tenant domain and the higher-level fallback behavior applies.
 
-| Condition | Result |
+## Dependency Relationships
+
+The module has a narrow dependency surface:
+
+| Dependency | Role |
 | --- | --- |
-| Current attributes are not servlet request attributes | `Optional.empty()` |
-| Servlet request exists without `X-Tenant-Domain` | `Optional.empty()` |
-| Servlet request contains `X-Tenant-Domain` | An optional containing the header value |
+| `RequestTenantDomainProvider` | Contract implemented by the provider |
+| `RequestContextHolder` | Access to request attributes bound to the current execution context |
+| `RequestAttributes` | Common Spring request-context type |
+| `ServletRequestAttributes` | Servlet-specific request wrapper used for safe type checking |
+| `HttpServletRequest` | Source of the `X-Tenant-Domain` header |
+| Spring `@Component` | Registers the implementation for dependency injection |
 
-The implementation preserves the header value as received. Whitespace trimming, validation, canonicalization, and tenant-record verification belong to other layers if required by the surrounding service contract.
+```mermaid
+flowchart LR
+    Provider["GatewayTenantDomainProvider"] --> Contract["RequestTenantDomainProvider"]
+    Provider --> ContextHolder["RequestContextHolder"]
+    ContextHolder --> Attributes["RequestAttributes"]
+    Attributes --> ServletAttributes["ServletRequestAttributes"]
+    ServletAttributes --> Request["HttpServletRequest"]
+    Request --> Header["X-Tenant-Domain"]
+```
 
-## Security Considerations
+The broader `openframe-api-service-core` module contains API configuration, controllers, data fetchers, data loaders, DTOs, relay support, domain validation, and other service components. Those areas are outside this provider's implementation boundary; this module contributes only the request-tenant lookup adapter.
 
-The gateway-header model provides a clear trust boundary but depends on deployment topology:
+## Integration Guidance
 
-- The gateway must strip any client-supplied `X-Tenant-Domain` header before adding its resolved value.
-- The API service should not expose a tenant-aware route directly to untrusted clients if direct header injection is possible.
-- Internal callers that bypass the gateway should use the supported tenant-resolution fallback rather than assuming the header exists.
-- Tests and local development should distinguish gateway-forwarded requests from direct requests so header trust is not accidentally generalized.
-- The provider itself does not authenticate the caller or authorize access to the selected tenant; those responsibilities remain with the API security and authorization layers.
+### Calling The Provider
 
-## Operational Scenarios
+Consumers should depend on `RequestTenantDomainProvider` rather than constructing `GatewayTenantDomainProvider` directly. The abstraction keeps tenant-aware code independent from servlet implementation details and allows the application to supply a different provider in another runtime.
 
-| Scenario | Provider behavior | Expected downstream behavior |
+Conceptually, consumers should treat the result as optional:
+
+```java
+Optional<String> tenantDomain = requestTenantDomainProvider.currentTenantDomain();
+if (tenantDomain.isPresent()) {
+    // Use the gateway-resolved tenant domain.
+} else {
+    // Apply the caller's documented non-request fallback.
+}
+```
+
+The fallback branch is important for scheduled jobs, NATS consumers, actuator requests, local runs, and any request that did not pass through the shared gateway.
+
+### Gateway Requirements
+
+For the provider to return a domain during a normal API request, the gateway must:
+
+1. Remove any client-supplied `X-Tenant-Domain` value.
+2. Resolve the request host to the tenant domain.
+3. Add its resolved value as `X-Tenant-Domain` before forwarding the request.
+
+The provider does not define or expose an HTTP route. It is a component used by the API service after routing has already occurred.
+
+## Operational Considerations
+
+- **Background execution:** Do not expect a servlet request to be available in scheduled jobs or message consumers.
+- **Local development:** Direct requests to the API may produce an empty result unless they are routed through a gateway that injects the header.
+- **Actuator traffic:** Health and actuator probes can bypass gateway tenant resolution and therefore receive an empty optional.
+- **Thread context:** The provider reads Spring's thread-bound request context at call time. Code that moves work to another thread should not assume that the original servlet context is present.
+- **Tenant isolation:** Higher-level tenant resolution must define the fallback and ensure that an absent domain cannot accidentally become an unscoped tenant query.
+- **Header handling:** Callers should use the exact `X-Tenant-Domain` name and should not treat a client-provided copy as authoritative.
+
+## Testing Focus
+
+Tests for this module should verify the observable contract rather than implementation details:
+
+1. A servlet request containing `X-Tenant-Domain` returns the expected domain.
+2. A servlet request without the header returns `Optional.empty()`.
+3. No bound request attributes return `Optional.empty()`.
+4. Non-servlet request attributes return `Optional.empty()`.
+5. The provider does not retain a value after the request context changes or is cleared.
+6. Consumers correctly execute their documented fallback when the optional is empty.
+
+A useful test setup binds and clears request attributes around each test so that request context cannot leak between cases.
+
+## Failure And Boundary Analysis
+
+| Condition | Provider behavior | Responsibility after the call |
 | --- | --- | --- |
-| Normal gateway-routed API request | Returns the stamped tenant domain | Resolve the request against that tenant |
-| Actuator or health probe | Usually returns empty | Use probe-specific behavior without tenant context |
-| Local direct API request | Returns the header if present, otherwise empty | Use local configuration or tenant-record fallback |
-| Scheduled task | Returns empty | Resolve from explicit task context or persisted tenant data |
-| NATS consumer | Returns empty | Use message-provided or persisted tenant context |
-| Malformed or unexpected header | Returns the raw header value | Validation and rejection must occur downstream if required |
-
-## Testing Guidance
-
-Tests for the module should focus on the request-context boundary rather than infrastructure integration:
-
-1. Bind servlet request attributes containing `X-Tenant-Domain` and verify that the returned optional contains the exact value.
-2. Bind servlet request attributes without the header and verify an empty optional.
-3. Clear request attributes and verify that background execution returns an empty optional without throwing.
-4. Use non-servlet request attributes and verify that they are treated as request-less for this provider.
-5. Verify fallback behavior at the tenant-domain service boundary for an empty provider result.
-6. Verify gateway behavior separately to ensure client-supplied tenant headers are removed and replaced with the gateway-resolved value.
-
-The provider's small surface makes it suitable for deterministic unit tests using mocked or manually bound Spring request attributes.
-
-## Limitations And Extension Points
-
-The module intentionally does not provide:
-
-- Host-to-domain lookup
-- Tenant persistence access
-- Header validation or canonicalization
-- Authentication or authorization
-- Request-context propagation into asynchronous work
-- Tenant context extraction from NATS messages or scheduled-job metadata
-
-If background execution needs tenant context, it should supply that context through an execution-specific mechanism rather than relying on `RequestContextHolder`. If gateway behavior changes, the header constant and trust assumptions must be updated together with the gateway configuration and any integration tests.
+| Gateway supplies a non-null header | Returns the supplied string | Tenant-aware caller uses or validates it according to its contract |
+| Header is absent | Returns an empty optional | Higher-level tenant service applies fallback behavior |
+| No request context | Returns an empty optional | Background-task caller supplies an appropriate tenant context or fallback |
+| Request context is not servlet-based | Returns an empty optional | Non-HTTP integration handles tenant identity separately |
+| Gateway is misconfigured | Usually appears as an absent or incorrect header | Gateway and deployment configuration must be corrected |
 
 ## Summary
 
-Api Tenant Domain Provider is the request-context adapter used by `openframe-api` to obtain a gateway-resolved tenant domain. It reads `X-Tenant-Domain` only when a servlet request is available, returns an optional result for safe use across request and background execution, and leaves tenant fallback and validation to the surrounding service layers. The runtime implementation comes from the OpenFrame OSS Library's `openframe-api-service-core` artifact version `7.0.11`.
+The Api Tenant Domain Provider is a small but important tenant-context adapter. It converts the shared gateway's `X-Tenant-Domain` request metadata into the `RequestTenantDomainProvider` abstraction used by the API service. Its servlet-type guard and `Optional` return value make the behavior explicit across HTTP, background, messaging, probe, and local execution paths. Tenant resolution, header trust establishment, and fallback lookup remain responsibilities of the gateway and higher-level tenant services.

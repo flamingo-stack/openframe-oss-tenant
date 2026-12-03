@@ -1,8 +1,6 @@
 flowchart LR
-    TicketSource["Ticket source"] --> TicketEvent["TicketEvent"]
-    TicketEvent --> Projection["TicketOnTimeEntriesProjection"]
-    Projection --> TimeEntryRepository["TimeEntry projection repository"]
-    TimeEntryRepository --> TimeEntryCopy["TimeEntryTicketView"]
-    Projection --> TicketRepository["Ticket projection repository"]
-    TicketRepository --> Reconciliation["ReconciliationResult"]
-    TimeEntryCopy --> Reconciliation
+    TicketSource["Ticket repository"] -->|"publishes TicketEvent"| Projection["TicketOnTimeEntriesProjection"]
+    Projection -->|"updates copied title"| TimeEntries["Time-entry projection repository"]
+    TimeEntries -->|"reads TimeEntryTicketView"| Reconcile["Reconciliation"]
+    Reconcile -->|"loads current titles"| TicketSource
+    Reconcile -->|"returns mismatches"| Result["ReconciliationResult"]

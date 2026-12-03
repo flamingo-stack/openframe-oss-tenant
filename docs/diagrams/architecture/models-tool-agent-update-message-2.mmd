@@ -1,0 +1,12 @@
+flowchart TD
+    Receive["Receive Serialized Update"] --> Decode["Deserialize ToolAgentUpdateMessage"]
+    Decode --> SelectAgent["Read Tool Agent Identifier And Version"]
+    SelectAgent --> SelectConfig["Select Compatible DownloadConfiguration"]
+    SelectConfig --> ApplyAgent["Apply Tool Agent Update"]
+    Decode --> HasAssets{{"Asset Updates Present?"}}
+    HasAssets -->|"Yes"| IterateAssets["Process AssetUpdate Entries"]
+    HasAssets -->|"No"| Report["Record Update Result"]
+    IterateAssets --> AssetConfig["Select Asset Download Configuration"]
+    AssetConfig --> ApplyAsset["Apply Asset Update"]
+    ApplyAgent --> Report
+    ApplyAsset --> Report

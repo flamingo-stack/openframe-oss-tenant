@@ -1,0 +1,15 @@
+sequenceDiagram
+    participant ActivityTopic as Fleet MDM activity topic
+    participant HostTopic as Fleet MDM host activity topic
+    participant Topology as Activity enrichment topology
+    participant OutputTopic as Enriched event topic
+
+    ActivityTopic->>Topology: Read ActivityMessage
+    Topology->>Topology: Key by activity payload after id
+    HostTopic->>Topology: Read HostActivityMessage
+    Topology->>Topology: Reject records without activity id
+    Topology->>Topology: Key by HostActivity activity id
+    Topology->>Topology: Left join within five seconds
+    Topology->>Topology: Copy host id to hostId and agentId
+    Topology->>Topology: Add message type and type id headers
+    Topology->>OutputTopic: Publish enriched ActivityMessage

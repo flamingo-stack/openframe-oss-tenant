@@ -1,0 +1,10 @@
+flowchart TD
+    Start["IntegratedToolAgent save requested"] --> DispatchBefore["Spring Data dispatches before-save event"]
+    DispatchBefore --> ReadBefore["Read event source"]
+    ReadBefore --> FormatBefore["Format identity, versions, release flag, and publication state"]
+    FormatBefore --> EmitBefore["Emit INFO save-before entry"]
+    EmitBefore --> Persist["MongoDB save proceeds"]
+    Persist --> DispatchAfter["Spring Data dispatches after-save event"]
+    DispatchAfter --> ReadAfter["Read event source"]
+    ReadAfter --> FormatAfter["Format identity, versions, release flag, and publication state"]
+    FormatAfter --> EmitAfter["Emit INFO save-after entry"]

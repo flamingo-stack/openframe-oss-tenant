@@ -1,0 +1,18 @@
+sequenceDiagram
+    participant Scheduler as Heartbeat Run Manager
+    participant Publisher as Heartbeat Publisher
+    participant Config as Agent Configuration Service
+    participant Message as Machine Heartbeat Message
+    participant Nats as NATS Message Publisher
+    participant Server as NATS Server
+    Scheduler->>Publisher: publish_heartbeat()
+    Publisher->>Config: get_machine_id()
+    Config-->>Publisher: machine_id
+    Publisher->>Message: new()
+    Message-->>Publisher: session_id payload
+    Publisher->>Publisher: serialize payload to JSON
+    Publisher->>Nats: publish(subject, message_json)
+    Nats->>Server: publish machine.<machine_id>.heartbeat
+    Server-->>Nats: publish and flush result
+    Nats-->>Publisher: success or error
+    Publisher->>Publisher: log heartbeat outcome

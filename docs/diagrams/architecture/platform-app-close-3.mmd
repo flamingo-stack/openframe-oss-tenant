@@ -1,13 +1,12 @@
-sequenceDiagram
-    participant Caller as Client Workflow
-    participant Close as ask_to_close
-    participant Exec as Shared Executor
-    participant PowerShell as PowerShell
-    participant App as Target Application
-    Caller->>Close: Provide process IDs
-    Close->>Exec: Execute user-level script with 30-second timeout
-    Exec->>PowerShell: Pass process IDs as arguments
-    PowerShell->>App: Request CloseMainWindow
-    PowerShell-->>Exec: Return code and diagnostics
-    Exec-->>Close: Execution result
-    Close-->>Caller: Complete with warning logging on failure
+flowchart TD
+    Inputs["Process IDs or Application Path"] --> Decision{{"Select Target Platform"}}
+    Decision --> CloseWindows["Windows Close Request"]
+    Decision --> CloseUnix["Unix Close Request"]
+    Decision --> RelaunchMac["macOS Relaunch"]
+    Decision --> RelaunchWindows["Windows Relaunch"]
+    Decision --> RelaunchOther["Unsupported Relaunch"]
+    CloseWindows --> CloseResult["Close Attempt Logged"]
+    CloseUnix --> CloseResult
+    RelaunchMac --> LaunchResult["Boolean Relaunch Result"]
+    RelaunchWindows --> LaunchResult
+    RelaunchOther --> LaunchResult

@@ -1,11 +1,6 @@
-flowchart TD
-    State["FailureLogBackoff state"] --> Count["failures"]
-    State --> First["first_failure"]
-    State --> Last["last_logged"]
-    Count --> Policy["log_interval policy"]
-    First --> Duration["Elapsed failure duration"]
-    Duration --> Policy
-    Last --> Decision["should_log decision"]
-    Policy --> Decision
-    Decision --> Emit["Emit failure log"]
-    Decision --> Suppress["Suppress duplicate log"]
+stateDiagram-v2
+    [*] --> Healthy
+    Healthy --> Failing: record_failure
+    Failing --> Failing: record_failure
+    Failing --> Healthy: record_success
+    Healthy --> Healthy: record_success returns none

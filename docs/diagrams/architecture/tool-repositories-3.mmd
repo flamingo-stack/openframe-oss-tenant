@@ -1,8 +1,11 @@
-flowchart LR
-    Request["Tool List Request"] --> Validate["Validate Sort Field"]
-    Validate --> Build["Build Filter and Search Query"]
-    Build --> Direction["Resolve Sort Direction"]
-    Direction --> Primary["Apply Requested Field"]
-    Primary --> Tie["Apply ID Tie-Breaker"]
-    Tie --> Execute["Execute Mongo Query"]
-    Execute --> Result["Return Integrated Tools"]
+flowchart TD
+    Start["Build tool query"] --> HasFilter{{"Filter present?"}}
+    HasFilter -->|"yes"| AddEnabled["Add enabled criterion when non-null"]
+    AddEnabled --> AddType["Add type criterion when non-null"]
+    AddType --> AddCategory["Add category criterion when non-null"]
+    AddCategory --> AddPlatform["Add platform category criterion when non-null"]
+    HasFilter -->|"no"| SearchCheck{{"Search contains non-whitespace text?"}}
+    AddPlatform --> SearchCheck
+    SearchCheck -->|"yes"| AddText["Match name or description, case-insensitively"]
+    SearchCheck -->|"no"| ReturnQuery["Return query"]
+    AddText --> ReturnQuery

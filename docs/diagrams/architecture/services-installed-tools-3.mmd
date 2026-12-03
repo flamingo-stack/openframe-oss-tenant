@@ -1,0 +1,10 @@
+flowchart TD
+    Start["save(tool)"] --> Acquire["Acquire writer mutex"]
+    Acquire --> Read["Read registry"]
+    Read --> Match{"Matching tool_agent_id?"}
+    Match -->|"Yes"| Replace["Replace existing record"]
+    Match -->|"No"| Append["Append new record"]
+    Replace --> Serialize["Serialize complete list"]
+    Append --> Serialize
+    Serialize --> Write["Atomically write JSON"]
+    Write --> Done["Return success or error"]

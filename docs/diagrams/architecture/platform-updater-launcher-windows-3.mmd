@@ -1,14 +1,12 @@
-sequenceDiagram
-    participant Client as "OpenFrame Client"
-    participant Launcher as "Windows Launcher"
-    participant PowerShell as "PowerShell Updater"
-    participant Output as "Updater Output Log"
-
-    Client->>Launcher: launch_updater(params)
-    Launcher->>Output: Create .out.log
-    Launcher->>PowerShell: Spawn hidden process
-    Launcher-->>Client: LaunchedUpdater with exit watcher
-    PowerShell-->>PowerShell: Stop service and perform update
-    PowerShell-->>Launcher: Exit status if client remains alive
-    Launcher->>Output: Read up to final 2048 bytes
-    Launcher-->>Client: ExitStatus from watcher
+stateDiagram-v2
+    [*] --> Preparing
+    Preparing --> ScriptReady: staging and script write succeed
+    Preparing --> Failed: filesystem preparation fails
+    ScriptReady --> Spawned: PowerShell starts
+    ScriptReady --> Failed: process spawn fails
+    Spawned --> Watching: child handle returned
+    Watching --> EarlyExitObserved: child exits while client lives
+    Watching --> TrackingLost: wait fails
+    EarlyExitObserved --> [*]
+    TrackingLost --> [*]
+    Failed --> [*]

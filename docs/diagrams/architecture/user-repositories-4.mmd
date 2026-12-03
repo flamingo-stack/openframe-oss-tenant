@@ -1,8 +1,0 @@
-flowchart TD
-    InvitationRequest["Invitation Page Request"] --> Open["Require Pending Status"]
-    Open --> Expiry["Apply Expiration Filter at Supplied Time"]
-    Expiry --> Roles["Apply Role Filter"]
-    Roles --> Email["Apply Case-Insensitive Email Search"]
-    Email --> Cursor["Apply Created Time and Identifier Cursor"]
-    Cursor --> InvitationQuery["Execute Limited MongoDB Query"]
-    InvitationQuery --> InvitationResponse["Return Invitation Page"]

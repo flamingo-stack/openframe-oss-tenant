@@ -1,0 +1,11 @@
+sequenceDiagram
+    participant User as CLI caller
+    participant Parser as DeviceTag parser
+    participant Map as Tag accumulator
+    participant Client as OpenFrame client workflow
+
+    User->>Parser: Provide raw key=value arguments
+    Parser->>Map: Group valid trimmed values by key
+    Map-->>Parser: Return grouped entries
+    Parser-->>Client: Return Vec<DeviceTag>
+    Client->>Client: Apply tags to the surrounding workflow

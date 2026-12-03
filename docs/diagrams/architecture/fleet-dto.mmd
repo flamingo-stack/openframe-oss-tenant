@@ -1,9 +1,0 @@
-flowchart LR
-    Payload["Fleet JSON Payload"] --> Jackson["Jackson Mapping"]
-    Jackson --> Software["FleetSoftware"]
-    Jackson --> User["FleetUser"]
-    Software --> Vulnerability["FleetVulnerability"]
-    Software --> TestService["OpenFrame Test Service"]
-    User --> TestService
-    Vulnerability --> TestService
-    TestService --> Jackson

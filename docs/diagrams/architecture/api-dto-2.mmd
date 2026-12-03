@@ -1,0 +1,8 @@
+flowchart TD
+    Start["Incoming API Request"] --> Parse["Deserialize Transport Payload"]
+    Parse --> Validate["Apply DTO Validation and Type Constraints"]
+    Validate --> Dispatch["Dispatch to Controller or Data Fetcher"]
+    Dispatch --> Execute["Execute API Service Logic"]
+    Execute --> Build["Build DTO Response"]
+    Build --> Serialize["Serialize JSON or GraphQL Result"]
+    Serialize --> Finish["Client Response"]

@@ -1,0 +1,12 @@
+stateDiagram-v2
+    [*] --> Watching
+    Watching --> Suspended: Deactivation is suspended
+    Suspended --> Watching: Reactivation resets timers
+    Watching --> Updating: MeshCentral tool is busy
+    Updating --> Watching: Update operation ends
+    Watching --> Cooldown: Heal action completed
+    Cooldown --> Watching: Cooldown expires
+    Watching --> Healing: Missing ServerID, stuck, silent, or disconnected
+    Healing --> Cooldown: Refresh and restart attempted
+    Watching --> Respawning: Watcher exits or panics
+    Respawning --> Watching: Respawn delay expires

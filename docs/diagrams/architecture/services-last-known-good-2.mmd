@@ -1,0 +1,8 @@
+flowchart TD
+    DirectoryManager["Directory Manager"] --> SecuredDirectory["Secured Directory"]
+    DirectoryManager --> LogsDirectory["Logs Directory"]
+    SecuredDirectory --> Anchor["last_known_good.json"]
+    SecuredDirectory --> BootMarker["boot.marker"]
+    CurrentExecutable["Current Executable"] --> TemporaryReserve["Executable.lkg.tmp"]
+    TemporaryReserve --> Reserve["Executable.lkg"]
+    LogsDirectory --> Transcripts["updater-*.log"]

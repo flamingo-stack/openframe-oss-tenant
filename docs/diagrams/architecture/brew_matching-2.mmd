@@ -1,8 +1,19 @@
-flowchart TD
-    App["Discovered Application"] --> Bundle["Normalize Bundle ID"]
-    Bundle --> Safe{{"Safe application?"}}
-    Safe -->|"No"| None["No package"]
-    Safe -->|"Yes"| Evidence["Combine ID and name evidence"]
-    Evidence --> Variants["Collapse base and variant casks"]
-    Variants --> Rank["Rank candidates"]
-    Rank --> Result["Match or ambiguous result"]
+sequenceDiagram
+    participant CLI as CLI Entry Point
+    participant AC as Auth Client
+    participant HTTP as HTTP Client
+    participant GW as Tenant OAuth Endpoint
+    participant DS as Deactivation Service
+
+    CLI->>AC: Authenticate with secret or refresh token
+    AC->>HTTP: POST form data to /clients/oauth/token
+    HTTP->>GW: Send OAuth token request
+    GW-->>HTTP: HTTP status and JSON response
+    HTTP-->>AC: Return response
+    AC->>DS: Report gateway status
+    alt Successful response
+        AC->>AC: Deserialize AgentTokenResponse
+        AC-->>CLI: Return token response
+    else Failed response
+        AC-->>CLI: Return authentication error
+    end

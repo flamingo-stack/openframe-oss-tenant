@@ -1,4 +1,12 @@
-flowchart TD
-    Event["AuditEvent Object"] --> Converter["Spring Data Mapping Converter"]
-    Converter --> Document["MongoDB Document"]
-    Document --> Collection["Audit Event Collection"]
+sequenceDiagram
+    participant Caller as Application Service
+    participant Repo as AuditEventRepository
+    participant Spring as Spring Data MongoDB
+    participant Mongo as MongoDB
+    Caller->>Repo: Invoke inherited repository operation
+    Repo->>Spring: Dispatch generated repository implementation
+    Spring->>Spring: Map AuditEvent to MongoDB operation
+    Spring->>Mongo: Execute query or write
+    Mongo-->>Spring: Return document or operation result
+    Spring-->>Repo: Convert result to AuditEvent or repository result
+    Repo-->>Caller: Return operation result

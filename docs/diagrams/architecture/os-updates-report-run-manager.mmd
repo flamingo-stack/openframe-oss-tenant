@@ -1,7 +1,0 @@
-flowchart LR
-    ClientStart["OpenFrame Client Startup"] --> Manager["Os Updates Report Run Manager"]
-    Manager --> Reader["Platform OS Updates Reader"]
-    Reader --> Inventory["Windows Inventory"]
-    Inventory --> Report["OS Updates Report Builder"]
-    Report --> Publisher["Os Updates Report Publisher"]
-    Publisher --> Nats["NATS Message Transport"]

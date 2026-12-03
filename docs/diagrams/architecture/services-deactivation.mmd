@@ -1,0 +1,8 @@
+flowchart LR
+    Gateway["Gateway token endpoint"] -->|"HTTP status"| Service["DeactivationService"]
+    Service -->|"is_suspended"| CallGate["Outbound call gate"]
+    Service -->|"StopTools or RestartTools"| Manager["ToolRunManager"]
+    Manager --> Tools["Managed tools"]
+    Service -->|"Uninstall"| Uninstaller["Detached client uninstall"]
+    Service --> Marker["Secured tenant-gone marker"]
+    Service --> Probe["Suspension probe scheduler"]

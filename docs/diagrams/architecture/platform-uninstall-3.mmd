@@ -1,12 +1,13 @@
-flowchart LR
-    Directory["Directory manager"] --> Installed["Installed tools service"]
-    Directory --> Initial["Initial configuration service"]
-    Directory --> Agent["Agent configuration service"]
-    Initial --> Resolver["Tool command parameters"]
+flowchart TD
+    Directory["Directory Manager"] --> Installed["Installed Tools Service"]
+    Directory --> Initial["Initial Configuration Service"]
+    Directory --> Agent["Agent Configuration Service"]
+    Initial --> Resolver["Tool Command Parameters Resolver"]
     Agent --> Resolver
-    Installed --> Uninstall["Tool uninstall service"]
-    Resolver --> Uninstall
-    Kill["Tool kill service"] --> Uninstall
-    Directory --> Connection["Tool connection service"]
-    Connection --> Uninstall
-    Uninstall --> AllTools["All integrated tools"]
+    Resolver --> ToolUninstall["Tool Uninstall Service"]
+    Installed --> ToolUninstall
+    Resolver --> ToolUninstall
+    Kill["Tool Kill Service"] --> ToolUninstall
+    Connections["Tool Connection Service"] --> ToolUninstall
+    Directory --> Connections
+    ToolUninstall --> AllTools["Uninstall All Integrated Tools"]

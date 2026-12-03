@@ -1,11 +1,7 @@
 flowchart TD
-    Start["Start execution"] --> Shell{"Supported shell?"}
-    Shell -->|"No"| Spawn["Return code 85"]
-    Shell -->|"Yes"| Write{"Temporary script written?"}
-    Write -->|"No"| Spawn
-    Write -->|"Yes"| Lock{"File remains locked?"}
-    Lock -->|"Yes"| Spawn
-    Lock -->|"No"| Launch["Launch selected runner"]
-    Launch --> Result["Return runner ExecResult"]
-    Spawn --> Cleanup["TempFileGuard cleanup"]
-    Result --> Cleanup
+    Tenant["OpenFrame OSS Tenant"] --> Client["OpenFrame client"]
+    Client --> AgentLib["openframe_agent_lib"]
+    AgentLib --> Executor["Executor Windows"]
+    Executor --> Windows["Windows process and user context"]
+    Client --> Messaging["Execution request and result services"]
+    Messaging --> Executor

@@ -1,8 +1,0 @@
-flowchart TD
-    Request["Run command mutation"] --> Validate["Validate command input"]
-    Validate --> Identity["Read authenticated user ID"]
-    Identity --> Dispatch["CommandDispatchService"]
-    Dispatch --> Response["DispatchResponse"]
-    Response --> Client["GraphQL client"]
-    Cancel["Cancel execution mutation"] --> CancelService["CommandDispatchService.cancelExecution"]
-    CancelService --> Response

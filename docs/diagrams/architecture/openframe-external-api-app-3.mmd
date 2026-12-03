@@ -1,8 +1,0 @@
-flowchart LR
-    Client["External API Client"] --> Gateway["OpenFrame Gateway"]
-    Gateway --> Web["External API Web Layer"]
-    Web --> Service["Shared API And Domain Services"]
-    Service --> Mongo["MongoDB Data Access"]
-    Service --> Redis["Redis Support"]
-    Service --> Stream["Kafka And NATS Integration"]
-    Service --> ExternalSystems["External Integrations"]

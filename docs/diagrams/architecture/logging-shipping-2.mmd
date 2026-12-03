@@ -1,13 +1,11 @@
-flowchart TD
-    Start["Receive a log or wait for timeout"] --> Choice{{"New log available?"}}
-    Choice -->|"Yes"| Append["Append log to current batch"]
-    Append --> Full{{"Batch has 100 logs?"}}
-    Full -->|"No"| Start
-    Full -->|"Yes"| PostFull["Build and POST batch"]
-    PostFull --> ClearFull["Clear current batch"]
-    ClearFull --> Start
-    Choice -->|"No, 30 seconds elapsed"| HasLogs{{"Batch has logs?"}}
-    HasLogs -->|"No"| Start
-    HasLogs -->|"Yes"| PostTimed["Build and POST batch"]
-    PostTimed --> ClearTimed["Clear current batch"]
-    ClearTimed --> Start
+sequenceDiagram
+    participant Caller
+    participant Shipper as LogShipper
+    participant Worker as Background Task
+    participant Http as HTTP Endpoint
+    Caller->>Shipper: new(endpoint, agent_id)
+    Shipper->>Worker: spawn receiver and configuration
+    Shipper-->>Caller: return LogShipper
+    Caller->>Shipper: send(log)
+    Shipper->>Worker: enqueue log
+    Worker->>Http: POST LogBatch when flush condition is met

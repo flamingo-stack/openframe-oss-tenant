@@ -1,0 +1,9 @@
+flowchart LR
+    Source["Log Source"] --> Parser["Logging Log Parser"]
+    Parser --> Entries["Structured Log Entries"]
+    Entries --> Dedup["Ordered Deduplication"]
+    Dedup --> Batch["Log Batch Message"]
+    Batch --> Shipping["Log Shipping"]
+    Rotation["Log Rotation"] --> Source
+    Metrics["Logging Metrics"] -.-> Parser
+    Streaming["NATS Log Streaming"] --> Batch

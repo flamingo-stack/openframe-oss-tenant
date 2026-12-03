@@ -1,15 +1,16 @@
 sequenceDiagram
-    participant Device as "Device report"
-    participant History as "History service"
-    participant Store as "History repository"
-    participant Log as "History log service"
-    participant Events as "Event logs publisher"
+    participant Client as "OpenFrame Client"
+    participant History as "History Service"
+    participant Repository as "History Repository"
+    participant Logger as "History Log Service"
+    participant Events as "Event Logs Publisher"
 
-    Device->>History: Report history entries
-    History->>History: Filter by retention
-    History->>Store: Find existing entry keys
-    Store-->>History: Stored keys
-    History->>Store: Save missing entries
-    History-->>Log: Newly saved entries
-    Log->>Log: Keep known operation and result
-    Log->>Events: Publish OS update history event
+    Client->>History: Report installation history
+    History->>History: Apply retention window
+    History->>Repository: Find stored entry keys
+    Repository-->>History: Existing keys
+    History->>Repository: Save missing entries
+    Repository-->>History: Newly saved entries
+    History-->>Logger: Newly saved entries
+    Logger->>Logger: Drop entries with unknown outcome
+    Logger->>Events: Publish OS update history event

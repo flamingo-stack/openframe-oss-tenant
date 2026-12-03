@@ -1,0 +1,7 @@
+stateDiagram-v2
+    [*] --> WAITING
+    WAITING --> WAITING: "Condition remains unresolved"
+    WAITING --> DONE: "Package operation succeeds"
+    WAITING --> FAILED: "Operation cannot continue"
+    DONE --> [*]
+    FAILED --> [*]

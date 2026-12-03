@@ -2,244 +2,213 @@
 
 ## Purpose
 
-Openframe Api Lib is the shared Java API-domain library consumed by the OpenFrame API service and related application modules. It is published by OpenFrame OSS Library as `com.openframe.oss:openframe-api-lib` and consumed by this repository at version `7.0.11`.
+Openframe Api Lib is the shared Java API-domain library used by OpenFrame services. It defines request and response models, validation contracts, read-model queries, ticket workflows, Remote Monitoring and Management (RMM) orchestration helpers, and persistence lifecycle hooks. The library is published by OpenFrame OSS Library as `com.openframe.oss:openframe-api-lib` version `7.0.11` and is consumed at runtime by the tenant services assembled in this repository.
 
-The module sits between transport-facing components and persistence or messaging infrastructure. It provides reusable request and response models, validation contracts, query services, lifecycle listeners, and RMM and ticket-domain policies. It is not a standalone application: Spring components become active when an importing service supplies the required repositories, domain documents, tenant context, configuration properties, and feature flags.
+The library is not a standalone HTTP application. Controllers, GraphQL data fetchers, security configuration, and application bootstrapping are supplied by the API service layer. Openframe Api Lib supplies the reusable application behavior behind those entry points.
 
-All source references in this document point to the OpenFrame OSS Library revision used to build the dependency.
+Source files referenced in this document come from [OpenFrame OSS Library](https://github.com/flamingo-stack/openframe-oss-lib/tree/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-api-lib).
 
 ## Architectural Role
 
-Openframe Api Lib coordinates four kinds of API behavior:
-
-- **Contracts and DTOs** — typed inputs and outputs for organization, audit, software-management, ticket, and device-log operations.
-- **Read and query services** — tenant-aware access to tickets, installed software, vulnerabilities, and log details.
-- **RMM policy and dispatch rules** — validation and preparation for commands, scripts, software actions, and Windows OS-update policies.
-- **Ticket and persistence policies** — activity stamping, status-history recording, staleness resolution, publication timestamps, and sequential ticket numbering.
-
-The library delegates storage and transport to OpenFrame data repositories and messaging abstractions. It deliberately keeps tenant resolution inside services that access tenant-scoped data, while callers remain responsible for authentication and higher-level authorization where indicated.
+Openframe Api Lib sits between service entry points and the data, security, messaging, and platform libraries. It translates external API inputs into validated domain operations and shapes stored data into API responses.
 
 ```mermaid
 flowchart LR
-    ApiService["OpenFrame API Service"] --> ApiLib["Openframe Api Lib"]
-    ApiLib --> Contracts["DTOs and Validation Contracts"]
-    ApiLib --> Queries["Query and Read Models"]
-    ApiLib --> Policies["RMM and Ticket Policies"]
-    Contracts --> Data["OpenFrame Data Repositories"]
-    Queries --> Data
-    Policies --> Data
-    Policies --> Messaging["NATS and Execution Publishers"]
-    ApiLib --> Core["OpenFrame Core Validation and Exceptions"]
+    EntryPoints["API Controllers and Data Fetchers"] --> Contracts["DTOs and Validation Contracts"]
+    Contracts --> Services["Ticket, Device, RMM, and Read-Model Services"]
+    Services --> Data["Repositories and Tenant Context"]
+    Services --> Messaging["NATS and Execution Publishers"]
+    Services --> Metrics["Micrometer Metrics"]
+    Data --> Documents["Mongo Domain Documents"]
 ```
 
-## Runtime Boundaries
+The tenant applications use the library together with the pinned OpenFrame OSS Library artifacts. The principal relationships are:
 
-Openframe Api Lib is assembled into services rather than launched directly. The API service supplies Spring Boot configuration, GraphQL or REST adapters, authentication, and repository implementations. The data modules supply MongoDB documents and repositories. Core modules supply validation primitives and common exceptions. When software or OS-update features are disabled, the corresponding beans are excluded through `@ConditionalOnProperty`.
+- `openframe-api-service-core` supplies API controllers, data fetchers, configuration, and GraphQL wiring.
+- `openframe-data-mongo-common`, `openframe-data-mongo-sync`, and `openframe-data-mongo-reactive` supply documents, repositories, tenant isolation, and persistence infrastructure.
+- `openframe-core` supplies common exceptions and argument-validation primitives.
+- `openframe-stream-service-core` and NATS data components consume or publish execution and device events.
+- `openframe-security-core` and `openframe-security-oauth` supply authenticated principals used by ticket and tenant-aware operations.
 
-The principal runtime flow is:
+## Main Responsibilities
+
+### API Data Contracts
+
+The DTO layer provides stable API-facing representations and validated input objects:
+
+- `OrganizationFilterOption` represents an organization identifier and display name for audit-log filters.
+- `AddressDto` captures street, locality, region, postal code, and country values.
+- `ContactPersonDto` captures a contact's name, title, phone, and email.
+- `CreateSoftwareBundleInput` requires an action, bundle mode, at least one machine identifier, and optionally package selections and a start time.
+- `UpdateSoftwareBundleInput` adds a required bundle identifier while retaining mode, machine, package, and scheduling fields.
+- `TicketStatusTransitionRule` maps an existing ticket status to the statuses it may transition to.
+
+Software bundle machine identifiers are constrained to subject-safe tokens containing only letters, digits, underscores, and hyphens. Bean Validation annotations perform structural checks before service-level rules run.
+
+### Device Log Query Contract
+
+`DeviceLogQueryArguments` carries machine and organization filters, inclusion and exclusion terms, a time range, and a cursor. `DeviceLogArgumentContract` is the shared pure validation and normalization boundary for device-log queries.
+
+Its contract enforces the following behavior:
+
+- At least one usable machine or organization identifier is required according to the selected contract variant.
+- Distinct nonblank identifiers are capped at 50 per resource type.
+- Inclusion and exclusion lists contain at most five usable terms, with each term limited to 256 UTF-16 code units.
+- An omitted end time defaults to the evaluation time.
+- An omitted start time defaults to a seven-day lookback for named devices and a one-day lookback for tenant-wide queries.
+- The range must be ordered, must not exceed 30 days, and must fit signed 64-bit epoch nanoseconds.
+- A cursor must decode to a positive signed-long timestamp.
+
+`prepare` returns a `PreparedQuery` containing normalized IDs, effective times, nanosecond bounds, and the decoded cursor. Invalid input fails fast with an `IllegalArgumentException` containing the first contract violation.
+
+```mermaid
+flowchart TD
+    Input["Device Log Arguments"] --> Validate["Validate IDs, Terms, Range, and Cursor"]
+    Validate -->|"invalid"| Reject["Reject with Constraint Message"]
+    Validate -->|"valid"| Normalize["Normalize Distinct Usable IDs"]
+    Normalize --> Defaults["Apply Time Defaults"]
+    Defaults --> Prepared["Prepared Query with Nanosecond Bounds"]
+```
+
+### Ticket Operations
+
+Ticket services centralize behavior that must remain consistent across API callers:
+
+- `TicketQueryService` finds tickets and performs cursor-based searches ordered by `createdAt` descending, with the ticket identifier providing resume position.
+- `TicketActivityService` records general activity and distinguishes outbound messages from client messages through the awaiting-client timestamp.
+- `TicketNumberService` allocates per-tenant sequential ticket numbers through the `ticket_number` sequence.
+- `SystemTicketFields` builds a ticket from a system command without requiring a caller principal.
+- `TicketFilterService` asynchronously loads status, organization, assignee, and tag options after validating administrator access.
+- `TicketIdsForFilter` intersects tag and unread-message restrictions. It preserves the distinction between no restriction (`null`) and a filter that matches nothing (an empty list).
+- `TicketResolverStamp` records whether the end user, the AI agent, or a technician resolved a ticket, including the appropriate display name.
+- `TicketStalenessResolver` converts active or stale filters into status-specific and default time cutoffs. The default is 30 minutes through `TicketStalenessProperties`.
+- `TicketStatisticsService` calculates counts by status, average resolution time, and an optional average rating provider.
+- `TicketStatusHistoryMapper` snapshots both status names and kinds for durable audit history, while `TicketStatusHistoryService` deliberately swallows history-write failures so a transition is not undone by an audit failure.
+
+Ticket operations use repositories and tenant-aware data services rather than embedding persistence details in controllers.
+
+### RMM Command and Script Validation
+
+`CommandExecutionService` creates one tenant-scoped `RUNNING` execution row per target machine for batch command dispatch and reads back the current rows for a batch. It records execution metadata such as shell, privilege level, timeout, initiator, dispatch time, and test-run state.
+
+`ScriptPrivilegeValidator` permits `ELEVATED_USER` only when the supported platform list is exactly Windows. `ScriptTimeoutValidator` rejects nonpositive timeouts and enforces the configured maximum from `ScriptExecutionProperties`.
+
+These validators protect both direct API requests and higher-level dispatch paths. They are intentionally separate from transport code so the same rules can be reused by GraphQL, REST, and internal service calls.
+
+### Software Operations
+
+The software service family covers inventory reads, package selection, dispatch, adoption, and update configuration:
+
+- `DeviceSoftwareReadModelQuery` joins connected device-software rows with software-title aggregates, maps them to API responses, supports name search, and exposes package-manager-specific machine sets.
+- `DeviceVulnerabilityReadModelQuery` derives device vulnerabilities from CVE references attached to device-software rows and can return affected installations, including operating-system-level CVEs.
+- `TenantCveReadModelQuery` provides tenant-level CVE paging, sorting, search, affected-software details, customer counts, and machine lookup.
+- `SoftwarePackageSelectionResolver` accepts either an explicit package manager and package name or a software identifier. For software-only selections it resolves the managing package from inventory.
+- `SoftwareActionKindMapper` maps install, update, and adopt actions to the corresponding domain action kind.
+- `PackageUpdateSettingsMapper` applies update-only settings, supplies seven-day and five-minute defaults, removes deadlines for force mode, and rejects update settings attached to non-update actions.
+- `SoftwareDispatchService` verifies target devices, persists software execution rows, tokenizes script arguments, and publishes one NATS message per machine.
+- `SoftwareAdoptionService` selects the latest adoption state per machine, reports in-progress or failed adoptions, and omits completed adoptions.
+
+Software behavior is conditional on the relevant `openframe.rmm.software.enabled` and stream properties, so deployments can disable optional RMM capabilities without changing the API service assembly.
 
 ```mermaid
 sequenceDiagram
     participant Caller as "API Caller"
-    participant Adapter as "API Adapter"
-    participant Library as "Openframe Api Lib"
-    participant Repository as "Tenant-Aware Repository"
-    participant Bus as "NATS or Execution Bus"
+    participant Resolver as "Package Selection Resolver"
+    participant Dispatch as "Software Dispatch Service"
+    participant Store as "Execution Repository"
+    participant Nats as "NATS Publisher"
+    participant Agent as "Device Agent"
 
-    Caller->>Adapter: Submit query or operation
-    Adapter->>Library: Validate and translate request
-    Library->>Repository: Read or persist tenant-scoped state
-    Repository-->>Library: Domain documents or results
-    Library->>Bus: Publish execution when dispatch is required
-    Library-->>Adapter: DTO, page, outcome, or validation error
-    Adapter-->>Caller: API response
+    Caller->>Resolver: Submit software selection
+    Resolver->>Resolver: Resolve explicit package or softwareId
+    Caller->>Dispatch: Dispatch to machine IDs
+    Dispatch->>Store: Create execution rows
+    Dispatch->>Nats: Publish one message per machine
+    Nats->>Agent: Deliver software script
+    Agent-->>Nats: Return execution result
 ```
 
-## Public API Areas
+### Operating-System Update Policies
 
-### Organization and Audit DTOs
+`OsUpdatePolicyDeviceChecker` is the single assignment rule for OS-update policies. A device must exist, must not be deleted, must have OS state, must be Windows, must be manageable, and must not already belong to another policy.
 
-`AddressDto` is an immutable record for street, city, state, postal code, and country fields. `ContactPersonDto` is an immutable record for a named contact, title, phone number, and email. `OrganizationFilterOption` is a mutable Lombok DTO containing an organization `id` and display `name`, suitable for organization selectors in log filters.
+`OsUpdatePolicyValidator` validates policy names, restart deadlines and countdowns, install windows, release age, incident settings, and machine selections. It also rejects overlap with another policy and reports refused devices in field-level validation errors.
 
-Sources: [AddressDto](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-api-lib/src/main/java/com/openframe/api/dto/organization/AddressDto.java), [ContactPersonDto](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-api-lib/src/main/java/com/openframe/api/dto/organization/ContactPersonDto.java), [OrganizationFilterOption](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-api-lib/src/main/java/com/openframe/api/dto/audit/OrganizationFilterOption.java).
+The key limits are:
 
-### Software Bundle Inputs
+- Named-device policy assignments are capped at 10 in diagnostic descriptions.
+- Restart deadlines range from one second to 30 days.
+- Restart countdowns range from 60 seconds to 30 minutes.
+- Release age ranges from zero to 365 days.
+- Install times use `HH:mm` and cannot have identical start and end values.
 
-`CreateSoftwareBundleInput` describes a new software action. It requires an action, bundle mode, and at least one machine ID. Machine IDs must be subject-safe tokens matching `^[A-Za-z0-9_-]+$`; nested package inputs are validated recursively and an optional `startAt` supports delayed execution.
+`WindowsReleaseParser` parses the endoflife.date Windows release list, converts `10.0.` build prefixes to the stored build representation, and preserves missing end-of-life dates. A non-array response is treated as broken input rather than an empty release list. `WindowsReleaseMetrics` increments a tenant-local source-failure counter when the release source fails. These components activate only when OS updates and OS-version support are enabled.
 
-`UpdateSoftwareBundleInput` has the same machine, package, mode, and scheduling concepts, but also requires a nonblank bundle `id`. Its action is intentionally absent because an update operates on an existing bundle's action.
+### Knowledge Base and Device Lifecycle Hooks
 
-These DTO constraints form the first validation boundary. Service-level resolvers then complete package selections, apply action-specific settings, and verify that target machines can receive work.
+`KnowledgeBasePublishLifecycleListener` stamps `publishedAt` during Mongo conversion the first time an article is saved in the published state. Once set, the timestamp is preserved across later unpublish, republish, archive, and unarchive operations.
 
-Source: [Software bundle inputs](https://github.com/flamingo-stack/openframe-oss-lib/tree/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-api-lib/src/main/java/com/openframe/api/dto/rmm/software).
+`DefaultDeviceStatusProcessor` is a conditional fallback component. It logs a status change when no application-specific `DeviceStatusProcessor` is registered, allowing service applications to add specialized behavior without replacing the library.
 
-### Ticket Transition Rules
+### Log Details Integration
 
-`TicketStatusTransitionRule` maps one source `TicketStatusDefinition` to the list of permitted destination definitions. It is a simple builder-compatible DTO used to expose or configure transition vocabulary without embedding transition execution logic.
+`LokiLogDetailsService` is enabled when `openframe.tool-events.store` is `loki`. It resolves the current tenant, queries the Loki event repository by tool type, timestamp, and event identifier, maps the result to `LogDetails`, and logs a warning when no event is found. This keeps the API contract independent of the selected tool-event storage implementation.
 
-Source: [TicketStatusTransitionRule](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-api-lib/src/main/java/com/openframe/api/dto/ticket/TicketStatusTransitionRule.java).
+## Request and Persistence Boundaries
 
-## Device Logs
+The library follows a consistent boundary pattern:
 
-### Query Arguments
+1. Entry points deserialize API inputs into DTOs.
+2. Bean Validation handles structural constraints such as required fields and safe identifier formats.
+3. Library validators enforce cross-field and domain rules.
+4. Services resolve the tenant from `TenantIdProvider` where the operation is tenant-sensitive.
+5. Repository or publisher adapters perform persistence and delivery.
+6. API response mappers expose stable DTOs rather than persistence documents.
 
-`DeviceLogQueryArguments` is an immutable carrier for machine IDs, organization IDs, include terms, exclude terms, an instant range, and a cursor. It is intentionally separate from transport types so GraphQL, REST, or other callers can share the same pure validation and preparation rules.
+Tenant identifiers are not emitted as metric tags by the Windows release metrics component because each tenant API is a separate scrape target. Ticket and RMM repository operations remain tenant-scoped through repository methods and the tenant provider.
 
-### Argument Contract and Query Preparation
+## Configuration and Feature Gates
 
-`DeviceLogArgumentContract` centralizes the admissibility rules for device-log searches:
-
-- Machine and organization identifiers are deduplicated for prepared queries.
-- A request can address at most 50 distinct usable IDs per resource.
-- Include and exclude lists allow at most five usable terms, with each term limited to 256 UTF-16 code units.
-- A missing `to` defaults to the evaluation time.
-- A missing `from` defaults to one day for tenant-wide searches or seven days when named machines are supplied.
-- The range must be ordered and no longer than 30 days.
-- Epoch nanosecond conversion must fit signed `long` values, including the inclusive end boundary.
-- Cursors must decode to a positive signed-long timestamp, or be absent.
-
-`prepare` validates the complete argument set, normalizes usable IDs, resolves effective timestamps, converts the range to nanoseconds, and returns a `PreparedQuery`. Invalid input fails fast with an `IllegalArgumentException` carrying the first constraint message. The alternate contract treats an empty machine-ID list as omitted, which is useful for query adapters that normalize empty collections.
-
-```mermaid
-flowchart TD
-    Input["Device Log Arguments"] --> Validate["Validate IDs, terms, range, and cursor"]
-    Validate -->|"Invalid"| Reject["Reject with constraint message"]
-    Validate -->|"Valid"| Defaults["Resolve default from and to"]
-    Defaults --> Normalize["Normalize IDs and convert timestamps"]
-    Normalize --> Prepared["Prepared Query"]
-```
-
-Sources: [DeviceLogQueryArguments](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-api-lib/src/main/java/com/openframe/api/service/device/DeviceLogQueryArguments.java), [DeviceLogArgumentContract](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-api-lib/src/main/java/com/openframe/api/service/device/DeviceLogArgumentContract.java).
-
-### Loki Log Details
-
-`LokiLogDetailsService` is active when `openframe.tool-events.store=loki`. It obtains the current tenant from `TenantIdProvider`, looks up a tool event through `LokiLogEventRepository`, maps the result to `LogDetails`, and returns an `Optional`. A missing event is logged as a warning rather than converted into an exception.
-
-Source: [LokiLogDetailsService](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-api-lib/src/main/java/com/openframe/api/service/LokiLogDetailsService.java).
-
-## Ticket Services
-
-### Search and Filtering
-
-`TicketQueryService` provides tenant-context repository access for ticket lookup and search. Search uses a repository-built query and cursor pagination ordered by `createdAt` descending. The `afterTicketId` cursor resumes after the last returned ticket; the repository owns the compound ordering details.
-
-`TicketFilterService` validates administrative access, then builds status, organization, assignee, and tag options concurrently with `CompletableFuture`. `TicketIdsForFilter` resolves the effective ticket ID restriction for tag and unread filters. It preserves an important distinction: `null` means no restriction, while an empty list means the active filter matched nothing. Unread lookup can use an optional `TicketUnreadMessagesProvider`; otherwise it reads notification state using a machine recipient for agents and a user recipient for other principals.
-
-### Ticket Creation and Activity
-
-`TicketNumberService` obtains the next per-tenant number from the `ticket_number` sequence. `SystemTicketFields` creates a ticket from system-command values without requiring a caller principal.
-
-`TicketActivityService` records general activity, outbound-message activity, and client-message activity. Repository failures are logged and swallowed so activity bookkeeping does not break the primary ticket operation. `TicketStalenessProperties` exposes `openframe.tickets.staleness.default-minutes`, defaulting to 30 minutes. `TicketStalenessResolver` turns active or stale filters into status-specific and default cutoff instants.
-
-### Status History and Resolution
-
-`TicketStatusHistoryMapper` snapshots both status IDs, kinds, and names, together with actor and reason. Snapshotting names protects historical records from later vocabulary changes. `TicketStatusHistoryService` writes one history row per transition and deliberately swallows write failures so a successful transition remains successful.
-
-`TicketResolverStamp` records whether the resolver is the synthetic `AI_AGENT` or a technician. For administrators it prefers the user's profile name and falls back to the token display name; for other actors it uses the token display name. `TicketUserNames` provides the shared display-name convention used for denormalized ticket fields.
-
-`TicketStatisticsService` is administrator-only. It counts tickets by status, calculates total count, formats average resolution time as `HH:mm:ss`, and obtains an optional average rating from a pluggable `TicketRatingProvider`.
-
-```mermaid
-flowchart LR
-    TicketInput["Ticket Operation"] --> Activity["Activity Service"]
-    TicketInput --> Status["Status Transition"]
-    Status --> Stamp["Resolver Stamp"]
-    Status --> History["Status History"]
-    TicketInput --> Number["Ticket Number Service"]
-    Filter["Ticket Filters"] --> Query["Ticket Query Service"]
-    Filter --> Restriction["Ticket IDs for Filter"]
-    Query --> Mongo["Ticket Repository"]
-    History --> Mongo
-    Activity --> Mongo
-```
-
-Sources: [Ticket services](https://github.com/flamingo-stack/openframe-oss-lib/tree/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-api-lib/src/main/java/com/openframe/api/service/ticket).
-
-## RMM Command, Script, and Software Operations
-
-### Command Execution
-
-`CommandExecutionService` creates one `RUNNING` execution row per target machine under a shared execution ID. Each row is tenant-scoped, records shell, privilege, timeout, initiator, dispatch time, and test-run state, and is persisted in bulk. `getBatchResults` reads the rows that exist for the requested machines and leaves still-running rows visible while agents have not reported outcomes.
-
-### Script Validation
-
-`ScriptPrivilegeValidator` permits `ELEVATED_USER` only when the supported-platform list is exactly `[WINDOWS]`; other privilege levels pass unchanged. `ScriptTimeoutValidator` accepts an omitted timeout, rejects nonpositive values, and enforces the configured maximum from `ScriptExecutionProperties`.
-
-### Software Dispatch and Selection
-
-`SoftwareActionKindMapper` translates install, update, and adopt actions into their corresponding domain action kinds. `PackageUpdateSettingsMapper` applies update-only settings, supplies defaults of a seven-day deadline and five-minute countdown, removes deadlines for force mode, and rejects settings attached to non-update actions.
-
-`SoftwarePackageSelectionResolver` accepts either a complete package manager plus package name or a software ID alone. In the latter case it asks the software inventory service for the managing package and fills in manager, package name, and Homebrew type. Partial package descriptions are rejected.
-
-`SoftwareDispatchService` verifies dispatchable devices, creates a batch execution record, tokenizes script arguments, and publishes one software message per machine through `SoftwareNatsPublisher`. It returns a generated execution ID when the caller does not supply one.
-
-`SoftwareAdoptionService` finds the latest adoption state per device, filters completed adoptions, and reports adopting or failed outcomes. Delivery-engine failures are considered alongside persisted state failures.
-
-### Software and Vulnerability Read Models
-
-`DeviceSoftwareReadModelQuery` joins connected device-software rows to software-title aggregates. It returns Fleet-shaped software responses, supports name search, reports user-application-only devices, groups non-user-application installations by title, and extracts Homebrew cask tokens.
-
-`DeviceVulnerabilityReadModelQuery` derives a device's CVE set from its device-software edges, loads matching vulnerability aggregates, and maps them to device responses. Installation details distinguish OS-level CVEs from vulnerabilities tied to installed software and include the installed version when available.
-
-`TenantCveReadModelQuery` provides tenant-wide paginated CVE listing, existence and detail lookup, affected-software customer counts, and machine IDs for a CVE. It defaults to 20 rows per page, supports controlled sort-key aliases, and leaves severity and exploited filtering to its caller because the underlying projection does not carry those fields.
-
-```mermaid
-flowchart TD
-    SoftwareRequest["Software Request"] --> Resolve["Resolve package selection"]
-    Resolve --> Validate["Validate action, privilege, timeout, and devices"]
-    Validate --> Record["Create execution rows"]
-    Record --> Publish["Publish per-machine NATS messages"]
-    Publish --> Agent["OpenFrame Agent"]
-    Inventory["Software Read Model"] --> SoftwareQuery["Device Software Query"]
-    SoftwareQuery --> Vulnerability["Device and Tenant Vulnerability Queries"]
-```
-
-Sources: [RMM command and script services](https://github.com/flamingo-stack/openframe-oss-lib/tree/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-api-lib/src/main/java/com/openframe/api/service/rmm), [DeviceSoftwareReadModelQuery](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-api-lib/src/main/java/com/openframe/api/service/rmm/software/DeviceSoftwareReadModelQuery.java), [TenantCveReadModelQuery](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-api-lib/src/main/java/com/openframe/api/service/rmm/vulnerability/TenantCveReadModelQuery.java).
-
-## Windows OS-Update Policies
-
-The OS-update components are active only when `openframe.rmm.os-update.enabled=true`.
-
-`OsUpdatePolicyDeviceChecker` is the single assignability rule used by both listing and save validation. A device must exist, not be deleted, have Windows as its platform, report manageable state, and not already belong to another policy. Legacy policies with no machine list are treated as naming no machines.
-
-`OsUpdatePolicyValidator` validates policy names, device lists, restart deadlines, restart countdowns, install windows, release-age limits, incident settings, and policy conflicts. Important bounds include a restart deadline from one second through 30 days, a restart countdown from one through 30 minutes, and at most 365 days after release. It reports field-specific validation errors and rejects devices that fail the shared assignability rule.
-
-When both OS-update and OS-version features are enabled, `WindowsReleaseParser` parses the endoflife.date Windows release list. It rejects non-array responses, skips entries without a cycle, strips the `10.0.` prefix from build values, and accepts that end-of-life may be either a date or a boolean. `WindowsReleaseMetrics` increments a source-failure counter for end-of-life data without tagging tenant IDs.
-
-Sources: [OS-update policy components](https://github.com/flamingo-stack/openframe-oss-lib/tree/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-api-lib/src/main/java/com/openframe/api/service/rmm/osupdate), [Windows release components](https://github.com/flamingo-stack/openframe-oss-lib/tree/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-api-lib/src/main/java/com/openframe/api/service/rmm/osupdate/release).
-
-## Knowledge-Base and Device Lifecycle Hooks
-
-`KnowledgeBasePublishLifecycleListener` listens before Mongo conversion. On the first save of a published knowledge-base item it stamps `publishedAt`; later unpublish, republish, archive, and unarchive operations preserve that original instant.
-
-`DefaultDeviceStatusProcessor` is a fallback component selected only when no other `DeviceStatusProcessor` exists. It logs the machine ID and new status, allowing a service to supply a richer post-processing implementation without replacing library code.
-
-Sources: [KnowledgeBasePublishLifecycleListener](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-api-lib/src/main/java/com/openframe/api/service/knowledgebase/KnowledgeBasePublishLifecycleListener.java), [DefaultDeviceStatusProcessor](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-api-lib/src/main/java/com/openframe/api/service/processor/DefaultDeviceStatusProcessor.java).
-
-## Configuration and Feature Flags
-
-The following properties control the conditional portions documented here:
+The most relevant feature properties are:
 
 | Property | Effect |
 |---|---|
-| `openframe.tool-events.store` | Activates Loki-backed log details when set to `loki`. |
-| `openframe.rmm.software.enabled` | Activates software selection and adoption services. |
-| `spring.cloud.stream.enabled` | Required with the software feature flag for software dispatch. |
-| `openframe.rmm.os-update.enabled` | Activates OS-update policy checking and validation. |
-| `openframe.rmm.os-update.os-versions.enabled` | Activates Windows release parsing and metrics together with OS updates. |
+| `openframe.tool-events.store` | Enables Loki-backed log details when set to `loki`. |
+| `openframe.rmm.os-update.enabled` | Enables OS-update policy validation and device assignment. |
+| `openframe.rmm.os-update.os-versions.enabled` | Enables Windows release parsing and source metrics together with OS updates. |
+| `openframe.rmm.software.enabled` | Enables software selection, adoption, and read-model components. |
+| `spring.cloud.stream.enabled` | Required with software enablement for software dispatch. |
 | `openframe.tickets.staleness.default-minutes` | Sets the fallback ticket staleness threshold, defaulting to 30 minutes. |
+| Script execution maximum timeout | Sets the upper bound enforced by `ScriptTimeoutValidator`. |
 
-## Error and Consistency Semantics
-
-- Bean validation handles structural DTO constraints before service-level rules run.
-- Device-log preparation rejects the first violation and exposes its field-oriented message.
-- OS-update validation aggregates field errors before rejecting the policy, then separately checks cross-policy conflicts and device assignability.
-- Ticket activity and status-history writes are best-effort and do not fail the primary ticket operation when persistence throws.
-- Tenant IDs are resolved through `TenantIdProvider` for tenant-scoped command, log, adoption, and repository operations.
-- Read-model services intentionally shape domain projections for API use; they do not own transport pagination or caller-specific filters that are explicitly delegated to adapters.
+Feature conditions are implemented with Spring conditional annotations so optional services do not register incomplete beans.
 
 ## Dependency and Delivery Context
 
-Openframe Api Lib is one of the Maven libraries supplied by OpenFrame OSS Library. This repository consumes it at the pinned version `7.0.11` and assembles it into the OpenFrame API application, alongside the API service-core, data, security, and messaging libraries. The library therefore supplies reusable behavior, while the tenant repository supplies application composition, deployment configuration, and runtime infrastructure.
+This tenant repository pins `com.openframe.oss:openframe-api-lib` to version `7.0.11` from OpenFrame OSS Library. The tenant builds the `openframe-api` service, whose application entry point is supplied by the tenant service assembly and whose API behavior is supplied in part by this library.
 
-For the source implementation, see the verified [OpenFrame OSS Library Openframe Api Lib directory](https://github.com/flamingo-stack/openframe-oss-lib/tree/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-api-lib).
+At deployment time, the API service is routed by the OpenFrame gateway under the `/api/**` path. The library itself does not define that gateway route; it supplies the API-domain implementation used after routing reaches the API service.
+
+## Extension Points and Maintenance Guidance
+
+- Prefer adding a domain validator or mapper when a rule is shared by multiple entry points.
+- Keep tenant resolution in tenant-aware services and repositories; do not accept an arbitrary tenant identifier from an untrusted API caller.
+- Add specialized device status processors as application beans rather than modifying the default no-op processor.
+- Preserve the distinction between omitted filters and filters that produce no results.
+- When changing ticket status behavior, update both the transition logic and the history mapping rules so audit snapshots remain meaningful.
+- Keep software and OS-update rules centralized in their existing validators and checkers to avoid inconsistent assignment behavior.
+- Treat malformed external release responses as failures, not as valid empty data.
+
+## Source Component Index
+
+The following source files are the primary implementation references for the behavior described above:
+
+- [DeviceLogArgumentContract.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-api-lib/src/main/java/com/openframe/api/service/device/DeviceLogArgumentContract.java)
+- [TicketQueryService.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-api-lib/src/main/java/com/openframe/api/service/TicketQueryService.java)
+- [SoftwareDispatchService.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-api-lib/src/main/java/com/openframe/api/service/rmm/software/SoftwareDispatchService.java)
+- [OsUpdatePolicyValidator.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-api-lib/src/main/java/com/openframe/api/service/rmm/osupdate/OsUpdatePolicyValidator.java)
+- [WindowsReleaseParser.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-api-lib/src/main/java/com/openframe/api/service/rmm/osupdate/release/WindowsReleaseParser.java)
+- [DeviceSoftwareReadModelQuery.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-api-lib/src/main/java/com/openframe/api/service/rmm/software/DeviceSoftwareReadModelQuery.java)
+- [TenantCveReadModelQuery.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-api-lib/src/main/java/com/openframe/api/service/rmm/vulnerability/TenantCveReadModelQuery.java)
+- [KnowledgeBasePublishLifecycleListener.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-api-lib/src/main/java/com/openframe/api/service/knowledgebase/KnowledgeBasePublishLifecycleListener.java)
+- [LokiLogDetailsService.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-api-lib/src/main/java/com/openframe/api/service/LokiLogDetailsService.java)

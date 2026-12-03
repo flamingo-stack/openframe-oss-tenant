@@ -1,0 +1,14 @@
+sequenceDiagram
+    participant Caller as Tool lifecycle caller
+    participant Publisher as ToolConnectionMessagePublisher
+    participant Message as ToolConnectionMessage
+    participant Nats as NatsMessagePublisher
+    participant Broker as NATS broker
+    Caller->>Publisher: publish(machine_id, agent_tool_id, tool_type)
+    Publisher->>Publisher: Build machine-scoped subject
+    Publisher->>Message: Build payload from tool values
+    Publisher->>Nats: publish(subject, message)
+    Nats->>Broker: Send serialized message
+    Broker-->>Nats: Transport result
+    Nats-->>Publisher: Success or error
+    Publisher-->>Caller: Ok or contextualized error

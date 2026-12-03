@@ -1,180 +1,136 @@
 # Rmm Listeners
 
-## Overview
+## Purpose
 
-The Rmm Listeners module is the inbound event boundary for remote monitoring and management (RMM) activity in the OpenFrame client service. It runs from the `openframe-client-core` artifact in the OpenFrame OSS Library, pinned by this repository at version `7.0.11`. The module consumes NATS and NATS JetStream messages, identifies the target machine, validates or parses the payload, and delegates business processing to RMM services.
+The Rmm Listeners module is the inbound event boundary for remote monitoring and management (RMM) activity in the OpenFrame client. It consumes NATS and NATS JetStream messages produced by endpoint agents, extracts the target machine, validates or parses the payload, and delegates durable business processing to RMM services.
 
-The module covers four message families:
-
-- Command, script, bootstrap-script, and software execution results.
-- Script execution acknowledgements.
-- Operating-system update reports.
-- Package-manager discovery reports.
-
-It also listens for the application event emitted when a device comes online. That event arms one-time device-online schedule dispatch records for matching active schedules.
-
-The implementation documented here is supplied by the OpenFrame OSS Library and is used at runtime by the repository's `openframe-client` service. The source files are linked below at the library revision represented by the supplied components.
+The module runs in the `openframe-client` service but its implementation is supplied by the pinned `com.openframe.oss:openframe-client-core` library from [OpenFrame OSS Library](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/listener/rmm/). The tenant consumes that library at version `7.0.11`.
 
 ## Architecture Overview
 
-Rmm Listeners combines two messaging patterns:
+Rmm Listeners has three ingestion patterns:
 
-1. Lightweight NATS dispatchers for execution-result subjects. These listeners share `AbstractRmmResultListener`, which creates a subscription after Spring application startup and forwards parsed results to `RmmResultService`.
-2. JetStream push consumers for durable or operational reports. These listeners provide stream, consumer, delivery-group, and delivery-subject metadata and explicitly acknowledge successfully handled or permanently malformed messages.
-
-The device-online listener is not a NATS consumer. It reacts to a Spring application event and persists an idempotent dispatch sentinel for every matching schedule and machine pair.
+- **Direct result listeners** subscribe to wildcard NATS subjects for command, script, bootstrap-script, and software results.
+- **JetStream listeners** consume durable streams for operating-system reports, package-manager reports, and execution acknowledgements.
+- **Application-event listeners** react to a device-coming-online event and arm eligible one-time schedules in persistence.
 
 ```mermaid
 flowchart LR
-    Agent["RMM Agent"] --> Nats["NATS and JetStream"]
-    Nats --> Results["Execution Result Listeners"]
-    Nats --> Reports["JetStream Report Listeners"]
-    ClientEvent["Device Came Online Event"] --> Online["Device Online Criteria Arming Listener"]
-    Results --> Parser["Payload Parser"]
-    Parser --> ResultService["RMM Result Service"]
-    Reports --> ReportServices["OS and Package Manager Services"]
-    Online --> ScheduleRepo["Schedule and Dispatch Repositories"]
-    ResultService --> Domain["RMM Domain State"]
+    Agent["Endpoint agent"] --> Nats["NATS and JetStream"]
+    Nats --> Results["Direct result listeners"]
+    Nats --> Reports["JetStream report listeners"]
+    Client["Client lifecycle events"] --> Online["Device-online arming listener"]
+    Results --> ResultService["RMM result service"]
+    Reports --> ReportServices["OS and package services"]
+    Online --> ScheduleStore["Dispatch repositories"]
+    ResultService --> Domain["RMM domain processing"]
     ReportServices --> Domain
-    ScheduleRepo --> Domain
+    ScheduleStore --> Schedulers["RMM schedulers"]
 ```
 
 ## Component Responsibilities
 
-| Component | Input | Processing | Downstream responsibility |
+### Direct Result Processing
+
+`AbstractRmmResultListener` is the shared template for result messages. When Spring publishes `ApplicationReadyEvent`, it creates a NATS dispatcher and subscribes to a component-defined subject. Each message is mapped to a machine identifier with `NatsTopicMachineIdExtractor`, deserialized by `RmmResultParser`, logged using non-payload metadata, and passed to `RmmResultService.processResult`. During shutdown, the dispatcher is drained for up to five seconds.
+
+The concrete listeners specialize only the subject, message class, and log label:
+
+| Listener | Subject | Message type | Activation |
 | --- | --- | --- | --- |
-| `AbstractRmmResultListener` | A NATS subject and byte payload | Extracts machine ID, parses a typed result, logs safe metadata, and delegates | Shared lifecycle and result handling for execution-result listeners |
-| `CommandResultListener` | `machine.*.command-execution.result` | Parses `CommandResultMessage` | Processes command execution outcomes through `RmmResultService` |
-| `ScriptBootstrapResultListener` | `machine.*.script-bootstrap-execution.result` | Parses `ScriptResultMessage` | Processes bootstrap-script outcomes through `RmmResultService` |
-| `ScriptResultListener` | `machine.*.script-execution.result` | Parses `ScriptResultMessage` | Processes script outcomes through `RmmResultService` |
-| `SoftwareResultListener` | `machine.*.software-execution.result` | Parses `ScriptResultMessage` when software processing is enabled | Processes software execution outcomes through `RmmResultService` |
-| `ScriptExecutionAcknowledgeListener` | `machine.*.execution.acknowledge` | Deserializes `ScriptExecutionAcknowledgeMessage` | Records the acknowledgement through `ScriptExecutionAcknowledgeService` |
-| `MachineOsUpdatesListener` | `MachineOsUpdatesMessage` JetStream records | Extracts machine ID, applies the OS report, records metrics, and acknowledges | Updates device OS state through `DeviceOsReportFacade` |
-| `MachinePackageManagersListener` | `MachinePackageManagersMessage` JetStream records | Deserializes package-manager state and applies it | Updates package-manager information through `MachinePackageManagersService` |
-| `DeviceOnlineCriteriaArmingListener` | `DeviceCameOnlineEvent` | Finds active device-online schedules, evaluates criteria, and inserts missing sentinels | Enables one-time online-triggered schedule dispatch |
+| `CommandResultListener` | `machine.*.command-execution.result` | `CommandResultMessage` | Always enabled |
+| `ScriptResultListener` | `machine.*.script-execution.result` | `ScriptResultMessage` | Always enabled |
+| `ScriptBootstrapResultListener` | `machine.*.script-bootstrap-execution.result` | `ScriptResultMessage` | Always enabled |
+| `SoftwareResultListener` | `machine.*.software-execution.result` | `ScriptResultMessage` | `openframe.rmm.software.enabled=true` |
 
-## Execution Result Processing
+A parsing or processing failure is logged with subject and payload size, rather than raw command or script output. This limits accidental disclosure of sensitive execution data while allowing the NATS dispatcher to continue handling later messages.
 
-`AbstractRmmResultListener` is the common template for command, script, bootstrap-script, and software results. Each concrete listener supplies three values: the NATS subject, the expected message class, and a human-readable label.
+### Device-Online Schedule Arming
 
-After `ApplicationReadyEvent`, the base listener creates a NATS dispatcher and subscribes to its subject. For each message, it extracts the machine ID from the subject and parses the payload with `RmmResultParser`. It logs execution ID, exit code, and timeout state, then calls `RmmResultService.processResult(machineId, resultMessage)`.
+`DeviceOnlineCriteriaArmingListener` handles `DeviceCameOnlineEvent`. It ignores incomplete events, selects active tenant schedules whose trigger is `DEVICE_ONLINE`, and asks `ScheduleDeviceTargetResolver` whether each schedule matches the machine. Matching schedules create a `DeviceFirstOnlineDispatch` sentinel with status `NEW`.
 
-The handler deliberately logs payload size rather than raw result content when processing fails. This prevents command output or script output from being copied into error logs. During shutdown, the dispatcher drains for up to five seconds so in-flight result messages can finish cleanly.
+The operation is idempotent at the `(tenant, machine, schedule)` level. An existing record is left unchanged, and a concurrent insert racing on the unique key is treated as an expected condition. Later scheduling components can use the persisted sentinel to dispatch the one-time action.
 
-```mermaid
-sequenceDiagram
-    participant NATS as "NATS Dispatcher"
-    participant Listener as "RMM Result Listener"
-    participant Extractor as "Machine ID Extractor"
-    participant Parser as "RMM Result Parser"
-    participant Service as "RMM Result Service"
+### JetStream Operating-System Reports
 
-    NATS->>Listener: Result message on machine subject
-    Listener->>Extractor: Extract machine ID from subject
-    Extractor-->>Listener: Machine ID
-    Listener->>Parser: Parse payload as expected result type
-    Parser-->>Listener: Typed result message
-    Listener->>Service: Process result with machine ID
-    Service-->>Listener: Processing complete
-```
+`MachineOsUpdatesListener` is enabled by `openframe.rmm.os-update.enabled=true`. It consumes the `MachineOsUpdatesMessage` stream and subject filter through a durable consumer named `machine-os-updates-processor-v1`, using delivery group `machine-os-updates` and delivery subject `machine.os-updates.delivery`.
 
-### Concrete Result Listeners
+The listener records receipt and processing metrics, extracts the machine identifier, and delegates report application to `DeviceOsReportFacade`. Valid reports are acknowledged. Permanently malformed reports, including invalid subjects, are logged and acknowledged so they do not redeliver forever. Unexpected failures are recorded as failed outcomes and are not acknowledged by this handler, allowing JetStream redelivery according to the shared listener policy.
 
-- **Command results:** `CommandResultListener` consumes `machine.*.command-execution.result` and expects `CommandResultMessage`.
-- **Bootstrap-script results:** `ScriptBootstrapResultListener` consumes `machine.*.script-bootstrap-execution.result` and expects `ScriptResultMessage`.
-- **Script results:** `ScriptResultListener` consumes `machine.*.script-execution.result` and expects `ScriptResultMessage`.
-- **Software results:** `SoftwareResultListener` consumes `machine.*.software-execution.result`, expects `ScriptResultMessage`, and is enabled only when `openframe.rmm.software.enabled` is `true`.
+### JetStream Package-Manager Reports
 
-## JetStream Report Processing
+`MachinePackageManagersListener` is enabled by `openframe.rmm.package-manager-bootstrap.enabled=true`. It consumes the `MachinePackageManagersMessage` stream with durable consumer `machine-package-managers-processor-v1`, delivery group `machine-package-managers`, and delivery subject `machine.package-managers.delivery`.
 
-### Operating-System Updates
-
-`MachineOsUpdatesListener` is enabled only when `openframe.rmm.os-update.enabled` is `true`. It uses the `MachineOsUpdatesMessage` stream and subject filter, consumer name `machine-os-updates-processor-v1`, delivery group `machine-os-updates`, and delivery subject `machine.os-updates.delivery`.
-
-The listener records message receipt time and payload size, extracts the machine ID from the subject, and delegates the report to `DeviceOsReportFacade`. A valid report is acknowledged. A `MalformedDeviceOsReportException`, including an invalid subject, is treated as permanently malformed and acknowledged to prevent redelivery. Other exceptions are recorded as failures and left for the inherited JetStream delivery behavior.
-
-Processing outcomes are recorded through `DeviceOsReportMetrics`, including received, handled, malformed, and failed outcomes.
-
-### Package-Manager Reports
-
-`MachinePackageManagersListener` is enabled only when `openframe.rmm.package-manager-bootstrap.enabled` is `true`. It uses the `MachinePackageManagersMessage` stream and subject filter, consumer name `machine-package-managers-processor-v1`, delivery group `machine-package-managers`, and delivery subject `machine.package-managers.delivery`.
-
-The listener deserializes the UTF-8 payload and extracts the machine ID from the subject. Reports with no package-manager entries are logged and acknowledged without changing state. Valid non-empty reports are applied by `MachinePackageManagersService` and acknowledged. Jackson parsing failures and invalid subjects are treated as malformed and acknowledged. Unexpected failures are logged without acknowledgement so the message remains eligible for redelivery according to the JetStream consumer policy.
+The JSON payload is converted into a package-manager map. Empty reports are acknowledged without changing state. Valid non-empty reports are applied through `MachinePackageManagersService` and acknowledged. Jackson or subject-validation errors are treated as permanently malformed and acknowledged; unexpected service failures are logged without acknowledgement so the message can be retried.
 
 ### Execution Acknowledgements
 
-`ScriptExecutionAcknowledgeListener` consumes the `EXECUTION_ACKNOWLEDGE` stream with subject `machine.*.execution.acknowledge`. It uses consumer name `execution-acknowledge-processor-v1`, delivery group `execution-acknowledge`, and delivery subject `machine.execution.acknowledge.delivery`.
+`ScriptExecutionAcknowledgeListener` consumes stream `EXECUTION_ACKNOWLEDGE` on `machine.*.execution.acknowledge`, with consumer `execution-acknowledge-processor-v1`, delivery group `execution-acknowledge`, and delivery subject `machine.execution.acknowledge.delivery`. It deserializes `ScriptExecutionAcknowledgeMessage`, delegates to `ScriptExecutionAcknowledgeService`, and acknowledges successful processing. Failures are logged without acknowledgement.
 
-The UTF-8 payload is deserialized as `ScriptExecutionAcknowledgeMessage` and passed to `ScriptExecutionAcknowledgeService`. Successful processing is acknowledged. Exceptions are logged and are not explicitly acknowledged, preserving the possibility of redelivery.
+## Message Processing Flows
 
-## Device-Online Schedule Arming
+### Result Message Flow
 
-`DeviceOnlineCriteriaArmingListener` handles `DeviceCameOnlineEvent`. It first rejects events without a machine, tenant ID, or machine ID. For a valid event, it queries active `ScheduleScript` records for the tenant whose trigger is `DEVICE_ONLINE`. `ScheduleDeviceTargetResolver` evaluates each schedule against the machine's criteria.
+```mermaid
+sequenceDiagram
+    participant Agent as "Endpoint agent"
+    participant Nats as "NATS subject"
+    participant Listener as "RMM result listener"
+    participant Parser as "RMM result parser"
+    participant Service as "RMM result service"
 
-For every match, the listener checks whether a `DeviceFirstOnlineDispatch` already exists for the tenant, machine, and schedule. If not, it stores a new sentinel with the current timestamp and `NEW` status. The persistence uniqueness constraint is treated as the final concurrency guard: a raced `DuplicateKeyException` is logged at debug level and considered harmless.
+    Agent->>Nats: Publish execution result
+    Nats->>Listener: Deliver matching subject
+    Listener->>Parser: Parse payload and message type
+    Parser-->>Listener: Typed result message
+    Listener->>Service: Process machine and result
+    Service-->>Listener: Complete domain handling
+```
 
-This makes arming idempotent. A repeated online event does not create duplicate dispatch records, and concurrent event handling does not create two sentinels for the same schedule and machine.
+### JetStream Report Flow
 
 ```mermaid
 flowchart TD
-    Event["Device Came Online Event"] --> Valid{"Machine and IDs valid?"}
-    Valid -->|"No"| Ignore["Ignore event"]
-    Valid -->|"Yes"| Find["Find active DEVICE_ONLINE schedules"]
-    Find --> Match["Evaluate machine criteria"]
-    Match --> Exists{"Dispatch sentinel exists?"}
-    Exists -->|"Yes"| Skip["Skip existing sentinel"]
-    Exists -->|"No"| Save["Save NEW dispatch sentinel"]
-    Save --> Race{"Duplicate key race?"}
-    Race -->|"Yes"| Safe["Treat as already armed"]
-    Race -->|"No"| Armed["Schedule is armed"]
+    Published["Agent report published"] --> Consumer["Durable JetStream consumer"]
+    Consumer --> Validate["Extract machine and validate payload"]
+    Validate -->|"Malformed"| Drop["Log and acknowledge"]
+    Validate -->|"Valid"| Apply["Apply through domain service"]
+    Apply -->|"Success"| Ack["Acknowledge message"]
+    Apply -->|"Unexpected failure"| Retry["Leave unacknowledged for retry"]
 ```
 
-## Message Acknowledgement and Failure Semantics
+## Reliability and Safety Guarantees
 
-The listeners distinguish malformed input from transient or unexpected processing failures:
+- **Startup lifecycle:** direct listeners subscribe after application readiness, avoiding subscriptions during incomplete Spring initialization.
+- **Graceful shutdown:** direct dispatchers drain before destruction, reducing in-flight message loss during service termination.
+- **Idempotent schedule arming:** repository lookup plus duplicate-key handling protects the device-online sentinel against repeated online events and races.
+- **Malformed-message isolation:** invalid OS and package-manager messages are acknowledged and do not block the stream indefinitely.
+- **Retry semantics:** unexpected JetStream processing failures are not acknowledged by the affected handlers, preserving redelivery behavior.
+- **Payload hygiene:** direct result failures log metadata and payload size, while report handlers should be reviewed carefully because malformed package-manager logs include payload text.
+- **Feature isolation:** OS-update, package-manager, and software-result consumers are independently controlled by Spring properties.
 
-- Execution-result listeners use the shared dispatcher callback and log failures with subject and payload size. They do not expose raw result payloads in the error message.
-- OS-update reports acknowledge valid and permanently malformed messages. Unexpected failures are reported to metrics and are not acknowledged in the listener.
-- Package-manager reports acknowledge valid, empty, and malformed reports. Unexpected failures are logged without acknowledgement.
-- Execution acknowledgements acknowledge only after deserialization and service processing succeed.
-- Device-online event handling does not use message acknowledgement. Its idempotency comes from repository lookup plus the database uniqueness constraint.
+## Configuration and Operational Dependencies
 
-These policies prevent malformed data from being retried indefinitely while retaining redelivery opportunities for failures that may be transient.
+The listeners require a configured NATS connection and the shared parsing, machine-ID extraction, and RMM service beans supplied by the OpenFrame client core. JetStream listeners additionally depend on the streams and consumer delivery subjects named above. The downstream services persist or publish the resulting state; this module itself coordinates ingestion and acknowledgement rather than implementing the RMM business rules.
 
-## Lifecycle and Configuration
+For deployment, configure the corresponding `openframe.rmm.*.enabled` properties consistently with the streams and agent capabilities installed in the environment. Monitor listener startup logs, acknowledgement failures, redelivery counts, and the OS report metrics emitted by `DeviceOsReportMetrics`.
 
-The Spring container discovers all concrete listeners as components. Result listeners subscribe on `ApplicationReadyEvent`, which ensures the application has completed startup before subscriptions are created. Their NATS dispatchers are drained during bean destruction with a five-second timeout.
+## Detailed Sub-Modules
 
-The following properties control optional listener families:
+- [Result Listeners](result-listeners.md) documents the shared direct-subscription template and command, script, bootstrap-script, and software result consumers.
+- [Jetstream Listeners](jetstream-listeners.md) documents durable processing for operating-system, package-manager, and execution-acknowledgement messages.
+- [Device Online Arming](device-online-arming.md) documents criteria matching and idempotent schedule sentinel creation.
 
-| Property | Enables |
-| --- | --- |
-| `openframe.rmm.os-update.enabled=true` | `MachineOsUpdatesListener` |
-| `openframe.rmm.package-manager-bootstrap.enabled=true` | `MachinePackageManagersListener` |
-| `openframe.rmm.software.enabled=true` | `SoftwareResultListener` |
+## Source Components
 
-The other listeners are component-scanned without a property condition. Stream names and subjects for JetStream listeners are defined by the corresponding message model where available, while execution-result subjects are declared directly by each concrete result listener.
+The implementation is in the OpenFrame OSS Library, not in this tenant repository. The source files are:
 
-## Dependencies and Runtime Placement
-
-At runtime, Rmm Listeners are part of the `openframe-client` service and are assembled from `com.openframe.oss:openframe-client-core:7.0.11`. The listeners depend on shared library services and models for NATS connections, subject-to-machine-ID extraction, RMM result parsing, OS reporting, package-manager bootstrap, and schedule repositories.
-
-Source files supplied for this module:
-
-- [`AbstractRmmResultListener`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/listener/rmm/AbstractRmmResultListener.java)
-- [`CommandResultListener`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/listener/rmm/CommandResultListener.java)
-- [`DeviceOnlineCriteriaArmingListener`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/listener/rmm/DeviceOnlineCriteriaArmingListener.java)
-- [`MachineOsUpdatesListener`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/listener/rmm/MachineOsUpdatesListener.java)
-- [`MachinePackageManagersListener`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/listener/rmm/MachinePackageManagersListener.java)
-- [`ScriptBootstrapResultListener`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/listener/rmm/ScriptBootstrapResultListener.java)
-- [`ScriptExecutionAcknowledgeListener`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/listener/rmm/ScriptExecutionAcknowledgeListener.java)
-- [`ScriptResultListener`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/listener/rmm/ScriptResultListener.java)
-- [`SoftwareResultListener`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/listener/rmm/SoftwareResultListener.java)
-
-## Operational Considerations
-
-When diagnosing this module, inspect the listener's subject, consumer name, delivery group, and acknowledgement outcome together. A successful subscription does not prove that a payload was accepted: parsing, machine-ID extraction, service processing, and acknowledgement are separate stages.
-
-For execution results, use the execution ID, machine ID, exit code, and timeout flag from structured logs. For OS reports, inspect `DeviceOsReportMetrics` outcomes and the JetStream delivery state. For package-manager reports, distinguish an intentionally empty report from a malformed payload. For device-online schedules, inspect the dispatch sentinel and its uniqueness behavior rather than relying only on event logs.
-
-The module intentionally delegates domain mutations to services. Changes to result interpretation, OS-update state transitions, package-manager persistence, or schedule dispatch behavior should be made in those services and repositories rather than by adding business logic to the transport listeners.
+- [AbstractRmmResultListener](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/listener/rmm/AbstractRmmResultListener.java)
+- [CommandResultListener](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/listener/rmm/CommandResultListener.java)
+- [DeviceOnlineCriteriaArmingListener](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/listener/rmm/DeviceOnlineCriteriaArmingListener.java)
+- [MachineOsUpdatesListener](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/listener/rmm/MachineOsUpdatesListener.java)
+- [MachinePackageManagersListener](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/listener/rmm/MachinePackageManagersListener.java)
+- [ScriptBootstrapResultListener](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/listener/rmm/ScriptBootstrapResultListener.java)
+- [ScriptExecutionAcknowledgeListener](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/listener/rmm/ScriptExecutionAcknowledgeListener.java)
+- [ScriptResultListener](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/listener/rmm/ScriptResultListener.java)
+- [SoftwareResultListener](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/listener/rmm/SoftwareResultListener.java)

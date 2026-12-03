@@ -1,13 +1,8 @@
-sequenceDiagram
-    participant Endpoint as Token Endpoint
-    participant Guard as MachineTokenGuard
-    participant Audit as AgentAuthAudit
-    participant Recorder as AuditRecorder
-    Endpoint->>Guard: requireTokenAllowed(machine ID)
-    alt Machine deleted or tenant blocked
-        Guard-->>Endpoint: Raise domain exception
-        Endpoint->>Audit: failed(client ID, grant type, failure)
-        Audit->>Recorder: recordOnce(DEVICE_AUTH_FAIL)
-    else Allowed
-        Guard-->>Endpoint: Continue token processing
-    end
+flowchart TD
+    Start["Refresh Request"] --> Validate["Validate Refresh JWT"]
+    Validate --> Count["Read refresh_count"]
+    Count --> Limit{"Within configured limit?"}
+    Limit -->|"Yes"| Next["Generate Next Refresh Token"]
+    Next --> Access["Generate Access Token"]
+    Access --> Response["Return Token Response"]
+    Limit -->|"No"| Reject["Reject Refresh Request"]

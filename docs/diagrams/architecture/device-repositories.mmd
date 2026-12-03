@@ -1,10 +1,11 @@
 flowchart LR
-    Consumers["Device and RMM Services"] --> Contract["CustomMachineRepository"]
-    Contract --> Implementation["CustomMachineRepositoryImpl"]
-    Implementation --> Template["Spring Data MongoTemplate"]
-    Template --> Machines[("Machine Documents")]
-    Implementation --> Aggregation["MongoDB Queries and Aggregations"]
-    Aggregation --> Machines
-    Implementation --> Updates["Atomic Field and State Updates"]
-    Updates --> Machines
-    Implementation --> Threshold["ClientVersionThreshold"]
+    Callers["API and RMM Services"] --> Contract["Custom Machine Repository"]
+    Contract --> Impl["Custom Machine Repository Implementation"]
+    Impl --> QueryBuilder["Tenant and Device Query Builder"]
+    Impl --> Pagination["Keyset Pagination and Ranking"]
+    Impl --> Writes["Atomic Field and State Writes"]
+    QueryBuilder --> Mongo["MongoDB Machine Collection"]
+    Pagination --> Mongo
+    Writes --> Mongo
+    Impl -.-> Tags["Device Tags and Tag Assignments"]
+    Impl -.-> Threshold["Client Version Threshold"]

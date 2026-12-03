@@ -1,0 +1,9 @@
+flowchart LR
+    Rmm["RMM Service Layer"] --> Bootstrap["Bootstrap And Eligibility"]
+    Rmm --> Scheduling["Local Scheduling"]
+    Rmm --> Software["Software Dispatch"]
+    Bootstrap --> Install["Package Manager Bootstrap"]
+    Bootstrap --> Eligibility["Device Dispatch Eligibility"]
+    Install --> Client["OpenFrame Client Runtime"]
+    Scheduling --> Client
+    Software --> Client

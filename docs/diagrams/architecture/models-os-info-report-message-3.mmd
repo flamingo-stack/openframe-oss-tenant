@@ -1,0 +1,14 @@
+sequenceDiagram
+    participant Service as "Client Service"
+    participant Publisher as "OsInfoReportPublisher"
+    participant Config as "AgentConfigurationService"
+    participant Model as "OsInfoReportMessage"
+    participant Nats as "NatsMessagePublisher"
+
+    Service->>Publisher: Request OS information publication
+    Publisher->>Config: Read publication configuration
+    Publisher->>Model: Build report payload
+    Model-->>Publisher: Serializable OS report
+    Publisher->>Nats: Publish serialized report
+    Nats-->>Publisher: Publication result
+    Publisher-->>Service: Complete or log warning

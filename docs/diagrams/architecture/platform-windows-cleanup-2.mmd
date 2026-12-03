@@ -1,18 +1,21 @@
-sequenceDiagram
-    participant Client as OpenFrame Client
-    participant Rust as Cleanup Function
-    participant Stage as Update Staging Directory
-    participant PS as Detached PowerShell
-    participant OS as Windows File System
-    Client->>Rust: Request binary cleanup
-    Rust->>Stage: Create staging directory
-    Rust->>Rust: Generate UUID script and PowerShell source
-    Rust->>Stage: Write cleanup script
-    Rust->>PS: Spawn hidden detached process
-    Rust-->>Client: Return success after spawn
-    PS->>Client: Poll process identifier
-    Client-->>PS: Exit
-    PS->>OS: Retry removal of binary
-    PS->>OS: Remove cleanup script
-    PS->>OS: Remove empty bin and staging directories
-    PS-->>PS: Exit
+flowchart TD
+    Start["Cleanup Requested"] --> Stage["Create Update Staging Directory"]
+    Stage --> Generate["Generate PowerShell Script"]
+    Generate --> Write["Write Temporary Script"]
+    Write --> Spawn["Spawn Hidden Detached Process"]
+    Spawn --> Wait["Wait for Client PID"]
+    Wait --> Alive{"Client Still Running?"}
+    Alive -->|"Yes, under 30 seconds"| Sleep["Sleep 500 Milliseconds"]
+    Sleep --> Wait
+    Alive -->|"Yes, after timeout"| Stop["Attempt Forced Process Stop"]
+    Alive -->|"No"| Verify["Verify Process Is Gone"]
+    Stop --> Verify
+    Verify --> Gone{"Process Gone?"}
+    Gone -->|"No"| Abort["Delete Script and Exit With Failure"]
+    Gone -->|"Yes"| Delete["Delete Binary With Retries"]
+    Delete --> Fallback{"Binary Still Present?"}
+    Fallback -->|"Yes"| Permissions["Take Ownership and Grant Full Control"]
+    Fallback -->|"No"| SelfDelete["Delete Cleanup Script"]
+    Permissions --> SelfDelete
+    SelfDelete --> Directories["Remove Empty Staging and Install Directories"]
+    Directories --> Finish["Exit Successfully"]

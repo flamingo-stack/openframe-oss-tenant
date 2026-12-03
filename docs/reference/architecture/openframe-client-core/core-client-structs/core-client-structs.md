@@ -1,311 +1,322 @@
 # Core Client Structs
 
-## Overview
+The Core Client Structs module defines the top-level Rust client state and the configuration values used to assemble and run the OpenFrame endpoint client. It is implemented in the OpenFrame OSS Library's `openframe-client` crate and consumed here through the `openframe_agent_lib` artifact.
 
-The Core Client Structs module defines the top-level Rust configuration and runtime composition for the OpenFrame client. It is implemented in `openframe-oss-lib` and consumed by this repository through the `openframe_agent_lib` artifact. The module provides:
+Rather than implementing one isolated feature, this module acts as the composition root for client startup. It owns the client configuration, constructs the HTTP and NATS communication layers, wires registration and authentication, installs command and execution listeners, initializes reporting and update services, and keeps the client process alive.
 
-- Serializable configuration records for the server, client identity, metrics, and transport security.
-- The `Client` aggregate, which owns the services, listeners, publishers, managers, and recovery components required by a running client.
-- `Client::new`, which validates local directories and constructs the dependency graph.
-- `Client::start`, which performs ordered startup, authentication, connection establishment, listener activation, recovery, and long-running supervision.
+## Module Scope
 
-The implementation source is maintained in [openframe-client `src/lib.rs`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/lib.rs).
+The module is provided by `clients/openframe-client/src/lib.rs` in the OpenFrame OSS Library. The source used by this service is available at [the upstream `lib.rs` implementation](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/lib.rs).
 
-## Module Role
+The module exposes:
 
-Core Client Structs is the composition root of the OpenFrame client rather than an isolated data model. Most client subsystems are created here and retained by `Client` so their lifetimes are tied to the process. The module also establishes the ordering constraints that make startup safe: configuration and local state are initialized before network clients, authentication precedes token-dependent services, NATS connectivity precedes message listeners, and result recovery precedes execution intake.
+- `ServerConfig`, `ClientConfig`, `MetricsConfig`, and `SecurityConfig`, which describe runtime configuration domains.
+- `ClientConfiguration`, which groups those domains and supplies defaults.
+- `Client`, which owns the initialized services, listeners, managers, and stores.
+- `Client::new`, which performs synchronous construction and health validation.
+- `Client::start`, which performs ordered asynchronous startup and then supervises the running process.
+- The crate-level `run` entry point, re-exported from the CLI module.
 
-The module is supplied by the OpenFrame OSS Library dependency `openframe_agent_lib`, version `v0.0.5`, which this repository consumes at runtime through its client application.
+The module belongs to the `openframe-client-core` client subsystem. Its neighboring clients and services provide the behavior that `Client` composes; this module provides the lifecycle boundary and shared ownership graph.
 
 ## Architecture Overview
 
+`Client` is an aggregate root. Most fields are concrete services or listener instances, while shared state is passed through `Arc`, `RwLock`, service-specific handles, and synchronization primitives. The construction phase establishes dependencies without starting long-running work. The startup phase then activates those components in an order that respects authentication, connectivity, recovery, and restart constraints.
+
 ```mermaid
 flowchart LR
-    Config["ClientConfiguration"] --> Client["Client"]
-    Client --> Local["Local State and Directories"]
-    Client --> Network["HTTP and NATS Connectivity"]
-    Client --> Auth["Registration and Authentication"]
-    Client --> Runtime["Listeners and Run Managers"]
-    Client --> Reporting["Reports, Logs, and Metrics"]
-    Client --> Recovery["Update and Result Recovery"]
-    Network --> Runtime
-    Auth --> Runtime
-    Local --> Recovery
+    Config["ClientConfiguration"] --> Root["Client"]
+    Root --> Storage["Directory and Persistent Stores"]
+    Root --> Transport["HTTP and NATS Transport"]
+    Root --> Identity["Registration and Authentication"]
+    Root --> Commands["Command Listeners"]
+    Root --> Execution["Execution Listeners"]
+    Root --> Operations["Tool, Package, and Update Managers"]
+    Root --> Reports["Heartbeat and Inventory Reports"]
+    Root --> Recovery["Result Outbox and Last-Known-Good Recovery"]
 ```
 
-The `Client` value coordinates the following broad groups:
+## Configuration Model
 
-| Group | Responsibility | Representative members |
-| --- | --- | --- |
-| Configuration and local state | Resolve directories, machine identity, initial settings, persisted credentials, and installed tools | `DirectoryManager`, `InitialConfigurationService`, `AgentConfigurationService`, `MachineIdService` |
-| Network and security | Build HTTP clients, authenticate, connect to NATS, and manage deactivation or TLS behavior | `AuthClient`, `RegistrationClient`, `NatsConnectionManager`, `LocalTlsConfigProvider`, `DeactivationService` |
-| Command and execution intake | Receive feature, package, tool, client, command, and script messages | `CommandListener`, `ExecutionListener`, `RemoteAccessMessageListener` |
-| Tool and package operations | Install, update, uninstall, restart, run, and report on managed tools | `ToolRunManager`, `ToolInstallationService`, `PackageUpdateRunManager`, `PackageAdoptRunner` |
-| Reporting and telemetry | Publish machine information, heartbeats, time zone, logs, and operational results | `MachineHeartbeatRunManager`, `HostnameReportPublisher`, `OsInfoReportPublisher`, `LogStreamingRunManager` |
-| Reliability and recovery | Persist results, recover interrupted work, manage updates, and control restart behavior | `ResultStore`, `ResultOutboxRunManager`, `UpdateHandlerService`, `RestartGate`, `LastKnownGoodService` |
+### `ServerConfig`
 
-## Configuration Structs
+`ServerConfig` contains server-facing settings:
 
-All four configuration records derive `Debug`, `Clone`, `Serialize`, and `Deserialize`, allowing them to be copied, logged for diagnostics, and represented through Serde-compatible formats.
+- `url`: the configured server address.
+- `check_interval`: the server or update-check interval in seconds.
+- `update_url`: an optional update endpoint.
 
-### ServerConfig
+### `ClientConfig`
 
-`ServerConfig` describes the server-side polling and update endpoints:
+`ClientConfig` contains client identity and presentation settings:
 
-| Field | Type | Meaning |
-| --- | --- | --- |
-| `url` | `String` | Server URL value used by the configuration model. |
-| `check_interval` | `u64` | Interval, in seconds, for server-side checking behavior. |
-| `update_url` | `Option<String>` | Optional alternate update URL. |
+- `id`: the client identifier.
+- `log_level`: the tracing level used during logging initialization.
+- `update_channel`: the selected update channel, such as `stable`.
 
-### ClientConfig
-
-`ClientConfig` contains client-specific identity and logging settings:
-
-| Field | Type | Meaning |
-| --- | --- | --- |
-| `id` | `String` | Client identifier. The default is a newly generated UUID. |
-| `log_level` | `String` | Logging level applied during startup logging initialization. |
-| `update_channel` | `String` | Update channel selected by the client configuration. |
-
-### MetricsConfig
+### `MetricsConfig`
 
 `MetricsConfig` controls metrics collection:
 
-| Field | Type | Meaning |
-| --- | --- | --- |
-| `enabled` | `bool` | Whether metrics are enabled in the configuration. |
-| `collection_interval` | `u64` | Metrics collection interval, in seconds. |
+- `enabled`: whether metrics are enabled.
+- `collection_interval`: the collection interval in seconds.
 
-### SecurityConfig
+### `SecurityConfig`
 
-`SecurityConfig` describes TLS verification behavior:
+`SecurityConfig` controls TLS behavior:
 
-| Field | Type | Meaning |
-| --- | --- | --- |
-| `tls_verify` | `bool` | Whether TLS certificate verification is enabled. |
-| `certificate_path` | `String` | Path to a certificate or certificate bundle. The default is empty. |
+- `tls_verify`: whether TLS certificates are verified.
+- `certificate_path`: an optional certificate path.
 
-### ClientConfiguration
+### `ClientConfiguration`
 
-`ClientConfiguration` groups the four configuration domains:
+`ClientConfiguration` groups the four configuration sections under `server`, `client`, `metrics`, and `security`. It is wrapped in `Arc<RwLock<_>>` inside `Client`, allowing shared asynchronous reads and coordinated updates.
 
-```text
-ClientConfiguration
-├── server: ServerConfig
-├── client: ClientConfig
-├── metrics: MetricsConfig
-└── security: SecurityConfig
-```
-
-Its `Default` implementation establishes these baseline values:
+The default configuration uses the following values:
 
 | Setting | Default |
 | --- | --- |
 | Server URL | `https://api.openframe.org` |
 | Server check interval | `3600` seconds |
-| Update URL | None |
-| Client ID | Newly generated UUID |
+| Client identifier | A newly generated UUID |
 | Log level | `info` |
 | Update channel | `stable` |
-| Metrics enabled | `true` |
+| Metrics | Enabled |
 | Metrics interval | `60` seconds |
-| TLS verification | `true` |
-| Certificate path | Empty string |
+| TLS verification | Enabled |
+| Certificate path | Empty |
 
-The runtime stores this configuration behind `Arc<RwLock<ClientConfiguration>>`. This permits shared asynchronous access while retaining the ability to update or inspect configuration without embedding a mutable global singleton.
+The server URL in this default value is a configuration fallback. During construction, the active endpoint is derived from the persisted initial configuration service and is used to build the HTTP and WebSocket/NATS URLs.
 
-## Client Aggregate
+## `Client` Responsibilities
 
-`Client` is the public runtime aggregate. Its fields are intentionally service-oriented: each field owns a subsystem or a coordination object that must remain alive while the client is running.
+The `Client` structure holds the complete runtime graph for the endpoint process. Its fields fall into several functional groups.
 
-### Core Coordination Fields
+### Configuration and Platform State
 
-- `config` stores the shared runtime configuration.
-- `directory_manager` provides installation, secured, logging, and development-mode paths.
-- `registration_processor` and `auth_processor` coordinate registration and initial authentication.
-- `nats_connection_manager` owns the NATS connection lifecycle.
-- `restart_gate` coordinates restart requests with active tools, scripts, package upgrades, and client update state.
-- `result_store` and `result_outbox_run_manager` provide durable result handling and asynchronous publication.
+- `config` stores the in-memory `ClientConfiguration`.
+- `directory_manager` resolves secured, log, installation, and development directories.
+- `initial_configuration_service` reads persisted bootstrap settings.
+- `agent_configuration_service` manages persisted registration and authentication data.
+- `installed_tools_service` tracks installed tools.
 
-### Listener Fields
+When `OPENFRAME_DEV_MODE` is present, construction uses development directories. Otherwise, it uses the normal installation directories. A directory health check runs before network clients and services are created.
 
-The aggregate keeps command listeners for feature flags, tool installation, tool updates, tool removal, client updates, client removal, package adoption, and optional package updates. It also keeps execution listeners for command, script, bootstrap, software, and scheduled-script messages.
+### Communication and Identity
 
-These listeners are started only after the client has authenticated, connected to NATS, and recovered the result store. This prevents new work from arriving before credentials and durable result state are ready.
+- `registration_processor` coordinates agent registration.
+- `auth_processor` coordinates initial authentication.
+- `nats_connection_manager` owns the authenticated NATS connection lifecycle.
+- `remote_access_message_listener` reacts to remote-access traffic.
+- `log_key_service` obtains and manages the log-streaming key.
+- `remote_access_mode_service` applies remote-access mode configuration.
+- `deactivation_service` handles server-directed pause, stop, restart, or uninstall behavior.
 
-### Operational Services
+The HTTP clients are built with a machine identifier and configured timeouts. One client serves API operations and another serves downloads. The active server URL comes from persisted initial configuration, while NATS uses the corresponding secure WebSocket URL.
 
-The aggregate retains services for:
+### Command and Execution Handling
 
-- Token refresh and deactivation handling.
-- Remote-access mode and remote-access message handling.
-- Tool execution, tool connections, installation, restart, and self-healing.
-- Machine heartbeat, hostname, operating-system, and time-zone reporting.
-- Package adoption, package updates, package status reporting, and OS-update reporting.
-- Client updates, last-known-good boot tracking, cleanup, and version publication.
-- Log-key management and NATS-based log streaming.
+The client creates command listeners for:
 
-Some fields are conditional on the target operating system. The chat-channel service is included only for macOS and Windows builds, matching the platform-specific chat behavior in the client.
+- Feature flag changes.
+- Tool installation, update, and uninstall.
+- Client update and uninstall.
+- Package adoption and optional package auto-update.
+- Restart coordination.
+
+It also creates typed execution listeners for command, script, bootstrap script, software script, and scheduled script messages. All execution listeners share the execution service, NATS publisher, configuration service, result store, and flush notification. This gives different message types a common delivery and persistence path while preserving type-specific handling.
+
+### Tool, Package, and Update Operations
+
+The aggregate owns managers and services for:
+
+- Running, stopping, restarting, and locking tools.
+- Processing tool connections.
+- Installing and uninstalling tools.
+- Updating tool agents.
+- Applying package adoption and package updates.
+- Updating the OpenFrame client itself.
+- Cleaning up interrupted or stale updates.
+- Maintaining a last-known-good startup anchor.
+
+Package auto-update and OS update reporting are feature-gated. The feature flag service is loaded from the secured directory before those optional managers are created.
+
+### Reporting and Observability
+
+The client owns publishers and run managers for:
+
+- Machine heartbeat.
+- Hostname reports.
+- Operating-system information reports.
+- Machine timezone reports.
+- Package manager reports.
+- Optional operating-system update reports.
+- Installed tool and tool-agent version reports.
+- Log streaming.
+
+Metrics initialization is performed near the end of startup, after the service graph has been created and the primary listeners have been activated.
+
+### Durable Results and Recovery
+
+`ResultStore` is opened from `scheduled_outbox.redb` in the secured directory. If it cannot operate normally, `open_or_degrade` provides the degraded behavior represented by the store API. The outbox is recovered before new execution listeners accept work, and `ResultOutboxRunManager` is started immediately afterward.
+
+This ordering prevents a new execution batch from racing with recovery of results left by an interrupted process.
 
 ## Construction Flow
 
-`Client::new` is synchronous and returns `anyhow::Result<Self>`. It constructs the runtime graph in dependency order and fails early when required local initialization cannot be completed.
+`Client::new` is synchronous from the caller's perspective and returns `anyhow::Result<Self>`. It does not start listeners or background loops. Instead, it validates local prerequisites and builds the dependency graph.
 
 ```mermaid
 flowchart TD
-    Start["Client::new"] --> Config["Create default configuration"]
-    Config --> Mode["Resolve development mode"]
-    Mode --> Dirs["Create DirectoryManager"]
-    Dirs --> Health["Run directory health check"]
-    Health --> LocalConfig["Initialize persisted configuration services"]
-    LocalConfig --> Machine["Load or create machine ID"]
-    Machine --> Http["Build HTTP and download clients"]
-    Http --> Registration["Create registration and authentication clients"]
-    Registration --> Nats["Create NATS connection manager"]
+    Start["Client::new"] --> Defaults["Create default configuration"]
+    Defaults --> Directories["Select development or installed directories"]
+    Directories --> Health["Run directory health check"]
+    Health --> Bootstrap["Load initial and agent configuration"]
+    Bootstrap --> Machine["Get or create machine identifier"]
+    Machine --> Http["Build API and download HTTP clients"]
+    Http --> Identity["Create registration and authentication services"]
+    Identity --> Nats["Create NATS connection and publishing services"]
     Nats --> Tools["Create tool, package, and update services"]
-    Tools --> Listeners["Create listeners and execution handlers"]
-    Listeners --> ClientValue["Return Client"]
+    Tools --> Listeners["Create command and execution listeners"]
+    Listeners --> Stores["Open result store and recovery dependencies"]
+    Stores --> Aggregate["Return initialized Client"]
 ```
 
-### Construction Responsibilities
+### Construction Stages
 
-1. **Configuration and mode selection**: A default `ClientConfiguration` is wrapped in `Arc<RwLock<_>>`. The `OPENFRAME_DEV_MODE` environment variable selects development directories through `DirectoryManager::for_development`; otherwise, standard directories are used.
-2. **Health validation**: The directory manager performs an initial health check before services that depend on local storage are created.
-3. **Persistent identity and settings**: Initial configuration, agent configuration, and machine identity services are initialized. The machine ID is loaded or created before HTTP clients are built.
-4. **Transport setup**: Two HTTP clients are built with separate timeout constants for ordinary API work and downloads. Registration, authentication, remote-access, and tool API clients are then composed around them.
-5. **Messaging setup**: A NATS connection manager and message publisher are created. Local TLS configuration and persisted credentials are supplied to the connection manager.
-6. **Feature-dependent setup**: Feature flags determine whether package auto-update and OS-update reporting components are included.
-7. **Durability and recovery setup**: A result store is opened under the secured directory. If the store cannot operate normally, `open_or_degrade` provides the configured degraded behavior rather than preventing object construction outright.
-8. **Listener construction**: Command and execution listeners receive shared contexts, publishers, result storage, and restart coordination objects.
+1. **Configuration and directories**: A default configuration is placed behind an asynchronous read-write lock. Development mode changes the directory provider before the first health check.
+2. **Bootstrap state**: Initial configuration, agent configuration, deactivation, and machine identity services are created.
+3. **Transport**: API and download HTTP clients are created with separate timeout constants. Registration, authentication, tool API, and log-key clients reuse the appropriate HTTP client.
+4. **Messaging**: The NATS connection manager, TLS provider, NATS publisher, and message publishers are assembled.
+5. **Operational services**: Tool lifecycle, package management, update handling, result persistence, reporting, and self-healing services are constructed.
+6. **Listeners**: Command and execution listeners are built with shared command context, restart gates, result storage, and notification handles.
+7. **Aggregate assembly**: All components are stored in `Client`, but no long-running process is started until `start` is called.
+
+Errors during required initialization are enriched with context such as failed directory, configuration, tool, update, or result-store initialization. This makes construction failures actionable without leaving a partially started client.
 
 ## Startup Flow
 
-`Client::start` is asynchronous and normally does not return during ordinary operation. After startup succeeds, it enters a one-second sleep loop to keep the client process alive.
+`Client::start` is asynchronous and is responsible for activating the assembled graph. Startup is intentionally ordered rather than parallel because several components require credentials, NATS connectivity, or recovered state.
 
 ```mermaid
 sequenceDiagram
-    participant C as Client
-    participant D as Deactivation Service
-    participant L as Log Streaming
-    participant R as Registration and Auth
-    participant N as NATS Connection
-    participant O as Result Outbox
-    participant E as Execution Listeners
+    participant Process
+    participant Client
+    participant Auth
+    participant NATS
+    participant Recovery
+    participant Listeners
 
-    C->>D: start supervisor
-    C->>L: initialize and start log streaming
-    C->>R: process registration
-    C->>R: process authentication
-    C->>N: connect and start watchdog
-    C->>C: publish running and installed versions
-    C->>O: recover interrupted results
-    C->>O: start outbox flusher
-    C->>E: start command and script listeners
-    C->>C: start reports, tools, updates, and managers
-    C->>C: remain alive under service supervision
+    Process->>Client: start()
+    Client->>Client: Start deactivation supervisor
+    Client->>Client: Reconcile version and record boot state
+    Client->>Client: Initialize log streaming
+    Client->>Client: Process registration
+    Client->>Auth: Process initial authentication
+    Auth-->>Client: Agent token available
+    Client->>Client: Start token refresh and remote-access mode
+    Client->>NATS: Connect and start watchdog
+    NATS-->>Client: Connection ready
+    Client->>Recovery: Recover result outbox
+    Recovery-->>Client: Recovery complete or degraded
+    Client->>Listeners: Start command and execution listeners
+    Listeners-->>Client: Listeners active
+    Client->>Client: Start reports, managers, metrics, and self-healing
+    Client->>Process: Keep running until externally stopped
 ```
 
-### Startup Phases
+### Startup Ordering
 
-#### 1. Early Supervisors And Boot State
+1. **Deactivation first**: The deactivation supervisor starts before authentication so server-directed stop or uninstall commands can be drained even if authentication blocks.
+2. **Platform and boot state**: Platform failure actions are restored where supported. Client version state, boot markers, last-known-good state, and boot-attempt records are updated.
+3. **Log streaming**: Log streaming is initialized before registration and authentication because its construction depends on persisted configuration and installed-tool state.
+4. **Registration and authentication**: The client registers if needed, authenticates, and only then starts the log-key service and token refresh manager.
+5. **NATS connectivity**: The client connects to NATS, starts the connection watchdog, and publishes running-version and installed-version information.
+6. **Pending updates**: A pending update from a previous run is handled after NATS is available. Failure is logged, but does not block the rest of client startup.
+7. **Command listeners**: Feature flags, package operations, tool operations, and client lifecycle handlers are started.
+8. **Periodic work**: Heartbeat, timezone, package reporting, optional OS update reporting, and package runners are started.
+9. **Result recovery**: Interrupted scheduled results are recovered before the outbox flusher and execution listeners start.
+10. **Execution listeners**: The five typed execution listeners begin accepting work.
+11. **Tool and health services**: Tool running, mesh self-healing, tool connection processing, logging, metrics, and periodic health checks are activated.
+12. **Supervision**: The method enters a one-second sleep loop and keeps the process alive. Service-manager restart handling is delegated to a detached process when the restart gate is triggered.
 
-The deactivation supervisor starts first so deactivation commands can be processed even if registration or authentication takes time. Platform service failure actions are restored, client version state is reconciled, a boot marker is written, and the last-known-good anchor is seeded if needed. A boot attempt is recorded for update diagnostics.
+## Data and Control Flow
 
-#### 2. Log Streaming And Identity Establishment
-
-Log streaming is initialized before registration and authentication. Registration then establishes agent identity, followed by authentication. The log-key service starts only after authentication because it requires an agent token.
-
-#### 3. Token, Remote Access, And NATS Connectivity
-
-Token refresh and remote-access mode supervision start after authentication. The NATS connection is established with the configured WebSocket URL and local TLS provider. A connection watchdog is then started to monitor connectivity.
-
-#### 4. Publication And Pending Work
-
-The client publishes its running version and installed tool versions. Pending updates from an earlier run are handled after NATS is available so update status can be reported. Feature-flag, package, and command-management listeners are then activated.
-
-#### 5. Reports And Restart Handoff
-
-Heartbeat and time-zone managers start. Hostname and operating-system reports are published once per client startup. A restart task waits on `RestartGate`; when a restart is requested, it hands the operation to a detached service process and exits with the configured self-restart code.
-
-#### 6. Durable Result Recovery Before Intake
-
-The result store recovers interrupted scheduled scripts before the outbox flusher starts. Only after those steps do command, script, bootstrap, software, and scheduled-script execution listeners accept new batches. This ordering prevents new work from racing with recovery of previously accepted work.
-
-#### 7. Remaining Runtime Managers
-
-Package and OS-update reporting managers start, package adoption and optional package update runners begin, and the tool run manager starts. Mesh self-healing and tool-connection processing are then activated. Finally, logging, metrics, and another directory health check are initialized before the client enters its keep-alive loop.
-
-## Data Flow Through The Runtime
+The normal runtime path combines server messages, local services, and durable result handling.
 
 ```mermaid
-flowchart TD
-    Persisted["Persisted Configuration and Identity"] --> Build["Client::new"]
-    Build --> Auth["Registration and Authentication"]
-    Auth --> Token["Agent Token and Shared Token State"]
-    Token --> Nats["NATS Connection"]
-    Nats --> Commands["Command and Execution Listeners"]
-    Commands --> Operations["Tool, Package, and Update Operations"]
-    Operations --> Results["Result Store"]
-    Results --> Outbox["Result Outbox"]
-    Outbox --> Publish["NATS Result Publication"]
-    Nats --> Reports["Heartbeat and Device Reports"]
-    Reports --> Publish
-    Local["Local Logs and Metrics"] --> Stream["Log Streaming"]
-    Stream --> Publish
+flowchart LR
+    Server["OpenFrame Server"] --> Http["HTTP API Clients"]
+    Server --> Nats["NATS Connection"]
+    Http --> Identity["Registration and Authentication"]
+    Nats --> Publisher["NATS Message Publisher"]
+    Nats --> Incoming["Command and Execution Listeners"]
+    Incoming --> Services["Tool, Package, Update, and Execution Services"]
+    Services --> Store["Result Store"]
+    Store --> Outbox["Result Outbox Manager"]
+    Outbox --> Publisher
+    Publisher --> Server
+    Services --> Reports["Heartbeat and Inventory Publishers"]
+    Reports --> Publisher
 ```
 
-The flow has two important durability boundaries:
+### Shared Runtime Invariants
 
-- Local configuration and credentials are read before network clients are assembled.
-- Execution results are recorded and recovered through `ResultStore` before the corresponding listeners accept new work.
+- Network-dependent services use the machine identifier and persisted configuration selected during construction.
+- Authentication precedes NATS connection and token-dependent log-key startup.
+- Execution results can be journaled locally and flushed after connectivity is available.
+- Restart requests are gated by running tools, scripts, package upgrades, and pending client updates.
+- Feature flags determine whether package auto-update and OS update reporting managers are present.
+- A failure in non-critical startup work is generally logged and allowed to continue, while required construction or connection failures return an error.
 
-## Failure And Recovery Behavior
+## Platform-Specific Behavior
 
-The module uses `anyhow::Result` and contextual errors for required construction and startup operations. The main patterns are:
+The core aggregate is cross-platform, but some fields and startup actions are conditionally compiled:
 
-- **Fail-fast construction**: Directory health checks, required configuration services, machine identity, HTTP clients, and required listeners can prevent `Client::new` from returning a value.
-- **Logged startup degradation**: Several boot-time tasks, such as version reconciliation, boot-marker writes, last-known-good seeding, and pending-update handling, log errors and continue so a recoverable problem does not stop the client entirely.
-- **Degraded result storage**: The result store is opened through `open_or_degrade`, allowing the client to retain an explicit degraded mode when durable storage is unavailable.
-- **Restart coordination**: `RestartGate` delays service restart until active tools, scripts, package upgrades, and client update state are safe to interrupt.
-- **Detached restart**: Restart is handed to the installed service through a detached process. If the handoff cannot be confirmed within the configured timeout, the client exits so the service manager can restart it.
-- **Continuous health validation**: Directory health is checked during construction and again during startup.
+- macOS and Windows create a `ChatChannelService` for local chat-channel behavior.
+- Platform service failure actions are restored during startup.
+- The executor module is available on Unix and Windows.
+- Directory, service-manager, detached-process, TLS, and tool-launch behavior is delegated to platform modules rather than embedded in the configuration structs.
 
-## Public API Summary
+This keeps `Client` as the common lifecycle coordinator while platform modules supply operating-system details.
 
-| Item | Role |
-| --- | --- |
-| `ServerConfig` | Server endpoint and check/update timing configuration. |
-| `ClientConfig` | Client identity, log level, and update channel configuration. |
-| `MetricsConfig` | Metrics enablement and collection interval configuration. |
-| `SecurityConfig` | TLS verification and certificate path configuration. |
-| `ClientConfiguration` | Aggregate configuration with defaults for a new client. |
-| `Client` | Runtime composition root for the OpenFrame client. |
-| `Client::new` | Build and validate the complete client dependency graph. |
-| `Client::start` | Run ordered asynchronous startup and keep the client alive. |
+## Failure Handling and Recovery
 
-## Integration Boundaries
+Construction uses `Result` and contextual errors for required dependencies. Startup uses two patterns:
 
-Core Client Structs integrates with the surrounding OpenFrame client through service interfaces rather than implementing each subsystem itself. The most significant boundaries are:
+- **Fail-fast startup**: registration, authentication, NATS connection, log-stream initialization, and listener startup return errors when they cannot be initialized.
+- **Log-and-continue startup**: version reconciliation, boot markers, pending update handling, result recovery, and version publication log failures and continue where the client can remain useful.
 
-- **Configuration boundary**: `InitialConfigurationService` and `AgentConfigurationService` provide persisted server, organization, credential, and local-mode data.
-- **HTTP boundary**: Registration, authentication, remote access, log-key, and tool API clients use the HTTP clients assembled during construction.
-- **Messaging boundary**: `NatsConnectionManager` and `NatsMessagePublisher` connect listeners, publishers, reports, and result delivery to the OpenFrame backend.
-- **Execution boundary**: Execution listeners translate incoming command and script messages into `ExecutionService` work and durable results.
-- **Platform boundary**: Directory, service, detached-process, TLS, and chat-channel behavior is abstracted behind cross-platform services and conditional compilation.
-- **Update boundary**: Update state, last-known-good tracking, cleanup, and restart gating coordinate safe replacement of the client binary.
+The restart gate prevents disruptive restarts while work is active. If a restart is requested, `start` launches the installed service through a detached process, waits for a bounded handoff period, and exits with the configured self-restart exit code so the service manager can complete the restart.
 
-## Maintenance Guidance
+## Extension and Maintenance Guidance
 
 When changing this module:
 
-1. Preserve the construction order for services that depend on directories, machine identity, credentials, or tokens.
-2. Preserve the startup order that places authentication before NATS-dependent listeners and result recovery before execution intake.
-3. Keep platform-specific fields and initialization behind the same target guards as their implementations.
-4. Add new long-lived services to `Client` so their ownership and shutdown or restart behavior are explicit.
-5. Use contextual errors for required initialization and logged continuation only where the client has a defined degraded or recovery path.
-6. Update defaults carefully because `ClientConfiguration::default` establishes behavior for newly constructed clients.
+1. Add new shared configuration to the appropriate configuration struct rather than embedding ad hoc values in services.
+2. Construct dependencies in `Client::new`, but start background work only in `Client::start`.
+3. Preserve authentication and NATS ordering for components that require tokens or subscriptions.
+4. Preserve result-store recovery before execution listeners become active.
+5. Consider restart safety when adding long-running work, package operations, or update behavior.
+6. Use the existing `Arc`, `RwLock`, notification, latch, and service-handle patterns for shared state.
+7. Keep platform-specific fields and startup logic behind the existing conditional compilation boundaries.
+8. Add contextual errors for new required construction steps and log-and-continue handling for optional startup tasks.
 
-## Source And Ownership
+## Component Summary
 
-The implementation documented here belongs to the OpenFrame OSS Library, not to a local source file in the tenant repository. The tenant consumes that library as the `openframe_agent_lib` Cargo artifact. Refer to the linked source file for exact Rust signatures, conditional compilation details, and implementation changes.
+| Component | Role in Core Client Structs |
+| --- | --- |
+| `ClientConfiguration` | Aggregates server, client, metrics, and security settings. |
+| `Client` | Owns the complete endpoint runtime graph. |
+| `Client::new` | Validates local state and constructs all required services and listeners. |
+| `Client::start` | Activates the graph in dependency-safe order and supervises the process. |
+| `ServerConfig` | Stores server endpoint and update-check settings. |
+| `ClientConfig` | Stores client identity, logging, and update-channel settings. |
+| `MetricsConfig` | Controls metrics enablement and collection frequency. |
+| `SecurityConfig` | Controls TLS verification and certificate configuration. |
+| `PackageUpdate` | Groups optional package-update command listening and execution. |
+| `PackageAdopt` | Groups package-adoption command listening and execution. |
+
+## Source and Ownership
+
+The implementation documented here belongs to the `openframe_agent_lib` artifact from the OpenFrame OSS Library. OpenFrame OSS Tenant consumes that client library at the dependency version recorded by the repository's build configuration. The source link above is the authoritative implementation reference for the structs, constructor, startup sequence, and conditional compilation behavior described in this document.

@@ -1,9 +1,10 @@
 sequenceDiagram
-    participant Client as Client
-    participant Repository as Ticket Repository
-    participant Mongo as MongoDB
-    Client->>Repository: Request page with cursor, sort, and direction
-    Repository->>Repository: Validate cursor and derive keyset anchor
-    Repository->>Mongo: Query after anchor with stable _id tie-breaker
-    Mongo-->>Repository: Return limited ticket page
-    Repository-->>Client: Tickets and cursor for next page
+    participant Caller as "Caller"
+    participant Repo as "Ticket repository"
+    participant Mongo as "MongoDB"
+    Caller->>Repo: Request page with filters and cursor
+    Repo->>Repo: Validate sort and derive keyset anchor
+    Repo->>Mongo: Execute query with cursor bound and tie-breaker
+    Mongo-->>Repo: Ordered ticket page
+    Repo->>Repo: Build cursor from final ticket
+    Repo-->>Caller: Tickets and next cursor

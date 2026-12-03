@@ -1,0 +1,10 @@
+flowchart LR
+    Services["OpenFrame Services"] --> DomainTypes["Shared Domain Types"]
+    DomainTypes --> MongoCommon["MongoDB Common Model"]
+    MongoCommon --> MongoStore["MongoDB Persistence"]
+    DomainTypes --> Messaging["API And Messaging Payloads"]
+    DomainTypes --> ClientConfig["Client Configuration"]
+    classDef shared stroke-width:2px
+    classDef external stroke-dasharray:4 2
+    class DomainTypes shared
+    class MongoCommon,MongoStore,Messaging,ClientConfig external

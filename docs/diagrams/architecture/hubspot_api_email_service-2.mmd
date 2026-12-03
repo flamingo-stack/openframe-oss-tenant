@@ -1,0 +1,6 @@
+flowchart TD
+    Start["Application startup"] --> Condition{"Provider is hubspot-api?"}
+    Condition -->|"No"| Skip["Do not register service"]
+    Condition -->|"Yes"| Inject["Inject mail and HubSpot properties"]
+    Inject --> Init["Create WebClient with base URL"]
+    Init --> Ready["Service ready to send"]

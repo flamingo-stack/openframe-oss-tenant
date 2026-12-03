@@ -1,0 +1,15 @@
+sequenceDiagram
+    participant Caller
+    participant Service as Update State Service
+    participant Serializer
+    participant Writer as Atomic Writer
+    participant File as State File
+    Caller->>Service: save(state)
+    Service->>Serializer: Serialize UpdateState
+    Serializer-->>Service: Pretty JSON
+    Service->>Writer: atomic_write(path, JSON)
+    Writer->>File: Create temporary file in parent directory
+    Writer->>File: Write and flush contents
+    Writer->>File: Atomically replace update_state.json
+    File-->>Service: Persisted state
+    Service-->>Caller: Ok

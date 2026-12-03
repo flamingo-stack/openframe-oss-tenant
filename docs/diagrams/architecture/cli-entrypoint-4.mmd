@@ -1,15 +1,16 @@
 sequenceDiagram
-    participant OS as Operating System
-    participant CLI as Cli Entrypoint
+    participant Process as Client Process
+    participant Cli as Cli Entrypoint
     participant Clap as Clap Parser
-    participant RT as Tokio Runtime
+    participant Tokio as Tokio Runtime
     participant Handler as Command Handler
 
-    OS->>CLI: Invoke executable
-    CLI->>CLI: Configure platform console
-    CLI->>Clap: Parse arguments
-    Clap-->>CLI: Parsed command or no command
-    CLI->>RT: Create runtime
-    CLI->>Handler: Dispatch selected operation
-    Handler-->>CLI: Return result
-    CLI-->>OS: Return success or error
+    Process->>Cli: run()
+    Cli->>Cli: Configure console
+    Cli->>Clap: Parse arguments
+    Clap-->>Cli: Cli with optional command
+    Cli->>Tokio: Create runtime
+    Tokio-->>Cli: Runtime
+    Cli->>Handler: Dispatch selected command
+    Handler-->>Cli: Complete command work
+    Cli-->>Process: Return success result

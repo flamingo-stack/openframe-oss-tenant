@@ -1,0 +1,13 @@
+sequenceDiagram
+    participant Kafka as "Kafka logs.events Topic"
+    participant Listener as "Logs Event Listener"
+    participant Processor as "Generic JSON Message Processor"
+    participant Data as "Shared Data Handlers"
+
+    Kafka->>Listener: Payload plus message-type header
+    Listener->>Listener: Log received event type
+    Listener->>Processor: Process Debezium message and type
+    Processor->>Data: Dispatch to concrete handler
+    Data-->>Processor: Processing result
+    Processor-->>Listener: Return or raise processing error
+    Listener-->>Kafka: Log failure when processing raises

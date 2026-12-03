@@ -1,187 +1,167 @@
 # Metrics Init
 
-Metrics Init is the OpenFrame client’s metrics-initialization entry point. It currently provides a small, fallible hook that records an informational startup message and returns successful initialization without creating a metrics exporter, registering instruments, or connecting to an external telemetry backend.
+## Overview
 
-The implementation is supplied by the `openframe_agent_lib` artifact from OpenFrame OSS Library and is run by this repository’s OpenFrame client. Source: [metrics.rs in OpenFrame OSS Library](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/metrics.rs).
+Metrics Init is the startup entry point for metrics collection in the OpenFrame client. It is implemented by the `init` function in the OpenFrame OSS Library's Rust client and is consumed at runtime by this repository's OpenFrame client.
 
-## Purpose
+The current implementation performs one observable action: it writes an informational tracing event stating that metrics collection is being initialized. It then returns success without creating a metrics registry, starting a background task, configuring an exporter, or contacting a remote service.
 
-Metrics Init establishes a stable initialization boundary for client metrics. Its current responsibilities are deliberately narrow:
+The implementation is supplied by the `openframe_agent_lib` Cargo artifact from OpenFrame OSS Library, pinned for this repository at version `v0.0.5`.
 
-- Emit `Initializing metrics collection` through the `tracing` logging subsystem.
-- Return `Ok(())` so the caller can treat metrics setup as complete.
-- Preserve a `Result`-based API for future initialization failures or additional telemetry setup.
+## Responsibilities
 
-Metrics Init does not currently:
+Metrics Init has a deliberately narrow responsibility:
 
-- Read `MetricsConfig` or other client configuration.
-- Allocate a metrics store.
-- Register counters, gauges, or histograms.
-- Start a background reporting task.
-- Publish metrics to NATS, an HTTP endpoint, or another remote service.
-- Change process state or retain an initialization handle.
+- Provide a callable initialization boundary for client startup.
+- Emit the `Initializing metrics collection` informational log.
+- Return a standard Rust `Result` so callers can treat initialization as fallible.
+- Leave metric storage, metric recording, and metric retrieval to the broader client logging and metrics layers.
 
-## Module Position
+Because the function currently returns `Ok(())` unconditionally, it does not report configuration, dependency, exporter, or transport failures.
 
-Metrics Init belongs to the `openframe-client-core` module family and is implemented in the Rust client library consumed by this repository’s client application. The surrounding client contains separate logging and metrics-related capabilities, but the supplied implementation only exposes the initialization function described here.
+## Source And Ownership
 
-```mermaid
-flowchart TD
-    ClientApp["OpenFrame Client"] --> ClientCore["OpenFrame Client Core"]
-    ClientCore --> MetricsInit["Metrics Init"]
-    MetricsInit --> Tracing["Tracing Subscriber"]
-    MetricsInit --> Result["Successful Result"]
-```
+The implementation is defined in `clients/openframe-client/src/metrics.rs` in the OpenFrame OSS Library. The source artifact is linked from the component metadata:
 
-## Core Component
+[View the Metrics Init source](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/metrics.rs)
+
+The module is therefore part of the client library assembled and run by OpenFrame OSS Tenant rather than a locally defined service implementation.
+
+## API Surface
 
 ### `init`
 
-**Symbol:** `openframe-oss-lib.clients.openframe-client.src.metrics::init`
-
-**Signature:** `pub fn init() -> Result<()>`
-
-`init` logs an informational message and immediately returns `Ok(())`. The function imports `anyhow::Result`, so its public return type can accommodate future errors without requiring a caller-facing API change.
-
-Conceptually, its execution is equivalent to:
-
 ```rust
-pub fn init() -> Result<()> {
-    info!("Initializing metrics collection");
-    Ok(())
-}
+pub fn init() -> Result<()>
 ```
 
-The `info!` invocation uses the `tracing` crate. Whether the message is emitted, where it is written, and how it is formatted depend on the tracing subscriber configured by the broader client process.
+The function has no parameters and returns `anyhow::Result<()>`.
 
-## Initialization Flow
+#### Inputs
 
-Metrics Init has a linear, synchronous flow with no branches and no asynchronous work.
+There are no explicit inputs. The function relies only on the process-wide tracing configuration already established by the client.
 
-```mermaid
-sequenceDiagram
-    participant Client as OpenFrame Client
-    participant Init as Metrics Init
-    participant Trace as Tracing Subscriber
+#### Side Effects
 
-    Client->>Init: Call init()
-    Init->>Trace: Emit info message
-    Trace-->>Init: Return after event dispatch
-    Init-->>Client: Return Ok(())
+The function emits one informational tracing event:
+
+```text
+Initializing metrics collection
 ```
 
-### Step-by-Step Behavior
+Whether the event is displayed, written to a file, or forwarded elsewhere depends on the tracing subscriber and logging configuration established by the surrounding client runtime.
 
-1. A client startup path invokes `init`.
-2. The function emits an informational tracing event with the message `Initializing metrics collection`.
-3. The function returns `Ok(())`.
-4. The caller continues its startup flow unless the surrounding caller applies additional policy.
+#### Return Behavior
 
-Because the implementation contains no fallible operation after entering the function, the current code path does not produce an `Err` value. The `Result` return type is an extension point for future behavior rather than an indication of a current failure branch.
+The function returns `Ok(())` after emitting the log event. The current implementation contains no error branch.
 
-## Data and State Model
+## Architecture
 
-Metrics Init has no input parameters and produces no domain payload. Its observable outputs are a tracing event and a unit success value.
+Metrics Init is a boundary between client startup and the metrics subsystem. The startup path may invoke it to establish a stable initialization step, while the actual metric data structures and recording operations are owned by the client's logging and metrics components.
 
 ```mermaid
 flowchart LR
-    Input["No Input Parameters"] --> Function["init()"]
-    Function --> Event["Informational Tracing Event"]
-    Function --> Success["Result<()>: Ok"]
-    Function -.-> NoState["No Persistent State"]
+    ClientStartup["OpenFrame Client Startup"] --> MetricsInit["Metrics Init::init"]
+    MetricsInit --> TraceLayer["Tracing Subscriber"]
+    MetricsInit --> MetricsReady["Initialization Succeeds"]
+    MetricsStore["Client Metrics Layer"] --> MetricsReady
+    TraceLayer --> LogDestination["Configured Log Destination"]
 ```
 
-| Aspect | Current behavior |
-| --- | --- |
-| Inputs | None |
-| Return value | `Ok(())` on the current implementation |
-| Log event | `Initializing metrics collection` at info level |
-| Configuration | Not read |
-| Persistent state | None |
-| Network activity | None |
-| Background tasks | None |
-| Instrument registration | None |
+The diagram represents the observable contract, not an implied runtime call graph. The provided implementation does not itself construct or connect to the client metrics store.
 
-## Integration Boundaries
-
-### Client Startup
-
-The client startup sequence can use Metrics Init as a dedicated lifecycle step. Since the function returns `Result<()>`, startup code may propagate a future initialization error with the same error-handling approach used by other fallible setup operations.
+## Initialization Flow
 
 ```mermaid
 flowchart TD
-    Start["Client Startup"] --> Logging["Configure Logging"]
-    Logging --> Metrics["Run Metrics Init"]
-    Metrics --> Ready["Continue Client Initialization"]
-    Ready --> Services["Start Client Services"]
+    Start["Caller Invokes init"] --> Emit["Emit Informational Tracing Event"]
+    Emit --> ReturnSuccess["Return Ok"]
 ```
 
-The supplied code does not establish the exact caller or startup ordering. It only defines the behavior of the initialization operation itself.
+There are no conditional branches, retries, asynchronous operations, or external calls in the supplied function body.
 
-### Tracing
+## Data Flow
 
-Metrics Init depends on the `tracing` facade for event emission. It does not configure a subscriber. Subscriber setup, filtering, output destinations, and formatting remain responsibilities of the surrounding application and logging initialization path.
+Metrics Init does not accept or transform metric data. Its data flow is limited to a log event generated during initialization.
 
-### Metrics Runtime Components
+```mermaid
+sequenceDiagram
+    participant Caller as Client Startup
+    participant Init as Metrics Init
+    participant Trace as Tracing Layer
+    Caller->>Init: init()
+    Init->>Trace: Emit informational event
+    Trace-->>Caller: Event handled by configured subscriber
+    Init-->>Caller: Ok(())
+```
 
-The module tree contains a separate logging-metrics area with metric models and recording operations. Those capabilities should not be attributed to Metrics Init: the supplied `init` implementation does not call a metrics store, record a counter, record a gauge, or record a histogram. Metrics Init can serve as a lifecycle boundary before those operations are used elsewhere, but that relationship is architectural rather than implemented in the provided function.
+The tracing layer may discard the event when no subscriber is configured or when the configured level filters it out. That behavior is outside Metrics Init.
 
-## Error Handling
+## Relationship To Client Metrics Components
 
-The function uses `anyhow::Result<()>` rather than returning unit directly. This has two practical consequences:
+The module tree identifies a separate client logging-metrics area containing metric abstractions and operations such as metric stores, counters, gauges, histograms, and metric retrieval. Those responsibilities should not be attributed to Metrics Init solely because the module is named `metrics`.
 
-- Callers can use standard `?` propagation in a fallible startup function.
-- Future setup work can introduce an error without changing the function’s return shape.
+Conceptually, the responsibilities are separated as follows:
 
-At present, the function has no explicit error branch. The tracing call is the only operation before the success return, and the implementation does not validate configuration or initialize an external resource.
+| Area | Responsibility | Relationship to Metrics Init |
+| --- | --- | --- |
+| Metrics Init | Announces initialization and returns success | Entry-point boundary documented here |
+| Metrics layer | Represents and records counters, gauges, and histograms | Performs metric operations outside this function |
+| Tracing layer | Routes the initialization event according to runtime logging configuration | Receives the event emitted by `init` |
+| Client startup | Determines when initialization is invoked | Supplies the caller and lifecycle context |
+
+No direct caller was included in the supplied component code, so the exact startup location and invocation order cannot be established from this module alone.
+
+## Error Handling And Operational Semantics
+
+Metrics Init uses `anyhow::Result<()>`, which gives it a compatible error-returning signature for startup orchestration. However, the current implementation does not produce an error.
+
+Operationally, this means:
+
+- A missing tracing subscriber does not cause initialization to fail.
+- Logging configuration is not validated here.
+- Metrics exporter configuration is not validated here.
+- No network, filesystem, database, or message-bus dependency is required by this function.
+- The caller can continue startup after receiving `Ok(())`.
+
+If future implementations add setup work, the existing result type provides a place to propagate failures without changing the public function shape.
+
+## Runtime Sequence
 
 ```mermaid
 flowchart TD
-    Call["Call init()"] --> Log["Emit info event"]
-    Log --> Return["Return Ok(())"]
-    Return --> Continue["Caller Continues"]
+    Process["Client Process Starts"] --> Startup["Startup Coordinator"]
+    Startup --> Init["Metrics Init"]
+    Init --> Log["Tracing Event: Initializing Metrics Collection"]
+    Log --> Continue["Continue Client Startup"]
+    Continue --> Runtime["Client Runtime"]
 ```
 
-## Operational Characteristics
+The sequence shows the intended lifecycle role of the function. It does not imply that Metrics Init starts collection workers or exports telemetry.
 
-### Synchronous Execution
+## Configuration
 
-`init` is a regular synchronous Rust function. It does not return a future and does not spawn a task.
+Metrics Init has no module-specific configuration keys, environment variables, command-line arguments, endpoints, or persistence requirements in the supplied implementation.
 
-### Idempotency
-
-The implementation has no mutable state or registration side effects. Repeated calls emit the informational message repeatedly and return success each time. Therefore, the current implementation behaves as an observationally repeatable operation, with the log event as its only visible side effect.
-
-### Performance
-
-The function performs one tracing macro invocation and returns. It does not perform I/O directly, although the configured tracing subscriber may process or write the event according to its own implementation.
-
-### Availability
-
-Because the current function does not contact a remote metrics backend or require a metrics configuration, it cannot fail due to backend reachability, credentials, or invalid exporter settings. Those failure modes would become relevant only if future implementations add such behavior.
+Its behavior can still be affected indirectly by global tracing configuration because the `info!` macro delegates event handling to the configured tracing subscriber. Metrics Init does not read or modify that configuration.
 
 ## Testing Considerations
 
-Tests for Metrics Init should focus on the contract currently visible in the source:
+Tests for this module should focus on the small contract that is visible from the implementation:
 
-- Calling `init` returns `Ok(())`.
-- The function does not require configuration or network services.
-- If logging capture is available, the emitted event contains `Initializing metrics collection` at info level.
-- Repeated calls remain successful and do not depend on prior calls.
+1. Calling `init` returns success.
+2. Calling `init` does not require external services.
+3. The initialization event is emitted when a test tracing subscriber captures informational events.
+4. Repeated calls remain successful and do not expose a module-local state dependency.
 
-A test should avoid asserting that an exporter, metric registry, or remote destination exists because none is created by the supplied implementation.
+Assertions about metric persistence, exporter delivery, counters, gauges, histograms, or background workers belong to the corresponding metrics and logging components rather than this initialization wrapper.
 
-## Extension Guidance
+## Extension Points
 
-If Metrics Init later grows beyond its current stub-like behavior, preserve the existing lifecycle contract where practical:
+The function signature is suitable for incremental implementation if metrics initialization becomes substantive. Possible future responsibilities could include constructing a metrics registry, validating metrics configuration, or registering exporters. Such changes would need to preserve the current startup contract or document any newly introduced failure modes and side effects.
 
-1. Keep initialization explicit and separate from metric recording.
-2. Retain a fallible return type when setup can fail.
-3. Keep exporter configuration and credentials outside the function unless the client architecture assigns them here.
-4. Define whether repeated calls are supported before adding global registration or singleton state.
-5. Document any new background task, shutdown requirement, network dependency, or configuration key.
-6. Keep the startup log accurate so it reflects whether collection was merely prepared or actually activated.
+Until such behavior is implemented, consumers should treat `init` as an initialization notification and success signal, not as proof that telemetry is being actively collected or exported.
 
 ## Summary
 
-Metrics Init is a minimal startup hook in the OpenFrame client. The `init` function logs that metrics collection is being initialized and returns `Ok(())`; it does not yet configure or operate a metrics pipeline. Its `Result<()>` signature provides a stable place to add validated metrics setup in the future while keeping current callers simple and synchronous.
+Metrics Init is a minimal Rust initialization function supplied by OpenFrame OSS Library and used by the OpenFrame client. It logs that metrics collection is being initialized and returns `Ok(())`. It does not currently configure, store, record, or transmit metrics. Its primary architectural value is the stable startup boundary it provides for future metrics setup.

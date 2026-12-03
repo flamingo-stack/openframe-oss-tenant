@@ -1,0 +1,14 @@
+sequenceDiagram
+    participant Caller as Delivery Caller
+    participant Repo as Machine Delivery Sequence Repository Impl
+    participant Context as Tenant-Aware Repository Support
+    participant Mongo as Tenant-Aware Mongo Template
+    participant Store as MongoDB
+    Caller->>Repo: next()
+    Repo->>Context: tenantId()
+    Context-->>Repo: tenant identifier
+    Repo->>Mongo: findAndModify by _id, increment value
+    Mongo->>Store: Atomic upsert and increment
+    Store-->>Mongo: Updated MachineDeliverySequence
+    Mongo-->>Repo: Updated sequence document
+    Repo-->>Caller: New sequence value

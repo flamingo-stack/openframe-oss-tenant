@@ -1,133 +1,164 @@
-at # Contributing Guidelines
 
-OpenFrame OSS Tenant (`flamingo-stack/openframe-oss-tenant`) is the deployable tenant service for [OpenFrame](https://openframe.ai), part of the [Flamingo](https://flamingo.run) platform. It assembles Spring Boot services, the pinned OpenFrame OSS Library (`com.openframe.oss`, version `7.0.11`), the Rust `openframe-client` agent, and the Kubernetes/Helm manifests that deploy them. This guide explains how to propose a change: code style, branching, commit messages, the pull request process, and what a reviewer checks before approving.
+# Contributing Guidelines
 
-> **No GitHub Issues or Discussions.** This project does not use GitHub Issues or GitHub Discussions for coordination. Planning, questions, and support happen on the [OpenMSP Slack community](https://www.openmsp.ai/) ([join here](https://join.slack.com/t/openmsp/shared_invite/zt-36bl7mx0h-3~U2nFH6nqHqoTPXMaHEHA)). Open a pull request directly for code changes; use Slack to discuss direction first for anything non-trivial.
+OpenFrame OSS Tenant (`flamingo-stack/openframe-oss-tenant`) is the deployable, multi-service tenant platform for OpenFrame: Spring Boot services under `openframe/services`, the Rust client in `clients/openframe-client`, and the Helm/ArgoCD deployment manifests under `manifests/`. It consumes shared domain, security, data, client, and gateway behavior from the separately maintained [OpenFrame OSS Library](https://github.com/flamingo-stack/openframe-oss-lib), pinned at version `7.0.11` (maven) and `v0.0.5` (the `openframe_agent_lib` crate). This guide explains how to propose, format, and submit a change here.
 
-For environment setup before you start contributing, see [Environment Setup](../setup/environment.md) and [Local Development](../setup/local-development.md). For how the modules fit together, see [Architecture Overview](../architecture/README.md) and the generated [Ecosystem Reference](../../reference/architecture/ecosystem.md).
+Before opening a pull request, read `../README.md` for the development documentation index, `../setup/environment.md` and `../setup/local-development.md` for getting a working copy running, and `../architecture/README.md` for how the services fit together.
 
-## Repository Shape
+> **No GitHub Issues or Discussions.** This project does not use GitHub Issues or GitHub Discussions for planning or support. Day-to-day coordination happens in the OpenMSP Slack community (https://www.openmsp.ai/, invite: https://join.slack.com/t/openmsp/shared_invite/zt-36bl7mx0h-3~U2nFH6nqHqoTPXMaHEHA). Open a pull request directly; use Slack to discuss design before investing in a large change.
 
-This repository is a Maven multi-module project (root `pom.xml`, parented on `spring-boot-starter-parent` 4.1.1, Java 25) plus a Rust client crate. The modules under `openframe/services/` are declared in the root `pom.xml`:
+## Table Of Contents
 
-```text
-openframe/services/openframe-config
-openframe/services/openframe-api
-openframe/services/openframe-client
-openframe/services/openframe-stream
-openframe/services/openframe-management
-openframe/services/openframe-gateway
-openframe/services/openframe-external-api
-openframe/services/openframe-authorization-server
-openframe/services/openframe-test
-```
+- [Before You Start](#before-you-start)
+- [Code Style and Conventions](#code-style-and-conventions)
+- [Branch Naming](#branch-naming)
+- [Commit Message Format](#commit-message-format)
+- [Pull Request Process](#pull-request-process)
+- [Automated Code Review](#automated-code-review)
+- [Review Checklist](#review-checklist)
+- [Ownership (CODEOWNERS)](#ownership-codeowners)
 
-Each service module is deliberately thin: it depends on a `*-service-core` or `*-core` artifact published by the external [OpenFrame OSS Library](https://github.com/flamingo-stack/openframe-oss-lib) repository (pinned at `${openframe.libs.version}` = `7.0.11` in the root `pom.xml`), and supplies only application wiring, Spring Cloud Config bootstrapping, and tenant-specific configuration. Before adding new domain logic here, check whether it belongs in `openframe-oss-lib` instead — most business logic (controllers, GraphQL data fetchers, device/ticket domain code) lives there, not in this repository.
+## Before You Start
 
-The Rust agent lives at `clients/openframe-client` (`Cargo.toml` names the crate `openframe-client`, binary `openframe-client`) and depends on `openframe-agent-lib`, pulled via a Git tag dependency (`tag = "v0.0.5"`) from `openframe-oss-lib`.
+This repository is a multi-module Maven project (`pom.xml` at the root, `packaging: pom`) plus a standalone Rust crate. Confirm which part of the tree your change touches, since each has its own toolchain and conventions:
 
-Kubernetes/Argo CD manifests live under `manifests/` (`manifests/apps`, `manifests/datasources`, `manifests/platform`, `manifests/tenant`); shared Spring Cloud Config sits under `configs/base/`.
+| Area | Toolchain | Entry Points |
+|---|---|---|
+| Spring Boot services | Java 25, Maven, Spring Boot `4.1.1`, Spring Cloud `2025.1.3` | `openframe/services/openframe-api`, `openframe-authorization-server`, `openframe-client`, `openframe-config`, `openframe-external-api`, `openframe-gateway`, `openframe-management`, `openframe-stream`, `openframe-test` |
+| Rust client | Cargo, edition `2021` | `clients/openframe-client` (`Cargo.toml`, `src/main.rs`) |
+| Deployment manifests | Helm, ArgoCD | `manifests/apps`, `manifests/platform`, `manifests/datasources`, `manifests/tenant` |
+| Shared configuration | Spring Cloud Config, YAML | `configs/base/*.yml` |
+| CI workflows | GitHub Actions | `.github/workflows/*.yml` |
+
+A large share of the actual business logic (API controllers, GraphQL datafetchers, client registration, stream enrichment, security, gateway routing) lives in the upstream `openframe-oss-lib` repository and is pulled in as a pinned Maven/Cargo dependency. If your change is to that shared behavior rather than to this repository's services, configs, or manifests, it belongs in the `openframe-oss-lib` repository instead — check `pom.xml` and `clients/openframe-client/Cargo.toml` for the exact dependency coordinates before assuming code lives here.
+
+If your change touches the OpenFrame CLI tooling, that also lives outside this repository: see the external [`openframe-cli`](https://github.com/flamingo-stack/openframe-cli) project, its [installation guide](https://github.com/flamingo-stack/openframe-cli#installation), and its [documentation](https://github.com/flamingo-stack/openframe-cli/tree/main/docs).
 
 ## Code Style and Conventions
 
-### Java Services
+### Java / Spring Boot Services
 
-- **Java 25**, Spring Boot 4.1.1, managed through the root `pom.xml`'s `<dependencyManagement>`. Do not introduce a dependency version inline in a service `pom.xml` when the root POM already manages it — add or bump the version property in the root `pom.xml` instead, so every module stays aligned.
-- Lombok (`org.projectlombok:lombok`, pinned via `<lombok.version>`) is available repository-wide; the Maven Compiler Plugin is already configured with the Lombok and `spring-boot-configuration-processor` annotation processors (see the `pluginManagement` block in `pom.xml`) — do not remove or duplicate that configuration in a service `pom.xml`.
-- Each service module's own `pom.xml` (for example `openframe/services/openframe-api/pom.xml`, `openframe/services/openframe-client/pom.xml`) should stay minimal: a `<parent>` pointing at `com.openframe:openframe-parent`, and only the `*-service-core`/`*-core` dependency plus any module-specific starter (`spring-cloud-starter-config`, `spring-boot-starter-web`, etc.). Follow this pattern for any new service module.
-- Package naming follows `com.openframe.<service>` (e.g. `com.openframe.api`, `com.openframe.client`, `com.openframe.gateway`, `com.openframe.authz`, `com.openframe.stream`, `com.openframe.management`). Application entry points are named `<Service>Application` (see `ApiApplication`, `ClientApplication`, `GatewayApplication`, `ManagementApplication`, `ConfigServerApplication`, `OpenFrameAuthorizationServerApplication`, `ExternalApiApplication`, `StreamApplication`).
-- Logging goes through SLF4J/Logback (`slf4j-api`, `logback-classic`, `logback-core`, `logstash-logback-encoder`), already on the classpath for every module via the root POM — do not add an alternative logging framework.
-- Dependency versions that override the Spring Boot BOM (for example `jackson-bom.version`, `tomcat.version`, `bcprov-lts8on.version`) exist specifically to clear HIGH/CRITICAL CVEs flagged by security scanning. Do not downgrade these properties without understanding why they were pinned — check the inline comments in the root `pom.xml` properties block first.
+- Every service module is a child `pom.xml` with `<parent><artifactId>openframe-parent</artifactId></parent>` pointing at the root `pom.xml`. Keep new modules consistent with the existing module layout (see `openframe/services/openframe-api/pom.xml`, `openframe/services/openframe-client/pom.xml`, etc.) — declare dependencies on the relevant `com.openframe.oss:*` artifact at `${openframe.libs.version}` rather than duplicating shared code locally.
+- Annotation processing requires Lombok to be listed explicitly as a `maven-compiler-plugin` annotation processor path (JDK 23+ no longer auto-discovers processors on the classpath); follow the pattern already configured in the root `pom.xml`'s `pluginManagement`.
+- Spring configuration properties introduced by this codebase **must** be namespaced under `openframe.oss-tenant.*` or `openframe.*` — both in YAML files under `configs/` and in `@ConditionalOnProperty` / `@Value` annotations. Top-level or ad-hoc property prefixes conflict with shared-library property resolution and will fail review.
+- Kafka topic names **must** be declared under `openframe.oss-tenant.kafka.topics.inbound.<logical-name>.name` or `openframe.oss-tenant.kafka.topics.outbound.<logical-name>` in the service's base YAML config (see `configs/base/application.yml`, `configs/base/openframe-api.yml`). Hardcoded topic strings in `@KafkaListener` or `KafkaTemplate` calls are rejected in review — always reference the configured property placeholder.
+- Security-sensitive dependency versions (e.g. `plexus-utils`, `bcprov-lts8on`, `libthrift`, `lz4-java`) are pinned in `dependencyManagement` specifically to stay past known HIGH/CRITICAL CVEs. Do not silently let a transitive dependency regress one of these pinned versions; if you must bump a BOM or parent, re-check these overrides still apply.
+- Logging dependencies are centralized (`slf4j-api`, `logback-classic`, `logback-core`, `logstash-logback-encoder`); do not introduce an alternative logging framework in a service module.
 
 ### Rust Client
 
-- The `clients/openframe-client` crate is a thin binary (`src/main.rs`) over the external `openframe-agent-lib` crate. Prefer adding behavior in `openframe-agent-lib` (in the `openframe-oss-lib` repository) unless the change is specific to this tenant's packaging.
-- Format with `cargo fmt` and lint with `cargo clippy` before committing — the VS Code workspace (`.vscode/settings.json`) already configures `rust-analyzer.checkOnSave.command` to `clippy` and format-on-save for `.rs` files. Keep your local setup consistent with that.
-- The CI release pipeline (`.github/workflows/release.yml`, job `build_clients`) builds `openframe-client` for macOS (`aarch64-apple-darwin`, `x86_64-apple-darwin`, combined into a universal binary) and Windows (`x86_64-pc-windows-msvc`), then signs both. Do not introduce platform-specific code that breaks either target.
+- The client (`clients/openframe-client`) is a thin binary (`src/main.rs`) over the `openframe-agent-lib` crate, pulled from `openframe-oss-lib` at a pinned git tag (currently `v0.0.5` in `clients/openframe-client/Cargo.toml`). Business logic for agent behavior belongs in that upstream library, not duplicated in this binary.
+- Use the existing Cargo tasks for local iteration: `.vscode/tasks.json` defines `rust-build`, `rust-build-release`, `rust-test`, `rust-check`, and `rust-clippy`, all run with `cwd` set to the client directory. Run `cargo clippy` and `cargo test` before opening a pull request — `rust-analyzer.checkOnSave.command` is configured to `clippy` in `.vscode/settings.json`, so editor diagnostics should already surface most issues.
+- Formatting is enforced via `rustfmt` (`editor.formatOnSave` is enabled for Rust files in `.vscode/settings.json`); do not hand-format around it.
 
-### Kubernetes / Helm Manifests
+### Deployment Manifests (Helm / ArgoCD)
 
-- Manifests follow the Argo CD "app of apps" pattern under `manifests/apps`, `manifests/datasources`, `manifests/platform`, and `manifests/tenant`, each with its own `Chart.yaml` and `values.yaml`. When changing an image tag or chart dependency version, edit the `values.yaml`/`Chart.yaml` of the specific component — do not hardcode image references elsewhere.
-- `CODEOWNERS` (`.github/CODEOWNERS`) requires review from `@flamingo-stack/devops-engineers` for any change under `/manifests/`, from `@flamingo-stack/backend-engineers` for `/openframe/` and `/configs/`, and additionally from `@flamingo-stack/tech-leads` and `@flamingo-stack/tech-heads-of` for `/configs/base/` specifically (shared Spring Cloud Config). Expect these teams to be requested automatically on your pull request.
-- `/clients/openframe-client/` changes route to `@flamingo-stack/client-engineers`.
+- Each datasource, platform, or tenant component is its own Helm chart under `manifests/datasources/*`, `manifests/platform/*`, or `manifests/tenant`, each with its own `Chart.yaml` and `values.yaml`. Image and chart versions are pinned explicitly (for example `manifests/datasources/kafka/Chart.yaml` pins `~32.4.3`); do not float a version unless you also verify compatibility.
+- ArgoCD application composition is centralized in `manifests/apps/values.yaml`, which assigns each application a sync wave (`-1` for namespaces, `0` for the rest) and project (`platform`, `datasources`, `default`). New components should follow this wave/project pattern rather than inventing a new ordering mechanism.
+- Shared datasource connection details (MongoDB, Redis Cluster, Cassandra, Pinot) are defined once in `configs/base/application.yml`, not duplicated per service.
 
-### CI Workflow Conventions
+### CI Workflows
 
-- Docker image builds in `.github/workflows/release.yml` must use `nick-fields/retry@v4` with `max_attempts: 3`, `retry_wait_seconds: 5`, and `timeout_minutes: 30`, with the build invoked via the step's `command:` key rather than `run:`. This is an enforced repository rule (`OPENFRAM-007-4`) — if you touch `build_images` or add a new image-building job, follow the same retry wrapper the existing `docker_build` step uses.
-- The `changes` workflow (`.github/workflows/changes.yaml`) derives path filters per component from a single `IMAGES`/`CLIENTS`/`ADDONS` definition. If you add a new service module or client target, register it there so change detection and the release matrix pick it up — do not hand-maintain a second list of components elsewhere.
+- Any `docker buildx build` step added to a workflow **must** be wrapped with `nick-fields/retry@v4` configured with `max_attempts: 3`, `retry_wait_seconds: 5`, and `timeout_minutes: 30`, with the build invoked via the `command:` key rather than `run:` — see the `Build and push image` step in `.github/workflows/release.yml` for the pattern to copy.
+- Component and client matrices for CI (`images_matrix`, `clients_matrix`) are defined once in `.github/workflows/changes.yaml` and consumed by `.github/workflows/release.yml`. If you add a new service module or client target, register it there rather than hardcoding a parallel matrix elsewhere.
 
-## Branch Naming and PR Process
+## Branch Naming
 
-### Branches
+The repository's automated tooling reserves several branch-name prefixes for machine-created branches; avoid starting a manual feature branch with these, since they carry special handling in CI (for example, `.github/workflows/code-documentation.yml` excludes `ai-fix/`, `setup/`, and `code-documentation/` branches from triggering the code-graph job the same way a normal contributor branch does):
 
-- Work happens on a topic branch cut from `main`; open a pull request against `main`.
-- `.github/workflows/cleanup.yml` automatically deletes unprotected branches with no commits for 60 days (`MAX_AGE_DAYS: "60"`), running on a daily schedule. Keep topic branches short-lived — merge or close your pull request rather than letting a branch go stale.
-- Avoid branch name prefixes that collide with automation-owned namespaces: `ai-fix/`, `setup/`, and `code-documentation/` are reserved for the organization's automated pipelines (see the exclusions in `.github/workflows/code-documentation.yml`'s `code-graph` job condition) and are treated differently by CI.
-- A descriptive, hyphenated branch name that states the change (service and intent) makes the automatic `CODEOWNERS` review routing and the CI change-detection matrix easier to reason about, since both key off which paths your branch touches.
+- `ai-fix/` — reserved for automated fix branches.
+- `setup/` — reserved for hub setup branches.
+- `code-documentation/` — reserved for the documentation pipeline's own branches (`DOCS_BRANCH_PREFIX` in `.github/workflows/code-documentation.yml`).
 
-### Opening a Pull Request
+For your own work, use a short, descriptive branch name that signals the kind of change and the area it touches, for example:
 
-1. **Keep the change scoped.** Because the `changes` workflow builds a matrix from path filters (service directories, `./pom.xml`, `./clients/openframe-client/**`, `./manifests/app-of-apps/**`), a pull request that touches many unrelated services triggers a correspondingly large build matrix. Prefer one logical change per pull request.
-2. **Let CODEOWNERS routing work.** Reviewers are requested automatically based on the paths you changed (`.github/CODEOWNERS`): backend engineers for `/openframe/` and `/configs/`, tech leads and heads-of in addition for `/configs/base/`, devops engineers for `/manifests/`, client engineers for `/clients/openframe-client/`.
-3. **Expect automated review.** This repository runs the Flamingo Code Review workflow (`.github/workflows/flamingo-code-review.yml`). It does **not** run automatically on every commit — it reviews on request. Ask for a pass by adding the `flamingo-review` label, or by commenting `@flamingo-review` (or `@flamingo-review full` to re-review the whole cumulative diff) on your open pull request. A checkbox in the bot's own summary comment can also be used to request a review. A label you add is consumed (removed) once the request is picked up, so you can add it again later to ask for another pass.
-4. **Merge queue compatibility.** If your repository's branch protection requires the review check and the pull request enters a merge queue, the review workflow also runs on `merge_group` events.
-5. **Do not open a GitHub Issue or Discussion.** Raise design questions or proposals on the OpenMSP Slack community first; the pull request itself is the artifact that gets reviewed and merged.
-6. **CI builds only what changed.** The `changes` job (`.github/workflows/changes.yaml`) computes a `changes` map keyed by component; only services/clients whose paths changed are rebuilt by `release.yml`'s `build_images` and `build_clients` jobs on a push to `main`. A `workflow_dispatch` run builds everything regardless.
+```text
+feature/openframe-api-device-filter
+fix/gateway-route-timeout
+chore/update-openframe-libs-version
+```
+
+Keep branch names lowercase with hyphens, and scope the name to the module or service you're changing (`openframe-api`, `openframe-gateway`, `openframe-client`, `manifests`, etc.) so reviewers and CI logs are easy to scan.
+
+> Branches with no commits for 60 days are deleted automatically by the scheduled cleanup in `.github/workflows/cleanup.yml` (`stale-branches` job, `MAX_AGE_DAYS: "60"`). Keep active work pushed regularly, or expect to re-push after a long pause.
 
 ## Commit Message Format
 
-This repository does not enforce a commit-lint tool in CI, but the following conventions keep history searchable and keep the per-component change detection described above meaningful:
+Write commit messages as clear, imperative statements of what the commit does, scoped to the module or service affected when useful:
 
-- Write commits in the imperative mood ("Fix gateway WebSocket timeout", not "Fixed" or "Fixes").
-- Scope the first line to the module or manifest you changed, e.g. `openframe-gateway: handle missing tenant header` or `manifests/datasources/kafka: bump chart to ~32.4.3`. This mirrors how the repository itself is organized (one Maven module or one manifest directory per concern) and makes `git log <path>` useful.
-- Keep the subject line short (under ~72 characters) and add a body when the change needs explanation — particularly for:
-  - Any change to a pinned dependency version in the root `pom.xml` (explain the CVE or compatibility reason, following the existing inline comments as a model).
-  - Any change to `configs/base/` shared Spring Cloud Config, since it affects every service at once.
-  - Any bump to `openframe.libs.version`, since it repins every `com.openframe.oss:*` artifact this repository consumes from `openframe-oss-lib`.
-- Reference the relevant Slack discussion instead of a GitHub issue number, since issues are not used here.
-- Squash fixup/"wip" commits before requesting review so the merged history reads as one coherent change per pull request.
+```text
+openframe-gateway: fix WebSocket route timeout on reconnect
+configs: namespace new feature flag under openframe.oss-tenant
+manifests/datasources/kafka: bump chart dependency to ~32.5.0
+```
+
+Guidelines:
+
+- Use the imperative mood ("fix", "add", "bump"), not past tense.
+- Keep the first line short and specific; add a body if the change needs justification, especially for version pins, CVE-driven overrides, or anything touching `configs/base/`.
+- Reference the relevant service or manifest directory in the subject line when a change is localized, so the CI change-detection in `.github/workflows/changes.yaml` and reviewers can map the commit to the affected component at a glance.
+- Do not reference GitHub issue numbers — this repository does not use GitHub Issues. If context is needed, link to the relevant OpenMSP Slack discussion in the pull request description instead of the commit message.
+
+## Pull Request Process
+
+1. **Branch from the default branch (`main`)** and make your change in the appropriate module (see [Before You Start](#before-you-start)).
+2. **Keep the change scoped.** The CI pipeline (`.github/workflows/changes.yaml`) only rebuilds images, clients, and the Helm chart for the paths your pull request actually touches, driven by `dorny/paths-filter`. A tightly scoped pull request builds faster and is easier to review.
+3. **Open the pull request against `main`** on `flamingo-stack/openframe-oss-tenant`. Pull requests are listed at https://github.com/flamingo-stack/openframe-oss-tenant/pulls.
+4. **Let CI run.** Pushing to `main` (or opening/updating a pull request) triggers:
+   - `.github/workflows/code-documentation.yml`'s `code-graph` job, which re-indexes the code graph used by code review and documentation tooling.
+   - `.github/workflows/flamingo-code-review.yml`, the automated review pipeline (see [Automated Code Review](#automated-code-review)).
+   - On a push to `main` that touches `manifests/**`, `openframe/**`, `integrated-tools/**`, `pom.xml`, or `clients/**`, `.github/workflows/release.yml` builds and publishes affected service images, the Rust client binaries, and the `app-of-apps` Helm chart.
+5. **Respond to review feedback** (see [Review Checklist](#review-checklist)) and to any CODEOWNERS-required approvals (see [Ownership](#ownership-codeowners)).
+6. **Merge once approved and green.** There is no separate GitHub Discussions or Issues workflow tied to merging — coordinate any broader rollout communication via the OpenMSP Slack community.
+
+### Requesting a Review On Demand
+
+This repository's automated reviewer does not review automatically the moment a pull request is opened — a pull request rarely has everything a review needs at that point. Instead:
+
+- An **invitation comment** is posted when the pull request enters review (opened, reopened, or marked ready for review). Check its box, or add the comment `@flamingo-review`, to request a pass.
+- Use `@flamingo-review full` to force a full re-read of the cumulative diff instead of only the delta since the last reviewed commit.
+- Adding the `flamingo-review` label also requests a pass; the label is consumed (removed) automatically once the request is picked up, so it can be re-added to ask again.
+- Adding `flamingo-review-always` subscribes the pull request to review on every push, for higher-risk changes that warrant continuous scrutiny.
+
+## Automated Code Review
+
+`.github/workflows/flamingo-code-review.yml` enforces the organization's active rule catalog against new and changed code. A sample of the rules currently active and scoped to this repository's CI and configuration files:
+
+| Rule ID | Applies To | Requirement |
+|---|---|---|
+| `OPENFRAM-002-4` | `configs/base/*.yml`, service Java sources | Kafka topic names must be declared under `openframe.oss-tenant.kafka.topics.{inbound\|outbound}.<logical-name>.name`; no hardcoded topic strings in `@KafkaListener`/`KafkaTemplate`. |
+| `OPENFRAM-007-4` | `.github/workflows/*.yml` | `docker buildx build` steps must be wrapped with `nick-fields/retry@v4` (`max_attempts: 3`, `retry_wait_seconds: 5`, `timeout_minutes: 30`), invoked via `command:`. |
+| `OPENFRAM-009-4` | `configs/**/*.yml`, service `src/main/resources/**/*.yml` | Custom configuration properties must be namespaced under `openframe.oss-tenant.*` or `openframe.*`. |
+
+These are enforced mechanically; a pull request that violates one is likely to be flagged in review before a human even looks at it. Check `configs/base/application.yml` and `.github/workflows/release.yml` for working examples of each pattern before writing new config or CI code.
 
 ## Review Checklist
 
-Use this checklist before requesting a review, and expect reviewers to check the same points:
+Before requesting review, verify:
 
-### General
+- [ ] **Module placement** — the change lives in the right module (`openframe/services/<service>`, `clients/openframe-client`, `manifests/<area>`, `configs/base`) and does not duplicate logic that belongs in the upstream `openframe-oss-lib` library.
+- [ ] **Dependency versions** — any new or bumped `com.openframe.oss:*` dependency uses `${openframe.libs.version}` (not a hardcoded version string), and any Rust dependency on `openframe-agent-lib` references a specific git tag, not a floating branch.
+- [ ] **Configuration namespacing** — new Spring properties sit under `openframe.oss-tenant.*` or `openframe.*`; new Kafka topics are declared under `openframe.oss-tenant.kafka.topics.inbound.*`/`.outbound.*`, never hardcoded in listener annotations.
+- [ ] **Security-pinned versions untouched or deliberately reviewed** — changes to `dependencyManagement` entries like `bcprov-lts8on`, `plexus-utils`, `libthrift`, or the `lz4-java` CVE override are called out explicitly in the pull request description.
+- [ ] **CI workflow changes follow the retry pattern** for any new `docker buildx build` step, and any new buildable component is registered in `.github/workflows/changes.yaml`'s matrices rather than hand-rolled elsewhere.
+- [ ] **Helm/ArgoCD changes** keep pinned chart/image versions explicit, and any new ArgoCD application is added to `manifests/apps/values.yaml` with an appropriate sync wave and project.
+- [ ] **Rust changes** pass `cargo clippy` and `cargo test` locally, and formatting matches `rustfmt` defaults.
+- [ ] **No invented links or issue references** — this repository does not use GitHub Issues or Discussions; do not reference them in commit messages, pull request descriptions, or comments.
+- [ ] **CODEOWNERS respected** — the pull request touches only paths you're prepared to get sign-off on from the listed owning team (see below), and if it touches `/configs/base/`, a tech lead or head-of approval is expected in addition to the backend engineers' review.
 
-- [ ] The change is scoped to one logical concern and touches the minimum set of modules/manifests needed.
-- [ ] No business logic that belongs in `openframe-oss-lib` (controllers, GraphQL data fetchers, domain services) was added directly to a thin service module here instead.
-- [ ] Any new or changed dependency version is added to the root `pom.xml`'s `<dependencyManagement>` or `<properties>`, not hardcoded in a service `pom.xml`.
-- [ ] `openframe.libs.version` and any other shared property were not bumped incidentally as a side effect of an unrelated change.
+## Ownership (CODEOWNERS)
 
-### Java Services
+`.github/CODEOWNERS` assigns review ownership by path (last match wins, so more specific paths below override broader ones above them):
 
-- [ ] New service modules follow the existing thin-module pattern: a `<parent>` on `com.openframe:openframe-parent`, plus the appropriate `*-service-core`/`*-core` dependency and only the Spring starters actually required.
-- [ ] Logging uses SLF4J/Logback, not `System.out` or an alternative framework.
-- [ ] No duplicate annotation-processor or Lombok configuration was added outside the root POM's `pluginManagement`.
-- [ ] Tests exist for new behavior; see [Testing](../testing/README.md) for the repository's test conventions.
+| Path | Owning Team |
+|---|---|
+| `/openframe/` | `@flamingo-stack/backend-engineers` |
+| `/clients/openframe-client/` | `@flamingo-stack/client-engineers` |
+| `/configs/` | `@flamingo-stack/backend-engineers` |
+| `/configs/base/` | `@flamingo-stack/tech-leads` and `@flamingo-stack/tech-heads-of` (overrides the broader `/configs/` rule) |
+| `/manifests/` | `@flamingo-stack/devops-engineers` |
+| `/.github/CODEOWNERS` | `@flamingo-stack/devops-engineers` |
 
-### Rust Client
+A change under `/configs/base/` is reviewed by the more specific rule (tech leads and heads-of), not the general backend-engineers rule for `/configs/`. Plan for the right reviewers to be available before opening a pull request that touches shared, base-level configuration — it governs datasource connectivity and Kafka topic wiring for every service.
 
-- [ ] `cargo fmt` and `cargo clippy` were run and pass cleanly.
-- [ ] The change builds for both the macOS and Windows targets the release workflow compiles (`aarch64-apple-darwin`, `x86_64-apple-darwin`, `x86_64-pc-windows-msvc`), or an explanation is given if a target is intentionally unaffected.
-- [ ] Any new dependency on `openframe-agent-lib` functionality is actually published at the pinned tag (`v0.0.5` in `clients/openframe-client/Cargo.toml`), not assumed from a newer unreleased version.
-
-### Manifests / Configuration
-
-- [ ] Image tags and chart versions are changed only in the relevant `values.yaml`/`Chart.yaml`, not duplicated elsewhere.
-- [ ] Shared config changes under `configs/base/` are reviewed with the understanding that they affect every service (gateway routes, datasource hosts, Kafka/NATS bootstrap servers) simultaneously.
-- [ ] CODEOWNERS-required reviewers (tech leads/heads-of for `configs/base/`, devops engineers for `manifests/`) have been requested or have approved.
-
-### CI / Workflows
-
-- [ ] Any new Docker build step wraps `docker buildx build` in `nick-fields/retry@v4` with `max_attempts: 3`, matching the existing convention enforced by rule `OPENFRAM-007-4`.
-- [ ] Any new service module or client target is registered in `.github/workflows/changes.yaml`'s `IMAGES`/`CLIENTS` definitions so change detection, the release matrix, and image publishing pick it up automatically.
-- [ ] Branch name does not collide with the reserved automation prefixes (`ai-fix/`, `setup/`, `code-documentation/`).
-
-### Security
-
-- [ ] No credentials, tokens, or secrets are introduced in source, manifests, or workflow files — see [Security](../security/README.md) for the repository's security practices.
-- [ ] Dependency version overrides that exist to clear CVEs (Jackson, Tomcat, BouncyCastle, Thrift, etc., in the root `pom.xml` properties) are preserved unless the change explicitly addresses them with justification.
-
-Once checks pass and the requested reviewers approve, the pull request can be merged into `main`. A push to `main` under `openframe/**`, `clients/**`, `manifests/**`, `integrated-tools/**`, or `pom.xml` triggers `.github/workflows/release.yml`, which rebuilds only the changed images/clients, publishes the `app-of-apps` Helm chart, and cuts a GitHub release — reflect that scope when deciding what belongs in a single pull request.
-
-For getting your local environment running before you start, continue with [Environment Setup](../setup/environment.md); for day-to-day inner-loop workflows, see [Local Development](../setup/local-development.md).
+For environment setup and running the stack locally before you start making changes, see `../setup/environment.md` and `../setup/local-development.md`. For how the services and shared library modules fit together architecturally, see `../architecture/README.md` and `../../reference/architecture/README.md`.

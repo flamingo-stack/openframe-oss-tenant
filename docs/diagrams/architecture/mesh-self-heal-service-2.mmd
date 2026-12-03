@@ -1,8 +1,0 @@
-flowchart TD
-    Start["run()"] --> Spawn["Spawn Tokio Task"]
-    Spawn --> Watch["Start Watcher"]
-    Watch --> Outcome{{"Watcher Returned Or Panicked?"}}
-    Outcome -->|"No"| Loop["Continue Polling"]
-    Outcome -->|"Yes"| LogFailure["Log Exit Or Panic"]
-    LogFailure --> Delay["Wait 60 Seconds"]
-    Delay --> Watch

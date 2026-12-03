@@ -1,6 +1,6 @@
 flowchart TD
-    Application["OpenFrame Application"] --> AuditService["Audit Event Workflow"]
-    AuditService --> AuditRepository["AuditEventRepository"]
-    AuditRepository --> MongoInfrastructure["Mongo Sync Infrastructure"]
-    MongoInfrastructure --> MongoStore["MongoDB"]
-    OtherRepositories["Other Repository Groups"] --> MongoInfrastructure
+    App["OpenFrame Application"] --> Repository["AuditEventRepository"]
+    Repository --> Entity["AuditEvent"]
+    Repository --> SpringData["Spring Data MongoRepository"]
+    SpringData --> MongoDriver["MongoDB Driver"]
+    MongoDriver --> Store["MongoDB Store"]

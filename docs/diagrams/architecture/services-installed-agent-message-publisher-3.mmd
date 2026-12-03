@@ -1,0 +1,8 @@
+flowchart TD
+    Service["InstalledAgentMessagePublisher"] --> Constructor["new"]
+    Service --> Publish["publish"]
+    Publish --> Subject["machine.<machine_id>.installed-agent"]
+    Publish --> Message["InstalledAgentMessage"]
+    Publish --> Transport["NatsMessagePublisher.publish"]
+    Message --> Common["openframe_common::protocol"]
+    Transport --> Nats["NATS"]

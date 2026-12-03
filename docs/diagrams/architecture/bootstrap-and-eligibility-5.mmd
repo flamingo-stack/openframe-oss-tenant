@@ -1,0 +1,9 @@
+flowchart LR
+    Stored["Encrypted Script Environment"] --> Reveal["ScriptEnvVar.revealAll"]
+    Tenant["Current Tenant"] --> Context["Tenant Encryption Context"]
+    Purpose["SCRIPT_ENV_VAR Purpose"] --> Context
+    Context --> Decrypt["Encryption Service Decrypt"]
+    Stored --> Decrypt
+    Decrypt --> Clear["Revealed Environment Variables"]
+    Clear --> Message["ScriptMessage"]
+    Message --> Nats["NATS Bootstrap Channel"]

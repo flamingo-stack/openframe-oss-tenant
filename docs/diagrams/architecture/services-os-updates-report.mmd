@@ -1,0 +1,8 @@
+flowchart LR
+    Inventory["Windows Inventory"] --> Report["report()"]
+    Manageability["Manageability Decision"] --> Report
+    Report --> Message["Machine OS Updates Message"]
+    Message --> Publisher["OS Updates Report Publisher"]
+    Publisher --> Transport["Client Message Transport"]
+    Inventory --> Collector["Windows Inventory Reader"]
+    Collector --> Windows["Windows Update and System APIs"]

@@ -1,10 +1,11 @@
 flowchart LR
-    Services["Application Services"] --> Contracts["Repository Contracts"]
-    Contracts --> UserRepo["Custom User Repository"]
-    Contracts --> InvitationRepo["Custom Invitation Repository"]
-    UserRepo --> UserImpl["Custom User Repository Implementation"]
-    InvitationRepo --> InvitationImpl["Custom Invitation Repository Implementation"]
-    UserImpl --> Template["Tenant-Aware Mongo Template"]
-    InvitationImpl --> Template
-    Template --> Mongo["MongoDB User and Invitation Documents"]
-    SortKey["User Sort Key"] --> UserImpl
+    Caller["Application Service"] --> UserContract["Custom User Repository"]
+    Caller --> InvitationContract["Custom Invitation Repository"]
+    UserContract --> UserImpl["Custom User Repository Implementation"]
+    InvitationContract --> InvitationImpl["Custom Invitation Repository Implementation"]
+    UserImpl --> MongoTemplate["Mongo Template"]
+    InvitationImpl --> MongoTemplate
+    UserImpl --> UserDocument["User Document"]
+    InvitationImpl --> InvitationDocument["Invitation Document"]
+    UserImpl --> UserSortKey["User Sort Key"]
+    MongoTemplate --> MongoDB["MongoDB"]

@@ -1,16 +1,10 @@
 sequenceDiagram
-    participant Caller as "OS Update Service"
-    participant Repo as "Repository Implementation"
-    participant Cursor as "Cursor Value Object"
-    participant Mongo as "MongoTemplate"
-    participant Store as "MongoDB"
-
-    Caller->>Repo: Request page with filters and cursor
-    Repo->>Cursor: Parse cursor
-    Cursor-->>Repo: Sort value and tie-breaker
-    Repo->>Mongo: Build tenant-scoped query
-    Mongo->>Store: Execute find or aggregation
-    Store-->>Mongo: Ordered records
-    Mongo-->>Repo: Map records or projections
-    Repo->>Cursor: Encode final row
-    Repo-->>Caller: Page and next cursor
+    participant Service as "OS update service"
+    participant Repo as "Repository implementation"
+    participant Mongo as "MongoDB"
+    Service->>Repo: Request filtered page with cursor
+    Repo->>Repo: Validate cursor and build tenant criteria
+    Repo->>Mongo: Execute sorted query or aggregation
+    Mongo-->>Repo: Return documents or aggregate rows
+    Repo->>Repo: Map results and encode next cursor
+    Repo-->>Service: Page and pagination metadata

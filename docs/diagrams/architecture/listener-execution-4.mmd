@@ -1,11 +1,9 @@
 flowchart TD
-    ResultReady["Acknowledgement or result ready"] --> StoreEnabled{{"Result store enabled?"}}
-    StoreEnabled -->|"Yes"| Enqueue["Enqueue subject and bytes"]
-    Enqueue --> Wake["Notify flush worker"]
-    StoreEnabled -->|"No"| AckNeeded{{"Subject requires stream ack?"}}
-    AckNeeded -->|"Yes"| AckPublish["Publish with acknowledgement"]
-    AckNeeded -->|"No"| RawPublish["Publish raw"]
-    AckPublish --> Retry["Retry with bounded backoff"]
-    RawPublish --> Retry
-    Retry --> Published["Published"]
-    Retry --> Lost["Log loss after retry limit"]
+    Received["Execution message received"] --> Journal["Journal batch"]
+    Journal -->|"accepted"| Mark["Mark script started"]
+    Mark --> Execute["Execute script"]
+    Execute --> Encode["Encode result within payload limit"]
+    Encode --> Complete["Complete journal entry"]
+    Complete --> Flush["Notify result flush"]
+    Journal -->|"already in flight"| Skip["Skip redelivery"]
+    Journal -->|"persistence error"| Direct["Execute and publish directly"]

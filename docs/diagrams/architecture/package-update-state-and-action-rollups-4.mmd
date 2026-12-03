@@ -1,0 +1,7 @@
+flowchart TD
+    Input["Tenant And Query Inputs"] --> Match["Match Tenant, Filters, And Package Search"]
+    Match --> Lookup["Lookup script_executions By Execution And Tenant"]
+    Lookup --> Reconcile["Reconcile Device Counts And Action Status"]
+    Reconcile --> Project["Project Software Action Summary Fields"]
+    Project --> Exclude["Exclude SCHEDULED Rows"]
+    Exclude --> Operation["Page, Count, Facet, Or Find One"]

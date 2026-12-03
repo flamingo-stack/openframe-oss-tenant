@@ -1,0 +1,17 @@
+sequenceDiagram
+    participant L as Remote Access Listener
+    participant N as NATS Connection Manager
+    participant C as Agent Configuration Service
+    participant S as NATS Server
+    participant T as Tool Run Manager
+
+    L->>N: Request client replacement signal
+    L->>N: Get current NATS client
+    L->>C: Get machine ID
+    C-->>L: Machine ID
+    L->>S: Subscribe to machine remote-access subject
+    S-->>L: Subscription active
+    S-->>L: Remote-access message
+    L->>L: Spawn non-blocking handler task
+    L->>T: Ensure chat GUI is running
+    T-->>L: Success or error is logged by handler

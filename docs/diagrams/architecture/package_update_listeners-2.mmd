@@ -1,10 +1,9 @@
 flowchart TD
-    Message["JetStream Message"] --> Decode["Decode UTF-8 and JSON"]
-    Decode --> Complete{"Complete event?"}
-    Complete -->|"No"| AckRejected["Log and acknowledge"]
-    Complete -->|"Yes"| Process["Process status event"]
-    Process --> Success["Acknowledge"]
-    Process --> Permanent["Malformed or illegal input"]
-    Permanent --> AckPermanent["Log and acknowledge"]
-    Process --> Unexpected["Unexpected processing error"]
-    Unexpected --> Redeliver["Leave unacknowledged for redelivery"]
+    Start["NATS Message"] --> Decode["Decode UTF-8 Payload"]
+    Decode --> Extract["Extract Machine ID"]
+    Extract --> Validate{{"Complete Event?"}}
+    Validate -->|"No"| AckBad["Log and Acknowledge"]
+    Validate -->|"Yes"| Process["Call Status Processor"]
+    Process --> AckGood["Acknowledge"]
+    Process --> Unexpected["Unexpected Failure"]
+    Unexpected --> Redeliver["Leave Unacknowledged for Redelivery"]

@@ -1,0 +1,17 @@
+flowchart TD
+    Start["transform(machineId, agentToolId, lastAttempt)"] --> Validate{"Identifier blank?"}
+    Validate -->|"Yes"| Invalid["Throw IllegalArgumentException"]
+    Validate -->|"No"| Client["Obtain Fleet MDM client"]
+    Client --> UuidSearch["Search hosts by reported identifier"]
+    UuidSearch --> UuidFilter["Keep exact UUID and valid osquery host"]
+    UuidFilter --> UuidMatch{"Valid UUID match?"}
+    UuidMatch -->|"Yes"| Process["Process matching host"]
+    UuidMatch -->|"No"| DirectLookup["Get host by identifier"]
+    DirectLookup --> DirectFound{"Host found?"}
+    DirectFound -->|"No"| Unresolved["Throw unresolved-host error"]
+    DirectFound -->|"Yes"| OsqueryFilter["Validate osquery_host_id and host state"]
+    OsqueryFilter --> OsqueryMatch{"Valid osquery match?"}
+    OsqueryMatch -->|"No"| Unresolved
+    OsqueryMatch -->|"Yes"| Process
+    Process --> Facts["Attempt to write host facts"]
+    Facts --> Result["Return positive Fleet host ID as text"]

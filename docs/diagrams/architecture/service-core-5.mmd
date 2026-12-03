@@ -1,0 +1,11 @@
+flowchart TD
+    Parameters["Install Parameters"] --> Initial["Initial Configuration Service"]
+    Initial --> Disk["Managed Configuration Files"]
+    Binary["Current Client Binary"] --> Installed["Standard Installation Location"]
+    Installed --> ServiceManager["Operating System Service Manager"]
+    Disk --> Startup["Service Core Startup Gate"]
+    ServiceManager --> Startup
+    Startup --> ClientFactory["Client Constructor"]
+    ClientFactory --> Runtime["Client Runtime"]
+    Runtime --> AgentServices["Authentication, Registration, Messaging, And Management"]
+    Runtime --> Logs["Managed Logs And Metrics"]

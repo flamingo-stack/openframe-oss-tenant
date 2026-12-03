@@ -1,0 +1,8 @@
+flowchart TD
+    Manager["Machine Heartbeat Run Manager"] --> Publisher["Machine Heartbeat Publisher"]
+    Publisher --> Config["Agent Configuration Service"]
+    Publisher --> Payload["Machine Heartbeat Message"]
+    Publisher --> MessagePublisher["NATS Message Publisher"]
+    MessagePublisher --> ConnectionManager["NATS Connection Manager"]
+    ConnectionManager --> Auth["Agent Authentication and TLS Services"]
+    ConnectionManager --> Server["NATS Server"]

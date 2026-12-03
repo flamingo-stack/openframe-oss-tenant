@@ -1,5 +1,8 @@
 flowchart TD
-    Tenant["OpenFrame OSS Tenant"] --> LibraryArtifact["openframe-data-mongo-sync 7.0.11"]
-    LibraryArtifact --> MachineService["Machine Service"]
-    MachineService --> SpringUtility["Spring StringUtils.hasText"]
-    MachineService --> DeliveryPolicy["Agent-version floor policy"]
+    Input["actual and min version strings"] --> TextCheck["Check text presence"]
+    TextCheck -->|"actual is blank"| False["Return false"]
+    TextCheck -->|"min is blank"| True["Return true"]
+    TextCheck -->|"both contain text"| Compare["Compare numeric components"]
+    Compare --> Decision{"actual meets min?"}
+    Decision -->|"yes"| True
+    Decision -->|"no"| False

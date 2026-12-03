@@ -1,0 +1,11 @@
+flowchart TD
+    Begin["Original configuration"] --> Clone["Clone configuration"]
+    Clone --> Empty{{"Original version empty?"}}
+    Empty -->|"Yes"| Return["Return clone"]
+    Empty -->|"No"| Same{{"Versions equal?"}}
+    Same -->|"Yes"| Return
+    Same -->|"No"| Replace["Replace original in link"]
+    Replace --> Found{{"Link changed?"}}
+    Found -->|"Yes"| Updated["Return clone with updated link"]
+    Found -->|"No"| Warn["Log warning"]
+    Warn --> Unchanged["Return clone with original link"]

@@ -1,0 +1,13 @@
+flowchart TD
+    Start["Start Bulk Uninstall"] --> Load["Load Installed Tools"]
+    Load --> Empty{{"Any Tools?"}}
+    Empty -->|"No"| Done["Return Success"]
+    Empty -->|"Yes"| Next["Select Next Tool"]
+    Next --> Attempt["Stop, Uninstall, And Remove Service"]
+    Attempt --> Result{{"Succeeded?"}}
+    Result -->|"Yes"| Continue["Log Success"]
+    Result -->|"No"| Warn["Log Warning And Continue"]
+    Continue --> More{{"More Tools?"}}
+    Warn --> More
+    More -->|"Yes"| Next
+    More -->|"No"| Done

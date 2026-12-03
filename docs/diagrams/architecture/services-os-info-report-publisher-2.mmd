@@ -1,0 +1,25 @@
+classDiagram
+    class OsInfoReportPublisher {
+        -NatsMessagePublisher nats_publisher
+        -AgentConfigurationService config_service
+        +new(nats_publisher, config_service) OsInfoReportPublisher
+        +publish() async
+        -try_publish() async Result
+    }
+    class AgentConfigurationService {
+        +get_machine_id() Result
+    }
+    class NatsMessagePublisher {
+        +publish(subject, message) async Result
+    }
+    class OsInfoReportMessage {
+        +os_version
+        +os_build
+    }
+    class PlatformOsVersion {
+        +current() OsVersion
+    }
+    OsInfoReportPublisher --> AgentConfigurationService : reads machine ID
+    OsInfoReportPublisher --> NatsMessagePublisher : publishes message
+    OsInfoReportPublisher ..> PlatformOsVersion : reads current OS
+    OsInfoReportPublisher ..> OsInfoReportMessage : constructs

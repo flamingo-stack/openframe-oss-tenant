@@ -1,0 +1,8 @@
+stateDiagram-v2
+    [*] --> Current
+    Current --> Updating: target selected
+    Updating --> Updated: replacement succeeds
+    Updating --> Failed: replacement fails
+    Updated --> Current: new version confirmed
+    Failed --> Updating: retry begins
+    Failed --> Current: failure cleared or rollback completed

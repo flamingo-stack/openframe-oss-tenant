@@ -1,169 +1,83 @@
 # Device Lifecycle Service
 
-The Device Lifecycle Service promotes a registered device from `PENDING` to `MANAGED` after the device has demonstrated that it is operational. Promotion is deliberately conservative: managed status must be enabled, the machine must have reported after registration, and every required tool supported by the machine's operating system must have a valid connected agent tool.
+The Device Lifecycle Service promotes a device from `PENDING` to `MANAGED` after the device has demonstrated that it is reachable and that every required, operating-system-compatible tool is connected. It is implemented in the OpenFrame OSS Library and runs in the tenant's OpenFrame Client service.
 
-The service is implemented in the OpenFrame OSS Library's `openframe-client-core` artifact and runs as part of this repository's OpenFrame client service. The source implementation is available in [DeviceLifecycleService.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/service/DeviceLifecycleService.java).
+The service is deliberately conservative: feature-flag evaluation, device state, heartbeat evidence, tool connectivity, and an atomic database update all have to agree before promotion occurs. A successful promotion emits a `DeviceFirstConnectedEvent` so downstream listeners can react exactly once to the state transition.
+
+## Source And Runtime Context
+
+- **Implementation:** [`DeviceLifecycleService.java`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/service/DeviceLifecycleService.java)
+- **Library:** `com.openframe.oss:openframe-client-core`
+- **Library version consumed by OpenFrame OSS Tenant:** `7.0.11`
+- **Runtime service:** OpenFrame Client
+- **Spring role:** A Spring `@Service` with constructor-injected collaborators
+
+The tenant assembles this library component into the OpenFrame Client application. The service itself does not expose an HTTP endpoint. It is invoked from client-side lifecycle processing when device registration, heartbeat, or tool-connection state may have changed.
 
 ## Responsibilities
 
-The Device Lifecycle Service has four responsibilities:
+The Device Lifecycle Service has five responsibilities:
 
-- Guard the managed-status feature behind `openframe.features.devices.managed-status.enabled`.
-- Load a machine and evaluate whether it has completed the first-connection prerequisites.
-- Verify required tool connectivity while excluding tools unsupported by the machine's operating system.
-- Atomically change the machine status and publish a `DeviceFirstConnectedEvent` exactly once for a successful promotion.
+1. Ignore promotion requests when managed-device status is disabled.
+2. Load the device and verify that it is still in the `PENDING` state.
+3. Confirm that the device has reported a heartbeat after registration.
+4. Confirm that all required tools supported by the device operating system are connected and have usable agent tool identifiers.
+5. Atomically change the device to `MANAGED` and publish a first-connected event only when the guarded update succeeds.
 
-The service does not register machines, create tool connections, or perform the heartbeat itself. Those activities are performed by the surrounding client registration, listener, and reporting flows. This service coordinates the state transition once those signals are persisted.
+It does not perform registration, establish tool connections, collect heartbeats, or persist event consumers' work. Those concerns remain in the surrounding client services and listeners.
 
-## Position in the Client Architecture
+## Architecture Overview
 
-The service belongs to the Java client service layer supplied by `com.openframe.oss:openframe-client-core`. It sits between persisted machine and tool state and the application event mechanism.
+The service coordinates persistence, operating-system capability filtering, and application-event publication. The machine write is the consistency boundary: the update succeeds only while the machine is still `PENDING`.
 
 ```mermaid
 flowchart LR
-    Registration["Device Registration"] --> MachineState["Machine Repository"]
-    Heartbeat["Heartbeat Reporting"] --> MachineState
-    ToolListeners["Tool Connection Listeners"] --> ToolState["Tool Connection Repository"]
-    Trigger["Promotion Trigger"] --> Lifecycle["Device Lifecycle Service"]
-    MachineState --> Lifecycle
-    ToolState --> Lifecycle
-    OsSupport["Tool OS Support Service"] --> Lifecycle
-    Lifecycle --> Writer["Machine Writer"]
-    Writer --> MachineState
-    Lifecycle --> Event["Device First Connected Event"]
+    Trigger["Lifecycle Trigger"] --> Service["Device Lifecycle Service"]
+    Service --> Flag["Managed Status Feature Flag"]
+    Service --> MachineRepo["Machine Repository"]
+    Service --> ToolRepo["Tool Connection Repository"]
+    Service --> OsSupport["Tool OS Support Service"]
+    Service --> MachineWriter["Machine Writer"]
+    MachineWriter --> Database["Machine Store"]
+    MachineWriter --> Event["Device First Connected Event"]
+    Event --> Listeners["Application Event Listeners"]
 ```
 
-A trigger may be produced by any client flow that knows new device state has arrived. The implementation itself is intentionally safe to call repeatedly: a machine that is no longer `PENDING` is ignored, and a concurrent promotion is suppressed by the conditional write.
-
-## Promotion Contract
-
-A machine is promoted only when all of the following conditions are true:
-
-1. The managed-status feature is enabled.
-2. A machine with the requested machine ID exists.
-3. The machine status is `PENDING`.
-4. `lastSeen` is present and is later than `registeredAt`, unless `registeredAt` is absent.
-5. Every required tool type that is supported by the machine's operating system has a connected tool connection.
-6. Each counted connection has a non-blank `agentToolId`.
-7. The conditional status update still finds the machine in `PENDING` state.
-
-If any prerequisite fails, the method returns without changing the machine or publishing an event.
-
-## Public Entry Point
-
-### `promoteIfReady`
-
-`promoteIfReady(String machineId)` is the public entry point. Its behavior is:
-
-- When managed status is disabled, return immediately. This preserves rollback compatibility because no device can enter a status that older deployments may not understand.
-- When the machine ID is unknown, log a warning and ignore the request.
-- When the machine exists, evaluate it with the private eligibility checks.
-
-The method does not throw an error for an unknown machine. This makes late or duplicated promotion signals harmless from the caller's perspective.
-
-## Eligibility Evaluation
-
-### Pending Status Guard
-
-Only machines whose current status is `DeviceStatus.PENDING` are eligible. Existing `MANAGED` devices and devices in any other state are left unchanged.
-
-### First Heartbeat Requirement
-
-The `hasReported` check compares the machine's timestamps:
-
-```text
-eligible = lastSeen is not null
-           and (registeredAt is null or lastSeen is after registeredAt)
-```
-
-This prevents registration alone from promoting a device. A heartbeat must be observed after registration when a registration timestamp is available. If the timestamps are equal, the device remains pending because the implementation uses a strict `isAfter` comparison.
-
-### Required Tool Requirement
-
-The service starts with the shared `REQUIRED_TOOL_TYPES` set. It then removes tool types reported as unsupported by `ToolOsSupportService` for the machine. The remaining set is the machine-specific requirement.
-
-The service queries `ToolConnectionRepository` for connections matching:
-
-- the machine ID,
-- one of the remaining required tool types, and
-- `ConnectionStatus.CONNECTED`.
-
-It counts only connections with a non-blank `agentToolId`, maps them to their tool types, and requires the resulting set to contain every supported required type. Multiple connections of the same type do not weaken the requirement, because the check is set-based.
-
-```mermaid
-flowchart TD
-    Start["Load Pending Machine"] --> Reported{"Heartbeat after registration?"}
-    Reported -->|"No"| StayPending["Remain PENDING"]
-    Reported -->|"Yes"| Required["Load Required Tool Types"]
-    Required --> Filter["Remove OS-Unsupported Tools"]
-    Filter --> Connected["Find CONNECTED Tool Connections"]
-    Connected --> AgentId["Keep Connections with Agent Tool IDs"]
-    AgentId --> Complete{"All Supported Required Types Present?"}
-    Complete -->|"No"| StayPending
-    Complete -->|"Yes"| Promote["Attempt Atomic Promotion"]
-```
-
-## Atomic Promotion
-
-The final transition is performed by `MachineWriter` with a status predicate requiring the stored status to still be `PENDING`:
-
-```text
-match: machineId = requested ID and status = PENDING
-update: status = MANAGED
-```
-
-This predicate is the concurrency guard. For example, a heartbeat-triggered promotion and a tool-connection-triggered promotion may evaluate the same machine at nearly the same time. Only the first conditional update can match. The other update receives no write result and does not publish a second event.
-
-On a successful write, the service:
-
-1. Obtains the updated machine from `MachineWriteResult`.
-2. Logs the `PENDING` to `MANAGED` transition with the machine ID.
-3. Publishes `DeviceFirstConnectedEvent` with the promoted machine.
-
-```mermaid
-sequenceDiagram
-    participant Trigger as Promotion Trigger
-    participant Service as Device Lifecycle Service
-    participant MachineRepo as Machine Repository
-    participant ToolRepo as Tool Connection Repository
-    participant Writer as Machine Writer
-    participant Events as Application Event Publisher
-
-    Trigger->>Service: promoteIfReady(machineId)
-    Service->>MachineRepo: findByMachineId(machineId)
-    MachineRepo-->>Service: Pending machine
-    Service->>ToolRepo: Find supported connected tools
-    ToolRepo-->>Service: Tool connections
-    Service->>Writer: Update status where current status is PENDING
-    alt Conditional update succeeds
-        Writer-->>Service: Updated machine
-        Service->>Events: Publish DeviceFirstConnectedEvent
-    else Another caller promoted first
-        Writer-->>Service: No matching write
-        Service-->>Trigger: No-op
-    end
-```
-
-## Collaborating Components
+### Collaborators
 
 | Collaborator | Role in Device Lifecycle Service |
 | --- | --- |
-| `MachineRepository` | Loads the machine by its stable machine ID. |
-| `ToolConnectionRepository` | Finds connected tool connections for the machine and required tool types. |
-| `MachineWriter` | Applies the guarded status update and returns the post-write machine. |
-| `ToolOsSupportService` | Identifies required tool types unsupported by the machine's operating system. |
-| `ApplicationEventPublisher` | Emits `DeviceFirstConnectedEvent` after a successful promotion. |
-| `Machine` | Supplies status, machine ID, registration timestamp, and last-seen timestamp. |
-| `ToolConnection` | Supplies tool type, connection status, and agent tool ID. |
-| `DeviceStatus` | Defines the lifecycle states, including `PENDING` and `MANAGED`. |
-| `ConnectionStatus` | Identifies whether a tool connection is connected. |
-| `ToolType` | Identifies the tool categories required for device readiness. |
+| `MachineRepository` | Finds a machine by its stable machine identifier. |
+| `ToolConnectionRepository` | Finds connected tool records for the machine and candidate tool types. |
+| `ToolOsSupportService` | Removes required tools that are unsupported by the machine's operating system. |
+| `MachineWriter` | Performs the conditional machine update from `PENDING` to `MANAGED`. |
+| `ApplicationEventPublisher` | Publishes `DeviceFirstConnectedEvent` after a successful promotion. |
+| `DeviceStatus` | Supplies the lifecycle states, including `PENDING` and `MANAGED`. |
+| `RequiredTools.REQUIRED_TOOL_TYPES` | Defines the baseline set of tools required for promotion. |
+| `ToolConnection` and `ConnectionStatus` | Represent tool connectivity and its `CONNECTED` state. |
 
-These collaborators are constructor-injected through Lombok's `@RequiredArgsConstructor`. The class is a Spring `@Service` and uses SLF4J logging through Lombok's `@Slf4j`.
+## Lifecycle State Transition
 
-## Configuration
+Promotion is one-way within this service. A device must already be `PENDING`; devices in any other state are ignored. The service does not demote devices or repair incomplete registration.
 
-The feature is controlled by the following property:
+```mermaid
+stateDiagram-v2
+    [*] --> Pending
+    Pending --> Pending: "Flag disabled or eligibility check fails"
+    Pending --> Managed: "Heartbeat and required tools verified"
+    Pending --> Managed: "Conditional write succeeds"
+    Managed --> Managed: "Repeated promotion request ignored"
+```
+
+The two `PENDING` to `MANAGED` labels represent the logical eligibility decision and the subsequent guarded persistence operation. Both are required for a completed transition.
+
+## Promotion Algorithm
+
+The public entry point is `promoteIfReady(String machineId)`.
+
+### 1. Feature Flag Gate
+
+The `openframe.features.devices.managed-status.enabled` property controls whether promotion is active. Its default is `false`:
 
 ```yaml
 openframe:
@@ -173,79 +87,176 @@ openframe:
         enabled: false
 ```
 
-The default is `false`. Deployments must explicitly enable the feature before any device can be promoted. Keeping the default disabled ensures that deployments which do not yet support the `MANAGED` state continue to operate safely.
+When the flag is disabled, the method returns immediately. This protects compatibility during rollout and rollback: the implementation comment notes that promoting devices while the flag is disabled could leave `MANAGED` unreadable by older code after a rollback.
 
-The service does not define scheduling, retry, or persistence connection settings. Those concerns belong to the caller and the injected repositories and writer.
+### 2. Machine Lookup
 
-## State Transition Behavior
+With the flag enabled, the service calls `MachineRepository.findByMachineId(machineId)`.
+
+- If the machine is found, eligibility evaluation continues.
+- If the machine is absent, the service logs a warning and ignores the request.
+- No machine is created as a side effect of a promotion check.
+
+### 3. Current Status Check
+
+Only a machine whose current status is `DeviceStatus.PENDING` can be promoted. A missing status, `MANAGED` status, or any other state causes an immediate return.
+
+This makes repeated triggers safe. Once the device is managed, later heartbeats or tool-connection notifications do not publish another first-connected event through this service.
+
+### 4. Heartbeat Evidence
+
+The service considers a machine reported when:
+
+- `lastSeen` is not null, and
+- `registeredAt` is null or `lastSeen` is strictly after `registeredAt`.
+
+The strict comparison is intentional. A heartbeat with exactly the same timestamp as registration does not establish post-registration activity. If the test fails, the machine remains `PENDING` and the service emits a debug log explaining that no heartbeat has been observed since registration.
+
+### 5. Required Tool Evaluation
+
+The service starts with the static `REQUIRED_TOOL_TYPES` set and copies it into an `EnumSet`. It then removes tool types unsupported by the machine's operating system using `ToolOsSupportService.unsupportedToolTypes(machine)`.
+
+It queries the tool connection repository for records matching:
+
+- the machine identifier,
+- the filtered required tool types, and
+- `ConnectionStatus.CONNECTED`.
+
+A connection counts only when its `agentToolId` is non-blank. The service maps valid connections to their `ToolType` values and checks that the resulting set contains every filtered required type.
+
+This means an unsupported tool is not an obstacle, but a supported required tool with no connected record or with a blank agent tool identifier is an obstacle.
 
 ```mermaid
-stateDiagram-v2
-    [*] --> PENDING
-    PENDING --> PENDING: Missing heartbeat or tool connection
-    PENDING --> MANAGED: Feature enabled and all prerequisites met
-    MANAGED --> MANAGED: Repeated promotion request ignored
+flowchart TD
+    Start["Promotion Request"] --> Enabled{"Managed Status Enabled?"}
+    Enabled -->|"No"| Stop["Return"]
+    Enabled -->|"Yes"| Lookup["Load Machine"]
+    Lookup --> Exists{"Machine Found?"}
+    Exists -->|"No"| Unknown["Warn And Return"]
+    Exists -->|"Yes"| Status{"Status Is PENDING?"}
+    Status -->|"No"| Stop
+    Status -->|"Yes"| Heartbeat{"Post-Registration Heartbeat?"}
+    Heartbeat -->|"No"| Wait["Remain PENDING"]
+    Heartbeat -->|"Yes"| Required["Remove OS-Unsupported Required Tools"]
+    Required --> Connected["Load CONNECTED Tool Connections"]
+    Connected --> Complete{"Every Required Tool Has Agent ID?"}
+    Complete -->|"No"| Wait
+    Complete -->|"Yes"| Guarded["Conditional PENDING To MANAGED Write"]
+    Guarded --> Updated{"Write Succeeded?"}
+    Updated -->|"No"| Concurrent["Another Promotion Won"]
+    Updated -->|"Yes"| Publish["Publish DeviceFirstConnectedEvent"]
 ```
 
-The transition is one-way within this service. There is no demotion path, cleanup path, or explicit retry loop. A later invocation can re-evaluate a still-pending machine after the missing heartbeat or tool connection has been persisted.
+## Atomic Promotion And Concurrency
 
-## Failure And Concurrency Handling
+The final write uses a status predicate rather than an unconditional replacement:
 
-### Feature Disabled
+- **Predicate:** machine status is `PENDING`
+- **Update:** set machine status to `MANAGED`
+- **Result handling:** inspect the returned `MachineWriteResult`
 
-The service exits before reading the machine repository. No database query, tool query, write, or event publication occurs.
+The conditional write closes the race between concurrent triggers, such as a heartbeat and a tool-connection notification arriving at nearly the same time. Only the caller whose update matches `PENDING` receives an updated machine and publishes `DeviceFirstConnectedEvent`. A losing caller receives no updated result and logs that the machine was promoted concurrently.
 
-### Unknown Machine
+This produces the intended event behavior:
 
-An unknown machine ID produces a warning log and no state change. This accommodates delayed messages and race conditions between deletion or registration flows and promotion signals.
+```mermaid
+sequenceDiagram
+    participant Heartbeat as Heartbeat Trigger
+    participant Tool as Tool Trigger
+    participant Service as Device Lifecycle Service
+    participant Store as Machine Store
+    participant Events as Event Publisher
+    Heartbeat->>Service: promoteIfReady(machineId)
+    Tool->>Service: promoteIfReady(machineId)
+    Service->>Store: Conditional update where status is PENDING
+    Store-->>Service: One update succeeds
+    Service->>Events: Publish DeviceFirstConnectedEvent
+    Service->>Store: Other conditional update finds no PENDING row
+    Store-->>Service: No update
+```
 
-### Incomplete Device Readiness
+The event is published only after the successful write, so listeners observe a device whose persisted state is already `MANAGED`.
 
-A missing or non-subsequent heartbeat, unsupported-required-tool filtering result, absent connection, disconnected connection, or blank `agentToolId` leaves the machine pending. The service logs diagnostic messages for the heartbeat and tool-readiness failures.
+## Data And Invariants
 
-### Concurrent Promotion
+The service relies on the following invariants:
 
-The conditional `PENDING` predicate ensures that only one caller can transition a machine and publish the first-connected event. A caller that loses the race logs a debug message and performs no additional action.
+- `machineId` identifies the machine used for both machine and tool-connection lookups.
+- A device cannot be promoted without post-registration activity.
+- Required tools are evaluated relative to operating-system support.
+- A connected tool without a non-blank `agentToolId` is not considered installed and usable.
+- The persisted status must still be `PENDING` at write time.
+- A successful state transition produces one `DeviceFirstConnectedEvent` for the winning update.
 
-### Event Publication Boundary
+The implementation does not validate the contents of `machineId`, repair stale timestamps, or infer connectivity from records with another status.
 
-The event is published only after `MachineWriter` reports a successful update. Consumers therefore receive the first-connected event only for a promotion accepted by the persistence layer. Event consumer behavior is outside this module's implementation.
+## Logging And Operational Signals
 
-## Observability
+The service uses structured message content with the machine identifier in the relevant messages:
 
-The service emits the following useful log signals:
+- A warning is logged when a promotion check references an unknown machine.
+- Debug logging records why an eligible-looking machine remains `PENDING` because it lacks a post-registration heartbeat.
+- Debug logging records when required tools are not all connected.
+- Debug logging records a concurrent promotion loser.
+- Info logging records the successful `PENDING -> MANAGED` transition.
 
-- Warning when a promotion request references an unknown machine.
-- Debug message when no post-registration heartbeat exists.
-- Debug message when required tools are not all connected.
-- Info message when a device is promoted, including its machine ID.
-- Debug message when another caller has already promoted the device.
+Because failed eligibility checks are intentionally non-exceptional, operators should use these logs together with machine heartbeat and tool-connection data when diagnosing a device that remains pending.
 
-There are no metrics or explicit exception mappings in the class itself. Operational dashboards should correlate these logs with machine heartbeat and tool-connection reporting if promotion throughput needs to be diagnosed.
+## Configuration And Rollout
+
+The managed-status feature is disabled by default. Enabling it should be coordinated with consumers that read `DeviceStatus.MANAGED` and with the version of the OpenFrame Client deployed in the tenant.
+
+Recommended rollout checks are:
+
+1. Confirm that the deployed client and server-side consumers understand the `MANAGED` state.
+2. Confirm that required tool definitions and operating-system support rules are populated.
+3. Confirm that heartbeats update `lastSeen` after registration.
+4. Enable `openframe.features.devices.managed-status.enabled` in the target environment.
+5. Monitor promotion info logs and pending-device debug logs.
+
+The service does not expose a configuration for individual required tools. The baseline comes from the library's `REQUIRED_TOOL_TYPES` definition, while operating-system exclusions are supplied by `ToolOsSupportService`.
+
+## Failure And Retry Behavior
+
+The service treats most non-eligible conditions as normal waiting states rather than failures:
+
+| Condition | Behavior | Expected next opportunity |
+| --- | --- | --- |
+| Feature flag disabled | Return without reading the machine | Configuration change |
+| Unknown machine | Warn and return | A later lifecycle trigger after registration |
+| Machine is not `PENDING` | Return | No promotion action is needed |
+| No post-registration heartbeat | Remain `PENDING` and debug-log | A later heartbeat-triggered check |
+| Required tool is disconnected | Remain `PENDING` and debug-log | A later tool-connection-triggered check |
+| Required tool has a blank agent identifier | Treat as unavailable | A later valid tool-connection-triggered check |
+| Concurrent update loses the `PENDING` guard | Do not publish an event | No retry is required for promotion |
+
+There is no local retry loop, exception-based backoff, or compensating transaction in this class. Progress depends on later lifecycle events invoking `promoteIfReady` again.
 
 ## Testing Considerations
 
-The code graph identifies the service in integration-test coverage through `FleetRegistrationRecoveryIT` and `MachineFieldLevelWritesIT` in the OpenFrame OSS Library. The source repository's test files should be consulted for the current fixture and persistence setup before adding cases.
+Tests around this service should cover both eligibility and the guarded side effects:
 
-Recommended behavior-focused cases include:
+- The feature flag prevents repository access and promotion when disabled.
+- An unknown machine produces no write or event.
+- Non-`PENDING` machines are not changed.
+- A null or not-after `lastSeen` prevents promotion.
+- A required tool unsupported by the machine operating system is excluded.
+- Connected records with blank `agentToolId` do not satisfy requirements.
+- All filtered required tools must be present before promotion.
+- A successful conditional write publishes one `DeviceFirstConnectedEvent` containing the promoted machine.
+- A conditional write with no result does not publish an event.
+- Repeated calls after promotion are no-ops.
 
-- managed status disabled causes an immediate no-op;
-- unknown machine IDs are ignored;
-- non-pending machines are not changed;
-- a missing heartbeat leaves a machine pending;
-- a heartbeat at exactly the registration timestamp does not qualify;
-- a heartbeat after registration qualifies for the next check;
-- unsupported required tools are excluded from the requirement;
-- disconnected tools and blank agent tool IDs do not satisfy readiness;
-- all supported required tools cause a guarded `PENDING` to `MANAGED` update;
-- a successful update publishes one `DeviceFirstConnectedEvent`;
-- a conditional-update race publishes no duplicate event.
+The code graph associates this class with integration tests in the OpenFrame OSS Library, including `FleetRegistrationRecoveryIT` and `MachineFieldLevelWritesIT`. Those tests provide surrounding lifecycle coverage; focused unit tests should still isolate timestamp, tool filtering, and conditional-write behavior.
 
-## Source And Ownership
+## Boundaries And Extension Points
 
-- Implementation: [DeviceLifecycleService.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/service/DeviceLifecycleService.java)
-- Providing artifact: `com.openframe.oss:openframe-client-core`
-- Runtime role: Java OpenFrame client service used by OpenFrame OSS Tenant
-- Feature default: managed status disabled
+The Device Lifecycle Service is a coordinator, not a state-machine framework. Changes should preserve the boundaries below:
 
-The implementation is supplied by the OpenFrame OSS Library at version `7.0.11` for this repository's Maven dependency set. Changes to lifecycle semantics should therefore be reviewed against the library version consumed by the tenant service, along with the machine persistence and event consumers that depend on the transition.
+- Add or change lifecycle eligibility rules in this service only when they are properties of promotion itself.
+- Keep operating-system capability decisions in `ToolOsSupportService`.
+- Keep persistence predicates and machine field updates in the machine-writing abstraction.
+- Keep reactions to first connection in event listeners rather than adding side effects directly to promotion.
+- Preserve the conditional `PENDING` guard whenever changing the write path.
+
+Any change to the meaning of `MANAGED`, the required tool set, or the event contract should be reviewed with the OpenFrame Client registration, heartbeat, tool-connection, and event-listener flows because this service is the point where those signals become a durable lifecycle transition.

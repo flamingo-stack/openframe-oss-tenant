@@ -1,12 +1,7 @@
-sequenceDiagram
-    participant Client as Client Service
-    participant Mac as macOS
-    participant Stat as stat
-    participant Id as id
-    Client->>Mac: get_console_user
-    Mac->>Stat: stat -f %Su /dev/console
-    Stat-->>Mac: Console owner
-    Mac->>Mac: Reject root or underscore-prefixed account
-    Mac->>Id: id -u username
-    Id-->>Mac: Numeric UID
-    Mac-->>Client: ConsoleUser or None
+flowchart LR
+    UserUid["Console User UID"] --> DockCheck["pgrep Dock"]
+    UserUid --> FinderCheck["pgrep Finder"]
+    DockCheck --> Ready{{"Dock and Finder Present?"}}
+    FinderCheck --> Ready
+    Ready -->|"Yes"| ReadyResult["GUI Session Ready"]
+    Ready -->|"No"| NotReady["GUI Session Not Ready"]

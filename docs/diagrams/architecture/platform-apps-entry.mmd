@@ -1,8 +1,13 @@
-flowchart LR
-    ClientLifecycle["OpenFrame Client Lifecycle"] --> AppsEntry["Platform Apps Entry"]
-    AppsEntry --> Registry["Windows Registry HKLM"]
-    AppsEntry --> PowerShell["Windows PowerShell"]
-    PowerShell --> Elevation["User Account Control Elevation"]
-    Elevation --> ClientBinary["Installed Client Binary"]
-    ClientLifecycle --> InstalledBinary["Installed Binary Path"]
-    ClientLifecycle --> Version["Compiled OpenFrame Version"]
+flowchart TD
+    Caller["OpenFrame Client lifecycle caller"] --> Operation{{"Register, refresh, or unregister?"}}
+    Operation --> Register["register"]
+    Operation --> Refresh["refresh"]
+    Operation --> Unregister["unregister"]
+    Register --> RegistryWriter["Registry registration helper"]
+    Refresh --> InstalledCheck["Compare canonical executable paths"]
+    InstalledCheck -->|"Matches current executable"| RegistryWriter
+    InstalledCheck -->|"Does not match"| Skip["Return without changing registry"]
+    Unregister --> RegistryRemover["Registry removal helper"]
+    RegistryWriter --> Hklm["HKEY_LOCAL_MACHINE"]
+    RegistryRemover --> Hklm
+    Hklm --> AppsFeatures["Windows Apps & Features"]

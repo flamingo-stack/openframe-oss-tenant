@@ -1,0 +1,19 @@
+sequenceDiagram
+    participant Manager as Machine Timezone Run Manager
+    participant Fetcher as Device Data Fetcher
+    participant Publisher as Machine Timezone Publisher
+    participant Config as Agent Configuration Service
+    participant Nats as NATS Message Publisher
+    participant Stream as NATS JetStream
+
+    Manager->>Fetcher: Resolve system timezone
+    Fetcher-->>Manager: IANA timezone or no value
+    Manager->>Publisher: publish_timezone(timezone)
+    Publisher->>Config: get_machine_id()
+    Config-->>Publisher: machine ID
+    Publisher->>Publisher: Serialize MachineTimezoneMessage
+    Publisher->>Nats: publish_acked(subject, bytes)
+    Nats->>Stream: Publish to machine.machine-id.timezone
+    Stream-->>Nats: JetStream acknowledgement
+    Nats-->>Publisher: Success
+    Publisher-->>Manager: Success

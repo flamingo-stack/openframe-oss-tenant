@@ -1,0 +1,6 @@
+flowchart TD
+    Start["Caller invokes session_id()"] --> Check{"Identifier initialized?"}
+    Check -->|"No"| Generate["Generate UUID v4"]
+    Generate --> Store["Store UUID in OnceLock"]
+    Store --> Return["Return &'static str"]
+    Check -->|"Yes"| Return

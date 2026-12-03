@@ -1,196 +1,226 @@
 # Remote Access Client
 
-The Remote Access Client module provides the authenticated HTTP boundary used by the OpenFrame client to set a device's remote-access mode override. It translates the device-mode endpoint's settled HTTP responses into a small Rust outcome type and treats authentication, transport, and unrecognized HTTP failures as retryable errors.
+The Remote Access Client module is the HTTP adapter that applies a device-specific remote-access mode override. It belongs to the OpenFrame client runtime and is implemented in the `openframe_agent_lib` artifact consumed by OpenFrame OSS Tenant.
 
-The implementation is part of the `openframe_agent_lib` client library consumed by this repository's OpenFrame client. The source of truth is [`remote_access_client.rs`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/clients/remote_access_client.rs).
+The module has a deliberately small responsibility: obtain the agent access token, send the requested [`RemoteAccessMode`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/models/remote_access_mode.rs) to the backend, and convert the HTTP response into a stable `DeviceModeOutcome`. Transport failures and non-settling HTTP statuses are returned as errors so the caller can retry them.
 
-## Purpose And Scope
+## Source And Ownership
 
-Remote Access Client has four responsibilities:
+The implementation is supplied by OpenFrame OSS Library and runs as part of the OpenFrame client in this repository.
 
-- Construct the device-mode endpoint URL from a configured service base URL.
-- Obtain the current access token from `AgentConfigurationService`.
-- Send an authenticated `PUT` request containing the requested `RemoteAccessMode`.
-- Classify the HTTP response as applied, unsupported, conflicting, or retryable.
+- **Artifact:** `openframe_agent_lib`
+- **Pinned upstream version:** `v0.0.5`
+- **Implementation:** [`remote_access_client.rs`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/clients/remote_access_client.rs)
+- **Endpoint path:** `/clients/api/v1/remote-access/device-mode`
+- **HTTP method:** `PUT`
+- **Authentication:** bearer access token supplied by `AgentConfigurationService`
 
-It does not persist the selected mode, manage token refresh, subscribe to messages, or implement remote-access policy. Those concerns belong to the surrounding client services and models. The client is deliberately a narrow transport adapter.
+## Responsibilities
 
-## Module Position
+The Remote Access Client performs four operations:
 
-Remote Access Client belongs to the Rust `openframe-client-core` client library. The library is published by the OpenFrame OSS Library as the `openframe_agent_lib` Cargo artifact and is consumed at runtime by this repository's OpenFrame client.
+1. Construct the device-mode URL by concatenating the configured base URL with the fixed endpoint path.
+2. Retrieve the current access token from `AgentConfigurationService`.
+3. Send the requested mode as a JSON object in an authenticated `PUT` request.
+4. Classify the HTTP status as an applied change, an unsupported capability, an existing override, or a retryable failure.
 
-The surrounding client tree also contains a Remote Access Mode model and a Remote Access Mode Service. Remote Access Client depends directly on the model and on the agent configuration service at the code level; orchestration and scheduling remain outside this module.
+It does not select the device mode, persist configuration, refresh tokens, or implement retry scheduling. Those concerns remain with the caller and the surrounding client services.
+
+## Architecture Overview
+
+The module sits between higher-level client services and the remote OpenFrame API. Its collaborators are injected into `RemoteAccessClient`, which keeps HTTP construction and response classification independent from configuration storage and service orchestration.
 
 ```mermaid
 flowchart LR
-    Caller["Remote Access Orchestration"] --> Client["Remote Access Client"]
-    Client --> Config["Agent Configuration Service"]
-    Client --> Mode["Remote Access Mode"]
-    Client --> Http["Reqwest HTTP Client"]
-    Http --> Endpoint["Device Mode Endpoint"]
-    Endpoint --> Client
+    Caller["Client Service"] -->|"set_device_mode(mode)"| RemoteAccessClient["RemoteAccessClient"]
+    RemoteAccessClient -->|"get_access_token()"| ConfigService["AgentConfigurationService"]
+    ConfigService -->|"Bearer token"| RemoteAccessClient
+    RemoteAccessClient -->|"PUT /clients/api/v1/remote-access/device-mode"| Backend["OpenFrame API"]
+    Backend -->|"HTTP status"| RemoteAccessClient
+    RemoteAccessClient -->|"DeviceModeOutcome or error"| Caller
 ```
 
-## Core Types And Operations
+## Core Types
 
-### Remote Access Client
+### `RemoteAccessClient`
 
-`RemoteAccessClient` is a clonable client object with three pieces of state:
+`RemoteAccessClient` is a cloneable client object with three fields:
 
-- `http_client`: a configured `reqwest::Client` used for the request.
-- `base_url`: the service origin or base URL to which the endpoint path is appended.
-- `config_service`: an `AgentConfigurationService` used to retrieve the access token.
-
-The constructor `RemoteAccessClient::new` stores these dependencies without performing network or configuration I/O. This makes request execution explicit and keeps dependency setup separate from the operation itself.
-
-### Device Mode Outcome
-
-`DeviceModeOutcome` represents responses that the backend has settled, even when the requested override was not applied:
-
-| Outcome | Backend response classification | Meaning |
+| Field | Type | Role |
 | --- | --- | --- |
-| `Applied` | Any successful HTTP status | The device-mode request was accepted as successful. |
-| `NotSupported` | `404 Not Found` | The backend does not expose or support this device-mode operation. |
-| `OverrideExists` | `409 Conflict` | A conflicting device-mode override already exists. |
+| `http_client` | `reqwest::Client` | Sends the HTTP request. |
+| `base_url` | `String` | Supplies the API origin or configured service base URL. |
+| `config_service` | `AgentConfigurationService` | Provides the access token used for authentication. |
 
-The enum is `Copy`, `Clone`, `Eq`, and `PartialEq`, so callers can compare and pass outcomes without ownership complexity.
+The type does not expose the endpoint path as configuration. The path is a module constant, which ensures all calls use the same backend route.
 
-### Set Device Mode
+### `DeviceModeOutcome`
 
-`RemoteAccessClient::set_device_mode(mode)` is asynchronous and returns `Result<DeviceModeOutcome>`.
+`DeviceModeOutcome` is a copyable, comparable result enum describing statuses that settle the request:
 
-Its behavior is:
+| Variant | Meaning | Caller Action |
+| --- | --- | --- |
+| `Applied` | The backend returned any successful HTTP status. | Treat the override as applied. |
+| `NotSupported` | The backend returned `404 Not Found`. | Treat the capability as unavailable on that backend. |
+| `OverrideExists` | The backend returned `409 Conflict`. | Treat the request as settled with an existing override. |
 
-1. Append `/clients/api/v1/remote-access/device-mode` to `base_url`.
-2. Request an access token from `AgentConfigurationService`.
-3. Send an HTTP `PUT` request with an `Authorization` header using the `Bearer` scheme.
-4. Serialize the requested mode as a JSON object with a `mode` property.
-5. Classify the response status.
-6. Return a settled `DeviceModeOutcome`, or return an error for a condition worth retrying.
+The enum intentionally does not represent transport failures or other HTTP failures. Those cases use `anyhow::Result` errors.
 
-The method's documented retry contract is important: an `Err` means that the caller may retry the call. A settled outcome is not converted into an error merely because it represents `NotSupported` or `OverrideExists`.
+### `RemoteAccessMode`
 
-## HTTP Contract
+The requested mode is supplied by the `RemoteAccessMode` model. The client serializes it inside a JSON object with a single `mode` property. The model's wire representation is therefore responsible for the value placed in the request body; this module only transports it.
 
-The module defines the endpoint path as the private constant `/clients/api/v1/remote-access/device-mode`. The complete URL is formed by direct concatenation of `base_url` and this path, so the caller is responsible for providing a compatible base URL.
+## Public API
 
-### Request
+### `new`
 
-The request has the following shape:
-
-- Method: `PUT`
-- Path: `/clients/api/v1/remote-access/device-mode`
-- Header: `Authorization: Bearer <access-token>`
-- Body: JSON containing the requested mode
-
-```json
-{
-  "mode": "<serialized remote access mode>"
-}
+```rust
+pub fn new(
+    http_client: reqwest::Client,
+    base_url: String,
+    config_service: AgentConfigurationService,
+) -> Self
 ```
 
-The exact wire value is supplied by the `RemoteAccessMode` model's serialization implementation. This module does not transform or validate the mode before serialization.
+The constructor stores the injected HTTP client, base URL, and configuration service without performing I/O. Token retrieval and network activity begin only when `set_device_mode` is called.
 
-### Response Classification
+### `set_device_mode`
 
-The private `classify` function applies the following precedence:
+```rust
+pub async fn set_device_mode(
+    &self,
+    mode: RemoteAccessMode,
+) -> anyhow::Result<DeviceModeOutcome>
+```
+
+`set_device_mode` is asynchronous and follows this order:
+
+1. Build the URL from `base_url` and `DEVICE_MODE_PATH`.
+2. Await `config_service.get_access_token()`.
+3. Add an `Authorization` header in the form `Bearer <token>`.
+4. Encode the request body as `{ "mode": <serialized mode> }`.
+5. Send the `PUT` request.
+6. Classify the response status.
+7. If the status does not settle the call, read the response body and return an error containing the HTTP status and body text.
+
+The method's documented retry contract is important: an `Err` means the call is worth retrying. A successful result, including `NotSupported` and `OverrideExists`, is a settled outcome rather than a transient failure.
+
+## Request Contract
+
+For a configured base URL of `https://service.example`, the client targets the following route. The host is illustrative; the module itself receives the base URL from its caller.
+
+```text
+PUT /clients/api/v1/remote-access/device-mode
+Authorization: Bearer <access token>
+Content-Type: application/json
+
+{"mode": <serialized remote access mode>}
+```
+
+The implementation delegates JSON serialization to `reqwest` and `serde_json`. It does not manually validate the mode, add query parameters, or attach additional request metadata.
+
+## Response Classification
+
+The private `classify` function maps response statuses as follows:
 
 ```mermaid
 flowchart TD
-    Start["HTTP Response"] --> Success{"Successful status?"}
+    Response["HTTP response"] --> Success{{"2xx success?"}}
     Success -->|"Yes"| Applied["Applied"]
-    Success -->|"No"| Missing{"Status is 404?"}
-    Missing -->|"Yes"| Unsupported["Not Supported"]
-    Missing -->|"No"| Conflict{"Status is 409?"}
-    Conflict -->|"Yes"| Existing["Override Exists"]
-    Conflict -->|"No"| Retry["Return Error, Caller May Retry"]
+    Success -->|"No"| Missing{{"404 Not Found?"}}
+    Missing -->|"Yes"| Unsupported["NotSupported"]
+    Missing -->|"No"| Conflict{{"409 Conflict?"}}
+    Conflict -->|"Yes"| Existing["OverrideExists"]
+    Conflict -->|"No"| Retryable["Return error for retry"]
 ```
 
-Successful means any status for which `StatusCode::is_success()` returns true, rather than one specific success code. `404 Not Found` and `409 Conflict` are explicitly settled outcomes. Every other status is treated as retryable and results in an error containing the HTTP status and response body when the body can be read.
+The classification rules are intentionally narrow:
 
-## Request Flow
+- Any status for which `StatusCode::is_success()` is true settles as `Applied`.
+- `404 Not Found` settles as `NotSupported`.
+- `409 Conflict` settles as `OverrideExists`.
+- Every other status returns `None` from classification and is converted into an error after the response body is read.
 
-The following sequence shows the complete operation and the boundary between configuration, transport, and response interpretation.
+Consequently, authentication failures, authorization failures, rate limits, server errors, redirects that are not handled as successful responses, and other unexpected statuses are not silently converted into an outcome.
+
+## End-To-End Flow
 
 ```mermaid
 sequenceDiagram
-    participant Caller as Orchestrator
-    participant Client as Remote Access Client
-    participant Config as Agent Configuration Service
-    participant Server as Device Mode Endpoint
+    participant Caller as Client Service
+    participant Client as RemoteAccessClient
+    participant Config as AgentConfigurationService
+    participant Api as OpenFrame API
+
     Caller->>Client: set_device_mode(mode)
     Client->>Config: get_access_token()
     Config-->>Client: access token or error
-    Client->>Server: PUT device-mode with bearer token and JSON mode
-    Server-->>Client: HTTP status and optional body
-    Client->>Client: classify status
-    Client-->>Caller: DeviceModeOutcome or retryable error
+    alt token retrieval fails
+        Client-->>Caller: Err with configuration context
+    else token retrieved
+        Client->>Api: PUT device-mode with bearer token and JSON mode
+        Api-->>Client: HTTP response
+        alt successful status
+            Client-->>Caller: Applied
+        else 404 Not Found
+            Client-->>Caller: NotSupported
+        else 409 Conflict
+            Client-->>Caller: OverrideExists
+        else any other status
+            Client->>Api: Read response body
+            Client-->>Caller: Err with status and body
+        end
+    end
 ```
-
-If token retrieval fails, the method adds the context `Failed to get access token from configuration service` and returns the error. If the HTTP request cannot be sent, it adds the context `Failed to call the device-mode endpoint`. For an unclassified status, it reads the response body when possible and reports `HTTP <status> - <body>`.
 
 ## Error And Retry Semantics
 
-There are three broad failure categories:
+There are three error boundaries:
 
-### Configuration Failure
+### Access Token Retrieval
 
-The access token is fetched before the request is created. Any failure from `get_access_token` is returned with contextual information. No device-mode request is sent in this case.
+If `get_access_token` fails, the client adds the context `Failed to get access token from configuration service` and returns the resulting error. No HTTP request is attempted.
 
-### Transport Failure
+### Request Transport
 
-Failures from `reqwest` while sending the request are returned with endpoint-call context. These include failures that prevent a response from being received.
+If the `reqwest` request cannot be sent or awaited, the client adds the context `Failed to call the device-mode endpoint` and returns the resulting error. This includes failures represented by the HTTP client's request future.
 
-### Unclassified HTTP Status
+### Unsettled HTTP Status
 
-Statuses other than successful statuses, `404`, and `409` are errors. The response body is read opportunistically; failure to read it does not replace the original status error because an empty body is accepted as a fallback.
+If the response status is not successful, `404`, or `409`, the client attempts to read the response body. It then returns an error formatted with the status and body. If the body cannot be read, the body portion falls back to an empty string.
 
-Callers should therefore retry errors according to their broader scheduling and backoff policy, while handling `DeviceModeOutcome` as a completed protocol exchange. The module itself does not implement retries, delays, deduplication, or idempotency guards.
+Callers should retry only errors, not settled `DeviceModeOutcome` values. The module does not impose a backoff, retry count, or idempotency policy.
 
-## Dependency Relationships
+## Integration Boundaries
 
-### Agent Configuration Service
+The Remote Access Client depends on these surrounding OpenFrame client concerns:
 
-The client requires `AgentConfigurationService` to obtain an access token for every invocation. Token caching, persistence, refresh, and corruption handling are outside this module. Fetching the token per operation ensures that the request uses the configuration service's current token state.
-
-### Remote Access Mode Model
-
-`RemoteAccessMode` is the domain value supplied to `set_device_mode`. Remote Access Client passes it to `serde_json::json!`, leaving wire-name conversion to the model's serialization behavior.
-
-### Reqwest And HTTP Status
-
-`reqwest::Client` performs the request and `reqwest::StatusCode` supplies the status predicates used by the classifier. The client does not configure a new HTTP client internally; it uses the instance injected through `new`, allowing TLS, proxy, timeout, and connection settings to be established by the caller.
-
-## Lifecycle And Ownership
-
-`RemoteAccessClient` owns its URL string and cloned request/configuration handles. Construction is synchronous and side-effect free. Each call to `set_device_mode` is asynchronous and independent from the previous call from this module's perspective.
-
-The type is `Clone`, which allows surrounding services to retain or pass a client handle where their orchestration model requires it. Cloning does not change the endpoint contract or create a separate policy state.
+- **Agent configuration:** `AgentConfigurationService` supplies the access token. Token persistence, refresh, and credential recovery are outside this module.
+- **Remote-access model:** `RemoteAccessMode` supplies the domain value serialized into the request.
+- **HTTP transport:** `reqwest::Client` controls connection behavior, TLS, proxy handling, and lower-level request execution.
+- **Backend endpoint:** The OpenFrame API owns device-mode validation and override semantics. The client only interprets the documented status categories.
+- **Caller retry loop:** A higher-level service must decide when and how to retry an `Err`.
 
 ## Operational Considerations
 
-- Ensure `base_url` is configured with the expected scheme and host before constructing the client.
-- Ensure the injected HTTP client has the TLS, proxy, timeout, and certificate settings required by the deployment.
-- Treat `NotSupported` as a capability result, not as a transport failure.
-- Treat `OverrideExists` as a settled conflict result; whether it is actionable is determined by the caller's policy.
-- Log or surface returned errors with care because unclassified response bodies are included in the error text.
-- Do not assume that only one success status is accepted; all HTTP 2xx statuses settle as `Applied`.
+- The base URL must already be normalized for concatenation with the fixed path. The module does not add or remove a trailing slash.
+- The access token is read for each call rather than cached in `RemoteAccessClient`.
+- The client does not log the token or request body.
+- The full response body for an unexpected status is included in the returned error when it can be read. Callers should apply their normal error logging and redaction policies.
+- A `404` is not treated as a failed network operation. It is an explicit `NotSupported` outcome.
+- A `409` is not retried by this module. It is represented as `OverrideExists`.
 
 ## Testing Surface
 
-The source file declares a dedicated test module through `remote_access_client_tests.rs`. The visible production implementation makes the principal test boundaries clear:
+The source file includes a dedicated test module through `remote_access_client_tests.rs`. The implementation's most important test cases are the status-classification boundaries and the error paths:
 
-- URL construction and the fixed device-mode path.
-- Bearer authorization and JSON request formation.
-- Access-token retrieval failures.
-- Successful status classification.
-- `404` classification as `NotSupported`.
-- `409` classification as `OverrideExists`.
-- Other statuses becoming errors with response details.
-- Request transport failures becoming contextual errors.
-
-The classifier is private, so behavior is best verified through the public `set_device_mode` operation rather than by treating status classification as a public API.
+- Any successful status produces `DeviceModeOutcome::Applied`.
+- `404 Not Found` produces `DeviceModeOutcome::NotSupported`.
+- `409 Conflict` produces `DeviceModeOutcome::OverrideExists`.
+- Other statuses produce an error containing the status and available response body.
+- Token retrieval failure prevents the request from being sent and preserves configuration context.
+- Request transport failure preserves endpoint-call context.
 
 ## Summary
 
-Remote Access Client is a focused, asynchronous adapter for the device remote-access mode endpoint. It combines a caller-provided HTTP client with the current agent access token, sends the requested mode, and exposes a stable outcome contract for applied, unsupported, and conflicting responses. All configuration, transport, and unrecognized-status failures remain errors so higher-level OpenFrame client services can decide when and how to retry.
+Remote Access Client is a focused, asynchronous HTTP boundary for device remote-access overrides. Its stable outcome enum separates settled backend decisions from retryable failures, while injected configuration and transport collaborators keep authentication and network policy outside the module. The result is a small client that can be composed into the broader OpenFrame client lifecycle without duplicating token management, mode modeling, or retry orchestration.

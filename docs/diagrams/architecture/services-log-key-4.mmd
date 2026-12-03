@@ -1,0 +1,23 @@
+sequenceDiagram
+    participant Stream as Log Stream
+    participant Service as Services Log Key
+    participant Backend as Agent Backend
+    participant Config as Initial Configuration
+    participant Gate as Restart Gate
+    participant Client as OpenFrame Client
+
+    Stream-->>Service: Connection attempt failed
+    Service->>Service: Notify waiting workflow
+    Service->>Backend: GET /clients/agent/log-key with bearer token
+    Backend-->>Service: JSON key
+    Service->>Config: Read saved key
+    alt Key changed
+        Service->>Config: Save new key
+        Service->>Config: Clear initial enrollment key
+        Service->>Gate: Drain and request restart
+        Gate->>Client: Restart client
+        Client->>Stream: Start with persisted key
+    else Key unchanged
+        Service->>Service: Wait for retry interval
+        Service->>Stream: Wait for another failure notification
+    end

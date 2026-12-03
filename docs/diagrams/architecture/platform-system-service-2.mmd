@@ -1,24 +1,20 @@
 flowchart TD
-    Start["start_service"] --> Platform{{"Target platform?"}}
-    Platform -->|"macOS"| LoadMac["Validate plist and run launchctl load"]
-    Platform -->|"Linux"| StartLinux["Run systemctl start"]
-    Platform -->|"Windows"| StartScm["Run bounded SCM start call"]
-    LoadMac --> MacResult{{"Command succeeded?"}}
-    StartLinux --> LinuxResult{{"Command succeeded?"}}
-    MacResult -->|"Yes"| Started["Return success"]
-    LinuxResult -->|"Yes"| Started
-    MacResult -->|"No"| RetryUnix["Wait configured delay and retry once"]
-    LinuxResult -->|"No"| RetryUnix
-    RetryUnix --> LoadMac
-    RetryUnix --> StartLinux
-    StartScm --> Confirm["Poll for RUNNING"]
-    Confirm --> Running{{"RUNNING confirmed?"}}
-    Running -->|"Yes"| Started
-    Running -->|"No"| Classify["Classify failure"]
-    Classify --> Permanent["Permanent SCM error"]
-    Classify --> Unresponsive["SCM unresponsive"]
-    Classify --> Transient["Transient failure"]
-    Transient --> Backoff["Back off and retry"]
-    Backoff --> StartScm
-    Permanent --> Failure["Return error"]
-    Unresponsive --> Failure
+    Start["Start Requested"] --> Dispatch["Select Native Service Manager"]
+    Dispatch --> UnixAttempt["macOS or Linux Start Attempt"]
+    Dispatch --> WindowsAttempt["Windows SCM Start Attempt"]
+    UnixAttempt --> UnixSuccess{{"Command Succeeded?"}}
+    UnixSuccess -->|"Yes"| Done["Return Success"]
+    UnixSuccess -->|"No"| UnixRetry{{"Retry Available?"}}
+    UnixRetry -->|"Yes"| UnixDelay["Wait Configured Delay"]
+    UnixDelay --> UnixAttempt
+    UnixRetry -->|"No"| Error["Return Error"]
+    WindowsAttempt --> Running["Poll for RUNNING"]
+    Running --> RunningState{{"RUNNING Confirmed?"}}
+    RunningState -->|"Yes"| Done
+    RunningState -->|"No"| Classify["Classify Failure"]
+    Classify --> Permanent{{"Permanent or SCM Unresponsive?"}}
+    Permanent -->|"Yes"| Error
+    Permanent -->|"No"| WindowsRetry{{"Retry Available?"}}
+    WindowsRetry -->|"Yes"| WindowsDelay["Wait Backoff"]
+    WindowsDelay --> WindowsAttempt
+    WindowsRetry -->|"No"| Error

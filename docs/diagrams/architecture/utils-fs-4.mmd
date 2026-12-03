@@ -1,7 +1,6 @@
-flowchart LR
-    Model["Client State Model"] --> Serialize["Serialize to JSON Bytes"]
-    Serialize --> Atomic["atomic_write"]
-    Atomic --> Disk["Complete JSON File"]
-    Disk --> Read["read_json or read_json_or_quarantine"]
-    Read --> Deserialize["Deserialize to Client State Model"]
-    Read --> Recovery["Missing or Corrupt Recovery"]
+flowchart TD
+    Runtime["OpenFrame client runtime"] --> Services["Client services and update flows"]
+    Services --> LocalState["Local JSON and binary state"]
+    LocalState --> UtilsFs["Utils Fs"]
+    UtilsFs --> Filesystem["Operating system filesystem"]
+    UtilsFs -.-> Security["Filesystem safety and recovery"]

@@ -1,0 +1,17 @@
+classDiagram
+    class PackageAdoptMessage {
+        +String request_id
+        +PackageRef package
+        +Option~String~ bundle_id
+    }
+    class PackageRef {
+        <<enum>>
+        Winget
+        Brew
+        Choco
+    }
+    class BrewKind {
+        <<enum>>
+    }
+    PackageAdoptMessage --> PackageRef : identifies
+    PackageRef --> BrewKind : uses for Brew

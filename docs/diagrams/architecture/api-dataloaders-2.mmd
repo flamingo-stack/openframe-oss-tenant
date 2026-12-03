@@ -1,6 +1,13 @@
-flowchart TD
-    Keys["Compound update-count keys"] --> Group["Group identifiers by device scope"]
-    Group --> Count["Count devices once per scope"]
-    Count --> Index["Index counts by update identifier"]
-    Index --> Restore["Restore original key order"]
-    Restore --> Response["GraphQL count fields"]
+sequenceDiagram
+    participant Resolver as "GraphQL resolver"
+    participant Loader as "Api Dataloaders"
+    participant Backend as "Service or repository"
+    participant Result as "GraphQL response"
+
+    Resolver->>Loader: Submit related-object keys
+    Loader->>Loader: Coalesce keys for the request
+    Loader->>Backend: Perform one batch lookup
+    Backend-->>Loader: Return entities or aggregates
+    Loader->>Loader: Re-index and preserve key order
+    Loader-->>Resolver: Complete the data-loader future
+    Resolver-->>Result: Resolve the nested field

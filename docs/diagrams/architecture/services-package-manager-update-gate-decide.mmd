@@ -1,0 +1,7 @@
+flowchart LR
+    Snapshot["Running process snapshot"] --> Decision["Services Package Manager Update Gate Decide"]
+    Identity["Application identity"] --> Decision
+    Decision --> Clear["GateDecision::Clear"]
+    Decision --> Blocked["GateDecision::Blocked"]
+    Clear --> Update["Continue package update"]
+    Blocked --> Hold["Hold or report package update"]

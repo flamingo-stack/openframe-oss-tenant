@@ -1,0 +1,6 @@
+flowchart TD
+    Library["OpenFrame OSS Library"] -->|"publishes openframe_agent_lib v0.0.5"| Tenant["OpenFrame OSS Tenant"]
+    Tenant -->|"runs OpenFrame client"| Startup["Client Startup"]
+    Startup -->|"invokes print()"| Presentation["Banner Presentation"]
+    Presentation -->|"fixed strings and ANSI codes"| Stdout["Standard Output"]
+    Presentation -.->|"no request or payload"| Services["Network And Persistence Services"]

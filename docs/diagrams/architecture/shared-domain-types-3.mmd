@@ -1,0 +1,13 @@
+sequenceDiagram
+    participant Model as Domain Model
+    participant Converter as Audit JSON Converter
+    participant Context as Mongo Conversion Context
+    participant Store as MongoDB Document
+    Model->>Converter: write map of audit values
+    Converter->>Context: map values to a Document
+    Context-->>Converter: converted Document
+    Converter->>Store: serialize relaxed JSON text
+    Store-->>Converter: stored text when reading
+    Converter->>Store: parse JSON text
+    Store-->>Converter: Document-backed map
+    Converter-->>Model: restored audit values

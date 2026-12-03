@@ -1,269 +1,269 @@
 # Platform Update Scripts Windows
 
-## Overview
+Platform Update Scripts Windows is the Windows-specific PowerShell script template used by the OpenFrame client self-update workflow. It is defined by `UPDATE_SCRIPT_WINDOWS` in the OpenFrame OSS Library's Rust client and executed by the Windows updater launcher after a replacement executable has been staged.
 
-The Platform Update Scripts Windows module provides the embedded PowerShell self-update script used by the Windows OpenFrame client. Its only exported component, `UPDATE_SCRIPT_WINDOWS`, is a Rust string constant containing the complete updater workflow.
+The script deliberately keeps the platform-sensitive part of the update small: the Rust client prepares the executable and update state, while PowerShell stops the Windows service, swaps the binary, starts the service, verifies the booted version, and restores a reserve binary when the update fails.
 
-The script is intentionally narrow: Rust prepares and extracts the replacement executable, while PowerShell coordinates the Windows service lifecycle, swaps the executable, verifies the booted version, records update state, and restores a reserve binary when the update fails. The implementation is supplied by the OpenFrame OSS Library's `openframe_agent_lib` artifact and runs as part of the `openframe-client` service.
+> **Source:** [`UPDATE_SCRIPT_WINDOWS` in OpenFrame OSS Library](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/platform/update_scripts/windows.rs)
 
-[View the verified source file in OpenFrame OSS Library](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/platform/update_scripts/windows.rs).
+## Module Scope
 
-## Module Context
+The module exposes one constant:
 
-Platform Update Scripts Windows belongs to the OpenFrame client platform layer. It complements the platform-specific updater launchers and the client update services that prepare update context and invoke the generated script.
+- `UPDATE_SCRIPT_WINDOWS` — a PowerShell 3.0-compatible script stored as a Rust string literal.
 
-The module does not download releases, extract archives, install Windows services, or decide whether an update is applicable. Those responsibilities remain outside the script. The script receives paths and identifiers as parameters and performs the privileged, Windows-specific transition.
+The module does not download releases, extract archives, decide whether an update is available, or persist the complete update state model. Those responsibilities belong to the surrounding OpenFrame client update services and platform updater components. This module consumes their prepared paths and parameters.
+
+The script supports two operational modes:
+
+1. **Normal update mode** — validate the staged executable, stop the service, replace the target binary, restart the service, and verify the target version.
+2. **Rollback-only mode** — intentionally skip the normal update and enter the rollback path, allowing the updater to restore a reserve binary without performing a new binary swap.
+
+## Position in the Update Architecture
+
+The module is part of the `openframe-client-core` artifact supplied by the OpenFrame OSS Library and run by this repository's Windows client. The surrounding update workflow supplies the staged executable, target executable, service identity, state paths, and boot verification values.
 
 ```mermaid
 flowchart LR
-    UpdateService["OpenFrame Client Update Service"] --> Launcher["Windows Updater Launcher"]
-    Launcher --> Script["UPDATE_SCRIPT_WINDOWS"]
-    Script --> Service["Windows Service"]
-    Script --> Binary["Target Executable"]
-    Script --> State["Update State File"]
-    Script --> Marker["Boot Marker"]
-    Script --> Reserve["Last-Known-Good or Previous Binary"]
+    A["OpenFrame Client Update Service"] -->|"stages executable and state"| B["Windows Updater Launcher"]
+    B -->|"passes parameters"| C["UPDATE_SCRIPT_WINDOWS"]
+    C -->|"controls"| D["Windows Service"]
+    C -->|"replaces"| E["Target Executable"]
+    C -->|"reads and writes"| F["Update State and Boot Marker"]
+    C -->|"uses on failure"| G["Last-Known-Good or Previous Binary"]
 ```
 
-The implementation is consumed through the OpenFrame OSS Library dependency pinned by this repository at version `7.0.11`. The source component is Rust, but the generated runtime artifact is a Windows PowerShell script.
+### Inputs and Outputs
 
-## Responsibilities And Boundaries
+| Input | Purpose |
+| --- | --- |
+| `NewExePath` | Path to the staged replacement executable. |
+| `ServiceName` | Windows service to stop and restart. |
+| `TargetExe` | Path of the executable currently used by the service. |
+| `UpdateStatePath` | JSON state file whose phase and failure reason are updated. |
+| `TargetVersion` | Version expected in the boot marker after restart. |
+| `BootMarkerPath` | File written by the newly started client to identify its version. |
+| `LkgPath` | Last-known-good reserve used as the first rollback source. |
+| `TranscriptPath` | Optional PowerShell transcript destination. |
+| `BootMarkerWaitSecs` | Maximum wait for the expected boot marker, defaulting to 90 seconds. |
+| `RollbackOnly` | Switch that requests rollback behavior instead of a normal update. |
 
-### Responsibilities
+The process writes diagnostic output, may write a PowerShell transcript, updates the JSON state phase, replaces or restores the target executable, and returns exit code `0` on success or `1` on failure.
 
-- Accept the replacement executable, target executable, service, state, and verification paths as parameters.
-- Optionally start a PowerShell transcript for diagnostics.
-- Validate that the replacement and target executables exist.
-- Reject a replacement executable smaller than 100 KB as likely corrupted.
-- Stop the Windows service and wait for a confirmed stopped state.
-- Move the current executable to a `.prev` reserve and copy the replacement into place.
-- Start the service and verify that it reaches the `Running` state.
-- Confirm that the new process reports the requested target version through a boot marker.
-- Stamp update phases such as `verifying`, `rolled_back`, and `failed` in the update state file.
-- Roll back from the last-known-good reserve or pre-swap copy after a post-swap failure.
-- Avoid modifying the service when the agent was uninstalled during the update.
-- Remove the staged replacement executable after success or failure.
+## Script Lifecycle
 
-### Explicit Non-Responsibilities
-
-- Release discovery and download.
-- Archive extraction.
-- Update policy or eligibility decisions.
-- Creation of the Windows service.
-- Persistence of the initial update state record.
-- Selection of the last-known-good binary.
-
-These boundaries make the script a transaction executor rather than a complete update manager.
-
-## Inputs And Outputs
-
-### Script Parameters
-
-| Parameter | Type | Purpose |
-| --- | --- | --- |
-| `NewExePath` | String | Staged replacement executable to install. |
-| `ServiceName` | String | Windows service that hosts the client. |
-| `TargetExe` | String | Executable currently used by the service. |
-| `UpdateStatePath` | String | JSON state file whose phase and error fields are updated. |
-| `TargetVersion` | String | Version expected in the boot marker. |
-| `BootMarkerPath` | String | File written by the newly started client to identify its version. |
-| `LkgPath` | String | Last-known-good executable reserve used for rollback. |
-| `TranscriptPath` | String | Optional PowerShell transcript destination. |
-| `BootMarkerWaitSecs` | Integer | Maximum wait for the expected boot marker, defaulting to 90 seconds. |
-| `RollbackOnly` | Switch | Forces rollback behavior without attempting a normal update. |
-
-### Observable Outputs
-
-The script emits human-readable progress and failure messages through PowerShell output. It returns exit code `0` after a verified update and exit code `1` after a failed update, including failures where rollback also fails.
-
-When a transcript path is provided, the script attempts to capture the complete PowerShell session. Transcript initialization and shutdown are best effort so diagnostic capture does not replace update recovery.
-
-## Architecture
-
-The module has one public value and several private PowerShell functions embedded inside that value. The Rust layer supplies the script text; the Windows process executes the text later with runtime parameters.
+The script sets `$ErrorActionPreference` to `Stop`, optionally starts a transcript, derives a pre-swap path by appending `.prev` to `TargetExe`, and tracks whether the binary swap has been reached with `$SwapReached`.
 
 ```mermaid
 flowchart TD
-    RustConst["Rust UPDATE_SCRIPT_WINDOWS constant"] --> PowerShell["PowerShell 3.0 or newer"]
-    PowerShell --> InputValidation["Input and executable validation"]
-    InputValidation --> ServiceStop["Stop and drain Windows service"]
-    ServiceStop --> BinarySwap["Move current binary and copy replacement"]
-    BinarySwap --> ServiceStart["Start service"]
-    ServiceStart --> BootCheck["Verify service state and boot marker"]
-    BootCheck --> Success["Stamp verifying and exit 0"]
-    BinarySwap --> Rollback["Rollback path on failure"]
-    ServiceStart --> Rollback
-    BootCheck --> Rollback
-    Rollback --> Recovery["Restore reserve and restart service"]
-    Rollback --> Failed["Stamp failed when recovery fails"]
+    A["Start script"] --> B["Set strict error behavior"]
+    B --> C{{"Transcript path provided?"}}
+    C -->|"Yes"| D["Start transcript when possible"]
+    C -->|"No"| E["Continue"]
+    D --> E
+    E --> F{{"Rollback-only mode?"}}
+    F -->|"Yes"| G["Enter failure path with swap marked"]
+    F -->|"No"| H["Validate update inputs"]
+    H --> I["Stop service and wait"]
+    I --> J["Move target to previous reserve"]
+    J --> K["Copy staged executable to target"]
+    K --> L["Start service"]
+    L --> M["Verify service and boot marker"]
+    M --> N["Stamp verifying phase and remove staged file"]
+    N --> O["Exit successfully"]
+    G --> P["Restore reserve and restart service"]
 ```
-
-### Compatibility Strategy
-
-The script explicitly targets Windows PowerShell 3.0 or newer. It uses `ConvertFrom-Json`, `Get-Content -Raw`, and broadly compatible file and service cmdlets. It avoids PowerShell 5.0-only commands such as `New-Guid` and `Expand-Archive`, because archive extraction is deliberately performed before this script runs.
-
-The script also normalizes update failure reasons to printable ASCII before writing them into the JSON state file. This avoids producing an encoding that the Rust state reader could reject as invalid UTF-8.
 
 ## Normal Update Flow
 
-The normal path is ordered to minimize the time during which the service is unavailable and to ensure that the running process is the exact version requested by the update context.
+### 1. Validate the Staged Update
+
+Before touching the service or target executable, the script verifies that:
+
+- `NewExePath` exists.
+- `TargetExe` exists.
+- The staged executable is at least 100 KB.
+- The named Windows service exists.
+
+The minimum-size check is a corruption guard. It is not a format or signature validation mechanism, so artifact integrity and provenance must be established by the preceding download and extraction workflow.
+
+### 2. Stop the Service
+
+The script retrieves the service with `Get-Service`. If it is not already stopped, it calls `Stop-Service -Force`. It then polls the service once per second for up to 30 seconds and waits an additional two seconds after the stopped state is observed. This extra delay gives Windows time to release file handles before the replacement operation.
+
+If the service cannot be stopped within the timeout, the update fails before the binary swap and the untouched target is retained.
+
+### 3. Swap the Executable
+
+The swap is intentionally simple and observable:
+
+1. Move `TargetExe` to `TargetExe.prev`.
+2. Set `$SwapReached` to `$true`.
+3. Copy `NewExePath` to `TargetExe`.
+4. Remove the existing boot marker when one is configured.
+
+Setting `$SwapReached` immediately after moving the old executable ensures that failures during the copy are treated as post-swap failures and therefore trigger reserve restoration.
+
+### 4. Start and Verify the Service
+
+The script starts the service and checks that it reaches `Running` after a three-second settling delay. If a boot marker path and target version are supplied, it then polls for up to `BootMarkerWaitSecs`, sleeping two seconds between checks.
+
+A successful boot check requires the marker contents, after trimming whitespace, to equal `TargetVersion`. A marker containing another version is reported as evidence that the wrong binary booted and causes the update to fail.
+
+When no boot marker path or target version is supplied, the boot-marker check is skipped and service state is used as the available verification signal.
+
+On success, the script stamps the state phase as `verifying`, removes the staged executable, and exits with code `0`.
 
 ```mermaid
 sequenceDiagram
-    participant Launcher as Windows Updater Launcher
-    participant Script as PowerShell Updater
-    participant Service as Windows Service
-    participant Files as Executable and State Files
-    participant Client as Updated Client
-    Launcher->>Script: Pass paths, service name, and target version
-    Script->>Files: Validate staged and target executables
-    Script->>Service: Stop service
-    Service-->>Script: Stopped state
-    Script->>Files: Move target to .prev and copy staged executable
-    Script->>Files: Remove old boot marker
-    Script->>Service: Start service
-    Service-->>Script: Running state
-    Client->>Files: Write target version to boot marker
-    Script->>Files: Read and compare boot marker
-    Script->>Files: Stamp verifying phase and remove staged file
-    Script-->>Launcher: Exit 0
+    participant U as Windows Updater
+    participant S as Windows Service
+    participant F as File System
+    participant M as Boot Marker
+    U->>F: Validate staged and target executables
+    U->>S: Stop service
+    S-->>U: Stopped state
+    U->>F: Move target to target.prev
+    U->>F: Copy staged executable to target
+    U->>F: Remove old boot marker
+    U->>S: Start service
+    S-->>U: Running state
+    U->>M: Poll for target version
+    M-->>U: Matching version
+    U->>F: Stamp verifying phase
+    U->>F: Remove staged executable
 ```
 
-### Validation
+## Failure Handling and Rollback
 
-Before touching the service, the script verifies that both `NewExePath` and `TargetExe` exist. It then checks the staged file size and rejects files smaller than 100 KB. This is a corruption guard, not a complete authenticity or integrity check.
+All operational work is inside a `try` block. The `catch` block extracts a detailed reason, writes it to output, and chooses one of two recovery paths based on `$SwapReached`.
 
-### Service Stop And Drain
+### Failure Before the Swap
 
-The script locates the service by `ServiceName`. If it is not already stopped, it calls `Stop-Service -Force` and polls for up to 30 seconds. After the stopped state is observed, it waits an additional two seconds to allow file handles and process resources to settle.
+If the failure occurs before the old executable is moved, no rollback is needed. The script:
 
-A missing service or a service that does not stop within the timeout is treated as a pre-swap failure. The existing executable remains in place, and the script attempts to restart the untouched service.
+1. Stamps the update state as `failed`.
+2. Attempts to restart the service if it is present and not running.
+3. Removes the staged executable.
+4. Exits with code `1`.
 
-### Executable Swap
+This path preserves the original executable and limits recovery to service availability.
 
-The current executable is moved to `TargetExe.prev`, and the staged executable is copied to `TargetExe`. The `$SwapReached` internal flag is set immediately after the move succeeds. That flag determines whether a later error requires rollback.
+### Failure After the Swap
 
-Before starting the service, an existing boot marker is removed. This prevents a stale marker from being mistaken for evidence that the new binary started.
+If the replacement phase has been reached, the script:
 
-### Startup Verification
+1. Attempts to stop the service.
+2. Selects the last-known-good reserve at `LkgPath` when available.
+3. Otherwise selects `TargetExe.prev`.
+4. Moves the current target to `TargetExe.bad` when possible.
+5. Copies the selected reserve to `TargetExe`.
+6. Removes `TargetExe.bad`.
+7. Retries restoration up to three times, with a two-second delay between attempts.
+8. Stamps `rolled_back` before starting the restored service.
+9. Starts the service and waits up to 30 seconds for `Running`.
 
-The script starts the service, waits three seconds, and confirms that its status is `Running`. If a boot marker path and target version are supplied, it polls for up to `BootMarkerWaitSecs` seconds in two-second intervals.
+Stamping `rolled_back` before restart ensures the restored client sees the final phase during its first boot.
 
-The update succeeds only when the marker content exactly matches `TargetVersion`. A marker reporting another version is called out as a wrong-binary boot and causes failure. If no marker path or target version is supplied, the boot-marker check is skipped and the service-state check is the available verification.
-
-After verification, the script stamps the `verifying` phase, removes the staged executable, and exits successfully.
-
-## Rollback And Failure Handling
-
-Every failure is converted into a diagnostic reason. `Get-ErrorReason` starts with the PowerShell error record and then walks through nested exceptions to include the innermost Windows service error when it is not already present.
+If restoration or restart fails, the script stamps `failed` with both the original failure and rollback failure, then makes one last attempt to start the service using whichever binary is currently in place.
 
 ```mermaid
 flowchart TD
-    Failure["Any update failure"] --> Uninstalled{{"Agent uninstalled during update?"}}
-    Uninstalled -->|"Yes"| StandDown["Remove staged file and stand down"]
-    Uninstalled -->|"No"| Swapped{{"Binary swap reached?"}}
-    Swapped -->|"No"| PreSwap["Stamp failed and restart untouched service"]
-    Swapped -->|"Yes"| StopForRollback["Stop service if needed"]
-    StopForRollback --> Restore["Restore last-known-good or .prev reserve"]
-    Restore --> RestoreOk{{"Restore succeeded?"}}
-    RestoreOk -->|"Yes"| RolledBack["Stamp rolled_back and restart restored service"]
-    RestoreOk -->|"No"| RollbackFailed["Stamp failed and attempt service restart"]
-    StandDown --> ExitFailure["Exit 1"]
-    PreSwap --> ExitFailure
-    RolledBack --> ExitFailure
-    RollbackFailed --> ExitFailure
+    A["Update exception"] --> B["Extract innermost service error"]
+    B --> C{{"Update state still exists?"}}
+    C -->|"No and not rollback-only"| D["Stand down and remove staged file"]
+    C -->|"Yes"| E{{"Binary swap reached?"}}
+    E -->|"No"| F["Stamp failed and restart untouched service"]
+    E -->|"Yes"| G["Stop service"]
+    G --> H["Choose last-known-good or previous reserve"]
+    H --> I["Retry restore up to three times"]
+    I --> J{{"Restore succeeded?"}}
+    J -->|"Yes"| K["Stamp rolled_back and restart service"]
+    J -->|"No"| L["Stamp failed and attempt final restart"]
+    K --> M["Remove staged file and exit 1"]
+    L --> M
+    D --> N["Exit 1"]
+    F --> M
 ```
-
-### Uninstallation Race
-
-`Test-AgentUninstalled` checks whether the update state file disappeared while the update was running. When this occurs outside rollback-only mode, the script assumes an uninstall owns the machine state. It removes the staged executable and exits without stopping, restoring, or restarting the service.
-
-### Pre-Swap Failure
-
-If the failure occurs before the executable move, no rollback is required. The script stamps `failed`, attempts to start the service if it is not running, removes the staged executable, and exits with code `1`.
-
-### Post-Swap Failure
-
-After the swap flag is set, the script first stops the service if necessary. It then attempts restoration up to three times. The preferred source is `LkgPath` when it exists; otherwise the script uses `TargetExe.prev`.
-
-Restoration is performed by moving the current target to `TargetExe.bad`, copying the reserve to `TargetExe`, and removing the temporary `.bad` file. Once restoration succeeds, the script stamps `rolled_back` before restarting the service. This ordering ensures that the restored client's first boot observes the final recovery phase.
-
-The restored service must reach `Running` within 30 seconds. If rollback or restart fails, the script stamps `failed` with both the original failure and rollback failure, then makes one final attempt to start the service with whatever binary is currently in place.
 
 ## Update State Semantics
 
-`Set-UpdatePhase` updates the existing JSON document atomically through a temporary file and `Move-Item`. It always writes the requested phase when the state file exists. On failure, it also writes a bounded `last_error` value prefixed with the PowerShell version.
+`Set-UpdatePhase` updates the existing JSON state file only when `UpdateStatePath` is provided and exists. It changes the `phase` property and, when a reason is supplied, writes a bounded `last_error` property.
+
+The state write is performed through a temporary file followed by `Move-Item`, reducing the chance of leaving a partially written state file. Failure to stamp state is logged but does not replace the primary update or rollback outcome.
+
+Failure reasons are normalized before storage:
+
+- Non-ASCII characters are replaced with `?` because the script's `Set-Content` behavior can produce an encoding that the Rust reader rejects.
+- Reasons longer than 1,000 characters are truncated.
+- The stored error is prefixed with the PowerShell version.
 
 The script uses these phases directly:
 
-| Phase | Meaning |
+| Phase | Meaning in this script |
 | --- | --- |
-| `verifying` | The replacement is running and the updater is completing post-start checks. |
-| `rolled_back` | The replacement failed, a reserve was restored, and the service restarted successfully. |
-| `failed` | The update or its recovery failed, or a pre-swap failure occurred. |
+| `verifying` | The new service is running and the update reached boot verification. |
+| `rolled_back` | The previous or last-known-good executable was restored and is about to be started. |
+| `failed` | The update or rollback could not complete normally. |
 
-If state stamping itself fails, the script writes a diagnostic message to PowerShell output and continues with the surrounding success or recovery logic. State persistence therefore improves observability without hiding the primary update result.
+The broader client update state model may define additional phases. This script only stamps the phases needed at the handoff points it controls.
 
-## File And Reserve Lifecycle
+## Uninstallation Race Handling
 
-```mermaid
-stateDiagram-v2
-    [*] --> Staged
-    Staged --> Swapped: Target moved to .prev
-    Swapped --> Verified: Service running and marker matches
-    Verified --> Clean: Staged file removed
-    Swapped --> Restoring: Startup or marker failure
-    Restoring --> RolledBack: Reserve copied to target
-    RolledBack --> Clean: Service restarted
-    Restoring --> Failed: Restore or restart fails
-    Staged --> Failed: Validation or stop failure
-    Failed --> Clean: Staged file removed
-```
+`Test-AgentUninstalled` detects a special race: the update state file disappears while the updater is running. Unless rollback-only mode was explicitly requested, the script treats that disappearance as an agent uninstall and stands down.
 
-The principal file roles are:
+In this case it does not stop, swap, restore, or restart the service. It only removes the staged executable and exits with code `1`. This prevents a self-update process from changing service state after an uninstall has intentionally removed the update state.
 
-- Staged replacement: `NewExePath`, removed after the attempt.
-- Active executable: `TargetExe`, the file used by the service.
-- Pre-swap reserve: `TargetExe.prev`, created when the old executable is moved.
-- Last-known-good reserve: `LkgPath`, preferred for rollback when available.
-- Temporary failed target: `TargetExe.bad`, used only during restoration and removed afterward.
-- Update state: `UpdateStatePath`, used for phase and error reporting.
-- Boot marker: `BootMarkerPath`, used to prove that the requested version booted.
-- Transcript: `TranscriptPath`, optional diagnostic output.
+## PowerShell Compatibility
 
-## Operational Considerations
+The embedded script targets Windows PowerShell 3.0 or later. It uses `ConvertFrom-Json` and `Get-Content -Raw`, while intentionally avoiding PowerShell 5.0-only commands such as `New-Guid` and `Expand-Archive`.
 
-### Privileges
+Archive extraction and executable preparation therefore remain outside this module. The script expects `NewExePath` to identify an already extracted executable.
 
-The invoking updater must have sufficient Windows privileges to stop and start the named service and to modify the executable and state-file locations. Access-denied errors are preserved in failure diagnostics when available.
+## Operational Invariants
 
-### Timeouts
+The implementation maintains several important invariants:
 
-The service-stop and rollback-start loops each allow up to 30 seconds. Boot verification uses `BootMarkerWaitSecs`, whose default is 90 seconds. These timers are independent: a service can reach `Running` quickly and still fail if it does not report the expected version within the boot-marker window.
+- The original executable is preserved as `TargetExe.prev` before the new executable is copied.
+- Any failure after the old executable is moved is eligible for rollback.
+- The service is not intentionally left stopped after a pre-swap failure when it can be restarted.
+- The staged executable is removed after both successful and failed update attempts when cleanup is possible.
+- A last-known-good reserve takes precedence over the immediate pre-swap copy.
+- The restored phase is written before the restored process starts.
+- Transcript setup and teardown are best effort and cannot mask the update result.
+- Detailed service errors include the deepest inner exception when one is available.
 
-### Recovery Guarantees
+## Troubleshooting Signals
 
-The script provides best-effort recovery rather than an absolute atomic filesystem transaction. It retries reserve restoration three times, records rollback failures, and attempts a final service restart. Operators should treat exit code `1`, a `failed` phase, or a missing expected boot marker as requiring follow-up.
+Use the script output and optional transcript to distinguish common failures:
 
-### Diagnostics
+| Signal | Likely location |
+| --- | --- |
+| `New executable not found` | Staging or path handoff before script launch. |
+| `New executable too small` | Corrupt or incomplete artifact. |
+| `Service not found` | Incorrect service name or incomplete installation. |
+| `Service did not stop within 30 seconds` | Running process, service dependency, or file-lock problem. |
+| `Service failed to start` | New binary startup or service configuration problem. |
+| `wrong binary booted` | Target path, service configuration, or boot marker mismatch. |
+| `New binary did not report target version` | Startup failure, delayed boot, incorrect version marker, or timeout. |
+| `No reserve available for rollback` | Missing last-known-good and pre-swap copies. |
+| `All restore attempts failed` | File lock, permissions, or filesystem failure during recovery. |
+| `agent uninstalled mid-update` | Update state disappeared while the script was active. |
 
-The most useful evidence is the PowerShell output or transcript, the update state JSON, the service status, the boot marker contents, and the presence of `.prev` or `.bad` files. The output distinguishes validation, service lifecycle, swap, boot verification, rollback, and restart failures.
+## Security and Reliability Considerations
 
-## Testing And Maintenance Guidance
+The script runs with the privileges required to control the configured Windows service and replace its executable. Callers must constrain the input paths and service name to trusted values. The script itself does not authenticate the executable, verify a digital signature, or validate a release manifest.
 
-Changes to the embedded script should preserve the following invariants:
+The use of `-Force`, service stop operations, and binary replacement makes the update process disruptive by design. The boot marker and reserve-copy strategy reduce the risk of silently running a broken version, but they do not guarantee recovery if the filesystem, service manager, permissions, or both reserve copies are unavailable.
 
-1. The old executable is not discarded before the replacement has booted successfully.
-2. A stale boot marker cannot satisfy a new update.
-3. A failure before the swap does not overwrite the untouched executable.
-4. A post-swap failure attempts restoration before starting the service again.
-5. Uninstallation during an update does not cause the updater to resurrect or modify the service.
-6. Update-state writes remain readable as UTF-8 JSON by the Rust client.
-7. The script remains compatible with the documented Windows PowerShell baseline.
-8. Temporary staged and failed files are cleaned up on all terminal paths where cleanup is safe.
+## Related Responsibilities
 
-Recommended validation scenarios include a missing staged executable, a too-small staged file, a missing service, a service that refuses to stop, a successful update with a matching marker, a wrong-version marker, a missing marker, a failed post-swap start, a successful reserve restoration, a failed restoration, and deletion of the state file during the update.
+Within the surrounding `openframe-client-core` implementation, the following areas provide the context for this script:
 
-## Summary
+- The client update service reserves and launches an update.
+- The Windows updater launcher invokes the platform-specific updater process.
+- The update state service persists state and detects incomplete updates.
+- The binary writer and cleanup services manage executable preparation and temporary artifacts.
+- The system-service and permissions components provide platform service and privilege operations.
 
-Platform Update Scripts Windows is the Windows transaction boundary for OpenFrame client self-updates. It combines conservative validation, explicit service lifecycle control, executable replacement, version-aware boot verification, durable phase reporting, and reserve-based rollback. The surrounding Rust client remains responsible for preparing the update, while this embedded PowerShell script performs the platform-specific swap and recovery operations.
+Those components are separate from `UPDATE_SCRIPT_WINDOWS`; this module is the final Windows process-control and swap step in the update transaction.

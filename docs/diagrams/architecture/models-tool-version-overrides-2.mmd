@@ -1,0 +1,16 @@
+flowchart TD
+    Start["Caller Provides Tool Identifier"] --> Match["Match Exact Tool Identifier"]
+    Match --> ChatGate{{"Chat Feature Enabled?"}}
+    Match --> MeshGate{{"MeshCentral Feature Enabled?"}}
+    Match --> FleetGate{{"FleetMDM Feature Enabled?"}}
+    Match --> OsqueryGate{{"osquery Feature Enabled?"}}
+    Match --> Unknown["No Matching Arm"]
+    ChatGate -->|"Yes"| ChatVersion["Return OPENFRAME_CHAT_VERSION"]
+    ChatGate -->|"No"| NoOverride["Return None"]
+    MeshGate -->|"Yes"| MeshVersion["Return MESHCENTRAL_AGENT_VERSION"]
+    MeshGate -->|"No"| NoOverride
+    FleetGate -->|"Yes"| FleetVersion["Return FLEETMDM_AGENT_VERSION"]
+    FleetGate -->|"No"| NoOverride
+    OsqueryGate -->|"Yes"| OsqueryVersion["Return OSQUERY_VERSION"]
+    OsqueryGate -->|"No"| NoOverride
+    Unknown --> NoOverride

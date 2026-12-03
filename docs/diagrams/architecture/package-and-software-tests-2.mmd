@@ -1,9 +1,0 @@
-flowchart TD
-    Create["Create PENDING bundle"] --> Assign["Assign devices"]
-    Assign --> Validate["Validate packages and targets"]
-    Validate -->|"invalid"| Pending["Remain PENDING"]
-    Validate -->|"valid"| Submit["Submit NOW action"]
-    Submit --> Dispatch["Dispatch to device agent"]
-    Dispatch --> Finished["Record COMPLETED or FAILED action"]
-    Finished --> Verify["Verify device and action history"]
-    Verify --> Cleanup["Uninstall test package and clean drafts"]

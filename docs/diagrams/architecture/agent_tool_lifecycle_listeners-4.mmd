@@ -1,8 +1,0 @@
-flowchart LR
-    ConnectionMessage["Tool Connection Message"] --> ConnectionSubject["Extract Machine ID"]
-    ConnectionSubject --> ConnectionDecode["Deserialize ToolConnectionMessage"]
-    ConnectionDecode --> ConnectionAttempt["Calculate Last Attempt"]
-    ConnectionAttempt --> ConnectionService["Call addToolConnection"]
-    ConnectionService --> ConnectionAck["Acknowledge Message"]
-    ConnectionDecode -.-> ConnectionRetry["Log And Redeliver"]
-    ConnectionService -.-> ConnectionRetry

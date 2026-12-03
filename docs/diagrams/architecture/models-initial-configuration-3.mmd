@@ -1,0 +1,16 @@
+sequenceDiagram
+    participant Installer
+    participant ConfigService
+    participant Model
+    participant Auth
+    participant Runtime
+    Installer->>ConfigService: Provide installation values
+    ConfigService->>Model: Construct or update configuration
+    ConfigService->>ConfigService: Save configuration
+    Auth->>ConfigService: Read initial credentials
+    ConfigService-->>Auth: Return selected configuration values
+    Auth->>ConfigService: Save log key or registration data
+    ConfigService->>Model: Update configuration fields
+    ConfigService->>ConfigService: Persist updated configuration
+    Runtime->>ConfigService: Read runtime settings
+    ConfigService-->>Runtime: Return host, mode, tags, and credentials

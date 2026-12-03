@@ -2,173 +2,210 @@
 
 ## Overview
 
-The Platform File Acl module provides Windows-specific filesystem permission helpers for the OpenFrame client. It prepares a path for modification during installation or update workflows and applies restrictive permissions to an executable after it has been written.
+The Platform File Acl module provides Windows-specific filesystem permission helpers for the OpenFrame client. It exposes two asynchronous operations:
 
-The module is implemented in the OpenFrame OSS Library and consumed by this repository's OpenFrame client. Its source is [`file_acl.rs`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/platform/file_acl.rs).
+- `ensure_writable`, which attempts to remove restrictive file attributes, take ownership, and grant full control to the local Administrators group and the Local System account.
+- `harden_executable`, which makes an executable administrator-managed by removing inherited permissions and granting narrowly defined access to Local System, Administrators, and Users.
 
-The public operations are asynchronous Rust functions:
+The implementation is part of the `openframe_agent_lib` artifact from the OpenFrame OSS Library and is run by this repository's `clients/openframe-client` service. The source of truth is the [OpenFrame OSS Library `file_acl.rs` implementation](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/platform/file_acl.rs).
 
-| Operation | Purpose | Windows behavior | Non-Windows behavior |
-| --- | --- | --- | --- |
-| `ensure_writable` | Remove common read-only and ownership barriers before a write or replacement | Clears attributes, takes ownership recursively, and grants full control to Administrators and LocalSystem | No-op |
-| `harden_executable` | Restrict access to an executable after installation or update | Removes inherited ACLs and grants full control to LocalSystem and Administrators, with read and execute access for Users | No-op |
+## Purpose And Scope
 
-## Role in the Client
+Platform File Acl isolates Windows access-control-list operations behind a small, platform-neutral API. Callers can request a writable path or a protected executable without embedding Windows command-line details in installation, update, or service-management workflows.
 
-Platform File Acl is a narrow infrastructure boundary. It does not persist state, parse configuration, or expose a network endpoint. Instead, it translates client lifecycle requirements into native Windows commands while preserving a cross-platform API surface.
+The module does not implement a general permission model, inspect the resulting ACL, or expose command output to callers. It reports success at the Rust API boundary after attempting the requested operations, while logging warnings when a launched Windows command exits unsuccessfully.
+
+## Architecture Overview
+
+The module is a leaf-level platform adapter. Its public functions accept a `Path`, invoke native Windows utilities when compiled for Windows, and become successful no-ops on other operating systems.
 
 ```mermaid
 flowchart LR
-    Lifecycle["Client installation or update"] --> Writable["ensure_writable"]
-    Writable --> Replace["Write or replace executable"]
-    Replace --> Harden["harden_executable"]
-    Harden --> Protected["Executable with controlled Windows ACLs"]
+    Caller["OpenFrame Client Caller"] --> Acl["Platform File Acl"]
+    Acl --> Writable["ensure_writable"]
+    Acl --> Harden["harden_executable"]
+    Writable --> Attrib["attrib"]
+    Writable --> TakeownWritable["takeown"]
+    Writable --> IcaclsWritable["icacls"]
+    Harden --> TakeownHarden["takeown"]
+    Harden --> IcaclsHarden["icacls"]
+    Attrib --> Filesystem["Windows Filesystem"]
+    TakeownWritable --> Filesystem
+    IcaclsWritable --> Filesystem
+    TakeownHarden --> Filesystem
+    IcaclsHarden --> Filesystem
 ```
 
-The module is part of the `openframe-client-core` platform layer and is supplied at runtime through the pinned `openframe_agent_lib` dependency from OpenFrame OSS Library. The tenant repository publishes the client application, while the implementation described here remains in that upstream library.
+### Runtime And Build Boundaries
 
-## Architecture
+| Boundary | Behavior |
+| --- | --- |
+| Windows build | Both functions execute Windows commands through `tokio::process::Command`. |
+| Non-Windows build | Both functions return `Ok(())` without touching the supplied path. |
+| Command starts successfully but exits unsuccessfully | The function logs a warning and continues. |
+| Command cannot be started | The error is ignored for that command and the function continues. |
+| All function exits | The current implementation returns `Ok(())`. |
 
-The implementation uses compile-time target selection. Windows builds execute native commands through Tokio's asynchronous process API. Other targets compile equivalent functions that immediately return success, allowing callers to use the same interface without platform conditionals of their own.
+The operating-system split is compile-time, using `target_os = "windows"`. This keeps Windows-only command imports and behavior out of non-Windows builds while preserving the same callable interface across platforms.
+
+## Public API
+
+### `ensure_writable`
+
+```text
+ensure_writable(path: &Path) -> anyhow::Result<()>
+```
+
+`ensure_writable` is intended for a path that must be modified by the client, such as an installation, update, or staging location. On Windows it performs the following operations in order:
+
+1. Logs the target path.
+2. Runs `attrib -R -S -H /S /D <path>` to attempt removal of read-only, system, and hidden attributes recursively, including directories.
+3. Runs `takeown /F <path> /R /D Y` to attempt to take ownership recursively and answer `Y` for prompts.
+4. Runs `icacls <path> /grant *S-1-5-32-544:F *S-1-5-18:F /T /C /Q` to attempt full-control grants for the built-in Administrators group and Local System recursively.
+
+The function does not fail its `Result` when a command returns a non-zero status. Each such condition produces a warning containing the path and the affected operation.
+
+### `harden_executable`
+
+```text
+harden_executable(path: &Path) -> anyhow::Result<()>
+```
+
+`harden_executable` is intended to reduce the ability of non-administrative users to replace or modify an executable. On Windows it performs the following operations in order:
+
+1. Logs that the executable is being restricted to administrator-only management.
+2. Runs `takeown /F <path> /A` to attempt to assign ownership to the Administrators group.
+3. Runs `icacls <path> /inheritance:r /grant:r *S-1-5-18:(F) *S-1-5-32-544:(F) *S-1-5-32-545:(RX)` to:
+   - remove inherited permissions;
+   - replace explicit grants for Local System with full control;
+   - replace explicit grants for Administrators with full control;
+   - grant Users read and execute access.
+
+As with `ensure_writable`, command-start failures and non-zero exit statuses are handled as warnings rather than returned errors.
+
+## Permission Flow
+
+The two operations intentionally have different security goals. `ensure_writable` favors recoverability during maintenance, while `harden_executable` favors protection after an executable has been installed or updated.
 
 ```mermaid
 flowchart TD
-    Caller["OpenFrame client caller"] --> Api["Platform File Acl API"]
-    Api --> Target{"Windows target?"}
-    Target -->|"Yes"| WritablePath["ensure_writable path"]
-    Target -->|"Yes"| HardenPath["harden_executable path"]
-    Target -->|"No"| NoOp["Return success without changing ACLs"]
-    WritablePath --> NativeWrite["attrib, takeown, and icacls"]
-    HardenPath --> NativeHarden["takeown and icacls"]
+    Start["Windows Path"] --> Choice{{"Maintenance Or Protection?"}}
+    Choice -->|"Maintenance"| Writable["ensure_writable"]
+    Writable --> Clear["Clear Read-only, System, And Hidden Attributes"]
+    Clear --> Own["Take Ownership Recursively"]
+    Own --> Grant["Grant Full Control To Administrators And Local System"]
+    Grant --> WritableDone["Writable Attempt Complete"]
+    Choice -->|"Protection"| Harden["harden_executable"]
+    Harden --> AdminOwner["Set Administrators As Owner"]
+    AdminOwner --> RemoveInheritance["Remove Inherited Permissions"]
+    RemoveInheritance --> RestrictedGrant["System And Administrators: Full Control"]
+    RestrictedGrant --> UserGrant["Users: Read And Execute"]
+    UserGrant --> HardenDone["Hardening Attempt Complete"]
 ```
 
-### Dependencies
+## Command Interaction
 
-The module has a small dependency footprint:
-
-- `anyhow::Result` provides the public result type.
-- `std::path::Path` represents the target path without imposing a platform-specific path format.
-- `tokio::process::Command` is compiled only on Windows and runs native commands asynchronously.
-- `tracing::{info, warn}` is compiled only on Windows for operational diagnostics.
-
-The module does not call the OpenFrame API, access a database, or use NATS directly. It is normally coordinated by higher-level installation and update code in the client platform layer.
-
-## `ensure_writable`
-
-`ensure_writable(path: &Path) -> anyhow::Result<()>` prepares a path for writes or replacement on Windows.
-
-### Processing Steps
-
-1. The path is converted to a lossy string for command-line use and logged at info level.
-2. `attrib -R -S -H /S /D <path>` attempts to clear read-only, system, and hidden attributes. `/S` applies the operation recursively and `/D` includes directories.
-3. `takeown /F <path> /R /D Y` attempts to take ownership recursively, automatically answering yes when confirmation is required.
-4. `icacls <path> /grant *S-1-5-32-544:F *S-1-5-18:F /T /C /Q` attempts to grant full control to the well-known Administrators and LocalSystem security identifiers. `/T` applies the change recursively, `/C` continues on errors, and `/Q` suppresses routine success output.
-5. The function returns success after the command attempts complete.
+The Windows implementation treats each native command as an independent best-effort step. A failure in one step does not prevent subsequent steps from being attempted.
 
 ```mermaid
 sequenceDiagram
-    participant Caller as Client lifecycle code
-    participant ACL as Platform File Acl
-    participant Attr as attrib
-    participant Own as takeown
-    participant Perm as icacls
-    Caller->>ACL: ensure_writable(path)
-    ACL->>Attr: Clear read-only, system, and hidden attributes
-    Attr-->>ACL: Status or process error
-    ACL->>Own: Take ownership recursively
-    Own-->>ACL: Status or process error
-    ACL->>Perm: Grant full control recursively
-    Perm-->>ACL: Status or process error
-    ACL-->>Caller: Ok(())
+    participant Caller as OpenFrame Client Caller
+    participant Acl as Platform File Acl
+    participant Windows as Windows Command Utilities
+    participant Fs as Windows Filesystem
+    Caller->>Acl: ensure_writable(path)
+    Acl->>Windows: Run attrib
+    Windows->>Fs: Clear restrictive attributes
+    Acl->>Windows: Run takeown
+    Windows->>Fs: Take ownership recursively
+    Acl->>Windows: Run icacls
+    Windows->>Fs: Grant maintenance permissions
+    Acl-->>Caller: Ok or warning logs
+    Caller->>Acl: harden_executable(path)
+    Acl->>Windows: Run takeown /A
+    Windows->>Fs: Set Administrators owner
+    Acl->>Windows: Run icacls
+    Windows->>Fs: Remove inheritance and apply explicit grants
+    Acl-->>Caller: Ok or warning logs
 ```
 
-### Error Handling
+## Error Handling And Observability
 
-The helper is best-effort. A failure to spawn a command is ignored, and a spawned command that exits unsuccessfully produces a warning rather than an error result. Consequently, `Ok(())` means that the permission-repair sequence was attempted, not that every attribute, ownership, or ACL change was applied.
+The module uses `anyhow::Result<()>` as its public return type and `tracing` for Windows execution diagnostics.
 
-Callers that require a writable path must still verify the subsequent filesystem operation. Logs identify which native operation failed and the affected path.
+- Informational logs identify the path being made writable or hardened.
+- Warning logs identify a command whose process was launched but returned a failure status.
+- Errors from `Command::output()` are not logged or propagated because each invocation is guarded by `if let Ok(output)`. This includes missing utilities, process-creation failures, and other launch errors.
+- A successful `Ok(())` therefore means that the operation was attempted, not that every ACL or attribute change was verified.
 
-## `harden_executable`
+Consumers that require a guaranteed permission state must perform independent validation or use a higher-level workflow that already verifies installation health. The module itself does not read back attributes, ownership, or ACL entries.
 
-`harden_executable(path: &Path) -> anyhow::Result<()>` applies a restrictive Windows ACL to an executable.
+## Security Considerations
 
-### Processing Steps
+### Writable-Path Operation
 
-1. The path is converted to a string and logged at info level.
-2. `takeown /F <path> /A` attempts to set the owner to the Administrators group.
-3. `icacls <path> /inheritance:r /grant:r *S-1-5-18:(F) *S-1-5-32-544:(F) *S-1-5-32-545:(RX)` attempts to:
-   - remove inherited permissions;
-   - replace explicit permissions for LocalSystem with full control;
-   - replace explicit permissions for Administrators with full control; and
-   - give Users read and execute access only.
-4. The function returns success after the command attempts complete.
+`ensure_writable` grants full control to privileged Windows identities recursively. It should be used only with paths that the client is expected to maintain. Passing a broad directory can modify permissions for all descendants and can increase the impact of an incorrectly selected path.
 
-```mermaid
-flowchart TD
-    Start["Executable path"] --> Owner["Set Administrators as owner"]
-    Owner --> Inheritance["Remove inherited permissions"]
-    Inheritance --> System["LocalSystem: full control"]
-    System --> Admin["Administrators: full control"]
-    Admin --> Users["Users: read and execute"]
-    Users --> Result["Return operation result"]
-```
+### Executable Hardening
 
-### Security Intent
+`harden_executable` removes inherited permissions and leaves ordinary Users with read and execute access. This is designed to prevent ordinary users from modifying the executable while still allowing normal execution. The function changes ownership and ACLs but does not validate that the target is an executable or that the path is within the client installation directory.
 
-Hardening separates the ability to run the client from the ability to modify it. Standard Users can execute the binary but cannot write it under the intended ACL. LocalSystem and Administrators retain full control for service operation, maintenance, and upgrades. Removing inherited permissions reduces the chance that a permissive parent directory silently reintroduces write access.
+### Stable Identity References
 
-As with `ensure_writable`, the implementation logs nonzero command statuses as warnings and does not convert them into an `Err` result. A caller should treat the helper as an attempt to establish the security boundary and validate installation or update success independently.
+The ACL commands use Windows well-known security identifiers rather than localized group names:
 
-## Cross-Platform Behavior
+| SID | Identity | Applied access |
+| --- | --- | --- |
+| `S-1-5-18` | Local System | Full control in executable hardening and writable-path maintenance |
+| `S-1-5-32-544` | Built-in Administrators | Full control in executable hardening and writable-path maintenance |
+| `S-1-5-32-545` | Built-in Users | Read and execute during executable hardening |
 
-On non-Windows targets, both functions are compiled as no-ops:
+## Integration With The Client Platform Layer
 
-```rust
-pub async fn ensure_writable(_path: &Path) -> anyhow::Result<()> {
-    Ok(())
-}
+Platform File Acl belongs beside the client’s other platform adapters. The surrounding platform tree includes directory management, binary replacement, permission capability checks, service control, and update launchers. Those modules represent likely lifecycle contexts for ACL changes, but the supplied implementation contains no direct calls to them and no caller list was provided here.
 
-pub async fn harden_executable(_path: &Path) -> anyhow::Result<()> {
-    Ok(())
-}
-```
+A typical lifecycle is conceptually:
 
-This design reflects the module's scope: the ACL commands are Windows-specific, while Unix-like permission management is handled elsewhere or is not required by these operations. The API remains available on every target so shared client workflows can call it uniformly.
+1. A client installation or update workflow identifies a target path.
+2. A platform workflow makes the location writable before replacing files.
+3. The binary writer or updater performs the file operation.
+4. The workflow hardens the resulting executable.
+5. A service or client process starts the protected binary.
 
-## Operational Considerations
+Platform File Acl supplies steps 2 and 4; it does not own update coordination, process locking, service registration, rollback, or installation-directory discovery.
 
-### Privileges
+## Dependency And Packaging Context
 
-The native commands may require elevated privileges. If the client lacks the authority to take ownership or change ACLs, the commands can fail while the Rust functions still return `Ok(())`; the warning logs and later filesystem validation are therefore important diagnostics.
+The implementation uses only:
 
-### Recursive Scope
+- Rust’s `std::path::Path` for path inputs.
+- `anyhow` for the public result type.
+- `tokio` for asynchronous process execution on Windows.
+- `tracing` for informational and warning logs on Windows.
+- Windows `attrib`, `takeown`, and `icacls` utilities.
 
-Both writable preparation and ACL granting use recursive options. Passing a directory can affect its contents, including nested files and subdirectories. Callers should pass the narrowest path that covers the intended installation or update operation.
+In this repository, the functionality is consumed through the OpenFrame client supplied by the `openframe_agent_lib` artifact. The repository’s ecosystem metadata records that the OpenFrame OSS Library dependency is pinned to version `7.0.11` for its Maven artifacts and that the client library is supplied as the Rust agent library dependency. The source link above identifies the exact library revision represented by the provided component code.
 
-### Path Handling
+## Operational Checklist
 
-The module accepts `Path` values and converts them with `to_string_lossy()` before passing them to Windows commands. This preserves an operational string for paths that are not representable losslessly, but command behavior remains dependent on how the Windows tools interpret that resulting string.
+When integrating or troubleshooting Platform File Acl:
 
-### Idempotency
+1. Confirm the code is running on Windows; non-Windows builds intentionally perform no filesystem changes.
+2. Confirm the target path is narrow enough for the requested recursive operation.
+3. Check client logs for warnings from `attrib`, `takeown`, or `icacls`.
+4. Remember that a returned `Ok(())` does not prove that the ACL changed.
+5. For hardening failures, independently inspect ownership, inheritance, and effective permissions before treating the executable as protected.
+6. Ensure the executing process has sufficient privileges for ownership and ACL changes.
 
-The operations are designed to be repeatable. Clearing already-cleared attributes, reapplying ownership, removing already-removed inheritance, or replacing the same explicit grants should not require persistent module state. The result is still dependent on current filesystem state and available privileges.
+## Limitations
 
-## Integration Flow
+- There is no explicit validation that `path` exists, is a file, or is a directory.
+- There is no command timeout or cancellation policy in this module.
+- Native command output is not captured into diagnostics.
+- Partial success is not represented in the return value.
+- Non-Windows platforms do not emulate the permission behavior.
+- The module does not restore a previous ACL after hardening or writable-path preparation.
 
-A typical update or installation sequence uses the module as a preparation-and-protection pair:
+## Summary
 
-```mermaid
-stateDiagram-v2
-    [*] --> ExistingPath
-    ExistingPath --> WritableAttempt: ensure_writable
-    WritableAttempt --> WriteAttempt: permission repair attempted
-    WriteAttempt --> HardenAttempt: executable written or replaced
-    HardenAttempt --> Protected: restrictive ACL attempted
-    Protected --> [*]
-```
-
-The module does not decide when an installation or update should occur. Higher-level client services own that lifecycle decision, while Platform File Acl supplies the platform-specific filesystem operations needed around it.
-
-## Source Reference
-
-- [OpenFrame OSS Library `file_acl.rs`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/platform/file_acl.rs) — implementation of `ensure_writable` and `harden_executable`.
+Platform File Acl is a small Windows permission adapter for the OpenFrame client. `ensure_writable` prepares a path for privileged maintenance, while `harden_executable` removes inherited access and restricts modification to Local System and Administrators while preserving execution for Users. Both operations are asynchronous, best effort, and warning-oriented: callers receive `Ok(())` even when an individual native command cannot be started or reports failure.```

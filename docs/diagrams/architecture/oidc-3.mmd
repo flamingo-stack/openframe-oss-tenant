@@ -1,0 +1,11 @@
+sequenceDiagram
+    participant Client as OIDC Client
+    participant Api as OpenFrame API
+    participant Provider as OIDC Provider
+
+    Client->>Api: Request OIDC configuration
+    Api-->>Client: OpenIDConfiguration metadata
+    Client->>Provider: Authenticate user
+    Provider-->>Client: Authorization result and tokens
+    Client->>Api: Submit identity attributes
+    Api-->>Client: UserInfo or error fields

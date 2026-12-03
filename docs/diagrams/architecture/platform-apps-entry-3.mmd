@@ -1,8 +1,11 @@
 flowchart TD
-    RefreshRequested["Refresh requested"] --> ResolveCurrent["Resolve and canonicalize current executable"]
-    ResolveCurrent --> SameBinary{{"Current binary matches install path?"}}
-    SameBinary -->|"No or resolution failed"| Skip["Return without changes"]
-    SameBinary -->|"Yes"| RegisterEntry["Register current version and metadata"]
-    RegisterEntry --> RefreshResult{{"Registration succeeded?"}}
-    RefreshResult -->|"Yes"| RefreshDone["Log success"]
-    RefreshResult -->|"No"| Warn["Log warning and continue"]
+    Start["refresh(install_path)"] --> Current["Canonicalize current executable"]
+    Current -->|"Unavailable"| Stop["Return"]
+    Current --> Installed["Canonicalize install_path"]
+    Installed -->|"Unavailable"| Stop
+    Installed --> Compare{{"Paths are equal?"}}
+    Compare -->|"No"| Stop
+    Compare -->|"Yes"| Register["Register current metadata"]
+    Register --> Outcome{{"Registration succeeds?"}}
+    Outcome -->|"Yes"| Done["Return"]
+    Outcome -->|"No"| Warn["Log warning and return"]

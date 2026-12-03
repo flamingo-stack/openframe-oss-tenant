@@ -1,9 +1,5 @@
 flowchart TD
-    Request["Caller Request"] --> Choice{{"Query Intent?"}}
-    Choice -->|"User and time range"| Derived["Derived Finder"]
-    Choice -->|"Type and tags"| Explicit["Explicit Mongo Query"]
-    Derived --> UserFilter["userId and timestamp bounds"]
-    Explicit --> EventFilter["type and metadata.tags"]
-    UserFilter --> Mongo["MongoDB"]
-    EventFilter --> Mongo
-    Mongo --> Results["List of ExternalApplicationEvent"]
+    Tenant["OpenFrame OSS Tenant"] --> Artifact["openframe-data-mongo-sync 7.0.11"]
+    Artifact --> Contract["ExternalApplicationEventRepository"]
+    Contract --> Event["ExternalApplicationEvent"]
+    Contract --> MongoDriver["Spring Data MongoDB"]

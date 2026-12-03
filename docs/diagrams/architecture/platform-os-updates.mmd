@@ -1,11 +1,9 @@
 flowchart TD
-    ClientCaller["OpenFrame Client Caller"] --> OsUpdatesRead["Platform Os Updates read"]
-    OsUpdatesRead --> PlatformCheck{"Windows Target?"}
-    PlatformCheck -->|"Yes"| InventoryReader["Windows Inventory Reader"]
-    PlatformCheck -->|"No"| NoInventory["No Inventory"]
-    InventoryReader --> WindowsInventory["Windows Inventory"]
-    WindowsInventory --> ManageabilityGate["Manageability Gate"]
-    ManageabilityGate --> ManageabilityResult["Manageability Result"]
-    WindowsInventory --> CallerResult["Inventory And Manageability"]
-    ManageabilityResult --> CallerResult
-    NoInventory --> EmptyResult["None"]
+    ClientService["OpenFrame Client Service"] --> OsUpdates["Platform Os Updates"]
+    OsUpdates --> Read["read()"]
+    Read --> PlatformGate{{"Windows target?"}}
+    PlatformGate -->|"yes"| InventoryReader["Windows Inventory Reader"]
+    InventoryReader --> Inventory["Windows Inventory"]
+    Inventory --> Manageability["Manageability Evaluation"]
+    Manageability --> Result["Inventory and Manageability"]
+    PlatformGate -->|"no"| Unsupported["None"]

@@ -1,225 +1,225 @@
 # Listener Command Package Adopt
 
-## Overview
+The Listener Command Package Adopt module handles package-adoption commands received by an OpenFrame client. It is a thin command-layer adapter: it accepts a `PackageAdoptMessage`, records the delivery with the package-adoption worker, and returns a deferred outcome so the worker can complete the operation asynchronously.
 
-The Listener Command Package Adopt module is the command-dispatch adapter for package-adoption requests received by an OpenFrame client. It connects the listener command framework to the package-manager adoption workflow without performing package operations itself.
+The implementation is provided by the OpenFrame OSS Library `openframe_agent_lib` and runs as part of this repository's OpenFrame client. The source is [package_adopt.rs](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/listener/command/package_adopt.rs).
 
-The module is implemented in the OpenFrame OSS Library and consumed at runtime by the OpenFrame client in this repository. Its central type, `PackageAdoptHandler`, accepts a `PackageAdoptMessage`, delegates the request to `PackageAdoptRunner`, and returns a deferred command outcome so the package manager can complete the operation asynchronously.
+## Purpose And Scope
 
-Source implementation: [package_adopt.rs](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/listener/command/package_adopt.rs)
+Listener Command Package Adopt connects the command listener to the package-manager adoption service. Its responsibilities are deliberately narrow:
 
-## Responsibilities
+- Declare the command kind and its machine-scoped NATS subject.
+- Accept every syntactically valid package-adoption command at the listener boundary.
+- Report outstanding delivery identifiers during listener recovery.
+- Enqueue accepted work in the `PackageAdoptRunner`.
+- Return `Outcome::Deferred`, leaving completion and status publication to the asynchronous adoption workflow.
 
-The module has four focused responsibilities:
+The module does not detect package managers, install or replace binaries, decide whether a package can be adopted, or publish the final adoption status directly. Those concerns belong to the package-manager adoption service and its supporting models and publishers.
 
-1. **Register the command kind** through `PACKAGE_ADOPT_KIND`.
-2. **Derive the machine-specific subject** used to receive package-adoption commands.
-3. **Restore outstanding work** by exposing adoption deliveries returned by `PackageAdoptRunner::owed`.
-4. **Submit new work** to `PackageAdoptRunner` and tell the command listener that the result is deferred.
+## Position In The Client Architecture
 
-The handler deliberately does not contain package-manager logic, operating-system checks, installation commands, or status construction. Those concerns belong to the package-manager adoption service and its associated models.
-
-## Position in the Client Architecture
-
-The module sits between the generic command listener and the package-manager adoption runner. The listener supplies the machine identity, delivery metadata, and deserialized command. The handler supplies the command-specific routing and delegates execution to the runner.
+The module belongs to the OpenFrame client command-listener layer. It consumes shared command abstractions and package-adoption models from the library, then delegates execution to the package-manager adoption runner.
 
 ```mermaid
 flowchart LR
-    CommandBus["Command Delivery"] --> CommandListener["Command Listener"]
-    CommandListener --> PackageAdoptHandler["PackageAdoptHandler"]
-    PackageAdoptHandler --> PackageAdoptRunner["PackageAdoptRunner"]
-    PackageAdoptRunner --> PackageManager["Package Manager Adoption Workflow"]
-    PackageAdoptRunner --> StatusFlow["Deferred Result and Status Flow"]
+    Backend["OpenFrame Backend"] -->|"Package adoption command"| Subject["machine.<machine_id>.<package_adopt_kind>"]
+    Subject --> Listener["Command Listener"]
+    Listener --> Handler["PackageAdoptHandler"]
+    Handler --> Runner["PackageAdoptRunner"]
+    Runner --> Worker["Package Adoption Worker"]
+    Worker --> Managers["Package Manager Operations"]
+    Worker --> Status["Package Adoption Status"]
+    Status --> Result["Machine Status Subject"]
 ```
 
-The handler is part of the `openframe-client-core` library supplied by the OpenFrame OSS Library. The repository consumes that library as the `openframe_agent_lib` Cargo artifact, while the implementation source is maintained in the library repository.
+The handler is supplied with a shared, reference-counted runner. This keeps command dispatch independent from worker lifetime and allows the runner to own queueing, execution, timeout, and completion behavior.
 
 ## Core Components
 
-### `PackageAdoptHandler`
+### PackageAdoptHandler
 
-`PackageAdoptHandler` is a clonable command handler containing one dependency:
+`PackageAdoptHandler` is a cloneable command handler containing one dependency:
 
-```rust
-pub struct PackageAdoptHandler {
-    runner: Arc<PackageAdoptRunner>,
-}
-```
+- `runner: Arc<PackageAdoptRunner>` — the asynchronous package-adoption queue and worker coordinator.
 
-The runner is stored behind `Arc` so the handler can be cloned and shared by the command-listener infrastructure while referring to the same adoption workflow state.
+Its constructor is `PackageAdoptHandler::new(runner)`. No additional configuration is held by the handler, and the handler has no mutable command-specific state.
 
-The handler implements the generic `CommandHandler` trait with these command-specific choices:
+### Command Handler Contract
 
-| Contract | Value | Meaning |
-| --- | --- | --- |
-| Command type | `PackageAdoptMessage` | Incoming payload for an adoption request |
-| Guard type | `()` | No handler-specific pre-execution guard is required |
-| Kind | `PACKAGE_ADOPT_KIND` | Identifies package-adoption commands |
-| Deferred type | `Some(PACKAGE_ADOPT_DELIVERY_TYPE)` | The eventual response is represented by a deferred delivery |
-| Sequencing | Default | The handler does not declare sequence-based dispatch behavior |
-| Restart behavior | Default | The handler does not declare that adoption restarts the client |
-| Removal behavior | Default | The handler does not remove the client after execution |
+The handler implements the shared `CommandHandler` trait with these values and operations:
 
-### `new`
+| Contract element | Behavior |
+|---|---|
+| `Command` | `PackageAdoptMessage` |
+| `Guard` | Unit value `()` |
+| `KIND` | `PACKAGE_ADOPT_KIND` |
+| `DEFERRED_TYPE` | `Some(PACKAGE_ADOPT_DELIVERY_TYPE)` |
+| `subject(machine_id)` | `machine.<machine_id>.<PACKAGE_ADOPT_KIND>` |
+| `begin(...)` | `Begin::Accepted(())` |
+| `owed_deliveries(machine_id)` | Delegates to `runner.owed()` |
+| `run(...)` | Delegates to `runner.submit(...)`, then returns `Outcome::Deferred` |
 
-`PackageAdoptHandler::new` accepts an `Arc<PackageAdoptRunner>` and returns a handler that uses that runner for all adoption requests. Construction therefore keeps dependency ownership outside the handler and makes the handler straightforward to register with the command listener.
+The handler does not enable sequencing, agent restart handling, or agent removal. It therefore uses the default command-handler behavior for those capabilities.
 
-### `subject`
+## Command And Delivery Data
 
-The subject is generated from the machine identifier and the package-adoption kind:
+### PackageAdoptMessage
+
+The command payload contains:
+
+| Field | Role |
+|---|---|
+| `request_id` | Correlates the adoption request with later status reporting. |
+| `package` | Identifies the package to adopt through a `PackageRef`. Supported variants include Winget, Brew, and Choco references. |
+| `bundle_id` | Optional application bundle identifier used when the target package is associated with a bundle. |
+
+The command is transported together with a `DeliveryRef`. The delivery reference supplies the delivery type, target identifier, dispatch identifier, and optional sequence. The handler preserves the complete delivery reference when submitting work to the runner.
+
+### Delivery Identity And Subjects
+
+The handler derives its inbound subject from the machine identifier and the package-adoption command kind:
 
 ```text
-machine.<machine_id>.<package_adopt_kind>
+machine.<machine_id>.<PACKAGE_ADOPT_KIND>
 ```
 
-The exact suffix is supplied by `PACKAGE_ADOPT_KIND`. This keeps subscription routing consistent with the command kind used by the wider listener framework.
+The deferred delivery type is declared as `PACKAGE_ADOPT_DELIVERY_TYPE`. This declaration allows the command listener to distinguish work that is still expected to produce a later answer from commands that finish inside the handler.
 
-### `begin`
+The eventual adoption status model provides a machine-scoped status subject through `package_adopt_status_subject(machine_id)`:
 
-`begin` always returns `Begin::Accepted(())`. There is no synchronous validation or reservation stage in this adapter. Any adoption-specific validation, support checks, conflicts, or execution decisions are deferred to the package-manager runner.
-
-### `owed_deliveries`
-
-`owed_deliveries` calls `PackageAdoptRunner::owed` and returns its set of delivery identifiers. The command listener uses this information when recovering deferred work, allowing outstanding adoption requests to remain associated with the handler across listener startup or reconnection.
-
-### `run`
-
-`run` receives the machine identifier, a `DeliveryRef`, the decoded `PackageAdoptMessage`, and the empty guard. It forwards the machine identifier, clones the delivery reference, and submits the command to `PackageAdoptRunner`:
-
-```rust
-self.runner.submit(machine_id, delivery.clone(), command);
-Outcome::Deferred
+```text
+machine.<machine_id>.<PACKAGE_ADOPT_STATUS_KIND>
 ```
 
-The method does not await package adoption to completion. Returning `Outcome::Deferred` tells the command framework that completion will be reported later through the deferred delivery path identified by `PACKAGE_ADOPT_DELIVERY_TYPE`.
-
-## Request Model
-
-The command payload is `PackageAdoptMessage`:
-
-| Field | Type | Role |
-| --- | --- | --- |
-| `request_id` | `String` | Correlates the adoption request with later processing and status |
-| `package` | `PackageRef` | Identifies the package to adopt |
-| `bundle_id` | `Option<String>` | Optional bundle or application grouping information |
-
-The handler treats this structure as an opaque command payload. Package identity matching and package-manager-specific interpretation occur downstream.
-
-## Delivery Model
-
-The handler receives a `DeliveryRef` containing the metadata required to track the command:
-
-| Field | Type | Role |
-| --- | --- | --- |
-| `delivery_type` | `String` | Identifies the delivery category |
-| `target_id` | `String` | Identifies the target of the delivery |
-| `dispatch_id` | `String` | Identifies the individual dispatch for correlation and recovery |
-| `sequence` | `Option<i64>` | Optional ordering information |
-
-The delivery reference is cloned before submission because the asynchronous runner owns the lifecycle after `run` returns. This preserves the command listener's ownership boundary while allowing the runner to record or publish the eventual result.
+The exact wire values of the constants are defined by the library models and are intentionally not duplicated in this module.
 
 ## Processing Flow
 
 ```mermaid
 sequenceDiagram
-    participant Bus as Command Bus
+    participant Backend as OpenFrame Backend
     participant Listener as Command Listener
     participant Handler as PackageAdoptHandler
     participant Runner as PackageAdoptRunner
-    participant Manager as Package Manager
+    participant Worker as Adoption Worker
+    participant Status as Status Publisher
 
-    Bus->>Listener: Deliver PackageAdoptMessage
+    Backend->>Listener: Deliver PackageAdoptMessage and DeliveryRef
     Listener->>Handler: begin(command)
-    Handler-->>Listener: Accepted
-    Listener->>Handler: run(machine_id, delivery, command, guard)
+    Handler-->>Listener: Begin::Accepted(())
+    Listener->>Handler: owed_deliveries(machine_id) during recovery
+    Listener->>Handler: run(machine_id, delivery, command, ())
     Handler->>Runner: submit(machine_id, delivery, command)
-    Handler-->>Listener: Deferred
-    Runner->>Manager: Execute adoption workflow
-    Manager-->>Runner: Adoption progress or completion
-    Runner-->>Bus: Publish deferred result
+    Runner-->>Handler: Queue notification
+    Handler-->>Listener: Outcome::Deferred
+    Listener-->>Backend: Deferred delivery remains outstanding
+    Worker->>Runner: Consume queued adoption job
+    Worker->>Status: Publish adoption result
+    Status-->>Backend: PackageAdoptStatusMessage
 ```
 
-The important boundary is between `submit` and the eventual result. The listener considers the command accepted for asynchronous processing, while the runner remains responsible for completing and reporting the adoption operation.
+The handler's `run` method is intentionally non-blocking with respect to package operations. `PackageAdoptRunner::submit` places a job in its waiting queue and notifies the worker. The handler then returns immediately with `Outcome::Deferred`.
 
-## Deferred Processing and Recovery
+## Lifecycle And Recovery
 
-The handler declares `PACKAGE_ADOPT_DELIVERY_TYPE` as its deferred response type. Together with `owed_deliveries`, this creates a recovery contract:
+The runner exposes a separate `start` operation. It uses an atomic started flag so only one adoption worker is launched. A repeated start attempt logs that the worker is already started and does not create another worker.
 
-1. A command is accepted and submitted to the runner.
-2. The handler returns `Outcome::Deferred` instead of a final result.
-3. The runner records or tracks the outstanding delivery.
-4. On listener initialization, the handler reports outstanding delivery identifiers from `PackageAdoptRunner::owed`.
-5. The command framework can reconcile deferred deliveries with later results.
+The command listener starts its recovery sequence before subscribing to command traffic. For deferred handlers, `owed_deliveries` supplies the dispatch identifiers that are still waiting for completion. The package-adoption runner obtains these identifiers from both:
 
-This design avoids treating an asynchronously running package operation as a failed command merely because it outlives the initial message handler invocation.
+- Jobs waiting in its queue.
+- The currently running job collection.
+
+This coordination prevents a queued or active adoption from being incorrectly treated as orphaned when the command listener reconnects or the client restarts.
+
+```mermaid
+flowchart TD
+    Start["Client starts"] --> Recover["Command listener recovers pending deliveries"]
+    Recover --> Owed["PackageAdoptHandler.owed_deliveries()"]
+    Owed --> Queue["Runner returns waiting and running dispatch IDs"]
+    Queue --> Subscribe["Listener subscribes to package-adoption subject"]
+    Subscribe --> Receive["Receive new command"]
+    Receive --> Submit["Submit job to runner"]
+    Submit --> Deferred["Return deferred outcome"]
+    Deferred --> Complete["Worker completes adoption and reports status"]
+```
+
+## Adoption State Model
+
+The handler itself does not construct the final state. The downstream adoption workflow reports a `PackageAdoptStatusMessage` containing an event identifier, request identifier, machine identifier, timestamp, state, and human-readable message.
+
+The state can be represented as:
 
 ```mermaid
 stateDiagram-v2
-    [*] --> Received
-    Received --> Accepted: begin returns Accepted
-    Accepted --> Submitted: runner.submit
-    Submitted --> Deferred: run returns Deferred
-    Deferred --> Completed: runner publishes result
-    Deferred --> Recovered: owed delivery restored
-    Recovered --> Completed: deferred work settles
-    Completed --> [*]
+    [*] --> Queued
+    Queued --> Running: Worker claims job
+    Running --> Done: Adoption succeeds
+    Running --> Failed: Adoption cannot complete
+    Done --> [*]
+    Failed --> [*]
 ```
 
-## Interaction With Related Components
+A successful state carries an `AdoptOutcome` such as:
 
-The module relies on the following neighboring responsibilities in the client architecture:
+- `AdoptedInPlace` — the existing installation was adopted without reinstalling.
+- `Reinstalled` — the package was reinstalled as part of adoption.
+- `AlreadyManaged` — the package was already under management.
 
-- **Command listener core**: Defines `CommandHandler`, `Begin`, `Outcome`, subscription subjects, and delivery lifecycle semantics.
-- **Package-adopt model**: Defines `PackageAdoptMessage`, including the request identifier, package reference, and optional bundle identifier.
-- **Package-manager adoption service**: Defines `PackageAdoptRunner`, including `submit`, `owed`, and the asynchronous adoption workflow.
-- **Package-adopt status model**: Defines `PackageAdoptStatusMessage` and the adoption state and failure representations used when the deferred operation reports progress or completion.
-- **Package reference model**: Defines `PackageRef`, which identifies the package selected for adoption.
-- **Delivery model**: Defines `DeliveryRef`, which carries dispatch and correlation metadata into the runner.
+A successful result also records whether a restart is required. A failed state carries an `AdoptFailReason` defined by the library's package-adoption status model.
 
-The package-adoption handler should remain a thin adapter. Changes to package-manager behavior should be implemented in the adoption runner or its service dependencies rather than in command dispatch code.
+## Responsibilities Of Adjacent Components
 
-## Error And Validation Boundaries
+The module relies on adjacent library components without reproducing their implementation:
 
-No explicit error path appears in this handler implementation:
+| Component | Responsibility in the flow |
+|---|---|
+| `CommandHandler` | Defines command kind, admission, execution, deferred completion, and recovery hooks. |
+| `CommandListener` | Receives machine-scoped commands, invokes the handler, and recovers deferred deliveries. |
+| `PackageAdoptMessage` | Defines the request identifier, package reference, and optional bundle identifier. |
+| `PackageRef` | Identifies the package-manager-specific target. |
+| `PackageAdoptRunner` | Queues adoption jobs, tracks waiting and running dispatches, and runs the asynchronous workflow. |
+| `PackageAdoptStatusMessage` | Carries the eventual adoption result back to the machine-scoped status channel. |
+| `NatsMessagePublisher` | Provides the client-side NATS publication mechanism used by downstream reporting services. |
 
-- `begin` does not reject a command.
-- `run` does not return a synchronous failure outcome.
-- `submit` is invoked without awaiting a result.
+These components are supplied by the OpenFrame OSS Library dependency pinned by this repository as `openframe_agent_lib` version `v0.0.5`.
 
-Consequently, validation and failure reporting are downstream responsibilities. Maintainers should inspect `PackageAdoptRunner` and the package-adoption status model when changing behavior related to unsupported packages, missing package managers, adoption conflicts, command persistence, or failure reasons.
+## Error And Completion Semantics
 
-This separation also means that adding synchronous validation to `begin` would change the command lifecycle contract. Such a change should be coordinated with deferred-delivery recovery and status reporting.
+Admission is unconditional at this layer: `begin` always returns `Begin::Accepted(())`. That means validation or operational rejection is not performed by `PackageAdoptHandler` itself.
+
+Once accepted, the handler always returns `Outcome::Deferred` after queue submission. The distinction is important:
+
+- `Outcome::Done` would mean the handler completed the command synchronously.
+- `Outcome::Failed` would mean the handler directly rejected or failed the command.
+- `Outcome::Deferred` means the runner owns completion and must produce the later result.
+
+Operational failures, package-manager support decisions, adoption outcomes, and timeout handling therefore belong to the runner and package-manager service rather than to the command adapter.
+
+## Concurrency Characteristics
+
+The design separates command intake from package operations:
+
+1. The handler is cloneable and safe to share across listener tasks because its runner is held behind `Arc`.
+2. `submit` locks the runner queue only long enough to append a job.
+3. The queue notification wakes the adoption worker.
+4. `owed` inspects waiting and running work to support recovery.
+5. The runner's atomic started flag prevents duplicate workers.
+
+The delivery reference is cloned before queueing, so the worker receives the dispatch identity and delivery metadata required for deferred completion.
 
 ## Operational Considerations
 
-### Concurrency
+When diagnosing a package-adoption request, inspect the system in this order:
 
-The handler is `Clone`, and its runner is shared through `Arc`. The command listener may therefore hold multiple handler clones, but adoption state is centralized in the shared runner rather than duplicated per clone.
+1. Confirm that the client is subscribed to the machine-scoped package-adoption subject.
+2. Confirm that the command was admitted by the listener and submitted to the runner.
+3. Check whether the dispatch identifier appears in the runner's waiting or running set.
+4. Check package-manager support and package presence decisions in the adoption service.
+5. Check the eventual package-adoption status message and its request identifier.
+6. If the client reconnects, verify that the dispatch identifier is recovered rather than reported as orphaned.
 
-### Idempotency And Recovery
+The handler has no user-facing configuration of its own. Configuration affecting NATS connectivity, machine identity, package-manager support, or reporting is owned by the surrounding client services.
 
-The handler itself does not deduplicate requests or compare package state. Delivery recovery is represented through `owed_deliveries`, while any adoption-level idempotency belongs to the runner and package-manager service.
+## Source And Version Boundary
 
-### Observability
-
-The handler contains no logging or metrics calls. Observability for adoption progress, failures, and completion should be implemented in the runner and the status-publication path, where the operation's actual state is known.
-
-### Platform Behavior
-
-The handler is platform-neutral. Package-manager selection, operating-system support, privileges, and package state are outside this module and should not be inferred from the routing adapter.
-
-## Maintenance Guidance
-
-When modifying this module:
-
-1. Preserve the `PackageAdoptMessage` command type unless the wire contract changes intentionally.
-2. Keep `PACKAGE_ADOPT_KIND` and `PACKAGE_ADOPT_DELIVERY_TYPE` aligned with the command publisher and result consumer.
-3. Preserve the machine-specific subject format so commands continue to route to the intended client.
-4. Keep `run` asynchronous from the listener's perspective by returning `Outcome::Deferred` after submission.
-5. Continue exposing `PackageAdoptRunner::owed` so deferred work can be recovered.
-6. Pass the original `DeliveryRef` through to the runner to retain dispatch correlation.
-7. Put package adoption policy and execution logic in the package-manager service, not in the handler.
-
-## Summary
-
-Listener Command Package Adopt is a small but important integration point in the OpenFrame client. It maps machine-scoped package-adoption messages into the package-manager adoption runner, preserves delivery metadata, and establishes deferred completion and recovery semantics. Its value is architectural: the command listener remains generic, while package adoption remains encapsulated in the package-manager service.
+The command adapter is maintained in the OpenFrame OSS Library rather than in this tenant repository. This repository consumes the library artifact and runs the client code that assembles it. When behavior changes are required, compare the deployed library version with the source revision linked above and inspect the package-manager adoption service and status models before changing the tenant integration.

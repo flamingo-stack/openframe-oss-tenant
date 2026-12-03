@@ -1,0 +1,9 @@
+flowchart TD
+    Start["Default or Deserialized Configuration"] --> Install["Apply Installation Values"]
+    Install --> Credentials["Hold Server Host and Initial Key"]
+    Credentials --> Register["Authenticate and Register Client"]
+    Register --> Enrich["Add Organization, User, Tags, and Log Key"]
+    Enrich --> Mode["Track Optional Remote Access Mode"]
+    Mode --> Runtime["Use Configuration During Client Runtime"]
+    Runtime --> Replace["Persist Updated Configuration"]
+    Replace --> Runtime

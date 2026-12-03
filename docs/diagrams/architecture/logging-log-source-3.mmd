@@ -1,0 +1,22 @@
+flowchart TD
+    Start["Start at pending offset"] --> Open["Open regular file"]
+    Open --> Truncated{{"File shorter than offset?"}}
+    Truncated -->|"Yes"| Reset["Reset position to zero"]
+    Truncated -->|"No"| Seek["Seek to stored position"]
+    Reset --> Seek
+    Seek --> Read["Read up to 64 KiB"]
+    Read --> Empty{{"End of input?"}}
+    Empty -->|"Yes"| Return["Return entries and position"]
+    Empty -->|"No"| Newline{{"Line ends with newline?"}}
+    Newline -->|"No and short"| Wait["Keep position for later retry"]
+    Newline -->|"No and too long"| Skip["Skip through next newline"]
+    Newline -->|"Yes"| Decode["Decode UTF-8 and trim newline"]
+    Decode --> Parse["Invoke selected parser"]
+    Parse --> Add{{"Parser returned entry?"}}
+    Add -->|"Yes"| Append["Append entry"]
+    Add -->|"No"| Read
+    Append --> Limit{{"Reached max count?"}}
+    Limit -->|"Yes"| Return
+    Limit -->|"No"| Read
+    Skip --> Read
+    Wait --> Return

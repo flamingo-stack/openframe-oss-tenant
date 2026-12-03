@@ -1,5 +1,6 @@
 flowchart TD
-    Start["Client Startup"] --> Logging["Configure Logging"]
-    Logging --> Metrics["Run Metrics Init"]
-    Metrics --> Ready["Continue Client Initialization"]
-    Ready --> Services["Start Client Services"]
+    Process["Client Process Starts"] --> Startup["Startup Coordinator"]
+    Startup --> Init["Metrics Init"]
+    Init --> Log["Tracing Event: Initializing Metrics Collection"]
+    Log --> Continue["Continue Client Startup"]
+    Continue --> Runtime["Client Runtime"]

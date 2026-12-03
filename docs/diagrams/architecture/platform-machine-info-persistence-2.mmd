@@ -1,14 +1,15 @@
-flowchart TD
-    Start["Caller invokes read"] --> Attempt["Read platform store"]
-    Attempt --> Missing{{"Store absent?"}}
-    Missing -->|"Yes"| Fresh["Return Ok(None)"]
-    Missing -->|"No"| Decode["Decode JSON and validate required fields"]
-    Decode --> Valid{{"Record valid?"}}
-    Valid -->|"Yes"| Found["Return Ok(Some(info))"]
-    Valid -->|"No"| Failure["Return contextual error"]
-    Attempt --> Permission{{"Permission denied?"}}
-    Permission -->|"No"| Failure
-    Permission -->|"Yes"| Repair["Repair platform permissions"]
-    Repair --> Retry["Retry read once"]
-    Retry --> Decode
-    Retry --> Failure
+sequenceDiagram
+    participant Service as Client Lifecycle Service
+    participant Store as Machine Info Persistence
+    participant OS as Platform Store
+    Service->>Store: write(PersistedMachineInfo)
+    Store->>Store: Validate required credentials
+    Store->>Store: Serialize JSON
+    Store->>OS: Replace single platform record
+    OS-->>Store: Write result
+    Store-->>Service: Success or contextual error
+    Service->>Store: read()
+    Store->>OS: Check and read record
+    OS-->>Store: Missing, raw JSON, or I/O error
+    Store->>Store: Decode and validate when present
+    Store-->>Service: Some(info), None, or error

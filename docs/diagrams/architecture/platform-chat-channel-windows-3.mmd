@@ -1,7 +1,11 @@
-flowchart TD
-    Start["Accepted Pipe"] --> Pid["Read Client Process ID"]
-    Pid --> Session["Read Client Session ID"]
-    Session --> Open["Open Process With Limited Query Rights"]
-    Open --> Image["Query Full Win32 Image Path"]
-    Image --> Caller["Construct Caller"]
-    Caller --> Checks["Run Session and Binary Checks"]
+stateDiagram-v2
+    [*] --> Bound
+    Bound --> Waiting: accept()
+    Waiting --> Connected: client connects
+    Connected --> ReplacementReady: create next pipe instance
+    ReplacementReady --> Validating: return Connection
+    Validating --> Answering: caller checks pass
+    Validating --> Rejected: caller check fails
+    Answering --> Closed: write payload completes
+    Rejected --> Closed: connection dropped
+    Closed --> Waiting: accept next connection

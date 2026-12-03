@@ -1,11 +1,7 @@
-sequenceDiagram
-    participant Parent as Client service
-    participant Helper as Platform Detached Process
-    participant OS as Operating system
-    participant Child as Detached client child
-    Parent->>Helper: spawn_detached(install_path, subcommand)
-    Helper->>OS: Create executable with subcommand
-    OS-->>Helper: Child handle or spawn error
-    Helper-->>Parent: Result<Child>
-    Parent->>Parent: Continue shutdown or lifecycle transition
-    Child->>Child: Execute subcommand independently
+flowchart TD
+    Start["spawn_detached called"] --> Target{"Target operating system?"}
+    Target -->|"macOS"| Mac["spawn_detached_macos"]
+    Target -->|"Windows"| Win["spawn_detached_windows"]
+    Target -->|"Other"| Fail["Return unsupported-platform error"]
+    Mac --> Result["Return Child or spawn error"]
+    Win --> Result

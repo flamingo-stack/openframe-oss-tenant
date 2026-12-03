@@ -1,6 +1,0 @@
-flowchart TD
-    Arguments["Client startup arguments"] --> Configuration["Initial configuration handling"]
-    Configuration --> TagParser["Model Device Tag parser"]
-    TagParser --> Registration["Agent registration or client setup"]
-    Registration --> Services["Client services and publishers"]
-    Services --> Backend["OpenFrame backend"]

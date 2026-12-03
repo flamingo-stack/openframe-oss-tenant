@@ -1,0 +1,8 @@
+flowchart TD
+    Inventory["Windows inventory"] --> Build["Build MachineOsUpdatesMessage"]
+    Build --> Size["Serialize and check payload limit"]
+    Size --> Decision{{"Payload within limit?"}}
+    Decision -->|"Yes"| Publish["Publish acknowledged NATS message"]
+    Decision -->|"No"| Trim["Omit update list and mark TooLarge"]
+    Trim --> Publish
+    Publish --> Result["Return success or publication error"]

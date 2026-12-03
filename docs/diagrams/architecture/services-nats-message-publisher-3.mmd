@@ -1,0 +1,8 @@
+flowchart TD
+    Start["Raw Bytes And Subject"] --> Acquire["Acquire Connected Client"]
+    Acquire --> Publish["Publish Byte Vector To Core NATS"]
+    Publish --> Flush["Flush Client"]
+    Flush --> Success["Return Success"]
+    Acquire --> Error["Return Acquisition Error"]
+    Publish --> Error
+    Flush --> Error

@@ -1,10 +1,11 @@
 flowchart LR
     Caller["OpenFrame Client Caller"] --> Manager["CrossPlatformServiceManager"]
     Manager --> Config["ServiceConfig"]
-    Config --> Context["ServiceInstallCtx"]
-    Manager --> Native["Native ServiceManager"]
+    Config --> Context["Service Install Context"]
+    Manager --> Native["Native Service Manager"]
     Context --> Native
-    Native --> Mac["macOS launchd"]
-    Native --> Win["Windows SCM"]
-    Native --> Unix["Unix service manager"]
-    Native --> Process["Client Executable with run-as-service"]
+    Native --> Mac["macOS Launch Service"]
+    Native --> Win["Windows Service Control Manager"]
+    Native --> Unix["Unix Service Manager"]
+    Manager --> Recovery["Windows Recovery Configuration"]
+    Recovery --> Win

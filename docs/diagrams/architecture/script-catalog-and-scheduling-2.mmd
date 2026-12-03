@@ -1,0 +1,11 @@
+flowchart TD
+    Request["List Request"] --> Tenant["Apply Tenant Scope"]
+    Tenant --> Filters["Apply Filters And Search"]
+    Filters --> SortChoice["Validate Sort Field"]
+    SortChoice --> Cursor["Apply Keyset Cursor"]
+    Cursor --> QueryMode{{"Computed Sort?"}}
+    QueryMode -->|"No"| Find["Mongo Find Query"]
+    QueryMode -->|"Yes"| Aggregate["Mongo Aggregation Pipeline"]
+    Find --> Limit["Apply Limit"]
+    Aggregate --> Limit
+    Limit --> Response["Return Rows And Cursor Metadata"]

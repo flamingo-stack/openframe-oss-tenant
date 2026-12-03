@@ -1,6 +1,0 @@
-flowchart LR
-    AgentEvent["Agent Or Tool Event"] --> Identifiers["tool_agent_id + agent_tool_id"]
-    Identifiers --> Connection["ToolConnection"]
-    Connection --> Store["Tool Connection Service"]
-    Connection --> Outbound["Serialized Connection Payload"]
-    Outbound --> System["OpenFrame Client Messaging Path"]

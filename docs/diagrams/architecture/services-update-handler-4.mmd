@@ -1,0 +1,8 @@
+flowchart TD
+    Start["Publish Running Version"] --> Machine["Resolve Machine ID"]
+    Machine -->|"Failure"| LogMachine["Log and Return"]
+    Machine -->|"Success"| Attempt["Publish NATS Notification"]
+    Attempt -->|"Success"| Done["Return"]
+    Attempt -->|"Failure and Attempts Remain"| Delay["Wait One Second"]
+    Delay --> Attempt
+    Attempt -->|"Failure After Five Attempts"| LogPublish["Log Final Failure and Return"]

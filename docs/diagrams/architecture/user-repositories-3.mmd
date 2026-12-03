@@ -1,8 +1,14 @@
-flowchart TD
-    Request["User Page Request"] --> Parse["Parse User Cursor"]
-    Parse --> Filters["Apply Status, Role, Exclusion, and Search Filters"]
-    Filters --> Position["Add Email and Identifier Position Predicate"]
-    Position --> Direction["Select Forward or Backward Sort Direction"]
-    Direction --> Query["Execute Limited MongoDB Query"]
-    Query --> Reverse["Reverse Backward Results for Display"]
-    Reverse --> Response["Return Page and Next Cursor"]
+sequenceDiagram
+    participant Caller as "Calling Service"
+    participant Repository as "Repository Implementation"
+    participant Mongo as "Mongo Template"
+    participant Store as "MongoDB"
+
+    Caller->>Repository: Request page with filter, cursor, and limit
+    Repository->>Repository: Build filter criteria
+    Repository->>Repository: Add cursor range and stable sort
+    Repository->>Mongo: Execute bounded query
+    Mongo->>Store: Read matching documents
+    Store-->>Mongo: Return ordered documents
+    Mongo-->>Repository: Return page
+    Repository-->>Caller: Return documents

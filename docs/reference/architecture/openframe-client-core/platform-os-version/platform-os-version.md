@@ -1,217 +1,192 @@
 # Platform Os Version
 
-The Platform Os Version module provides a single, process-wide view of the host operating system version and build identifier. It is implemented in the OpenFrame OSS Library's Rust client and runs as part of the OpenFrame client distributed by OpenFrame OSS Tenant.
+The Platform Os Version module provides a small, platform-aware value object for identifying the operating system version and build of the machine running the OpenFrame client. It detects the value once, records the result for the lifetime of the process, and exposes a stable read-only reference to the rest of the client.
 
-The module deliberately treats operating-system detection as best effort. macOS and Windows use native platform mechanisms, while unsupported targets return an empty value. Detection is performed once, cached for the lifetime of the process, and recorded through structured logging.
+The implementation is part of the upstream `openframe_agent_lib` client library and is run by this repository's OpenFrame client. The source is available in [OpenFrame OSS Library](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/platform/os_version.rs).
 
-## Module Identity
+## Purpose And Scope
 
-| Item | Value |
-| --- | --- |
-| Module | Platform Os Version |
-| Runtime component | OpenFrame client |
-| Implementation language | Rust |
-| Library source | [OpenFrame OSS Library `os_version.rs`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/platform/os_version.rs) |
-| Consumed artifact | `openframe_agent_lib` |
-| Primary public entry point | `current()` |
-| Main value type | `OsVersion` |
+Platform Os Version has three responsibilities:
 
-The source is supplied by the OpenFrame OSS Library rather than defined locally in OpenFrame OSS Tenant. The tenant's client runtime assembles and executes this library code.
+- Represent a detected operating-system version and build.
+- Select the native detection strategy for macOS or Windows at compile time.
+- Cache the detection result so callers do not repeatedly invoke operating-system commands or read the Windows registry.
 
-## Responsibilities
+The module deliberately has a narrow scope. It does not determine whether an operating-system update is available, apply updates, or publish an OS report. Those concerns belong to the broader client platform and service layers, including the OS update and OS information reporting components listed in the module tree.
 
-Platform Os Version has four responsibilities:
+## Module Position
 
-1. Represent an optional parsed operating-system version and a build string.
-2. Select the appropriate detector at compile time for macOS or Windows.
-3. Normalize native command or registry data into the shared `OsVersion` shape.
-4. Cache the resolved value so callers observe a stable result without repeating system inspection.
-
-The module does not update the operating system, contact a server, persist data, or infer a version from the OpenFrame client binary version. It reports the host operating system only.
-
-## Architecture Overview
+Platform Os Version belongs to the `openframe-client-core` platform layer. It depends directly on the shared `OsVersionNumber` model and the Rust standard library's one-time initialization primitive. On supported operating systems, it also uses the platform-specific detection mechanism supplied by the host.
 
 ```mermaid
 flowchart LR
-    Caller["OpenFrame Client Caller"] --> Current["current()"]
-    Current --> Cache["Process-Local OnceLock Cache"]
-    Cache --> Detect["Compile-Time Platform Detector"]
-    Detect --> Mac["macOS sw_vers Detector"]
-    Detect --> Win["Windows Registry Detector"]
-    Detect --> Other["Unsupported Target Default"]
-    Mac --> Value["OsVersion Value"]
-    Win --> Value
-    Other --> Value
-    Value --> Log["Structured Resolution Log"]
-    Value --> Caller
+    Client["OpenFrame Client"] --> Platform["Platform Os Version"]
+    Platform --> Model["OsVersionNumber Model"]
+    Platform --> MacOS["macOS sw_vers"]
+    Platform --> Windows["Windows Registry"]
+    Platform --> Cache["Process Lifetime Cache"]
 ```
 
-`current()` is the module boundary. On its first invocation, it initializes a static `OnceLock<OsVersion>` by calling the private detector. Subsequent invocations return the same reference and do not execute the platform-specific detection path again.
+The implementation is consumed as part of the upstream client library rather than being reimplemented in the tenant service. In the repository ecosystem, the client library is supplied through the `openframe_agent_lib` Cargo artifact at version `v0.0.5`.
 
 ## Core Types And Functions
 
-### `OsVersion`
+### OsVersion
 
-`OsVersion` is a cloneable, comparable value object with two public fields:
+`OsVersion` is a public, cloneable, comparable value object with two fields:
 
-- `version: Option<OsVersionNumber>` contains the parsed semantic-style operating-system version when it can be constructed.
-- `build: String` contains the platform build identifier, or an empty string when unavailable.
-
-The type derives `Default`, so an unknown result is represented as `version: None` and an empty `build`. It also derives `PartialEq` and `Eq`, which allows detection tests to compare complete results directly.
-
-`OsVersionNumber` is supplied by the client model layer. Platform Os Version uses its parser rather than maintaining a second version grammar.
-
-### `current()`
-
-`current()` returns a shared static reference to the resolved `OsVersion`:
-
-```rust
-pub fn current() -> &'static OsVersion
-```
-
-The function uses `OnceLock` to provide lazy, one-time initialization. Resolution is therefore:
-
-- lazy, because no platform command or registry read occurs until the first call;
-- stable, because all callers receive the same cached value;
-- thread-safe, because initialization is coordinated by `OnceLock`;
-- non-fatal, because detector failures produce the default value instead of propagating an error.
-
-After detection, the function logs the parsed version, when present, and the build string with the message `Resolved OS version`.
-
-## Platform Detection
-
-### macOS
-
-On macOS, the detector executes `/usr/bin/sw_vers`. A successful command result is parsed as line-oriented key-value output. The parser searches for:
-
-- `ProductVersion`, which is trimmed and parsed into `OsVersionNumber`;
-- `BuildVersion`, which is trimmed and retained as the build string.
-
-The parser ignores unrelated lines and accepts the fields in any order. Missing or empty fields become `None` or an empty string. If the command fails, exits unsuccessfully, or produces no usable version or build data, the detector logs a warning and returns the default `OsVersion`.
-
-```mermaid
-sequenceDiagram
-    participant Client as Client Caller
-    participant Current as current()
-    participant Mac as macOS Detector
-    participant Sw as sw_vers
-    Client->>Current: Request host OS version
-    Current->>Mac: Initialize OnceLock
-    Mac->>Sw: Execute /usr/bin/sw_vers
-    Sw-->>Mac: ProductVersion and BuildVersion
-    Mac->>Mac: Parse and normalize fields
-    Mac-->>Current: OsVersion or default
-    Current-->>Client: Cached shared value
-```
-
-### Windows
-
-On Windows, the detector opens the `HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion` registry key. It reads:
-
-- `CurrentBuildNumber` for the build number;
-- `UBR`, when available, for the update build revision;
-- `CurrentMajorVersionNumber` and `CurrentMinorVersionNumber`, when available, for the major and minor version components.
-
-The normalization helper combines the values as follows:
-
-| Available data | `version` | `build` |
+| Field | Type | Meaning |
 | --- | --- | --- |
-| Major, minor, and build number | `major.minor.build` | `build.UBR` when `UBR` exists, otherwise `build` |
-| Build number only | None | `build.UBR` when `UBR` exists, otherwise `build` |
-| Empty build number with `UBR` | None | `UBR` |
-| Registry key cannot be opened | None | Empty |
+| `version` | `Option<OsVersionNumber>` | A parsed semantic operating-system version, when detection and parsing succeed. |
+| `build` | `String` | The platform build identifier, or an empty string when it is unavailable. |
 
-Registry read failures are handled independently. A missing `CurrentBuildNumber` is logged and treated as empty, while optional values are allowed to be absent without failing the complete detection operation.
+The type derives `Debug`, `Clone`, `Default`, `PartialEq`, and `Eq`. Its default state represents an unknown OS version: `version` is absent and `build` is empty.
 
-### Unsupported Targets
+### current
 
-Targets other than macOS and Windows use `OsVersion::default()`. This behavior is compiled into the binary through conditional compilation and avoids invoking platform-specific APIs on unsupported systems.
+`current()` returns a `&'static OsVersion`. The first call initializes a private `OnceLock` by invoking platform detection. Later calls return the same value without repeating detection.
+
+This API has two useful properties:
+
+1. Callers receive a stable reference that can be shared without owning or reconstructing the result.
+2. Detection failures are non-fatal to the client. The function returns the default unknown value after logging a warning.
 
 ## Detection Flow
 
+Detection is selected through Rust conditional compilation:
+
+- macOS builds call the macOS detector.
+- Windows builds call the Windows detector.
+- Other targets return `OsVersion::default()` without attempting platform-specific detection.
+
 ```mermaid
 flowchart TD
-    Start["First call to current()"] --> Init["Initialize OnceLock"]
-    Init --> Target{{"Supported target?"}}
-    Target -->|"macOS"| Command["Run /usr/bin/sw_vers"]
-    Target -->|"Windows"| Registry["Read CurrentVersion registry key"]
-    Target -->|"Other"| Default["Use default OsVersion"]
-    Command --> CommandOk{{"Command succeeded?"}}
-    CommandOk -->|"Yes"| ParseMac["Parse ProductVersion and BuildVersion"]
-    CommandOk -->|"No"| WarnMac["Warn and use default"]
-    Registry --> ParseWin["Combine version and build registry values"]
-    ParseMac --> Resolve["Resolve OsVersion"]
-    WarnMac --> Resolve
-    ParseWin --> Resolve
-    Default --> Resolve
-    Resolve --> Cache["Store value in OnceLock"]
-    Cache --> Return["Return shared reference"]
+    Start["Call current()"] --> Initialized{"Cache initialized?"}
+    Initialized -->|"Yes"| ReturnCached["Return cached OsVersion"]
+    Initialized -->|"No"| Target{"Target operating system"}
+    Target -->|"macOS"| SwVers["Run /usr/bin/sw_vers"]
+    Target -->|"Windows"| Registry["Read HKLM CurrentVersion"]
+    Target -->|"Other"| Unknown["Use default unknown value"]
+    SwVers --> ParseMac["Parse ProductVersion and BuildVersion"]
+    Registry --> ParseWindows["Build version from registry values"]
+    ParseMac --> Store["Log result and store in OnceLock"]
+    ParseWindows --> Store
+    Unknown --> Store
+    Store --> ReturnCached
 ```
 
-On later calls, execution bypasses the detector and proceeds directly from the initialized cache to the returned reference.
+## macOS Detection
 
-## Error Handling And Observability
+The macOS implementation executes `/usr/bin/sw_vers` and requires the command to complete successfully. Its standard output is parsed as key-value lines separated by a colon.
 
-Platform Os Version follows a graceful-degradation policy:
+The parser recognizes:
 
-- command execution failures on macOS are warnings, not returned errors;
-- unsuccessful `sw_vers` exits are reported with trimmed standard-error output;
-- malformed or incomplete macOS output yields only the fields that can be parsed;
-- registry access failures on Windows are logged and converted into missing data;
-- unsupported operating systems return the default value without attempting detection.
+- `ProductVersion`, converted to `OsVersionNumber` when parsing succeeds.
+- `BuildVersion`, retained as the build string.
 
-This policy keeps host metadata from preventing the client from starting. Consumers should therefore treat an absent version or empty build as an unknown value, not as proof that the host has no operating-system version.
+For example, output containing product version `15.6.1` and build `24G90` produces a value equivalent to:
 
-The resolution log includes the optional version using its string representation and the build using the normalized build string. Warning messages identify the failed operation, which supports troubleshooting without requiring a separate diagnostic protocol.
+```rust
+OsVersion {
+    version: Some(OsVersionNumber::from("15.6.1")),
+    build: String::from("24G90"),
+}
+```
 
-## Integration With The OpenFrame Client
+The detector returns the default unknown value and logs a warning when:
 
-Platform Os Version is a low-level platform utility in the OpenFrame client. It is complementary to higher-level client models and reporting services:
+- The command cannot be started.
+- The command exits unsuccessfully.
+- The command succeeds but does not provide a usable product version or build value.
 
-- `OsVersion` supplies normalized host metadata.
-- The client model layer supplies `OsVersionNumber` and related operating-system report structures.
-- Services that publish operating-system information can use the stable result without repeating platform detection.
-- Update and device-reporting flows can distinguish a known version from an unknown one by checking `version` and `build` independently.
+The parser ignores unrelated lines and trims whitespace around both keys and values. Empty values are treated as missing.
 
-The module does not define a network subject or message envelope. Transport and publication concerns remain in the client services that consume this value.
+## Windows Detection
 
-## Caching And Lifecycle Considerations
+The Windows implementation opens this registry key under `HKEY_LOCAL_MACHINE`:
 
-The cache is process-scoped rather than machine-scoped. A newly started client process performs detection again, while a long-running process continues to report the value captured during its first call. This is appropriate for operating-system metadata that normally changes only across a reboot or upgrade.
+```text
+SOFTWARE\Microsoft\Windows NT\CurrentVersion
+```
 
-Because the return type is `&'static OsVersion`, callers do not own or mutate the cached value. The derived `Clone` implementation can be used when an owned copy is needed.
+It reads the following values:
 
-A consequence of one-time initialization is that transient detection failures are also cached. If `sw_vers` or the Windows registry is temporarily unavailable during the first call, later calls in the same process continue to receive the default result. Recovery requires a new process; the module intentionally has no refresh operation.
+| Registry value | Use |
+| --- | --- |
+| `CurrentMajorVersionNumber` | Major version component. |
+| `CurrentMinorVersionNumber` | Minor version component. |
+| `CurrentBuildNumber` | Build number and required input for the build string. |
+| `UBR` | Update build revision, when present. |
+
+When major, minor, and build values are available, the parsed version is assembled as `major.minor.build`. The build string is assembled as `build.ubr` when `UBR` is present. If the build number is empty, the UBR value itself is used as the build string. If UBR is absent, the trimmed build number is retained.
+
+Failure to open the registry key produces the default unknown value and a warning. Failure to read `CurrentBuildNumber` is also logged and treated as an empty build number. The optional major, minor, and UBR values are read best-effort.
+
+## Data Flow And Failure Semantics
+
+```mermaid
+sequenceDiagram
+    participant Caller as Client Caller
+    participant Current as current()
+    participant Detector as Platform Detector
+    participant Host as Host Operating System
+    Caller->>Current: Request OS version
+    Current->>Current: Check OnceLock
+    alt Value is already cached
+        Current-->>Caller: Return stable reference
+    else First request
+        Current->>Detector: Detect once
+        Detector->>Host: Read command or registry
+        Host-->>Detector: Version and build data, or failure
+        Detector-->>Current: Parsed value or default unknown value
+        Current->>Current: Log resolved value and cache it
+        Current-->>Caller: Return stable reference
+    end
+```
+
+The module treats detection as informational. A missing or malformed value does not prevent the client from starting. Instead, the result is partial or unknown:
+
+- A missing version can coexist with a known build.
+- A missing build produces an empty string.
+- Unsupported targets always receive the default value.
+- Warnings explain operational failures without changing the public return type.
+
+The successful result is logged at info level after detection. The version is formatted through `OsVersionNumber` when present, while the build is logged as text.
+
+## Caching And Concurrency
+
+`OnceLock<OsVersion>` provides lazy, thread-safe, one-time initialization. The detector is not called during module loading; it runs only when `current()` is first requested. Once initialization completes, all callers observe the same immutable `OsVersion` value.
+
+This design avoids repeated process launches on macOS and repeated registry access on Windows. It also means that changes to the host OS during the process lifetime are not reflected. A process restart is required to obtain a newly detected value.
 
 ## Testing Surface
 
-The platform-specific parsing helpers are compiled for tests even when the test host is not the corresponding operating system:
+The file includes a test module at `os_version_tests.rs`. The platform-independent parsing helpers are compiled for tests even when the test process is running on another target:
 
-- `parse_sw_vers` is available for macOS and tests;
-- `windows_version` is available for Windows and tests.
+- `parse_sw_vers` can validate macOS command-output parsing.
+- `windows_version` can validate Windows version and UBR composition.
 
-This permits deterministic tests of normalization logic without invoking `/usr/bin/sw_vers` or depending on a particular Windows registry. The detector modules themselves remain conditionally compiled for their target operating systems.
+This arrangement permits deterministic tests without requiring a macOS command or a live Windows registry. The platform-specific `detect` functions remain responsible for integrating those parsers with the host operating system.
 
-Important test cases include:
+## Integration Guidance
 
-- valid macOS output with both fields;
-- reordered, missing, or empty macOS fields;
-- invalid macOS version text;
-- Windows values with and without `UBR`;
-- missing major or minor Windows values;
-- empty Windows build numbers;
-- default behavior when platform data cannot be read.
+Consumers should call `current()` when they need a process-wide description of the client host and should treat missing fields as expected outcomes rather than exceptional states. In particular:
 
-## Operational Guidance
+- Use `version` for structured comparisons only when it is `Some`.
+- Use `build` for platform reporting or diagnostics, including when the structured version is unavailable.
+- Do not invoke platform commands or access the Windows registry directly from higher-level client code.
+- Do not assume that a non-empty version implies a non-empty build, or the reverse.
 
-When using Platform Os Version in client behavior or reporting:
+Platform Os Version supplies identity data that can be used by higher-level reporting and compatibility logic. It does not itself decide compatibility, enforce minimum versions, or coordinate update workflows.
 
-1. Treat `version: None` and an empty `build` as expected unknown states.
-2. Do not assume that the build string has the same format on macOS and Windows.
-3. Avoid using the build string as a semantic version; it is a platform-native identifier.
-4. Do not add a polling loop around `current()`, because the result is intentionally cached.
-5. Use the structured logs to diagnose detection failures rather than treating missing metadata as a client startup failure.
+## Operational Considerations
 
-## Summary
+- **Logging:** Successful resolution is recorded at info level. Command, registry, and parsing-related failures are recorded at warning level.
+- **Permissions:** Windows registry access targets a standard machine key. If access is denied or unavailable, detection degrades to an unknown value.
+- **Portability:** Non-macOS and non-Windows targets compile successfully but intentionally report no detected version.
+- **Stability:** The public result is immutable after first initialization, which makes it safe to reuse throughout the client process.
+- **Diagnostics:** An empty `version` or `build` should be interpreted together with the warning logs emitted during detection.
 
-Platform Os Version is a small, platform-aware metadata boundary for the OpenFrame client. It converts macOS command output and Windows registry values into a shared `OsVersion` representation, logs the outcome, and caches the result with thread-safe lazy initialization. Its failure-tolerant design ensures that unavailable host metadata degrades reporting quality without interrupting the client runtime.
+## Source Reference
+
+The authoritative implementation, including the platform-specific detectors and test-module declaration, is [openframe-client `os_version.rs` in OpenFrame OSS Library](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/platform/os_version.rs).

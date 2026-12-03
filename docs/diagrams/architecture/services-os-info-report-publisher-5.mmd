@@ -1,0 +1,7 @@
+flowchart TD
+    Start["Client Lifecycle Event"] --> Invoke["Invoke publish()"]
+    Invoke --> Resolve["Resolve current OS"]
+    Resolve --> Identity["Read machine ID"]
+    Identity --> Build["Build machine subject and report"]
+    Build --> Send["Publish through NATS"]
+    Send --> Observe["Write informational log"]

@@ -2,10 +2,9 @@ stateDiagram-v2
     [*] --> Starting
     Starting --> Subscribing
     Subscribing --> Active: subscription succeeds
-    Subscribing --> Backoff: setup error
+    Subscribing --> Backoff: subscription or connection error
     Active --> Handling: message received
     Handling --> Active: handler spawned
-    Active --> Resubscribing: NATS client replaced
+    Active --> Backoff: client replaced
     Active --> Backoff: stream ends
-    Resubscribing --> Backoff
-    Backoff --> Subscribing: delay elapsed
+    Backoff --> Subscribing: delay expires

@@ -1,12 +1,10 @@
-sequenceDiagram
-    participant U as "Updater"
-    participant M as "Migrator"
-    participant K as "Tool Kill Service"
-    participant T as "Existing Tool"
-    U->>M: prepare(installed tool)
-    M->>K: stop_tool(tool agent id)
-    K->>T: request shutdown
-    T-->>K: stopped or failed
-    K-->>M: result
-    M->>M: wait two seconds
-    M-->>U: MigrationContext
+flowchart TD
+    Start["Existing Standard Tool"] --> Stop["Stop Running Tool"]
+    Stop --> Remove["Remove Old Managed Binary"]
+    Remove --> Extract["Download And Extract Archive"]
+    Extract --> Applications["Install Under Applications"]
+    Applications --> Detect["Resolve App Bundle Or MacOS Executable"]
+    Detect --> Record["Create GuiApp Installation"]
+    Record --> Preferences["Write Bundle Preferences When Available"]
+    Preferences --> Console["Find Console User"]
+    Console --> Launch["Launch As Console User"]

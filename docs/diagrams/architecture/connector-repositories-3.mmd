@@ -1,6 +1,0 @@
-flowchart TD
-    BackfillService["Backfill Consumer"] --> BackfillRepo["ConnectorBackfillRepository"]
-    BackfillRepo --> BackfillStatus["Status Filter"]
-    BackfillRepo --> BackfillWindow["Base Name and Creation Time Filter"]
-    BackfillStatus --> BackfillDocument["ConnectorBackfill documents"]
-    BackfillWindow --> BackfillDocument

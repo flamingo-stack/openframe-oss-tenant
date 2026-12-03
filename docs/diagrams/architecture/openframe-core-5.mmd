@@ -1,0 +1,9 @@
+flowchart TD
+    Input["Rich Text"] --> Markup["Strip HTML and Markdown"]
+    Markup --> Whitespace["Collapse Whitespace"]
+    Whitespace --> Budget{{"Exceeds Budget?"}}
+    Budget -->|"no"| Output["Plain Text"]
+    Budget -->|"yes"| Cut["Code-Point or UTF-8 Safe Cut"]
+    Cut --> Boundary["Back Off to Word Boundary"]
+    Boundary --> Punctuation["Remove Trailing Punctuation"]
+    Punctuation --> Output

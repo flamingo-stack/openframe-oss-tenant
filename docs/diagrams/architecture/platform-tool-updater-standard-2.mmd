@@ -1,29 +1,28 @@
 sequenceDiagram
-    participant Core as Update Core
-    participant Updater as Standard Tool Updater
+    participant Runner as Update Runner
+    participant Updater as Standard Updater
     participant Download as Download Service
-    participant Kill as Tool Kill Service
-    participant Files as File System
+    participant Process as Tool Kill Service
+    participant Dirs as Directory Manager
     participant Writer as Binary Writer
-    participant Run as Tool Run Manager
-
-    Core->>Updater: fetch(tool, download configuration)
-    Updater->>Download: download_and_extract(configuration)
-    Download-->>Updater: fetched bytes
-    Core->>Updater: prepare(tool)
-    Updater->>Kill: stop_tool(tool agent ID)
-    Kill-->>Updater: stopped or error
-    Updater->>Files: clear aside binary and log survivors
-    Updater->>Files: create executable backup
-    Files-->>Updater: update context
-    Core->>Updater: apply(tool, configuration, bytes)
-    Updater->>Writer: write_executable(bytes, executable path)
-    Writer-->>Updater: success or error
-    alt Apply succeeds
-        Core->>Updater: finalize(tool, context)
-        Updater->>Files: clean up backup
-        Updater->>Run: restart through run manager
-    else Apply fails
-        Core->>Updater: rollback(tool, context)
-        Updater->>Files: restore backup to executable path
-    end
+    Runner->>Updater: fetch(tool, config)
+    Updater->>Download: download_and_extract(config)
+    Download-->>Updater: replacement bytes
+    Runner->>Updater: prepare(tool)
+    Updater->>Process: stop_tool(tool agent id)
+    Process-->>Updater: stopped
+    Updater->>Dirs: get_tool_executable_path(...)
+    Dirs-->>Updater: executable path
+    Updater->>Updater: clear aside binary
+    Updater->>Updater: log update survivors
+    Updater->>Updater: backup binary
+    Updater-->>Runner: UpdateContext
+    Runner->>Updater: apply(tool, config, bytes)
+    Updater->>Dirs: get_tool_executable_path(...)
+    Dirs-->>Updater: executable path
+    Updater->>Writer: write_executable(bytes, path)
+    Writer-->>Updater: written and executable
+    Updater-->>Runner: no installation change
+    Runner->>Updater: finalize(tool, context)
+    Updater->>Updater: cleanup backup
+    Updater-->>Runner: restart delegated to run manager

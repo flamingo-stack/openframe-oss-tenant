@@ -1,0 +1,7 @@
+stateDiagram-v2
+    [*] --> Queued
+    Queued --> Running: Worker claims job
+    Running --> Done: Adoption succeeds
+    Running --> Failed: Adoption cannot complete
+    Done --> [*]
+    Failed --> [*]

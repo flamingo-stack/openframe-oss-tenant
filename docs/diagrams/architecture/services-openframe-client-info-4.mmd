@@ -1,0 +1,9 @@
+flowchart TD
+    Start["Receive Running Version"] --> Read["Load Persisted Client Info"]
+    Read --> Compare{"Versions Match?"}
+    Compare -->|"Yes"| NoChange["Return Without Writing"]
+    Compare -->|"No"| Replace["Replace Current Version"]
+    Replace --> Timestamp["Set Last Updated Timestamp"]
+    Timestamp --> Persist["Atomically Save Model"]
+    Persist --> Done["Return Result"]
+    NoChange --> Done

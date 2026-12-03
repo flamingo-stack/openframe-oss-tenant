@@ -1,0 +1,8 @@
+sequenceDiagram
+    participant Service as Application Service
+    participant Repo as PushDeviceRepository
+    participant Data as Tenant-Aware Mongo Data Layer
+    Service->>Repo: deleteByUserIdAndToken(userId, token)
+    Repo->>Data: Apply tenant scope and derived delete query
+    Data-->>Repo: Deleted row count
+    Repo-->>Service: Return count

@@ -1,0 +1,6 @@
+flowchart LR
+    Stop["Stop All"] --> Flags["Set Stopped and Shutdown Flags"]
+    Flags --> Kill["Stop Installed Tools"]
+    Kill --> Resume["Restart All"]
+    Resume --> Services["Start Service Installations"]
+    Services --> Supervise["Start Standard and GUI Supervisors"]

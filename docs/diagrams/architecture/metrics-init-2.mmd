@@ -1,9 +1,3 @@
-sequenceDiagram
-    participant Client as OpenFrame Client
-    participant Init as Metrics Init
-    participant Trace as Tracing Subscriber
-
-    Client->>Init: Call init()
-    Init->>Trace: Emit info message
-    Trace-->>Init: Return after event dispatch
-    Init-->>Client: Return Ok(())
+flowchart TD
+    Start["Caller Invokes init"] --> Emit["Emit Informational Tracing Event"]
+    Emit --> ReturnSuccess["Return Ok"]

@@ -1,0 +1,9 @@
+flowchart LR
+    ClientRuntime["OpenFrame Client Runtime"] --> InitialService["InitialConfigurationService"]
+    InitialService --> DirectoryManager["DirectoryManager"]
+    InitialService --> ConfigModel["InitialConfiguration"]
+    InitialService --> JsonReader["read_json"]
+    InitialService --> AtomicWriter["atomic_write"]
+    DirectoryManager --> SecuredDirectory["Secured Directory"]
+    JsonReader --> ConfigFile["initial_config.json"]
+    AtomicWriter --> ConfigFile

@@ -1,192 +1,117 @@
 # Rmm Policy Repositories
 
-## Purpose
+The Rmm Policy Repositories module is the MongoDB persistence boundary for remote monitoring and management (RMM) policy, script, schedule, execution, and software-action data. It is supplied by the OpenFrame OSS Library through the `com.openframe.oss:openframe-data-mongo-sync` artifact and is consumed by tenant-facing RMM services.
 
-The Rmm Policy Repositories module provides MongoDB persistence operations for remote monitoring and management (RMM) policies, scripts, scheduled script runs, package-update state, and software-action summaries. It is implemented in the OpenFrame OSS Library's synchronous MongoDB data layer and consumed by this repository through the pinned `com.openframe.oss:openframe-data-mongo-sync` artifact, version `7.0.11`.
+The module combines Spring Data repository contracts with `MongoTemplate` implementations. This is important because the RMM read paths require tenant-aware predicates, keyset pagination, aggregation pipelines, conditional state transitions, and bulk updates that are not adequately expressed by derived repository methods alone.
 
-The module is deliberately query-oriented. Its custom repositories use Spring Data MongoDB's `MongoTemplate` when derived repository methods are insufficient for bulk upserts, conditional state transitions, keyset pagination, cursor validation, faceted counts, and cross-collection aggregation.
+## Scope and Responsibilities
 
-## Module Location and Ownership
+Rmm Policy Repositories provides five related persistence capabilities:
 
-- **Logical module:** `rmm-policy-repositories`
-- **Package:** `com.openframe.data.repository.rmm`
-- **Source artifact:** `com.openframe.oss:openframe-data-mongo-sync:7.0.11`
-- **Source repository:** [OpenFrame OSS Library](https://github.com/flamingo-stack/openframe-oss-lib)
-- **Persistence technology:** MongoDB through Spring Data `MongoTemplate`
-- **Tenant boundary:** RMM queries include `tenantId` in their predicates, including cross-collection lookups and aggregations.
+- **Package auto-update policies**: enable, update, disable, and discover package policies for machines and software.
+- **Script catalog and schedules**: list, count, search, filter, facet, and paginate scripts and their schedules.
+- **Script execution history**: persist execution leaf rows and query script or schedule execution history.
+- **Package update state and software actions**: complete an in-progress device update atomically and roll up device-level execution rows into software-action summaries.
+- **Schedule-run history**: paginate schedule fires and aggregate distinct devices that have responded.
 
-The source implementation is external to this repository. The links in this document point to the verified source files supplied for this module.
+All repository operations shown here are tenant-scoped where the underlying contract requires a tenant identifier. The implementations use `MongoTemplate` against RMM documents such as `Script`, `ScriptExecution`, `ScheduleScript`, `ScheduleScriptExecution`, `PackageAutoUpdatePolicy`, and `PackageUpdateDeviceState`.
 
 ## Architecture Overview
 
-The module has four cooperating persistence areas:
-
-1. **Policy state** maintains package auto-update policies and per-device package-update state.
-2. **Script catalog and execution history** stores scripts, schedule definitions, script executions, and schedule-run views.
-3. **Software-action reporting** rolls up per-device execution leaves into tenant-scoped action summaries.
-4. **Query infrastructure** provides stable sorting, cursor encoding, filter counts, facets, and aggregation-backed projections.
-
 ```mermaid
 flowchart LR
-    Services["RMM Services"] --> Repositories["RMM Policy Repositories"]
-    Repositories --> Policy["Package Policy State"]
-    Repositories --> Scripts["Scripts and Schedules"]
-    Repositories --> Executions["Execution History"]
-    Repositories --> Actions["Software Action Summaries"]
-    Policy --> Mongo["MongoDB"]
-    Scripts --> Mongo
-    Executions --> Mongo
-    Actions --> Mongo
-    Executions --> DeviceLeaves["script_executions"]
-    Actions --> DeviceLeaves
+    Service["RMM Services"] --> Contracts["Repository Contracts"]
+    Contracts --> Implementations["MongoTemplate Implementations"]
+    Implementations --> MongoDB[("MongoDB")]
+    Implementations --> Aggregations["RMM Aggregation Pipelines"]
+    Aggregations --> MongoDB
+    Implementations --> BulkWrites["Bulk and Conditional Writes"]
+    BulkWrites --> MongoDB
+    OSS["OpenFrame OSS Library 7.0.11"] --> Contracts
 ```
 
-## Repository Components
+The module is part of the `openframe-data-mongo-sync` library published by `flamingo-stack/openframe-oss-lib`, not a repository-local implementation. The source code for each component is linked from the detailed documentation pages below.
 
-### Package Auto-Update Policy Repository
+## Sub-Modules
 
-The [`CustomPackageAutoUpdatePolicyRepository`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/rmm/CustomPackageAutoUpdatePolicyRepository.java) contract and its [`CustomPackageAutoUpdatePolicyRepositoryImpl`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/rmm/CustomPackageAutoUpdatePolicyRepositoryImpl.java) implementation manage package policies at machine scope.
+### Package Auto-Update Policies
 
-- `enable` performs unordered bulk upserts for distinct machine IDs. The key is tenant, machine, package manager, and package name.
-- `updateSettings` updates settings and audit metadata for enabled policies matching the tenant, software, package manager, package name, and selected machines.
-- `disableBySoftwareId` disables every enabled policy linked to a software record.
-- `disableOthersOfSoftware` disables conflicting enabled policies so a machine retains one policy per software/package combination.
-- `findSoftwareIds` and `findEnabledSoftwareIds` provide distinct software identifiers for a tenant.
-- Existing `lastVersion` values are preserved when settings are updated; enabling writes the template's version and applies insert-only creation metadata.
+[Package Auto-Update Policies](package-auto-update-policies.md) documents the policy repository pair. It covers machine-level upserts, settings updates, software-wide disable operations, one-policy-per-software behavior, and tenant-scoped software discovery.
 
-The implementation returns early for an empty enable/update target and records `updatedAt` and `updatedBy` for mutations.
+### Script Execution History
 
-### Package Update Device State Repository
+[Script Execution History](script-execution-history.md) documents script and schedule execution persistence. It covers queued and running leaf creation, owner-scoped filtering, search, facets, cursor pagination, status counts, schedule-run pages, and responded-device aggregation.
 
-The [`CustomPackageUpdateDeviceStateRepository`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/rmm/CustomPackageUpdateDeviceStateRepository.java) and [`CustomPackageUpdateDeviceStateRepositoryImpl`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/rmm/CustomPackageUpdateDeviceStateRepositoryImpl.java) implement an atomic completion transition.
+### Script Catalog and Scheduling
 
-`finishInProgress` matches tenant, request, machine, and `IN_PROGRESS` status. It changes the row to the supplied terminal status, stores an optional failure message, and returns `true` only when the conditional update modified a row. Repeated completion attempts therefore become harmless no-ops instead of overwriting a result that has already been finalized.
+[Script Catalog and Scheduling](script-catalog-and-scheduling.md) documents the script and schedule repositories. It covers soft-delete shielding, tag and platform filtering, author facets, schedule assignment counts, trigger-aware ordering, and compound keyset cursors.
 
-### Script Repository
+### Package Update State and Action Rollups
 
-The [`CustomScriptRepository`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/rmm/CustomScriptRepository.java) and [`CustomScriptRepositoryImpl`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/rmm/CustomScriptRepositoryImpl.java) expose the tenant-scoped script catalog.
-
-Supported behavior includes:
-
-- Keyset pagination with `_id` or a compound `(sortField, _id)` position.
-- Stable sorting by ID, name, creation time, or update time.
-- Case-insensitive, escaped substring search on script name.
-- Filtering by status, shell, supported platform, creator, and tag assignments.
-- Default exclusion of soft-deleted scripts, while allowing explicit status filters for audit use cases.
-- Facets for shells, supported platforms, and authors, with the active facet's own filter removed from its aggregation.
-- Rejection of malformed or incompatible cursors through `InvalidCursorException`.
-
-System and software-managed script types are excluded from the normal managed-script catalog.
-
-### Script Schedule Repository
-
-The [`CustomScriptScheduleRepository`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/rmm/CustomScriptScheduleRepository.java) and [`CustomScriptScheduleRepositoryImpl`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/rmm/CustomScriptScheduleRepositoryImpl.java) persist and query scheduled scripts.
-
-They support tenant-scoped search, status/platform/author filters, inclusive `startAt` ranges, count queries, and platform and author facets. Pagination uses compound keysets where needed so repeated values such as schedule repeat intervals do not cause skipped or duplicated rows.
-
-Two sorts require aggregation pipelines:
-
-- **Device count:** looks up schedule-machine assignments, computes the count, and applies a `(deviceCount, _id)` cursor.
-- **Start time:** adds a trigger bucket so `DEVICE_ONLINE` schedules, which have no start time, have deterministic placement and cursor behavior.
-
-Deleted schedules are hidden by default unless an explicit status filter is supplied.
-
-### Script Execution Repository
-
-The [`CustomScriptExecutionRepository`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/rmm/CustomScriptExecutionRepository.java) and [`CustomScriptExecutionRepositoryImpl`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/rmm/CustomScriptExecutionRepositoryImpl.java) manage per-machine execution leaves.
-
-Execution rows are created in `QUEUED` or `RUNNING` state from a `RunningExecutionRows` request. The repository also provides:
-
-- Owner-scoped history for scripts, schedules, and software actions.
-- Search across execution ID, machine ID, standard output, and standard error.
-- Filtering by status, initiator, machine, source, test-run inclusion, and dispatch time.
-- Facets for status, initiator, and machine.
-- Primary-read lookups for machine/execution/script combinations.
-- Cursor pagination over ID, dispatch time, finish time, or status-change time.
-- Leaf status counts used to derive an aggregate settled status for a schedule fire.
-
-Non-ID cursors encode the sort value and object ID. This tie-breaker makes pagination deterministic when multiple execution rows share the same timestamp.
-
-### Schedule Script Execution Repository
-
-The [`CustomScheduleScriptExecutionRepository`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/rmm/CustomScheduleScriptExecutionRepository.java) and [`CustomScheduleScriptExecutionRepositoryImpl`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/rmm/CustomScheduleScriptExecutionRepositoryImpl.java) provide the schedule-runs view.
-
-The repository queries schedule-header execution rows while aggregating the `script_executions` leaf collection for response progress. It supports status and dispatch-time filters, case-insensitive execution-ID search, counts, status/initiator facets, and forward/backward keyset pagination. The default order is newest-first by `_id`; dispatch-time sorting uses `dispatchedAt` plus `_id` as a tie-breaker.
-
-`countRespondedDevicesByExecutionIds` counts distinct machines with at least one terminal leaf in one aggregation rather than issuing one query per execution. This avoids an N+1 query pattern for schedule-run progress indicators.
-
-### Software Action Aggregation Repository
-
-[`SoftwareActionAggregationRepositoryImpl`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/rmm/SoftwareActionAggregationRepositoryImpl.java) aggregates action results with their device-level execution leaves.
-
-Its pipeline:
-
-1. Matches action results by tenant, action kind, package manager, and package-name search.
-2. Looks up matching `script_executions` rows using both execution ID and tenant ID.
-3. Counts distinct responded and waiting machines and detects in-progress or unsuccessful leaves.
-4. Reconciles the action status using waiting, in-progress, failed, and completed precedence.
-5. Derives dispatch and finish timestamps from execution leaves when the action row lacks them.
-6. Projects a compact `SoftwareActionSummary`.
-
-The supported sort keys include dispatch time, status rank, package name, total machine count, and responded machine count. The repository also supports total counts, facets, and lookup by execution ID.
+[Package Update State and Action Rollups](package-update-state-and-action-rollups.md) documents conditional package-update completion and the software-action aggregation pipeline. It explains how leaf execution states are reconciled into action status and device progress counts.
 
 ## Data Flow
 
 ```mermaid
-sequenceDiagram
-    participant Service as "RMM Service"
-    participant Repo as "Repository"
-    participant Mongo as "MongoDB"
-    participant Leaves as "Execution Leaves"
-
-    Service->>Repo: Request tenant-scoped policy or execution operation
-    Repo->>Mongo: Build criteria, update, or aggregation
-    Mongo-->>Repo: Rows, count, or summary
-    Repo-->>Service: Domain documents or result map
-    Service->>Repo: Request action progress
-    Repo->>Leaves: Aggregate terminal and waiting device states
-    Leaves-->>Repo: Distinct machine counts and status signals
-    Repo-->>Service: Reconciled action summary
+flowchart TD
+    Request["RMM Request"] --> TenantScope["Apply Tenant Scope"]
+    TenantScope --> Filter["Apply Filter and Search"]
+    Filter --> QueryType{"Read or Write?"}
+    QueryType -->|"Read page"| Cursor["Apply Keyset Cursor"]
+    Cursor --> Sort["Sort with Stable Tie Breaker"]
+    Sort --> Result["Return Page and Count or Facets"]
+    QueryType -->|"Aggregate"| Pipeline["Match, Lookup, Group, Project"]
+    Pipeline --> Result
+    QueryType -->|"Write"| Conditional["Bulk Upsert or Conditional Update"]
+    Conditional --> Outcome["Return Mutation Count or Boolean"]
 ```
 
-## Consistency and Safety Rules
+## Query and Consistency Patterns
 
 ### Tenant Isolation
 
-Every list, count, update, and cross-collection lookup is tenant-scoped. This is especially important for action aggregation and schedule assignment lookups, where matching only on an execution or schedule identifier could cross tenant boundaries.
+The repository implementations add `tenantId` to base criteria before applying optional filters. This keeps list, count, facet, and aggregation operations aligned and prevents a caller from accidentally reading another tenant's RMM records through a shared collection.
 
-### Idempotent and Conditional Writes
+### Keyset Pagination
 
-Policy enablement uses upsert semantics, while package-update completion requires the current status to be `IN_PROGRESS`. These choices support retries without creating duplicate policy rows or changing a terminal result.
+The list repositories prefer keyset pagination over offset pagination. The default cursor is generally the MongoDB `_id`; non-`_id` sorts add `_id` as a tie breaker. Compound cursors encode the sort value and boundary identifier, allowing the next query to use strict greater-than or less-than predicates without skipping rows that share the same sort value.
 
-### Stable Keyset Pagination
+Invalid cursor values are rejected with `InvalidCursorException` rather than silently falling back to the first page. Backward pagination reverses the scan direction, and callers can reverse the returned page for display order.
 
-List repositories use an allowlist of sortable fields. Non-ID sorts add `_id` as a deterministic tie-breaker, and cursor values are validated before they become MongoDB predicates. Callers should request one more row than the page size when they need to determine whether a next page exists.
+### Facets and Counts
 
-### Facet Semantics
+List pages, full filtered counts, and facet counts share the same base predicates. A facet omits its own filter arm so that the UI can continue to display alternative values. Array facets use an aggregation `unwind` before grouping. Null facet keys are omitted from returned option maps.
 
-Facet aggregations apply all active filters except the field being faceted. This keeps alternative values visible in filter controls while preserving tenant, status, date, search, and unrelated filter constraints.
+### Bulk and Conditional Writes
 
-### Aggregation over Leaf State
+Policy enablement uses unordered bulk upserts and de-duplicates machine identifiers. Package-update completion updates only a row still in `IN_PROGRESS`, making the boolean result a compare-and-set signal. These patterns reduce round trips and prevent a late result from overwriting a state already finalized by another worker.
 
-Schedule and software-action summaries are derived from per-device execution leaves. Terminal states represent a response, waiting states remain visible as incomplete, and unsuccessful terminal states take precedence when reconciling an aggregate action status.
+## Component Inventory
 
-## Integration and Dependency Context
-
-This module is part of the `openframe-data-mongo-sync` library consumed by OpenFrame services. The current repository pins that library at version `7.0.11`. The module writes and reads RMM documents used by API, client, management, stream, and test-service layers, but the repository graph does not establish a recorded downstream consumer for this service artifact; absence should not be interpreted as proof that no runtime deployment consumes it.
-
-The surrounding deployment publishes OpenFrame service images and configures MongoDB, Redis, Cassandra, Pinot, Kafka, and NATS. Those deployment relationships are outside this repository module's persistence contract; this document therefore describes only the verified RMM repository behavior and its MongoDB interactions.
+| Repository capability | Contract and implementation | Main persistence behavior |
+| --- | --- | --- |
+| Package policy | `CustomPackageAutoUpdatePolicyRepository` and `CustomPackageAutoUpdatePolicyRepositoryImpl` | Bulk upsert, multi-update, disable, and distinct software queries |
+| Package update state | `CustomPackageUpdateDeviceStateRepository` and `CustomPackageUpdateDeviceStateRepositoryImpl` | Conditional `IN_PROGRESS` to terminal-state transition |
+| Script execution | `CustomScriptExecutionRepository` and `CustomScriptExecutionRepositoryImpl` | Leaf insertion, owner-scoped history, facets, counts, and status summaries |
+| Schedule execution | `CustomScheduleScriptExecutionRepository` and `CustomScheduleScriptExecutionRepositoryImpl` | Schedule-fire pagination, filters, facets, and responded-device counts |
+| Script catalog | `CustomScriptRepository` and `CustomScriptRepositoryImpl` | Tenant list, soft-delete exclusion, tags, platform and author facets |
+| Script schedules | `CustomScriptScheduleRepository` and `CustomScriptScheduleRepositoryImpl` | Schedule list, platform and author facets, assignment-aware sorting |
+| Software actions | `SoftwareActionAggregationRepositoryImpl` | Lookup and reconciliation of `script_executions` into action summaries |
 
 ## Operational Considerations
 
-- Preserve the tenant predicates when extending queries or aggregation `$lookup` stages.
-- Add a cursor tie-breaker whenever a new sortable field is introduced.
-- Keep cursor encoding and parsing symmetric, including null sort values.
-- Prefer one aggregation over per-row follow-up queries for progress and facet data.
-- Treat `InvalidCursorException` as a client-visible invalid-pagination request rather than silently falling back to the first page.
-- Preserve mutation audit fields such as `updatedBy`, `updatedAt`, `createdBy`, and `createdAt` when adding policy writes.
-- Review MongoDB indexes alongside any new tenant, status, execution, schedule, or machine predicate.
+- Use the repository's allowed sort fields rather than passing arbitrary MongoDB field names.
+- Treat cursors as opaque values. They encode implementation-specific sort values and MongoDB identifiers.
+- Preserve tenant scope on every service-to-repository call, including aggregation lookups.
+- Use the returned mutation count or boolean from conditional writes to detect races and duplicate completion messages.
+- Keep count and facet requests aligned with the page filter so UI totals and options remain consistent.
+- Expect software-action status to be derived from execution leaves when leaves exist. Waiting devices take precedence over in-progress, failed, and completed states according to the aggregation rules.
 
-## Summary
+## Source and Version
 
-Rmm Policy Repositories is the persistence boundary for OpenFrame's RMM policy and automation workflows. It combines tenant-safe MongoDB writes, conditional state transitions, cursor-based list queries, facets, and cross-collection rollups. The implementation is supplied by the OpenFrame OSS Library and assembled into this service through the pinned synchronous MongoDB data artifact.
+The documented implementation is part of `com.openframe.oss:openframe-data-mongo-sync` version `7.0.11`, consumed by OpenFrame OSS Tenant. Source files are maintained in the OpenFrame OSS Library:
+
+- [RMM repository package](https://github.com/flamingo-stack/openframe-oss-lib/tree/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/rmm)
+- [OpenFrame OSS Library repository](https://github.com/flamingo-stack/openframe-oss-lib)
+
+This module does not publish a separate repository-local implementation; it assembles the library artifact into the tenant services.

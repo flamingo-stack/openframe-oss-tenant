@@ -1,0 +1,6 @@
+flowchart TD
+    Service["Push registration service"] --> Contract["CustomPushDeviceRepository"]
+    Contract --> Impl["CustomPushDeviceRepositoryImpl"]
+    Impl --> Template["TenantAwareMongoTemplate"]
+    Template --> Mongo["MongoDB PushDevice documents"]
+    Impl --> Index["Unique tenant and token index"]

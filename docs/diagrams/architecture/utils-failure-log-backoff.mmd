@@ -1,9 +1,8 @@
 flowchart LR
-    Caller["Retrying Client Operation"] --> Decision["FailureLogBackoff::should_log"]
-    Decision --> Attempt["Caller Performs Attempt"]
-    Attempt --> Failure["Failure"]
-    Attempt --> Success["Success"]
-    Failure --> RecordFailure["record_failure(logged)"]
-    RecordFailure --> Decision
-    Success --> RecordSuccess["record_success()"]
-    RecordSuccess --> Reset["Reset Failure Streak"]
+    AttemptLoop["Caller Retry Loop"] -->|"should_log before attempt"| Backoff["FailureLogBackoff"]
+    Backoff -->|"true or false"| AttemptLoop
+    AttemptLoop -->|"failure and emitted flag"| RecordFailure["record_failure"]
+    RecordFailure --> Backoff
+    AttemptLoop -->|"success"| RecordSuccess["record_success"]
+    RecordSuccess -->|"streak summary or none"| RecoveryLog["Immediate Recovery Log"]
+    Backoff -->|"policy decision"| LogSink["Caller Logging"]

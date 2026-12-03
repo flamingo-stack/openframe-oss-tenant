@@ -1,0 +1,14 @@
+sequenceDiagram
+    participant Service as Delivery service
+    participant Model as Models Delivery
+    participant Publisher as NATS publisher
+    participant Broker as NATS
+    participant Server as Delivery consumer
+    Service->>Model: Create DeliveryRef
+    Service->>Model: Construct ACKED, DONE, or FAILED result
+    Model-->>Service: DeliveryResultMessage
+    Service->>Model: Build machine-scoped subject
+    Model-->>Service: machine.<machineId>.delivery.result
+    Service->>Publisher: Publish serialized message
+    Publisher->>Broker: Send subject and payload
+    Broker-->>Server: Deliver result message

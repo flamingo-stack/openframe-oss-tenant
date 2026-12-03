@@ -1,0 +1,11 @@
+sequenceDiagram
+    participant Server as Authentication Service
+    participant Client as Authentication Client
+    participant Model as AgentTokenResponse
+    participant Store as Credential Lifecycle
+    Server-->>Client: JSON token response
+    Client->>Model: Deserialize camelCase payload
+    Model-->>Client: Typed token response
+    Client->>Store: Pass credentials and optional lifetime
+    Store-->>Client: Credential state updated
+    Client-->>Server: Later authenticated request

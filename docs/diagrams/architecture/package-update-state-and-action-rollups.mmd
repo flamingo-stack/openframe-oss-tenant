@@ -1,0 +1,8 @@
+flowchart LR
+    ActionRecord["Software Action Result"] --> Rollup["Action Rollup Repository"]
+    ExecutionRecord["Script Execution Records"] --> Rollup
+    Rollup --> Summary["Software Action Summary"]
+    DeviceState["Package Update Device State"] --> Finalizer["Device State Repository"]
+    Finalizer --> MongoDB["MongoDB"]
+    Rollup --> MongoDB
+    QueryClient["Package Management Query"] --> Rollup

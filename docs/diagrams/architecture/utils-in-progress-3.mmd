@@ -1,7 +1,7 @@
 stateDiagram-v2
     [*] --> Idle
-    Idle --> ActiveOne: begin operation A
-    ActiveOne --> ActiveMany: begin operation B
-    ActiveMany --> ActiveOne: drop one guard
-    ActiveOne --> Idle: drop final guard
+    Idle --> Active: begin increments count
+    Active --> Active: another begin increments count
+    Active --> Active: one guard drops and count remains above zero
+    Active --> Idle: final guard drops
     Idle --> [*]

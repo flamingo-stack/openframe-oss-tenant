@@ -1,151 +1,191 @@
 # Config
 
-The Config module provides the Spring configuration that assembles core runtime infrastructure for the OpenFrame client service. It is supplied by the `com.openframe.oss:openframe-client-core` library and runs in this repository's `openframe-client` service.
+The Config module provides Spring Boot configuration for the OpenFrame client service. It assembles three runtime concerns from the OpenFrame OSS Library's `openframe-client-core` artifact:
 
-The module has three responsibilities:
+- A BCrypt password encoder for components that need password hashing.
+- Redis-backed ShedLock coordination for scheduled jobs running across client replicas.
+- Conditional Kafka delivery-dispatch consumption with record-level acknowledgement, deserialization protection, retry policy, and rejection metrics.
 
-- Expose a BCrypt password encoder for Spring Security consumers.
-- Enable distributed scheduling and configure Redis-backed ShedLock coordination.
-- Enable the delivery-dispatch Kafka listener only when Kafka delivery dispatch is explicitly configured, then apply record-level acknowledgement and failure handling.
+All three components are supplied by the library source used by this repository's `openframe-client` service. They are discovered as Spring configuration classes during application startup rather than being invoked directly by application code.
 
-The implementation is intentionally infrastructure-focused. It does not define business workflows; instead, it supplies beans and listener behavior consumed by authentication, scheduled-job, and delivery-processing components elsewhere in the client service.
+## Module Context
 
-## Architecture Overview
-
-The three configuration classes participate in application startup as Spring-managed configuration. Password encoding is always available. Scheduling and ShedLock are enabled by `ShedLockConfig`. Delivery dispatch is conditional and creates a dedicated Kafka listener container factory when both the Kafka feature flag and dispatch topic are present.
+The Config module belongs to `openframe-client-core-java` in the OpenFrame OSS Library. In this deployment, the library is assembled into the OpenFrame client service. The repository consumes the OpenFrame OSS Library at version `7.0.11`; the source links below identify the exact library revision represented by the provided components.
 
 ```mermaid
-flowchart TD
-    App["OpenFrame Client Application"] --> Spring["Spring Application Context"]
-    Spring --> Password["PasswordEncoderConfig"]
-    Spring --> Scheduling["ShedLockConfig"]
-    Spring --> Delivery["DeliveryDispatchListenerConfiguration"]
-    Password --> BCrypt["BCrypt PasswordEncoder bean"]
-    Scheduling --> RedisFactory["RedisConnectionFactory"]
-    Scheduling --> KeyBuilder["OpenframeRedisKeyBuilder"]
-    RedisFactory --> LockProvider["Redis LockProvider"]
-    KeyBuilder --> LockProvider
-    Delivery --> KafkaFactory["Delivery Listener Container Factory"]
-    KafkaFactory --> KafkaConsumer["ossTenantKafkaConsumerFactory"]
-    KafkaFactory --> ErrorPolicy["Deserialization and retry policy"]
-    LockProvider --> ScheduledJobs["Client scheduled jobs"]
-    KafkaConsumer --> DeliveryTopic["Configured dispatch topic"]
+flowchart LR
+    App["OpenFrame Client Service"] --> Spring["Spring Application Context"]
+    Spring --> Password["Password Encoder Configuration"]
+    Spring --> Lock["ShedLock Configuration"]
+    Spring --> Delivery["Delivery Dispatch Listener Configuration"]
+    Password --> BCrypt["BCrypt Password Encoder"]
+    Lock --> Redis["Tenant-Scoped Redis Lock"]
+    Delivery --> Kafka["Kafka Delivery Dispatch Consumer"]
+    Delivery --> Metrics["Delivery Rejection Metrics"]
 ```
+
+## Responsibilities
+
+| Configuration | Activation | Main responsibility | External infrastructure |
+| --- | --- | --- | --- |
+| `PasswordEncoderConfig` | Always discovered as Spring configuration | Exposes a `PasswordEncoder` bean backed by BCrypt | None |
+| `ShedLockConfig` | Always discovered as Spring configuration | Enables scheduling and distributed scheduler locks | Redis |
+| `DeliveryDispatchListenerConfiguration` | Enabled only when Kafka is enabled and a dispatch topic is configured | Creates a Kafka listener container with safe deserialization and failure handling | Kafka and the delivery persistence/metrics layers |
 
 ## Configuration Components
 
 ### Password Encoder Configuration
 
-`PasswordEncoderConfig` is a Spring `@Configuration` class that exposes a `PasswordEncoder` bean backed by `BCryptPasswordEncoder`. Any authentication or credential-related component that requests Spring's `PasswordEncoder` interface receives this implementation through dependency injection.
+`PasswordEncoderConfig` is a Spring `@Configuration` class that exposes one bean:
 
-BCrypt keeps password hashing details behind the standard Spring Security abstraction. Consumers should depend on `PasswordEncoder`, rather than constructing a BCrypt implementation themselves.
+- `passwordEncoder()` returns a new `BCryptPasswordEncoder`.
+
+The bean is typed as Spring Security's `PasswordEncoder`, allowing authentication or registration services to depend on the abstraction rather than on BCrypt directly. The class does not define a strength parameter, so BCrypt uses the library and framework default configuration.
 
 Source: [PasswordEncoderConfig.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/config/PasswordEncoderConfig.java)
 
 ### ShedLock Configuration
 
-`ShedLockConfig` enables Spring scheduling with `@EnableScheduling` and enables ShedLock annotations with a default maximum lock duration of ten minutes through `@EnableSchedulerLock(defaultLockAtMostFor = "10m")`.
+`ShedLockConfig` connects Spring scheduling with a Redis-backed distributed lock provider.
 
-Its `lockProvider` bean constructs a Redis-backed `RedisLockProvider` using:
+The class enables:
 
-- The application-managed `RedisConnectionFactory`.
-- `OpenframeRedisKeyBuilder` to create a tenant-scoped key prefix.
-- The `openframe.shedlock.environment` property, defaulting to `default`.
+- Spring scheduled task processing through `@EnableScheduling`.
+- ShedLock annotations through `@EnableSchedulerLock`.
+- A default maximum lock duration of 10 minutes through `defaultLockAtMostFor = "10m"`.
 
-The key prefix is derived from `keyBuilder.tenantKey("job-lock")`. This isolates scheduled-job locks by tenant and prefixes each lock with the configured environment. The design allows multiple client replicas to compete for the same scheduled work while ensuring that one execution acquires the lock for a given job.
+The `lockProvider(...)` bean receives a `RedisConnectionFactory`, an `OpenframeRedisKeyBuilder`, and the property `openframe.shedlock.environment`. The property defaults to `default` when absent. The key builder supplies the tenant-scoped `job-lock` prefix, and `RedisLockProvider` combines that prefix with the environment and lock name.
 
-The configuration comment identifies the RMM schedule sweep and `ScriptExecution` watchdog as representative scheduled workloads. The lock provider is shared infrastructure; the individual scheduled jobs remain responsible for declaring their own lock names and scheduling expressions.
+The resulting key shape is documented in the source as:
+
+```text
+of:{tenantId}:job-lock:<environment>:<lockName>
+```
+
+This prevents multiple OpenFrame client replicas from executing the same scheduled job concurrently while preserving tenant isolation. The configuration is used for scheduled client work such as RMM schedule sweeps and script-execution watchdog processing.
 
 Source: [ShedLockConfig.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/config/ShedLockConfig.java)
 
-### Delivery Dispatch Listener Configuration
-
-`DeliveryDispatchListenerConfiguration` wires the Kafka listener container used for delivery dispatch. The configuration is active only when both conditions are true:
-
-- `spring.oss-tenant.kafka.enabled` is `true`.
-- `openframe.delivery.dispatch-topic` is not empty.
-
-When active, it enables Kafka support and registers the `deliveryDispatchListenerContainerFactory` bean. The factory uses the shared `ossTenantKafkaConsumerFactory`, wraps value deserialization with `ErrorHandlingDeserializer`, acknowledges records in `AckMode.RECORD`, and installs a common `DefaultErrorHandler`.
-
-The configuration separates failures into two retry policies:
-
-- MongoDB resource or transient-data-access failures use a five-second backoff with unlimited attempts. This keeps a delivery record pending while the persistence dependency is unavailable.
-- Other failures use a one-second backoff with ten attempts. After those attempts, the record is given up, counted as unrecoverable through `DeliveryMetrics`, and logged with its machine ID, topic, and offset.
-
-Wrapping the value deserializer is important because malformed or incompatible records can otherwise fail during Kafka polling before the listener and error handler receive them. With `ErrorHandlingDeserializer`, the failure reaches the configured error handler and can be rejected without permanently blocking the partition.
-
-The record acknowledgement mode is `RECORD`, so a record is acknowledged independently after successful processing. The error-handling comments further indicate that persistence must complete before a record is considered successfully handled.
-
-Source: [DeliveryDispatchListenerConfiguration.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/listener/delivery/DeliveryDispatchListenerConfiguration.java)
-
-## Runtime Flows
-
-### Scheduled Job Coordination
+#### Scheduled Job Coordination Flow
 
 ```mermaid
 sequenceDiagram
-    participant Job as "Scheduled Client Job"
-    participant Spring as "Spring Scheduler"
-    participant Provider as "Redis LockProvider"
-    participant Redis as "Redis"
+    participant Scheduler as "Client Scheduler"
+    participant Provider as "Redis Lock Provider"
+    participant Redis as "Tenant Redis"
+    participant Job as "Scheduled Job"
 
-    Spring->>Job: Trigger scheduled method
-    Job->>Provider: Request tenant-scoped job lock
-    Provider->>Redis: Acquire environment-qualified lock
-    alt Lock acquired
-        Redis-->>Provider: Lock granted
-        Provider-->>Job: Proceed with execution
-        Job->>Redis: Release or expire lock
-    else Lock already held
-        Redis-->>Provider: Lock denied
-        Provider-->>Job: Skip this replica
+    Scheduler->>Provider: Request tenant-scoped job lock
+    Provider->>Redis: Acquire lock with environment and lock name
+    Redis-->>Provider: Grant or deny lock
+    alt lock granted
+        Provider-->>Scheduler: Lock acquired
+        Scheduler->>Job: Execute one scheduled run
+        Job-->>Scheduler: Run completes
+        Scheduler->>Provider: Release lock
+        Provider->>Redis: Delete or expire lock
+    else lock denied
+        Provider-->>Scheduler: Another replica owns the lock
+        Scheduler-->>Scheduler: Skip this replica's run
     end
 ```
 
-The default lock ceiling is ten minutes. If a job exceeds that period without renewing or completing, the lock can become available again according to ShedLock behavior; job implementations should therefore use appropriate lock names and execution bounds.
+### Delivery Dispatch Listener Configuration
 
-### Delivery Dispatch Error Handling
+`DeliveryDispatchListenerConfiguration` configures the Kafka consumer used for delivery dispatch. It is guarded by this condition:
+
+```text
+spring.oss-tenant.kafka.enabled == true
+and
+openframe.delivery.dispatch-topic is not empty
+```
+
+If either condition is false, the configuration does not create the listener container factory. This keeps delivery consumption disabled unless the deployment explicitly enables the tenant Kafka integration and supplies a dispatch topic.
+
+The configuration performs the following setup:
+
+1. Enables Kafka listener processing.
+2. Creates the named `deliveryDispatchListenerContainerFactory` bean.
+3. Reuses the shared `ossTenantKafkaConsumerFactory` consumer settings.
+4. Wraps the value deserializer with `ErrorHandlingDeserializer` and the library's Kafka JSON value deserializer.
+5. Uses record-level acknowledgements so a delivery record is acknowledged after its listener processing succeeds.
+6. Installs a `DefaultErrorHandler` with different backoff behavior for Mongo availability failures and other failures.
+7. Records unrecoverable delivery rejections through `DeliveryMetrics` before logging and skipping the record.
+
+Source: [DeliveryDispatchListenerConfiguration.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/listener/delivery/DeliveryDispatchListenerConfiguration.java)
+
+#### Kafka Error Policy
+
+The listener distinguishes infrastructure unavailability from other failures:
+
+| Failure category | Detection | Backoff | Outcome |
+| --- | --- | --- | --- |
+| Mongo unavailable or transient data access failure | `DataAccessResourceFailureException` or `TransientDataAccessException` | 5 seconds, unlimited attempts | Keep retrying until Mongo is available |
+| Other processing failure | All other exceptions | 1 second, up to 10 attempts | Invoke the rejection callback after retries are exhausted |
+| Value deserialization failure | Wrapped by `ErrorHandlingDeserializer` | Handled by the common error handler | Avoid blocking the consumer poll loop; unrecoverable records can be skipped |
+
+When a record is given up, the configuration increments the `unrecoverable` delivery-rejection metric and logs the record key, topic, and offset. This prevents a permanently malformed or otherwise unrecoverable record from blocking a partition indefinitely. Mongo-related failures intentionally remain retryable because acknowledging the record before persistence would risk losing the delivery hand-off.
+
+#### Delivery Listener Flow
 
 ```mermaid
 flowchart TD
-    Record["Kafka delivery record"] --> Deserialize["Deserialize value"]
-    Deserialize -->|"Failure"| Handler["DefaultErrorHandler"]
-    Deserialize -->|"Success"| Listener["Delivery listener"]
-    Listener --> Persist["Persist delivery result"]
-    Persist -->|"Mongo unavailable"| MongoRetry["Retry every 5 seconds"]
-    MongoRetry --> Persist
-    Persist -->|"Other failure"| GeneralRetry["Retry every 1 second, up to 10 attempts"]
-    GeneralRetry --> Persist
-    GeneralRetry -->|"Attempts exhausted"| GiveUp["Record unrecoverable and skip"]
-    Handler --> GiveUp
-    Persist -->|"Success"| Ack["Acknowledge record"]
-    GiveUp --> Metrics["Record rejected metric"]
-    GiveUp --> Log["Log machine, topic, and offset"]
+    Record["Kafka Delivery Record"] --> Deserialize["Error-Handling JSON Deserializer"]
+    Deserialize --> Valid{"Deserialization succeeds?"}
+    Valid -->|"yes"| Listener["Delivery Listener"]
+    Valid -->|"no"| Handler["Common Error Handler"]
+    Listener --> Persist{"Delivery processing succeeds?"}
+    Persist -->|"yes"| Ack["Acknowledge Record"]
+    Persist -->|"no"| Mongo{"Mongo availability failure?"}
+    Mongo -->|"yes"| MongoRetry["Retry every 5 seconds indefinitely"]
+    MongoRetry --> Listener
+    Mongo -->|"no"| GeneralRetry["Retry every 1 second up to 10 attempts"]
+    GeneralRetry --> Exhausted{"Retries exhausted?"}
+    Exhausted -->|"no"| Listener
+    Exhausted -->|"yes"| Reject["Record rejection metric and log"]
+    Handler --> Reject
 ```
 
-## Configuration Contract
+## Runtime Dependencies
 
-| Property or bean | Role | Behavior |
-|---|---|---|
-| `PasswordEncoder` | Password hashing abstraction | Provided as a BCrypt-backed bean. |
-| `openframe.shedlock.environment` | ShedLock environment namespace | Defaults to `default` when absent. |
-| `spring.oss-tenant.kafka.enabled` | Kafka feature switch | Delivery listener configuration requires the value `true`. |
-| `openframe.delivery.dispatch-topic` | Delivery dispatch activation guard | Must be non-empty for the delivery listener configuration to load. |
-| `RedisConnectionFactory` | ShedLock persistence connection | Injected into the Redis lock provider. |
-| `OpenframeRedisKeyBuilder` | Tenant-aware lock key construction | Builds the `job-lock` prefix used by ShedLock. |
-| `ossTenantKafkaConsumerFactory` | Shared Kafka consumer settings | Supplies consumer configuration to the delivery listener factory. |
+The Config module does not own the infrastructure it connects to. It expects the surrounding OpenFrame client application to provide the following beans or services:
+
+- A Spring `RedisConnectionFactory` for ShedLock.
+- `OpenframeRedisKeyBuilder` for tenant-scoped lock keys.
+- A shared `ossTenantKafkaConsumerFactory` for Kafka connection and consumer properties.
+- `DeliveryMetrics` for rejection accounting.
+- The delivery listener and persistence path that process records after the container invokes them.
+
+The repository's deployment configuration supplies Kafka and Redis endpoints for the OpenFrame client service, while the library configuration shown here supplies the application-level wiring and failure behavior. The Config module itself does not define credentials, hostnames, topics, or Redis cluster members.
 
 ## Operational Considerations
 
-- If Kafka is disabled or the dispatch topic is unset, the delivery listener configuration is not created. This is an intentional feature gate rather than a listener failure.
-- Redis availability affects distributed scheduling. Without the Redis-backed lock provider, multiple client replicas may not be able to coordinate scheduled work safely.
-- The lock key is tenant-scoped and environment-qualified. Deployments should preserve consistent tenant and environment configuration across replicas that share scheduled workloads.
-- MongoDB outages are treated as recoverable and retried indefinitely by the delivery listener. Operators should monitor retry volume and persistence health because a continuously unavailable MongoDB can keep a partition from advancing.
-- Non-Mongo failures eventually result in a rejected record. The `DeliveryMetrics` counter and structured error log provide the primary signals for investigation.
-- The deserializer wrapper prevents malformed records from repeatedly blocking polling before the listener error handler can act.
+### Redis Locks
 
-## Module Boundaries
+- Keep the lock namespace tenant-scoped through `OpenframeRedisKeyBuilder`.
+- Choose distinct `openframe.shedlock.environment` values when independent environments share Redis infrastructure.
+- Ensure the maximum execution time of scheduled jobs is compatible with the 10-minute default lock duration. A job that legitimately runs longer requires an explicit ShedLock policy at the scheduled method or an appropriate configuration change.
 
-Config supplies application infrastructure for the OpenFrame client service. It does not own password lifecycle management, scheduled business logic, delivery persistence, Redis key semantics, or Kafka topic provisioning. Those responsibilities belong to the consuming services and shared libraries that provide the injected interfaces and factories.
+### Kafka Delivery Dispatch
 
-The implementation is published by the OpenFrame OSS Library and consumed at runtime through the `com.openframe.oss:openframe-client-core` artifact. The source links above point to the exact library files that provide these configuration classes.
+- Set `spring.oss-tenant.kafka.enabled` to `true` and configure `openframe.delivery.dispatch-topic` before expecting delivery records to be consumed.
+- Treat Mongo connectivity failures as an infrastructure recovery condition. Unlimited retry is intentional and prevents premature acknowledgement.
+- Monitor the `unrecoverable` delivery rejection metric and correlate it with the logged Kafka topic and offset.
+- Preserve the deserializer wrapper. Without it, malformed values can fail inside the Kafka poll path and repeatedly stall a partition before the listener error handler can make a decision.
+
+### Password Handling
+
+- Inject the `PasswordEncoder` abstraction rather than constructing BCrypt encoders in services.
+- Store only encoded password values. This configuration does not provide password recovery, credential storage, or authentication flow orchestration.
+
+## Component Reference
+
+| Component | Package | Role | Source |
+| --- | --- | --- | --- |
+| `PasswordEncoderConfig` | `com.openframe.client.config` | BCrypt bean configuration | [Library source](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/config/PasswordEncoderConfig.java) |
+| `ShedLockConfig` | `com.openframe.client.config` | Scheduling and Redis lock configuration | [Library source](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/config/ShedLockConfig.java) |
+| `DeliveryDispatchListenerConfiguration` | `com.openframe.client.listener.delivery` | Conditional Kafka listener factory and error policy | [Library source](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/listener/delivery/DeliveryDispatchListenerConfiguration.java) |
+
+## Summary
+
+Config is the application-wiring boundary for three cross-cutting client capabilities: secure password encoding, singleton scheduled execution across replicas, and resilient delivery dispatch consumption. Its behavior is primarily determined by Spring bean discovery and conditional properties. Redis coordinates scheduled work, Kafka delivers dispatch records, and the error policy ensures transient persistence failures are retried while malformed or unrecoverable records are measured and released from the partition.

@@ -1,0 +1,10 @@
+flowchart TD
+    Start["Configuration access"] --> Parse["Parse agent_config.json"]
+    Parse -->|"Readable"| Use["Use existing configuration"]
+    Parse -->|"CorruptJson"| Quarantine["Copy to quarantine path"]
+    Parse -->|"Other error"| Fail["Return error"]
+    Quarantine --> SavedCheck{{"Saved machine record?"}}
+    SavedCheck -->|"Yes"| Rebuild["Rebuild identity and clear tokens"]
+    SavedCheck -->|"No"| Reset["Write default configuration"]
+    Rebuild --> Ready["Continue with reauthentication or registration"]
+    Reset --> Register["Register device again"]

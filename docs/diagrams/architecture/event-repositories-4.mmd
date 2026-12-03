@@ -1,11 +1,8 @@
 sequenceDiagram
-    participant Service as Application Service
+    participant Caller as Application Caller
     participant Repo as Event Repository
-    participant Spring as Spring Data MongoDB
-    participant DB as MongoDB
-    Service->>Repo: findByTypeAndTags(type, tags)
-    Repo->>Spring: Apply explicit @Query
-    Spring->>DB: Match type and metadata.tags
-    DB-->>Spring: Matching event documents
-    Spring-->>Repo: Map documents to ExternalApplicationEvent
-    Repo-->>Service: Return event list
+    participant Mongo as MongoDB
+    Caller->>Repo: findByTypeAndTags(type, tags)
+    Repo->>Mongo: Match type and metadata.tags
+    Mongo-->>Repo: Matching event documents
+    Repo-->>Caller: List of ExternalApplicationEvent

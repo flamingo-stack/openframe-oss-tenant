@@ -1,14 +1,14 @@
 flowchart TD
-    Start["Updater starts"] --> Validate["Validate staged binary, target executable, and plist"]
-    Validate --> Size["Check replacement size is at least 102400 bytes"]
-    Size --> Stop["Unload service and wait up to 30 seconds"]
-    Stop --> Preserve["Move target executable to target.prev"]
-    Preserve --> Copy["Copy staged binary into target path"]
-    Copy --> Permissions["Set executable permissions"]
-    Permissions --> MarkerReset["Remove stale boot marker"]
-    MarkerReset --> Load["Load service with launchctl"]
-    Load --> Running["Confirm service is loaded"]
-    Running --> Verify["Wait for target version in boot marker"]
-    Verify --> Phase["Stamp verifying phase"]
-    Phase --> Cleanup["Remove staged binary and updater plist"]
-    Cleanup --> Success["Exit successfully"]
+    Inputs["Generated Plist Arguments"] --> Script["Bash Updater"]
+    Script --> Validate["Validate Files and Size"]
+    Validate --> Stop["Stop launchd Service"]
+    Stop --> Preserve["Move Current Binary to .prev"]
+    Preserve --> Swap["Copy Replacement and Set Permissions"]
+    Swap --> Start["Load Service Plist"]
+    Start --> Verify["Verify Boot Marker"]
+    Verify --> Complete["Stamp Verifying and Clean Up"]
+    Verify --> Rollback["Restore Reserve and Restart"]
+    Stop --> Preswap["Pre-Swap Failure"]
+    Validate --> Preswap
+    Swap --> Rollback
+    Start --> Rollback

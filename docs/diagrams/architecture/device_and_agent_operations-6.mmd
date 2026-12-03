@@ -1,0 +1,18 @@
+flowchart TD
+    Start["Force operation request"] --> Target{"Target type"}
+    Target --> Client["OpenFrame client"]
+    Target --> ToolAgent["Tool agent"]
+    Client --> ClientAction{"Action"}
+    ClientAction --> Update["Update"]
+    ClientAction --> Uninstall["Uninstall"]
+    ClientAction --> Flags["Apply feature flags"]
+    ToolAgent --> ToolAction{"Action"}
+    ToolAction --> Install["Install"]
+    ToolAction --> ToolUpdate["Update"]
+    ToolAction --> Reinstall["Reinstall"]
+    Update --> Scope{"Scope"}
+    Install --> Scope
+    ToolUpdate --> Scope
+    Reinstall --> Scope
+    Scope --> Selected["Selected machines or target"]
+    Scope --> All["All targets"]

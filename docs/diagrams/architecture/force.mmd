@@ -1,0 +1,6 @@
+flowchart LR
+    Caller["API Caller"] --> Request["Force Update Request"]
+    Request --> Service["Update Service"]
+    Service --> Agent["Client or Tool Agent"]
+    Service --> Response["Force Tool Agent Update Response"]
+    Response --> Caller

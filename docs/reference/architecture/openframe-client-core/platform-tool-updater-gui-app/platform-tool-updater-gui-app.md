@@ -1,304 +1,265 @@
 # Platform Tool Updater Gui App
 
-## Overview
+The Platform Tool Updater Gui App module implements the GUI-application update strategy used by the OpenFrame client. It downloads a release archive, stops the installed application, preserves the existing application bundle, installs the replacement under `/Applications`, optionally writes application preferences, and launches the updated application in the active console user's session.
 
-The Platform Tool Updater Gui App module updates installed macOS application bundles managed by the OpenFrame client. It implements the `ToolUpdater` lifecycle for tools represented as `Installation::GuiApp` values: fetch an archive, stop the running application, preserve the existing bundle, install the replacement under `/Applications`, restart it in the active console-user session, and restore the previous bundle if a later update stage fails.
+The implementation is provided by the OpenFrame OSS Library and consumed by this repository through the `openframe_agent_lib` client artifact. The source file is [gui_app.rs](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/platform/tool_updater/gui_app.rs).
 
-The module is implemented by `GuiAppToolUpdater` in the upstream OpenFrame OSS Library. OpenFrame OSS Tenant runs this behavior through the client artifact assembled from that library. The implementation source is [gui_app.rs in OpenFrame OSS Library](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/platform/tool_updater/gui_app.rs).
+## Purpose And Scope
 
-## Responsibilities
+Platform Tool Updater Gui App is the macOS-oriented updater for tools represented by `Installation::GuiApp`. Its responsibilities are deliberately limited to update orchestration:
 
-Platform Tool Updater Gui App has five primary responsibilities:
+- Fetch the configured archive through the injected GitHub download service.
+- Stop the running GUI application before replacing its bundle.
+- Move the current `.app` bundle to a deterministic, hidden backup path.
+- Extract the new archive into `/Applications`.
+- Return the new GUI installation metadata while retaining the existing bundle identifier.
+- Remove the backup after a successful update.
+- Resolve and write launch preferences when a bundle identifier is available.
+- Relaunch the updated application as the logged-in console user.
+- Restore the previous bundle when the broader updater requests rollback.
 
-1. **Fetch update archives** through the shared GitHub download service.
-2. **Prepare the host** by stopping the installed application and moving its `.app` bundle to a temporary backup path.
-3. **Apply the update** by extracting the downloaded archive into `/Applications` and validating the expected application path.
-4. **Finalize the update** by deleting the backup, writing bundle preferences, and launching the updated application as the console user.
-5. **Roll back safely** by removing the replacement bundle and restoring the preserved bundle when the update coordinator requests recovery.
+The module does not select update versions, decide whether an update is required, or own the complete update transaction. Those decisions belong to the surrounding tool-updater orchestration represented by `ToolUpdater`, `ToolUpdaterDeps`, and `UpdateContext`.
 
-The module does not decide whether a tool should be updated. That orchestration belongs to Platform Tool Updater Core and its concrete updater selection. Platform Tool Updater Gui App supplies the macOS GUI-application-specific implementation of the lifecycle.
+## Architecture Overview
 
-## Position in the Update Architecture
-
-The updater is constructed with `ToolUpdaterDeps`, which provides the shared services needed by the lifecycle. Its behavior is coordinated by the parent updater abstraction and selected for GUI application installations.
+`GuiAppToolUpdater` is a small strategy object. It stores `ToolUpdaterDeps`, then implements the common updater lifecycle expected by the platform tool-updater core.
 
 ```mermaid
 flowchart LR
-    Core["Platform Tool Updater Core"] --> Gui["Platform Tool Updater Gui App"]
-    Gui --> Download["GitHub Download Service"]
-    Gui --> Kill["Tool Kill Service"]
-    Gui --> Directory["Directory Manager"]
-    Gui --> Resolver["Tool Command Params Resolver"]
-    Gui --> Preferences["Preferences Writer"]
-    Gui --> Session["User Session"]
-    Gui --> Files["macOS Application Bundle"]
+    Core["Tool Updater Core"] --> Strategy["GuiAppToolUpdater"]
+    Strategy --> Download["GitHub Download Service"]
+    Strategy --> Kill["Tool Kill Service"]
+    Strategy --> Directories["Directory Manager"]
+    Strategy --> Resolver["Command Params Resolver"]
+    Strategy --> Preferences["Preferences Writer"]
+    Strategy --> Session["Console User And User Launcher"]
+    Strategy --> FileSystem["Application Bundle File System"]
 ```
 
-### Upstream And Runtime Context
+### Main Types
 
-The implementation is supplied by the OpenFrame OSS Library's `openframe_agent_lib` artifact and is used by the OpenFrame client. The tenant repository publishes client-related artifacts, while this module itself is library code assembled into the client runtime. Its directly relevant neighboring modules are:
+| Type | Responsibility |
+| --- | --- |
+| `GuiAppToolUpdater` | Holds injected dependencies and implements GUI-application update operations. |
+| `ToolUpdaterDeps` | Supplies download, process-control, command-parameter, and related platform services. |
+| `UpdateContext` | Carries transaction state between preparation, finalization, and rollback, including the optional backup path and restart requirement. |
+| `InstalledTool` | Describes the existing tool, including its agent identifier, installation variant, launch arguments, and update metadata. |
+| `DownloadConfiguration` | Describes the archive and target filename used during fetching and extraction. |
+| `Installation::GuiApp` | Identifies the existing application executable path and optional bundle identifier. |
 
-- **Platform Tool Updater Core**: defines `ToolUpdater`, `ToolUpdaterDeps`, and `UpdateContext`, and coordinates fetch, prepare, apply, finalize, and rollback.
-- **Platform Tool Updater Standard**: handles non-GUI tool installation behavior and is a separate strategy.
-- **Platform Tool Updater Service**: handles service-style tools and is a separate strategy.
-- **Platform Tool Updater Migration**: handles migration between installation models, including standard-to-GUI-app migration.
-- **Platform Directories**: locates application bundles from executable paths.
-- **Tool Kill Service**: stops an installed tool before replacement.
-- **GitHub Download Service**: downloads and extracts the tool archive.
-- **Platform Preferences Writer**: converts command arguments into application preferences.
-- **Platform User Session**: discovers the console user and launches the application in that user's session.
+The constructor is intentionally simple:
 
-## Main Types And Constructors
+```rust
+pub fn new(deps: ToolUpdaterDeps) -> Self {
+    Self { deps }
+}
+```
 
-### `GuiAppToolUpdater`
-
-`GuiAppToolUpdater` owns a `ToolUpdaterDeps` value. The dependency bundle keeps platform operations outside the updater and allows the updater to share the client services used by other installation strategies.
-
-### `GuiAppToolUpdater::new`
-
-The constructor accepts `ToolUpdaterDeps` and stores it without additional validation. The resulting updater is ready to be selected by the parent tool-updater coordinator.
-
-### `UpdateContext`
-
-The module produces an `UpdateContext` during preparation. For GUI applications, the context records:
-
-- `backup_path`: the path of the previous application bundle, when one was found and moved aside.
-- `needs_restart`: always `true` for the current GUI-app preparation path.
-
-The context is also used by finalization and rollback, so the backup remains the handoff point between the update stages.
+This keeps environmental operations replaceable for tests and allows the common updater to assemble the appropriate services.
 
 ## Update Lifecycle
 
-The lifecycle follows the shared `ToolUpdater` contract. The normal path is fetch, prepare, apply, and finalize. Rollback uses the context created during preparation.
+The updater follows a five-stage lifecycle. The first four stages are the normal update path; rollback is an alternate recovery path when a later stage fails.
 
 ```mermaid
 sequenceDiagram
-    participant Coordinator as Update Coordinator
-    participant Updater as GuiAppToolUpdater
-    participant Download as GitHub Download Service
-    participant Process as Tool Kill Service
-    participant Files as Application Bundle
-    participant Session as Console User Session
-
-    Coordinator->>Updater: fetch(tool, configuration)
+    participant Orchestrator as "Tool Updater Core"
+    participant Updater as "GuiAppToolUpdater"
+    participant Download as "Download Service"
+    participant Process as "Tool Kill Service"
+    participant Disk as "Application File System"
+    participant User as "Console User Session"
+    Orchestrator->>Updater: fetch(tool, configuration)
     Updater->>Download: download_archive(configuration)
     Download-->>Updater: archive bytes
-    Coordinator->>Updater: prepare(tool)
-    Updater->>Process: stop_installed_tool(tool, false)
-    Process-->>Updater: stopped
-    Updater->>Files: move existing bundle to backup
-    Files-->>Updater: backup path or none
-    Coordinator->>Updater: apply(tool, configuration, bytes)
-    Updater->>Download: extract_archive(bytes, configuration, /Applications)
-    Download-->>Updater: extraction complete
-    Updater->>Files: verify expected application path
-    Files-->>Updater: replacement exists
-    Coordinator->>Updater: finalize(tool, context)
-    Updater->>Files: remove old backup
-    Updater->>Session: find console user
-    Session-->>Updater: active user
-    Updater->>Session: launch updated application as user
-    Session-->>Updater: child process or launch error
+    Orchestrator->>Updater: prepare(tool)
+    Updater->>Process: stop_installed_tool(tool, graceful=false)
+    Process-->>Updater: stopped or error
+    Updater->>Disk: move existing bundle to backup
+    Disk-->>Updater: optional backup path
+    Updater-->>Orchestrator: UpdateContext
+    Orchestrator->>Updater: apply(tool, configuration, bytes)
+    Updater->>Disk: extract archive into /Applications
+    Disk-->>Updater: new application bundle
+    Updater-->>Orchestrator: new GUI installation
+    Orchestrator->>Updater: finalize(tool, context)
+    Updater->>Disk: remove backup
+    Updater->>User: launch updated app as console user
 ```
 
-## Fetching The Archive
+### Fetch
 
-`fetch` delegates directly to `github_download_service.download_archive(config)` and returns the resulting `Bytes` value. The updater does not inspect the archive, select a release, or perform extraction during this stage. Those concerns remain in the download service and the supplied `DownloadConfiguration`.
+`fetch` delegates directly to `github_download_service.download_archive(config)`. It does not inspect the installed tool or transform the returned payload. The result is an in-memory `Bytes` value passed to the apply stage.
 
-This separation allows the same update coordinator to obtain artifacts for different tool installation strategies while keeping archive handling consistent.
+### Prepare
 
-## Preparing The Existing Application
+`prepare` performs the destructive-operation safeguards before installation:
 
-`prepare` performs the destructive and coordination-sensitive work required before installation.
+1. Logs that preparation has started.
+2. Stops the installed GUI process through `tool_kill_service.stop_installed_tool(tool, false)`.
+3. Waits two seconds to give the process time to exit and release bundle files.
+4. For `Installation::GuiApp`, resolves the enclosing application bundle from the executable path.
+5. Moves that bundle aside when it exists.
+6. Returns an `UpdateContext` with the backup path and `needs_restart: true`.
 
-### Stopping The Process
+If the executable path does not resolve to an application bundle, the update proceeds without a backup and emits a warning. If the bundle is already absent but its backup exists, the backup is adopted as evidence of an interrupted update.
 
-The updater calls `tool_kill_service.stop_installed_tool(tool, false)`. A failure is wrapped with the tool agent identifier so the update coordinator receives context about which GUI application could not be stopped. After a successful stop, the updater waits two seconds before manipulating the application bundle. The delay gives the process time to exit and release files that may still be held by the application.
+### Apply
 
-### Resolving The Bundle
+`apply` requires the installed tool to have the `Installation::GuiApp` variant. If it receives another installation type, it fails rather than attempting an incompatible update.
 
-For an `Installation::GuiApp`, the updater passes the recorded `executable_path` to `DirectoryManager::find_app_bundle_path`. This accommodates executable paths located inside a macOS `.app` bundle rather than requiring the stored path itself to be the bundle root.
+The archive is extracted into `/Applications`. The expected resulting path is constructed from `config.target_file_name`. The operation fails if the expected application bundle is not present after extraction. On success, the method returns a new `Installation::GuiApp` containing:
 
-If no bundle can be resolved, the updater logs a warning and continues without a backup. This permits an update attempt to proceed, but it means rollback cannot restore the old application automatically.
+- The new executable path under `/Applications`.
+- The original bundle identifier, when one was configured.
 
-### Backup Naming And Recovery
+Keeping the bundle identifier allows the updated application to retain its identity for preference storage and subsequent launches.
 
-The backup path is derived from the bundle filename:
+### Finalize
 
-```text
-/Applications/Example.app
-/Applications/.Example.app.update-backup
+`finalize` completes the update and restarts the GUI application:
+
+1. Deletes the old bundle backup when it still exists. Backup deletion failures are logged as warnings rather than returned as fatal errors.
+2. Skips relaunch if the context says a restart is not needed.
+3. Waits until `get_console_user()` returns a logged-in console user, polling every five seconds.
+4. Resolves launch-argument placeholders through `command_params_resolver.process`.
+5. Converts resolved arguments to preference key-value pairs and writes them for the bundle identifier.
+6. Chooses launch arguments. Bundle-based applications normally receive no command-line arguments because their arguments are stored as preferences.
+7. Adds `--background` for the OpenFrame Chat tool.
+8. Launches the executable through `launch_as_user`.
+
+Preference-writing and process-launch failures are logged, but the method returns success after attempting the operation. This behavior prevents a non-critical relaunch problem from obscuring the completed filesystem update.
+
+### Rollback
+
+`rollback` restores the previous application bundle when preparation produced a backup:
+
+- If no backup exists, it logs that manual reinstallation may be required and returns without changing the filesystem.
+- It resolves the old application bundle from the original executable path.
+- It removes the replacement bundle if present.
+- It renames the backup back to the original bundle location.
+
+The rename is the commit point for restoration. A failure at that point is returned with contextual paths so the caller can report which recovery operation failed.
+
+## Backup And Recovery Behavior
+
+The backup path is derived from the original bundle filename. For a bundle named `Example.app`, the updater uses a sibling path named `.Example.app.update-backup`.
+
+```mermaid
+flowchart TD
+    Start["Existing executable path"] --> Resolve["Resolve enclosing .app bundle"]
+    Resolve --> Found{{"Bundle resolved?"}}
+    Found -->|"No"| NoBackup["Continue without backup"]
+    Found -->|"Yes"| Exists{{"Bundle exists?"}}
+    Exists -->|"No"| BackupExists{{"Backup exists?"}}
+    BackupExists -->|"Yes"| Adopt["Adopt interrupted-update backup"]
+    BackupExists -->|"No"| NoBackup
+    Exists -->|"Yes"| RemoveOld["Remove stale backup if present"]
+    RemoveOld --> Move["Rename bundle to .update-backup"]
+    Move --> Prepared["Return backup path"]
+    Adopt --> Prepared
+    NoBackup --> Prepared
 ```
 
-The helper `backup_path_for` uses the bundle filename and falls back to `bundle` if no filename is available.
+This design supports two important cases:
 
-`move_bundle_aside` handles three cases:
+- **Normal replacement:** the old bundle remains available until finalization removes it.
+- **Interrupted update:** if the original bundle has already been moved and the process is retried, the existing backup can be reused instead of being discarded.
 
-| Situation | Behavior |
+Rollback uses the inverse operation: remove the replacement bundle and rename the backup back to the original location.
+
+## Dependency Responsibilities
+
+The module coordinates several services rather than implementing their low-level behavior itself.
+
+| Dependency Or Platform Function | Use In This Module |
 | --- | --- |
-| Bundle exists and no backup exists | Renames the bundle to the backup path. |
-| Bundle exists and an old backup exists | Removes the old backup, then renames the current bundle. |
-| Bundle is absent but backup exists | Adopts the existing backup as the interrupted update's recovery copy. |
-| Neither bundle nor backup exists | Continues without a backup. |
+| `github_download_service` | Downloads the update archive and extracts it into `/Applications`. |
+| `tool_kill_service` | Stops the installed GUI application before replacement. |
+| `DirectoryManager` | Resolves the `.app` bundle associated with an executable path. |
+| `command_params_resolver` | Expands placeholders in stored tool launch arguments. |
+| `args_to_pairs` and `write_preferences` | Converts launch arguments into application preferences and writes them by bundle identifier. |
+| `get_console_user` | Finds the interactive user whose desktop session should own the relaunched application. |
+| `launch_as_user` | Starts the updated application in that user's session. |
+| Tokio filesystem and timer APIs | Perform asynchronous bundle moves, deletion, extraction checks, and wait intervals. |
+| `tracing` | Records informational, warning, and error events with the tool agent identifier. |
 
-The move is a directory rename rather than a copy. This keeps the previous bundle available for recovery while avoiding an unnecessary full duplicate during preparation.
+## Data And State Transitions
 
-## Applying The Replacement
-
-`apply` requires the installed tool to have an `Installation::GuiApp` value. If the installation type is different, it returns an error stating that a GUI-app installation was expected.
-
-The replacement process is:
-
-1. Read the existing `bundle_id` from the installation record.
-2. Set the extraction destination to `/Applications`.
-3. Call `github_download_service.extract_archive(fetched, config, &applications_dir)`.
-4. Build the expected replacement path from `/Applications` and `config.target_file_name`.
-5. Fail if the expected application bundle is absent.
-6. Return a new `Installation::GuiApp` containing the new executable path and the original bundle identifier.
+The updater passes a small amount of state through the common lifecycle. The archive itself is not persisted by this module; the backup bundle is the durable recovery artifact during the transaction.
 
 ```mermaid
-flowchart TD
-    Start["Fetched archive"] --> Type{"Installation is GuiApp?"}
-    Type -->|"No"| TypeError["Return installation type error"]
-    Type -->|"Yes"| Extract["Extract archive into /Applications"]
-    Extract --> Exists{"Expected app path exists?"}
-    Exists -->|"No"| PathError["Return missing bundle error"]
-    Exists -->|"Yes"| Result["Return updated GuiApp installation"]
+stateDiagram-v2
+    [*] --> Downloaded
+    Downloaded --> Prepared: "Process stopped and backup created"
+    Prepared --> Applied: "Archive extracted and bundle verified"
+    Applied --> Finalized: "Backup removed and app launch attempted"
+    Prepared --> RolledBack: "Update fails after preparation"
+    Applied --> RolledBack: "Later update step requests rollback"
+    RolledBack --> [*]
+    Finalized --> [*]
 ```
 
-The method validates presence at the expected path, but it does not validate the archive's internal signature, bundle identifier, code signature, or version. Those checks, if required, must be provided by the download, installation, or higher-level update layers.
+The important state fields are:
 
-## Finalizing The Update
+- `backup_path`: optional path to the previous application bundle.
+- `needs_restart`: set to `true` by `prepare` for GUI applications.
+- `executable_path`: updated by `apply` to point at the newly extracted application.
+- `bundle_id`: retained from the previous installation for preference writes and application identity.
 
-`finalize` removes the old bundle and restarts the application when requested.
+## Error Handling And Operational Signals
 
-### Removing The Backup
+Errors that prevent a safe or complete update are returned with context. Examples include:
 
-When `backup_path` exists and still points to a directory, the updater attempts to remove it recursively. A removal failure is logged as a warning and does not fail finalization. This favors completing the user-visible update while preserving diagnostic information about cleanup.
+- Failure to stop the existing GUI application.
+- Failure to move the old bundle to its backup path.
+- Failure to extract the archive.
+- Missing application bundle at the expected target path.
+- An installation record that is not `Installation::GuiApp`.
+- Failure to restore the backup during rollback.
 
-If `needs_restart` is false, finalization ends after cleanup. The current preparation path always sets it to true, but the conditional keeps the implementation compatible with contexts created by other orchestration paths.
+Other failures are intentionally non-fatal and logged:
 
-### Waiting For A Console User
+- Failure to delete the old backup during finalization.
+- Failure to resolve command arguments, in which case the original arguments are used.
+- Failure to write application preferences.
+- Failure to launch the updated GUI application.
 
-The updater repeatedly calls `get_console_user()` until a user is available. When no console user is present, it waits five seconds before trying again. This is important for service-started clients that may complete an update before an interactive macOS session has been established.
+Log entries consistently include `tool_id`, making update and recovery events attributable to a specific tool agent. The implementation also distinguishes `warn` for recoverable degradation from `error` for a failed launch attempt.
 
-The loop has no timeout. Consequently, an update can remain in finalization while the machine has no console user. Operational monitoring should treat this as a pending restart condition rather than as a completed update.
+## Platform Assumptions
 
-### Writing Application Preferences
+The implementation has several explicit macOS assumptions:
 
-If the installation has a `bundle_id`, the updater:
+- GUI application bundles are resolved as `.app` directories.
+- New applications are extracted into `/Applications`.
+- A console user may not be immediately available, so finalization waits and retries.
+- Bundle identifiers are used as preference domains.
+- GUI applications must be launched in the interactive user's session rather than only from the service context.
 
-1. Resolves placeholders in `tool.run_command_args` with `command_params_resolver.process`.
-2. Falls back to the original arguments if resolution fails.
-3. Converts the arguments to key-value pairs with `args_to_pairs`.
-4. Writes the pairs using `write_preferences(bundle_id, prefs)`.
+The presence of these assumptions means this strategy should be selected only for GUI-app installations whose archive layout and target platform match those expectations. Other installation forms require a different updater strategy.
 
-Preference-writing failures are warnings and do not prevent the application from launching. This allows the update to complete even when a preference store is temporarily unavailable, but the application may start without the intended runtime configuration.
+## Concurrency And Safety Considerations
 
-### Launching The Updated Application
+The updater stops the process before filesystem replacement and inserts a two-second settling delay. These steps reduce the chance that an active application still holds files when its bundle is moved or deleted.
 
-The launch arguments depend on whether a bundle identifier is present:
+The backup move is performed as a directory rename, which keeps the old bundle intact until finalization or rollback. Stale backups are removed before a new backup is created, while an existing backup is adopted when the original bundle is already missing. Callers should therefore treat `UpdateContext` as transaction state and must not discard it before finalization or rollback completes.
 
-- With a bundle identifier, arguments are normally delivered through preferences, so the process receives no command-line arguments.
-- For the tool identified by `CHAT_TOOL_AGENT_ID`, the updater passes `--background` so the chat application starts in its background mode.
-- Without a bundle identifier, the original `tool.run_command_args` are passed directly.
+The module does not itself expose a lock or coordinate concurrent update requests. Concurrency control is expected from the surrounding tool-update orchestration and tool-operation services.
 
-The process is launched with `launch_as_user(executable_path, launch_args, &user)`. A successful launch is logged with the child process identifier. A launch failure is logged at error level but is not returned as a finalization error.
+## Integration Contract
 
-```mermaid
-flowchart LR
-    User["Console User"] --> Resolve["Resolve Command Arguments"]
-    Resolve --> Pair["Convert Arguments To Preferences"]
-    Pair --> Write["Write Bundle Preferences"]
-    Write --> Launch["Launch Updated App As User"]
-    User --> Launch
-    Launch --> Running["Updated GUI App Process"]
-```
+To integrate this strategy into the broader client:
 
-## Rollback Behavior
+1. Construct `ToolUpdaterDeps` with the download, process, directory, parameter, and session services.
+2. Create the strategy with `GuiAppToolUpdater::new(deps)`.
+3. Invoke the common updater lifecycle in order: `fetch`, `prepare`, `apply`, and `finalize`.
+4. Preserve the returned `UpdateContext` while the update is in progress.
+5. Invoke `rollback` with that context if a later stage requires recovery.
+6. Persist the resulting `Installation::GuiApp` through the caller's installed-tool state management.
 
-`rollback` restores the previous bundle when the update coordinator reports a failure after preparation.
-
-The method requires a `backup_path`. If no backup was created, it logs a warning and returns successfully with instructions implicit in the message that the user must reinstall from the server.
-
-When a backup exists, rollback:
-
-1. Resolves the original bundle from the stored executable path.
-2. Removes the replacement bundle if it exists.
-3. Renames the backup back to the original bundle location.
-4. Logs the restored bundle path.
-
-```mermaid
-flowchart TD
-    Failure["Update failure"] --> Backup{"Backup path available?"}
-    Backup -->|"No"| Manual["Log manual reinstall warning"]
-    Backup -->|"Yes"| Resolve["Resolve original app bundle"]
-    Resolve --> Remove["Remove replacement bundle"]
-    Remove --> Restore["Rename backup to original bundle"]
-    Restore --> Complete["Previous version restored"]
-```
-
-Rollback does not relaunch the restored application. Restart or process recovery is left to the broader tool-update orchestration and service layer.
-
-## Failure And Recovery Semantics
-
-| Stage | Failure | Handling |
-| --- | --- | --- |
-| Fetch | Archive download fails | Returned to the coordinator. |
-| Prepare | Existing process cannot stop | Returned with tool-specific context. |
-| Prepare | Bundle cannot be located | Warning; update continues without automatic backup. |
-| Prepare | Bundle rename fails | Returned and update preparation stops. |
-| Apply | Installation type is not GUI app | Returned immediately. |
-| Apply | Extraction fails | Returned with installation context. |
-| Apply | Expected bundle is missing | Returned as an installation validation failure. |
-| Finalize | Backup removal fails | Warning; finalization continues. |
-| Finalize | Preference resolution fails | Warning; original arguments are used. |
-| Finalize | Preference writing fails | Warning; launch continues. |
-| Finalize | GUI launch fails | Error logged; method still completes successfully. |
-| Rollback | No backup exists | Warning; method returns without restoration. |
-| Rollback | Bundle resolution or restore fails | Returned to the coordinator. |
-
-This distinction is intentional: failures that threaten safe replacement are propagated, while cleanup and launch problems are logged so they do not falsely convert an otherwise installed update into a failed transaction.
-
-## Data And State Invariants
-
-The implementation relies on these invariants:
-
-- `apply` is only valid for `Installation::GuiApp` records.
-- The replacement archive is extracted into `/Applications`.
-- `config.target_file_name` determines the expected application directory name.
-- `bundle_id` is retained across the update so preferences can be written for the same application identity.
-- `backup_path` is the only automatic rollback source.
-- `needs_restart` is true for prepared GUI-app updates.
-- A console user must exist before the updated application is launched.
-- Preference-writing and process-launch failures are observable through logs but do not necessarily fail finalization.
-
-## Security And Platform Considerations
-
-Platform Tool Updater Gui App performs privileged filesystem operations under `/Applications`, including directory renames, recursive deletion, and archive extraction. The caller must therefore run with permissions sufficient to modify the installation location.
-
-The updater also launches the application as the interactive console user rather than as the service account. This prevents a GUI process from being attached to the wrong session and keeps user-facing application state associated with the logged-in user.
-
-The source code does not show explicit archive-content validation or code-signature verification. Deployments that require those controls should enforce them in the download or installation pipeline before treating the update as trusted.
-
-## Observability
-
-The module uses structured tracing with `tool_id` fields on its operational messages. Important events include:
-
-- GUI update preparation and process stopping.
-- Missing bundle detection and backup adoption.
-- Backup creation and cleanup.
-- Archive extraction and expected-path validation.
-- Preference-resolution and preference-writing warnings.
-- Console-user discovery and process launch.
-- Rollback restoration.
-
-The `tool_agent_id` is the primary correlation value for following one tool update through the logs.
-
-## Testing Boundary
-
-The source file declares a test module at `gui_app_tests.rs`, but the provided component listing contains only the production file and does not include the test implementation. The production behavior therefore establishes the documented contract, while the concrete test cases should be consulted in the upstream library when validating edge cases such as interrupted backups, missing console users, and rollback after partial extraction.
+The strategy is asynchronous and uses `async_trait`, so callers must execute it within the client's asynchronous runtime.
 
 ## Summary
 
-Platform Tool Updater Gui App is the macOS GUI-application strategy within the OpenFrame client update system. It combines process coordination, atomic bundle movement, archive extraction, user-session launch, preference propagation, and rollback support. Its most important safety property is the temporary `.update-backup` bundle: when preparation succeeds and the update later fails, the previous application can be restored without downloading it again. The strategy deliberately treats cleanup, preference persistence, and launch as recoverable operational concerns while propagating failures that could leave installation state ambiguous.
+Platform Tool Updater Gui App is the filesystem-and-session adapter for replacing OpenFrame-managed macOS GUI applications. Its safety model is based on stopping the old process, moving the old bundle aside, validating the extracted replacement, and retaining enough transaction state to restore the previous bundle. Once the new bundle is verified, it removes the backup, writes resolved preferences, and launches the application as the interactive user.

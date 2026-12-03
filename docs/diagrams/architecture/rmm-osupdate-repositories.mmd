@@ -1,13 +1,8 @@
 flowchart LR
-    service["OS Update Services"] --> contracts["Repository Contracts"]
-    contracts --> state["Device OS State Repository"]
-    contracts --> history["OS Update History Repository"]
-    contracts --> devices["OS Update Device Repository"]
-    contracts --> updates["OS Update Repository"]
-    state --> mongo["MongoTemplate"]
-    history --> mongo
-    devices --> mongo
-    updates --> mongo
-    mongo --> collections["OS Update Mongo Collections"]
-    cursor["OsUpdateKeysetCursor"] --> devices
-    cursor --> updates
+    Callers["OS update services and APIs"] --> Contracts["Custom repository contracts"]
+    Contracts --> Implementations["MongoTemplate repository implementations"]
+    Implementations --> Criteria["Tenant, platform, filter, and cursor criteria"]
+    Implementations --> Aggregations["MongoDB queries and aggregations"]
+    Criteria --> Mongo["MongoDB OS update collections"]
+    Aggregations --> Mongo
+    Cursor["OsUpdateKeysetCursor"] --> Implementations

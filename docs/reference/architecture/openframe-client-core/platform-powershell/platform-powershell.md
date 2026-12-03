@@ -1,196 +1,186 @@
 # Platform Powershell
 
-Platform Powershell is the Windows-specific executable-resolution module used by the OpenFrame client. It identifies the Windows PowerShell binary in the same way that RMM scripts invoke it: by preferring the absolute `System32` path and falling back to the bare executable name when the expected installation cannot be found.
+Platform Powershell is the Windows-specific executable-resolution module used by the OpenFrame client. It selects the same Windows PowerShell executable that remote-management scripts are expected to use, preferring an absolute path beneath the Windows System32 directory and falling back to the executable name when the absolute path cannot be resolved.
 
-The module is implemented in the OpenFrame OSS Library and consumed at runtime by the OpenFrame client distributed by OpenFrame OSS Tenant. Its source is [`clients/openframe-client/src/platform/powershell.rs`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/platform/powershell.rs).
+The module is implemented in the OpenFrame OSS Library and consumed at runtime by the OpenFrame client. Its source is [`clients/openframe-client/src/platform/powershell.rs`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/platform/powershell.rs).
 
 ## Purpose And Scope
 
-Platform Powershell provides two small, focused operations:
+Platform Powershell has two narrowly defined responsibilities:
 
-- `get_powershell_path` returns the preferred Windows PowerShell executable path.
-- `resolve_system32_exe` resolves any executable relative to the Windows `System32` directory and provides a caller-supplied fallback name.
+- Resolve the Windows PowerShell command path through `get_powershell_path`.
+- Resolve an arbitrary Windows System32 executable through `resolve_system32_exe`.
 
-The module does not execute commands, parse PowerShell scripts, manage process lifetime, or validate PowerShell policy. Those responsibilities belong to the client’s execution and platform layers. This module only determines which executable identifier should be passed to those layers.
+The module does not start processes, validate command arguments, configure PowerShell policy, or implement script execution. Those concerns belong to the client executor and service layers that consume the resolved path.
 
-## Position In The Client Architecture
+## Position In The Client
 
-The module is part of the Rust `openframe_agent_lib` artifact, version `v0.0.5` in the tenant’s dependency graph. The client’s platform code uses this resolution boundary so higher-level execution code does not need to duplicate Windows directory discovery or fallback behavior.
+The module sits at the platform boundary of the Rust OpenFrame client. Higher-level execution, health-check, update, and service code can request a stable executable identifier without duplicating Windows environment lookup logic.
 
 ```mermaid
 flowchart LR
-    Client["OpenFrame Client"] --> Platform["Platform Powershell"]
-    Platform --> Resolver["System32 Executable Resolver"]
-    Resolver --> Environment["WINDIR or SystemRoot"]
-    Resolver --> FileSystem["Windows File System"]
-    Platform --> Result["PowerShell Executable Path"]
+    ClientRuntime["OpenFrame Client Runtime"] --> PlatformResolver["Platform Powershell"]
+    PlatformResolver --> Windir["WINDIR or SystemRoot"]
+    PlatformResolver --> System32["System32 PowerShell Binary"]
+    PlatformResolver --> Fallback["powershell.exe Fallback"]
+    ClientRuntime --> Executor["Platform Executor"]
+    Executor --> PlatformResolver
 ```
 
-### Architectural Responsibilities
-
-| Responsibility | Behavior |
-|---|---|
-| Platform selection | Compiled only for Windows through conditional compilation. |
-| Environment discovery | Reads `WINDIR`, then `SystemRoot` if `WINDIR` is unavailable. |
-| Path construction | Joins the discovered Windows directory with a caller-provided System32-relative path. |
-| File validation | Accepts the constructed path only when it identifies an existing file. |
-| Fallback | Returns the caller-provided bare executable name when the environment or file check fails. |
-| Security alignment | Prefers an absolute system path so a `PATH` entry cannot shadow the intended executable. |
-
-## Public Components
+## Public API
 
 ### `get_powershell_path`
 
-`get_powershell_path() -> String` returns the path used for Windows PowerShell execution.
+`get_powershell_path` returns the preferred Windows PowerShell executable path.
 
-On Windows, it calls `resolve_system32_exe` with:
+Behavior:
 
-- Relative path: `System32\\WindowsPowerShell\\v1.0\\powershell.exe`
-- Fallback: `powershell.exe`
+1. Build the relative path `System32\\WindowsPowerShell\\v1.0\\powershell.exe`.
+2. Resolve the Windows directory from `WINDIR`; if it is unavailable, try `SystemRoot`.
+3. Delegate existence checking to `resolve_system32_exe`.
+4. Return the absolute executable path when it identifies a file.
+5. Otherwise return the bare command name `powershell.exe`.
 
-When the expected file exists beneath the Windows directory, the result is an absolute path such as `C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe`. If the Windows directory cannot be discovered or the file is absent, the function returns `powershell.exe`.
-
-The function is guarded by `cfg(windows)`, so it is not compiled as a public implementation on non-Windows targets.
+The function is compiled only for Windows through `cfg(windows)`.
 
 ### `resolve_system32_exe`
 
-`resolve_system32_exe(system32_rel: &str, bare: &str) -> String` is the reusable resolver behind the PowerShell-specific helper.
+`resolve_system32_exe(system32_rel, bare)` resolves a supplied executable relative to the Windows directory.
 
-Its algorithm is:
+- `system32_rel`: Relative path beneath the directory supplied by `WINDIR` or `SystemRoot`.
+- `bare`: Fallback executable name returned when the Windows directory is unavailable or the target is not a file.
+- Return value: An owned `String` containing either the absolute path or the fallback name.
 
-1. Read the `WINDIR` environment variable.
-2. If `WINDIR` is not present, read `SystemRoot`.
-3. Convert the selected value to a path.
-4. Append `system32_rel`.
-5. Return the resulting path if it is an existing file.
-6. Otherwise, return `bare` unchanged.
+This helper is generic enough to resolve other System32 executables, while `get_powershell_path` supplies the PowerShell-specific constants.
 
-This helper is also Windows-only. It accepts arbitrary relative executable paths under the discovered Windows directory, which keeps the environment lookup and existence-checking logic independent from the particular executable being resolved.
-
-## Resolution Flow
+## Resolution Algorithm
 
 ```mermaid
 flowchart TD
-    Start["Request PowerShell Path"] --> Select["Read WINDIR"]
-    Select --> HasWindir{{"WINDIR Available?"}}
+    Start["Request PowerShell Path"] --> Build["Build System32 Relative Path"]
+    Build --> ReadWindir["Read WINDIR"]
+    ReadWindir --> HasWindir{{"WINDIR Present?"}}
     HasWindir -->|"Yes"| UseWindir["Use WINDIR"]
-    HasWindir -->|"No"| SelectRoot["Read SystemRoot"]
-    SelectRoot --> HasRoot{{"SystemRoot Available?"}}
+    HasWindir -->|"No"| ReadRoot["Read SystemRoot"]
+    ReadRoot --> HasRoot{{"SystemRoot Present?"}}
     HasRoot -->|"Yes"| UseRoot["Use SystemRoot"]
-    HasRoot -->|"No"| Fallback["Return powershell.exe"]
-    UseWindir --> Join["Join Windows Directory and System32 Path"]
-    UseRoot --> Join
-    Join --> Exists{{"Resolved Path Is A File?"}}
-    Exists -->|"Yes"| Absolute["Return Absolute Path"]
-    Exists -->|"No"| Fallback
+    HasRoot -->|"No"| ReturnBare["Return powershell.exe"]
+    UseWindir --> JoinPath["Join Windows Directory and Relative Path"]
+    UseRoot --> JoinPath
+    JoinPath --> IsFile{{"Target Is A File?"}}
+    IsFile -->|"Yes"| ReturnAbsolute["Return Absolute Path"]
+    IsFile -->|"No"| ReturnBare
 ```
 
-## Data And Control Flow
+## Security And Predictability
 
-The module has no persistent state and does not write to disk. Its inputs are process environment variables and a relative path supplied by the caller. Its output is an owned `String`, allowing the caller to retain the resolved value independently of the temporary `PathBuf` used during resolution.
+The module prefers the absolute System32 path for two operational reasons:
+
+- **Avoiding PATH shadowing:** A bare `powershell.exe` lookup can select a different executable earlier on the process `PATH`. An absolute path removes that ambiguity when the standard binary is present.
+- **Matching security allowlists:** Security controls that permit PowerShell by its known Windows path can recognize the same path used by remote-management scripts.
+
+The fallback is intentionally conservative in scope: it returns the caller-provided bare name and does not attempt additional directory searches. Therefore, fallback resolution is left to the eventual process-launching mechanism and the host environment.
+
+## Platform And Environment Handling
+
+The implementation uses two conventional Windows environment variables:
+
+| Variable | Role |
+| --- | --- |
+| `WINDIR` | Primary source of the Windows installation directory. |
+| `SystemRoot` | Secondary source used when `WINDIR` is not defined. |
+
+The lookup uses the operating system's native environment representation before converting the selected directory into a path. The resulting path is joined with the relative executable path and checked with a filesystem file test.
+
+The code does not normalize, canonicalize, or resolve symbolic links. It also does not verify that the executable is digitally signed or that it is the Microsoft-supplied binary. Its guarantee is narrower: use the expected System32 location when that location contains a regular file.
+
+## Component Interaction
 
 ```mermaid
 sequenceDiagram
-    participant Caller as OpenFrame Client
-    participant Helper as get_powershell_path
-    participant Resolver as resolve_system32_exe
-    participant Env as Process Environment
-    participant FS as Windows File System
-    Caller->>Helper: Request executable path
-    Helper->>Resolver: Provide System32 relative path and fallback
+    participant Caller as Client Caller
+    participant Resolver as Platform Powershell
+    participant Env as Windows Environment
+    participant FileSystem as File System
+    Caller->>Resolver: get_powershell_path()
+    Resolver->>Resolver: Select PowerShell relative path
     Resolver->>Env: Read WINDIR
-    alt WINDIR is absent
+    alt WINDIR is unavailable
         Resolver->>Env: Read SystemRoot
-    else WINDIR is present
-        Resolver->>Resolver: Keep WINDIR
     end
-    Resolver->>FS: Check constructed path
-    alt File exists
-        FS-->>Resolver: Existing file
-        Resolver-->>Helper: Absolute path
-    else File is missing or directory is unavailable
-        FS-->>Resolver: Failed check
-        Resolver-->>Helper: Bare fallback name
+    Resolver->>FileSystem: Check candidate path with is_file()
+    alt Candidate exists as a file
+        FileSystem-->>Resolver: File exists
+        Resolver-->>Caller: Absolute executable path
+    else Candidate is unavailable
+        FileSystem-->>Resolver: Missing or not a file
+        Resolver-->>Caller: powershell.exe
     end
-    Helper-->>Caller: String path
 ```
 
-## Environment And Path Semantics
+## Runtime Data Flow
 
-### Environment Precedence
-
-`WINDIR` has priority over `SystemRoot`. `SystemRoot` is a compatibility fallback for environments where `WINDIR` is not defined. The resolver does not merge, normalize, or otherwise modify either value before constructing the path.
-
-### Relative Path Handling
-
-The PowerShell helper supplies a path relative to the Windows directory. Because the relative value begins with `System32`, the resulting path targets the system executable location rather than relying on command lookup through `PATH`.
-
-The generic resolver uses `PathBuf::join`, so path separators are handled by the target platform’s path implementation. It then uses `is_file`, which rejects a directory with the same name and only accepts a regular file-like filesystem entry supported by the operating system.
-
-### Fallback Semantics
-
-The fallback is deliberately returned as provided. For PowerShell, that value is `powershell.exe`. The fallback does not guarantee that the executable can be launched; it delegates final command lookup and launch errors to the caller’s execution layer.
-
-## Security And Reliability Considerations
-
-The absolute-path preference supports two operational requirements:
-
-1. **Avoiding `PATH` shadowing:** a malicious or unintended `powershell.exe` earlier in `PATH` cannot replace the explicitly resolved system binary when the absolute path is available.
-2. **Matching execution policy allowlists:** security tools that permit PowerShell by its known system path can recognize the same path used by RMM scripts.
-
-The fallback is necessary for resilience. Some restricted, damaged, or unusual Windows environments may not expose the expected environment variable or filesystem path. In those cases, returning the conventional executable name allows the higher-level execution path to attempt normal Windows command resolution and report the actual launch result.
-
-The module does not treat an environment variable as proof that the file exists. It always checks the joined path before returning it.
-
-## Platform Boundary
-
-Both functions are compiled under `cfg(windows)`. This keeps Windows-specific environment and filesystem behavior out of non-Windows builds. The surrounding OpenFrame client can still expose cross-platform execution abstractions, while selecting this implementation only when the target is Windows.
+The module has no persistent state and does not communicate over the network. Its data flow is limited to an input relative path, environment lookup, filesystem inspection, and a returned string.
 
 ```mermaid
 flowchart LR
-    Build["Client Build"] --> Target{{"Windows Target?"}}
-    Target -->|"Yes"| Include["Compile Platform Powershell"]
-    Target -->|"No"| Exclude["Exclude Windows Resolver"]
-    Include --> Runtime["Windows PowerShell Resolution"]
-    Exclude --> Other["Use Other Platform Implementation"]
+    Input["Relative Executable Path"] --> Join["PathBuf Join"]
+    Environment["WINDIR or SystemRoot"] --> Join
+    Join --> Candidate["Candidate Absolute Path"]
+    Candidate --> Check["Filesystem File Check"]
+    Check -->|"Existing File"| Absolute["Absolute Path Result"]
+    Check -->|"Missing File"| Bare["Bare Name Result"]
+    BareInput["Fallback Name"] --> Bare
 ```
 
-## Integration With The OpenFrame Client
+## Failure And Fallback Behavior
 
-Platform Powershell sits below client behaviors that need to invoke Windows PowerShell, including platform execution and operational script flows. The integration pattern is intentionally narrow:
+The resolver treats all of the following as fallback conditions:
 
-1. A higher-level client component requests the PowerShell executable path.
-2. `get_powershell_path` applies the standard Windows PowerShell relative path and fallback.
-3. The returned string is supplied to the client’s command execution machinery.
-4. The execution machinery is responsible for arguments, privilege requirements, process creation, output capture, and exit-status handling.
+- Neither `WINDIR` nor `SystemRoot` is available.
+- The selected Windows directory does not contain the requested relative path.
+- The candidate path exists but is not recognized as a file by `is_file()`.
 
-This separation means callers do not need to know whether the selected executable came from the absolute `System32` path or from the bare fallback name.
+There are no exceptions, result types, retries, logging calls, or diagnostic messages in this module. Callers receive a usable string in every handled environment state. If callers need stronger guarantees, they must validate the returned path or handle process-launch errors at a higher layer.
 
-## Failure Modes
+## Relationship To Execution Components
 
-| Condition | Resolver result | Responsibility after return |
-|---|---|---|
-| `WINDIR` exists and the PowerShell file exists | Absolute path under `WINDIR` | Caller launches the selected path. |
-| `WINDIR` is absent and `SystemRoot` plus the file exists | Absolute path under `SystemRoot` | Caller launches the selected path. |
-| Both environment variables are absent | `powershell.exe` | Caller handles command lookup or launch failure. |
-| Windows directory is present but the file is absent | `powershell.exe` | Caller handles fallback resolution or launch failure. |
-| Environment value is unusable for the constructed path | `powershell.exe` | Caller records or reports the execution error. |
+Platform Powershell is complementary to the client execution components listed in the module tree:
 
-The module returns no `Result` or structured diagnostic. This is appropriate for its small contract, but it also means callers that need diagnostics must log the selected value and capture failures from the subsequent execution operation.
+- The platform-specific executor is responsible for launching a script or command.
+- Permission and service layers determine whether execution is allowed and how the client runs.
+- Doctor checks can assess host readiness, but this resolver itself performs no health check.
+- Configuration and service modules provide runtime context, while this module only supplies executable-path selection.
 
-## Testing And Maintenance Guidance
+Keeping path selection separate makes the Windows-specific behavior reusable by any caller that needs the canonical PowerShell executable without coupling that caller to process-spawning details.
 
-Changes to this module should preserve the following behavioral invariants:
+## Operational Considerations
 
-- Prefer `WINDIR` over `SystemRoot`.
-- Verify the candidate with a file existence check before returning it.
-- Preserve the caller’s fallback string exactly.
-- Keep the PowerShell-specific relative path anchored under `System32`.
-- Keep Windows-only behavior behind conditional compilation.
-- Avoid moving command execution concerns into the resolver.
+### PATH Shadowing
 
-Useful test scenarios include an existing `WINDIR` candidate, a `SystemRoot` fallback candidate, missing environment variables, and a missing candidate file. Tests should also verify that a directory named like the executable does not qualify as the resolved file.
+When the standard binary exists, callers should preserve the absolute result returned by `get_powershell_path` rather than replacing it with `powershell.exe`. Replacing it forfeits the module's path-selection guarantee.
 
-## Source And Version Context
+### Missing Environment Variables
 
-The implementation documented here comes from the OpenFrame OSS Library source file at commit `7a569d782b661df3a80986fb78063b66ec1c244b`. The tenant consumes the related Rust client artifact as `openframe_agent_lib` version `v0.0.5`.
+A minimal or unusual Windows process environment may omit both `WINDIR` and `SystemRoot`. In that case, the function still returns `powershell.exe`, but successful execution depends on the later launcher resolving that name.
+
+### Non-Windows Builds
+
+Both functions are guarded with `cfg(windows)`. They are not part of non-Windows builds, so Unix and macOS callers must use their platform-specific process and shell abstractions instead of expecting this module to provide a fallback there.
+
+## Testing And Verification Guidance
+
+Tests or diagnostics for this module should cover:
+
+1. `WINDIR` points to a directory containing the expected PowerShell file, yielding an absolute path.
+2. `WINDIR` is absent and `SystemRoot` points to a valid directory, yielding an absolute path.
+3. Both variables are absent, yielding `powershell.exe`.
+4. The selected directory exists but the candidate executable is missing, yielding the bare fallback.
+5. The candidate path is not a regular file, yielding the bare fallback.
+6. A valid absolute path is preferred over any executable with the same name found through `PATH`.
+
+Because environment variables and filesystem state are process-wide inputs, tests should isolate or restore those inputs to avoid cross-test interference.
+
+## Summary
+
+Platform Powershell provides a small but security-relevant Windows boundary: it locates the standard PowerShell binary beneath the Windows System32 directory whenever possible and otherwise returns a caller-defined bare executable name. The implementation is stateless, Windows-only, and deliberately limited to path construction and file existence checking. Process execution, permissions, diagnostics, and recovery remain responsibilities of the surrounding OpenFrame client components.

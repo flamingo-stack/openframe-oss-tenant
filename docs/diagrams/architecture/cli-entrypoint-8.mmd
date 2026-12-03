@@ -1,0 +1,5 @@
+flowchart LR
+    Manager["Operating System Service Manager"] --> Binary["openframe-client run-as-service"]
+    Binary --> Parse["Parse Hidden Command"]
+    Parse --> Service["agent::run_as_service()"]
+    Service --> LongRunning["Client Service Lifecycle"]

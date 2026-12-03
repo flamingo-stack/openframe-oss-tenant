@@ -1,0 +1,15 @@
+flowchart TD
+    Entry["Client Lifecycle or Tool Event"] --> Manager["ToolRunManager"]
+    Manager --> Registry["InstalledToolsService"]
+    Manager --> Busy["ToolOps"]
+    Manager --> Params["ToolCommandParamsResolver"]
+    Manager --> Kill["ToolKillService"]
+    Manager --> State["Shared Supervision State"]
+    State --> Running["Running Tool IDs"]
+    State --> Shutdown["Shutdown Flag"]
+    State --> Stopped["Tools Stopped Flag"]
+    State --> Pending["Client Update Pending Flag"]
+    Params --> Process["Managed Process Launch"]
+    Kill --> Process
+    Process --> Backoff["Failure Backoff and Retry"]
+    Backoff --> Manager

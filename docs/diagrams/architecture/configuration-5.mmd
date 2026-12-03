@@ -1,0 +1,10 @@
+flowchart TD
+    Specific["openframe.stream.kafka-streams.bootstrap-servers"] --> Choice{"Configured?"}
+    Choice -->|"yes"| Selected["Selected Bootstrap Servers"]
+    Choice -->|"no"| Tenant["spring.oss-tenant.kafka.bootstrap-servers"]
+    Tenant --> TenantChoice{"Configured?"}
+    TenantChoice -->|"yes"| Selected
+    TenantChoice -->|"no"| SaaS["spring.saas.kafka.bootstrap-servers"]
+    SaaS --> SaaSChoice{"Configured?"}
+    SaaSChoice -->|"yes"| Selected
+    SaaSChoice -->|"no"| Empty["Empty Value"]

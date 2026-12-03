@@ -1,53 +1,57 @@
 # Oauth Repositories
 
-The Oauth Repositories module provides the MongoDB persistence boundary for OAuth token records used by OpenFrame services. It is implemented by the OpenFrame OSS Library's `openframe-data-mongo-sync` artifact and contributes one Spring Data repository: `OAuthTokenRepository`.
+The Oauth Repositories module provides the MongoDB persistence boundary for OAuth tokens used by OpenFrame services. It is implemented by `OAuthTokenRepository`, a Spring Data MongoDB repository supplied by the OpenFrame OSS Library and consumed by this tenant repository through the `com.openframe.oss:openframe-data-mongo-sync` artifact.
 
-The repository supports standard CRUD operations through Spring Data MongoDB and adds lookups by access token and refresh token. Both token lookups return `Optional` values so callers can explicitly handle missing credentials without receiving `null`.
+The module has one documented core component and exposes two purpose-built lookup operations in addition to the standard `MongoRepository` persistence methods:
+
+- Find a token by its access token.
+- Find a token by its refresh token.
 
 ## Module Scope
 
-The Oauth Repositories module is intentionally small. It does not issue tokens, validate OAuth grants, refresh credentials, or define the `OAuthToken` document. Its responsibility is to expose persistence operations for that document.
+Oauth Repositories is a data-access module rather than an HTTP or authorization-flow module. It does not issue tokens, validate credentials, define OAuth endpoints, or perform token rotation itself. Its responsibility is to expose a typed repository interface for storing and retrieving `OAuthToken` documents.
 
-| Responsibility | Implementation |
-| --- | --- |
-| Persist OAuth token records | Inherited from `MongoRepository<OAuthToken, String>` |
-| Retrieve a record by access token | `findByAccessToken(String accessToken)` |
-| Retrieve a record by refresh token | `findByRefreshToken(String refreshToken)` |
-| Register the repository with Spring | `@Repository` |
-| Storage technology | MongoDB through Spring Data MongoDB |
+The implementation is located in the upstream OpenFrame OSS Library:
 
-## Source And Ownership
-
-The implementation is supplied by the OpenFrame OSS Library rather than declared in this repository. The source file is [`OAuthTokenRepository.java`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/oauth/OAuthTokenRepository.java).
-
-In this deployment, the repository is consumed through the pinned `com.openframe.oss:openframe-data-mongo-sync` library dependency at version `7.0.11`.
+- [OAuthTokenRepository.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/oauth/OAuthTokenRepository.java)
 
 ## Architecture Overview
 
-The repository sits between application services that need token persistence and the MongoDB data layer. Spring discovers the interface as a repository bean and generates the implementation at runtime.
+The repository is assembled from three principal layers:
+
+1. **Application services** request token persistence or lookup through the repository interface.
+2. **Spring Data MongoDB** supplies the repository implementation at runtime from the `MongoRepository<OAuthToken, String>` contract.
+3. **MongoDB** stores the `OAuthToken` documents addressed by string identifiers.
 
 ```mermaid
 flowchart LR
-    Service["OAuth-Aware Service"] --> Repository["OAuthTokenRepository"]
-    Repository --> Spring["Spring Data MongoDB"]
-    Spring --> Mongo["MongoDB OAuth Token Collection"]
-    Document["OAuthToken Document"] --> Repository
+    AppServices["Application Services"] -->|"inject repository"| OAuthRepo["OAuthTokenRepository"]
+    OAuthRepo -->|"Spring Data proxy"| MongoRepository["MongoRepository<OAuthToken, String>"]
+    MongoRepository -->|"MongoDB operations"| MongoDB["MongoDB OAuthToken Documents"]
 ```
 
-### Architectural Boundaries
+`OAuthTokenRepository` is marked with `@Repository`, making it a Spring-managed persistence component. The interface declaration allows Spring Data to derive query implementations from method names without a hand-written repository class.
 
-- **Application services** decide when a token must be stored or retrieved.
-- **`OAuthTokenRepository`** defines the persistence contract specific to OAuth tokens.
-- **Spring Data MongoDB** supplies the generated repository implementation and translates method names into MongoDB queries.
-- **MongoDB** stores the `OAuthToken` records.
-- **`OAuthToken`** is the persisted document type referenced by the repository, but its schema is outside this module's supplied component.
+## Component Inventory
 
-## Repository Contract
+### OAuthTokenRepository
 
-The complete repository contract is an interface extending `MongoRepository<OAuthToken, String>`:
+| Property | Details |
+|---|---|
+| Package | `com.openframe.data.repository.oauth` |
+| Type | Spring Data repository interface |
+| Annotation | `@Repository` |
+| Base contract | `MongoRepository<OAuthToken, String>` |
+| Domain type | `OAuthToken` |
+| Identifier type | `String` |
+| Custom operations | `findByAccessToken`, `findByRefreshToken` |
+| Return type | `Optional<OAuthToken>` |
+| Source artifact | `com.openframe.oss:openframe-data-mongo-sync` |
+| Tenant dependency version | `7.0.11` |
+
+The repository source defines the following contract:
 
 ```java
-@Repository
 public interface OAuthTokenRepository extends MongoRepository<OAuthToken, String> {
     Optional<OAuthToken> findByAccessToken(String accessToken);
 
@@ -55,175 +59,157 @@ public interface OAuthTokenRepository extends MongoRepository<OAuthToken, String
 }
 ```
 
-### Inherited Persistence Operations
+The `OAuthToken` document type is imported from `com.openframe.data.document.oauth`. Its field mapping and lifecycle behavior are outside the supplied component, so this module documents the repository contract without inferring document fields beyond the two properties used by its query methods.
 
-Because the repository extends `MongoRepository`, callers receive the standard Spring Data operations for an entity whose identifier type is `String`. These operations include the usual create, read, update, delete, existence, and collection-oriented methods provided by the framework.
+## Repository Contract
 
-The module does not override those operations. Consequently, transaction behavior, generated query execution, mapping, and database connectivity are governed by the application's Spring Data MongoDB configuration.
+### Standard MongoRepository Operations
+
+By extending `MongoRepository<OAuthToken, String>`, the module inherits standard CRUD and persistence operations for `OAuthToken` documents. The inherited contract provides the normal Spring Data operations for creating, reading, updating, deleting, and counting entities, subject to the configuration of the surrounding MongoDB data layer.
+
+The repository does not override those operations. Any caller that needs standard persistence should use the inherited repository methods rather than introducing a separate data-access path.
 
 ### Access-Token Lookup
 
-`findByAccessToken(String accessToken)` expresses a derived query over the `accessToken` property of an `OAuthToken` document.
+`findByAccessToken(String accessToken)` returns an `Optional<OAuthToken>` for the document whose `accessToken` property matches the supplied value.
 
-Expected behavior:
+The optional result explicitly represents both outcomes:
 
-1. The caller supplies an access-token value.
-2. Spring Data derives a MongoDB equality query from the method name.
-3. A matching `OAuthToken` is returned inside `Optional`.
-4. No match is represented by `Optional.empty()`.
+- A matching OAuth token document exists.
+- No matching document exists.
 
-The method does not define token parsing, normalization, expiration checks, or authorization decisions.
+The method does not expose an exception-based “not found” contract in the interface.
 
 ### Refresh-Token Lookup
 
-`findByRefreshToken(String refreshToken)` follows the same derived-query pattern for the `refreshToken` property.
+`findByRefreshToken(String refreshToken)` returns an `Optional<OAuthToken>` for the document whose `refreshToken` property matches the supplied value.
 
-Expected behavior:
+As with access-token lookup, callers must handle the empty result. The repository interface itself does not define refresh, revocation, expiration, or rotation behavior.
 
-1. The caller supplies a refresh-token value.
-2. Spring Data queries the corresponding document property.
-3. A matching `OAuthToken` is returned inside `Optional`.
-4. No match is represented by `Optional.empty()`.
+## Query Flow
 
-Refresh-token rotation, validity windows, revocation, and replacement policies belong to the calling authentication workflow rather than this repository contract.
-
-## Data Flow
-
-The following flow describes a typical read operation. The repository itself is synchronous because it extends the synchronous `MongoRepository` interface.
+Both custom methods use Spring Data’s method-name query derivation. The method name identifies the property to match, and the returned `Optional` provides a single-result repository contract.
 
 ```mermaid
 flowchart TD
-    Request["Authentication Request"] --> Service["OAuth-Aware Service"]
-    Service --> Choice{{"Lookup Type"}}
-    Choice -->|"Access token"| Access["findByAccessToken"]
-    Choice -->|"Refresh token"| Refresh["findByRefreshToken"]
-    Access --> Query["Spring Data Derived Query"]
-    Refresh --> Query
-    Query --> Mongo["MongoDB"]
-    Mongo --> Result["Optional OAuthToken"]
-    Result --> Service
-    Service --> Response["Authentication Workflow Result"]
+    Request["Token Lookup Request"] --> Choice{{"Lookup by access or refresh token?"}}
+    Choice -->|"access token"| AccessQuery["findByAccessToken(accessToken)"]
+    Choice -->|"refresh token"| RefreshQuery["findByRefreshToken(refreshToken)"]
+    AccessQuery --> DerivedAccess["Derived MongoDB property query"]
+    RefreshQuery --> DerivedRefresh["Derived MongoDB property query"]
+    DerivedAccess --> Result["Optional<OAuthToken>"]
+    DerivedRefresh --> Result
+    Result --> Match{{"Matching document found?"}}
+    Match -->|"yes"| Token["OAuthToken"]
+    Match -->|"no"| Empty["Optional.empty()"]
 ```
+
+The diagram describes the repository contract, not an HTTP endpoint. The supplied source does not identify which application service initiates either lookup.
 
 ## Component Interaction
 
-The persistence interaction is deliberately narrow. The caller selects one repository method, while Spring Data performs query creation, mapping, and execution.
+The repository participates in the following interaction sequence:
 
 ```mermaid
 sequenceDiagram
-    participant Caller as OAuth-Aware Service
+    participant Service as Application Service
     participant Repo as OAuthTokenRepository
     participant Spring as Spring Data MongoDB
-    participant DB as MongoDB
-    Caller->>Repo: findByAccessToken or findByRefreshToken
+    participant Store as MongoDB
+    Service->>Repo: Invoke token lookup
     Repo->>Spring: Execute derived repository query
-    Spring->>DB: Query OAuthToken document
-    DB-->>Spring: Matching document or no result
-    Spring-->>Repo: Optional OAuthToken
-    Repo-->>Caller: Optional result
+    Spring->>Store: Query OAuthToken document
+    Store-->>Spring: Matching document or no result
+    Spring-->>Repo: Optional<OAuthToken>
+    Repo-->>Service: Return lookup result
 ```
 
-## Persistence Lifecycle
+The repository is intentionally thin. It declares the data-access contract, while Spring Data provides the runtime proxy and MongoDB performs the durable storage operation.
 
-The repository participates in two broad lifecycle paths:
+## Data Model Boundary
 
-- **Write path:** application code uses inherited `save` operations to insert or update an `OAuthToken` record.
-- **Read path:** application code uses one of the two token-specific finder methods to retrieve a record.
-- **Removal path:** application code may use inherited delete operations when a token must be removed.
+The repository is parameterized with `OAuthToken` and `String`:
 
 ```mermaid
-stateDiagram-v2
-    [*] --> NotPersisted
-    NotPersisted --> Persisted: save OAuthToken
-    Persisted --> Persisted: update OAuthToken
-    Persisted --> Readable: find by access or refresh token
-    Readable --> Persisted: use returned record
-    Persisted --> Removed: delete OAuthToken
-    Removed --> [*]
-    NotPersisted --> NotFound: lookup returns empty
-    NotFound --> [*]
+classDiagram
+    class OAuthTokenRepository {
+        <<interface>>
+        +findByAccessToken(String) Optional~OAuthToken~
+        +findByRefreshToken(String) Optional~OAuthToken~
+    }
+    class OAuthToken {
+        OAuth token document
+    }
+    OAuthTokenRepository --> OAuthToken : manages
 ```
 
-## Query And Result Semantics
+The source confirms the two queried property names, `accessToken` and `refreshToken`. It does not provide the complete document schema, indexes, expiration policy, encryption strategy, or uniqueness constraints. Those concerns belong to the `OAuthToken` document mapping and MongoDB configuration rather than to this repository interface.
 
-### Query Derivation
+## Error and Empty-Result Semantics
 
-The two custom methods use Spring Data's method-name query derivation. The property names embedded in the method names must correspond to properties exposed by `OAuthToken`:
+The repository contract makes absence explicit through `Optional<OAuthToken>`:
 
-- `findByAccessToken` targets `accessToken`.
-- `findByRefreshToken` targets `refreshToken`.
+- Callers should distinguish a present token from an empty result.
+- An empty result is not itself evidence of whether a token was expired, revoked, malformed, or never stored; those rules are not implemented in this interface.
+- The repository does not define error translation, retry behavior, or authorization decisions.
 
-No explicit query annotation is present in the supplied component. Query shape, mapping, and execution are therefore delegated to Spring Data MongoDB.
+Database connectivity failures and mapping failures remain runtime concerns of the Spring Data and MongoDB layers. No exception handling is declared by the interface methods.
 
-### Optional Results
+## Runtime Dependencies
 
-Both methods return `Optional<OAuthToken>` rather than a nullable entity. Callers should treat an empty result as a normal lookup outcome and decide whether it means an unknown token, an expired or removed token, or another authentication failure according to the surrounding service's policy.
+Oauth Repositories relies on the following directly visible dependencies:
 
-The repository does not guarantee that a token is valid merely because a document is found. Presence checks such as expiration, revocation, client association, or tenant ownership must be implemented by the consuming authentication workflow if those fields and policies apply.
+| Dependency | Role |
+|---|---|
+| `OAuthToken` | MongoDB document type managed by the repository |
+| `MongoRepository` | Generic Spring Data persistence contract |
+| `Optional` | Explicit representation of a present or absent lookup result |
+| `@Repository` | Spring component stereotype for persistence integration |
+| MongoDB | Durable backing store selected by the Spring Data implementation |
 
-### Identifier Type
+Within OpenFrame OSS Tenant, the repository is delivered through the OpenFrame OSS Library’s `openframe-data-mongo-sync` artifact. The tenant’s ecosystem metadata records that artifact at version `7.0.11`.
 
-The repository declares `String` as the entity identifier type. Any inherited identifier-based operation therefore expects the `OAuthToken` document's identifier to be represented as a string.
+## Configuration Considerations
 
-## Configuration And Runtime Integration
+The supplied component does not declare connection settings or collection names. To run this repository successfully, the enclosing application must provide the normal Spring Data MongoDB configuration and make the MongoDB data layer available to the Spring context.
 
-The `@Repository` annotation makes the interface eligible for Spring's repository scanning. At runtime, the application must provide the surrounding MongoDB configuration, including:
+Configuration responsibilities outside this module include:
 
-- A MongoDB connection and database selection.
-- Spring Data MongoDB repository scanning.
-- Mapping support for `OAuthToken`.
-- Any required tenant-isolation or MongoDB infrastructure configuration supplied by the parent data module.
+- MongoDB connection and authentication settings.
+- Database and collection mapping for `OAuthToken`.
+- Indexes or uniqueness rules for access and refresh token properties.
+- Tenant or security isolation policies, if required by the host application.
+- Transaction, timeout, retry, and observability policies.
 
-Those settings are not declared in the supplied `OAuthTokenRepository` source and should be inspected in the consuming application's configuration when troubleshooting connectivity or mapping issues.
+These settings should be maintained in the host service’s configuration and data-layer modules rather than duplicated in the repository interface.
 
-## Error Handling Considerations
+## Process Boundaries
 
-The repository contract exposes absence through `Optional.empty()`, but database failures remain possible. Callers should account for infrastructure errors such as connection failures, timeouts, serialization problems, and mapping exceptions. These errors are not converted into authentication-specific exceptions by this module.
+Oauth Repositories is one persistence boundary in the broader authorization and API architecture. It can be used by authorization-related services, API services, or other components that need to persist OAuth token state, but the supplied module tree does not identify concrete callers for this interface.
 
-A robust caller should keep the concerns separate:
+```mermaid
+flowchart TD
+    Client["OpenFrame Client or API Consumer"] --> AuthFlow["Authorization or Authentication Flow"]
+    AuthFlow --> RepositoryBoundary["Oauth Repositories"]
+    RepositoryBoundary --> TokenStore["MongoDB Token Store"]
+    TokenStore --> RepositoryBoundary
+    RepositoryBoundary --> AuthFlow
+    AuthFlow --> Client
+```
 
-1. Handle repository infrastructure failures according to the service's resilience policy.
-2. Interpret an empty optional as a missing record.
-3. Apply token-specific validation only after a record is found.
-4. Avoid exposing token values in logs or error messages.
+The flow intentionally leaves token issuance and validation inside the host authorization flow. Oauth Repositories supplies persistence and lookup only.
 
-## Security Considerations
+## Extension Guidance
 
-OAuth access and refresh tokens are credentials. The repository's API accepts raw token strings, so callers should:
+When extending this module:
 
-- Avoid logging method arguments or returned token documents.
-- Restrict repository access to trusted authentication and session components.
-- Apply expiration and revocation checks outside the persistence lookup when those fields exist.
-- Preserve tenant and user isolation through the application's data-access configuration and authorization rules.
-- Treat an empty lookup result as an authentication failure or reauthentication signal where appropriate.
-
-The supplied repository does not itself hash tokens, encrypt fields, enforce uniqueness, or apply authorization checks. Those guarantees must be provided by the document model, database indexes, configuration, and consuming services.
-
-## Testing Guidance
-
-Tests for consumers of the Oauth Repositories module should cover at least:
-
-- A matching access-token lookup.
-- A matching refresh-token lookup.
-- Empty results for unknown access and refresh tokens.
-- Persistence through inherited `save` behavior when the workflow creates or updates a token.
-- Mapping of the `OAuthToken` identifier and token fields.
-- Database or repository failures surfaced by the surrounding authentication service.
-- Tenant isolation and authorization behavior when the application is multi-tenant.
-
-Repository integration tests should use the same MongoDB mapping and configuration assumptions as production. Unit tests for service logic can mock `OAuthTokenRepository`, but should still verify that empty optionals are handled explicitly.
-
-## Operational Troubleshooting
-
-| Symptom | Likely area to inspect |
-| --- | --- |
-| Repository bean is unavailable | Spring repository scanning and MongoDB module configuration |
-| Query fails because a property is missing | `OAuthToken` field names and Spring Data mapping |
-| Every lookup returns empty | Stored field names, token normalization, database selection, or tenant context |
-| Lookup finds a token that should be invalid | Expiration, revocation, and authorization checks in the calling service |
-| Database operation times out | MongoDB connectivity, credentials, network policy, or timeout configuration |
-| Token data appears in logs | Logging configuration and exception handling around callers |
+1. Keep repository methods focused on persistence queries.
+2. Use domain-oriented return types consistent with the existing `Optional<OAuthToken>` contract.
+3. Keep authorization decisions, token lifecycle rules, and business validation in service-layer components.
+4. Add derived query methods only when their property names match the mapped `OAuthToken` document.
+5. Add explicit query implementations only when method-name derivation cannot express the required operation.
+6. Review indexes and data-protection requirements before adding queries over token material.
 
 ## Summary
 
-Oauth Repositories is a focused persistence adapter for OAuth token documents. Its single `OAuthTokenRepository` interface combines Spring Data MongoDB CRUD behavior with two derived equality lookups: one by access token and one by refresh token. It deliberately leaves authentication policy, token lifecycle decisions, security validation, and infrastructure configuration to the services and modules that consume it.
+Oauth Repositories is a concise Spring Data MongoDB adapter for OAuth token persistence. `OAuthTokenRepository` manages `OAuthToken` documents identified by strings, inherits standard MongoDB repository operations, and adds access-token and refresh-token lookups that return `Optional<OAuthToken>`. The implementation is supplied by Spring Data at runtime, while the source interface is maintained in the OpenFrame OSS Library and consumed by OpenFrame OSS Tenant through the version-pinned `openframe-data-mongo-sync` dependency.

@@ -1,10 +1,9 @@
 flowchart LR
-    CommandListener["Command Listener"] -->|"admit()"| RestartGate["Restart Gate"]
-    RestartGate -->|"read guard"| ActiveCommand["Admitted Command"]
-    RestartRequest["Restart Request"] -->|"drain_and_request()"| RestartGate
-    RestartGate --> BusyTools["Busy Tools"]
-    RestartGate --> RunningScripts["Running Scripts"]
-    RestartGate --> ClientUpdate["Client Update Pending"]
-    RestartGate --> PackageUpgrades["Package Upgrades"]
-    RestartGate --> ClosingLatch["Closing Latch"]
-    RestartGate -->|"Notify"| RestartConsumer["Restart Consumer"]
+    Listener["Command Listener"] -->|"admit command"| Gate["Restart Gate"]
+    Gate -->|"read lock"| Work["Admitted Command Work"]
+    Gate -->|"inspect activity"| Tools["Busy Tools"]
+    Gate -->|"inspect activity"| Scripts["Running Scripts"]
+    Gate -->|"inspect activity"| Packages["Package Upgrades"]
+    Gate -->|"inspect activity"| Update["Pending Client Update"]
+    Restart["Restart Coordinator"] -->|"drain and request"| Gate
+    Gate -->|"restart notification"| Restart

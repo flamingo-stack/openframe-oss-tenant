@@ -1,0 +1,11 @@
+flowchart TD
+    Start["Receive update message"] --> HasVersion{{"Target version present?"}}
+    HasVersion -->|"no"| Reject["Reject or report invalid update request"]
+    HasVersion -->|"yes"| Iterate["Inspect download configurations"]
+    Iterate --> OsMatch{{"Configuration matches current OS?"}}
+    OsMatch -->|"no"| Next["Try next configuration"]
+    Next --> Iterate
+    OsMatch -->|"yes"| InstallMatch{{"Installation metadata is compatible?"}}
+    InstallMatch -->|"no"| Next
+    InstallMatch -->|"yes"| Select["Select artifact configuration"]
+    Select --> Apply["Pass to update workflow"]

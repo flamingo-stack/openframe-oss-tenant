@@ -1,6 +1,6 @@
-flowchart LR
-    Owner["Latch"] --> Shared["Shared Atomic Boolean"]
-    View["LatchView"] --> Shared
-    WorkerA["Client Task A"] --> Owner
-    WorkerB["Client Task B"] --> View
-    WorkerC["Client Task C"] --> View
+flowchart TD
+    Owner["Latch owner"] -->|"set()"| Atomic["Shared AtomicBool"]
+    Owner -->|"is_set()"| Atomic
+    Owner -->|"view()"| View["LatchView"]
+    View -->|"is_set()"| Atomic
+    Clone["Cloned Latch"] -->|"shares Arc"| Atomic

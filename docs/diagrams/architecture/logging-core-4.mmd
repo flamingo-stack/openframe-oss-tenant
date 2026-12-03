@@ -1,6 +1,8 @@
 flowchart TD
-    Event["Tracing Event"] --> Filter["Environment Filter"]
-    Filter --> Output["Text or JSON Output Layer"]
-    Filter --> MetricLayer["Metrics Layer"]
-    MetricLayer --> Store["Shared MetricsStore"]
-    Store --> Accessor["get_metrics_store"]
+    InitArgs["Initialization arguments"] --> EndpointCheck{"Endpoint present?"}
+    EndpointCheck -->|"No"| NoShip["Do not create shipper"]
+    EndpointCheck -->|"Yes"| AgentCheck{"Agent ID present?"}
+    AgentCheck -->|"No"| NoShip
+    AgentCheck -->|"Yes"| Create["Construct LogShipper"]
+    Create --> Background["Start shipper background task"]
+    Background --> ShippingReady["Log shipping initialized"]

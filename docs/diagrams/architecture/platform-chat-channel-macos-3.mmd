@@ -1,13 +1,8 @@
-flowchart LR
-    Endpoint["Endpoint Path"] --> Directory["Owned 0755 Parent Directory"]
-    Directory --> Socket["Unix Socket 0666"]
-    Socket --> Peer["Connected Peer"]
-    Peer --> Token["Audit Token"]
-    Token --> Pid["Peer PID"]
-    Token --> SessionId["Audit Session ID"]
-    Token --> GuestCode["Guest SecCode"]
-    SessionId --> Graphic["Graphic Access Attribute"]
-    GuestCode --> Requirement["CHAT_REQUIREMENT"]
-    Graphic --> Trust["Caller Validation"]
-    Requirement --> Trust
-    Trust --> Payload["Answer Payload"]
+flowchart TD
+    Start["Connection Accepted"] --> Identity["Read Peer Audit Token"]
+    Identity --> Session{"Graphical Session?"}
+    Session -->|"No"| RejectSession["Reject Connection"]
+    Session -->|"Yes"| Signature{"Expected Code Signature?"}
+    Signature -->|"No"| RejectSignature["Reject Connection"]
+    Signature -->|"Yes"| Process["Process Request"]
+    Process --> Respond["Write Payload and Shutdown"]

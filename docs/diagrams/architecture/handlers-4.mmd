@@ -1,0 +1,12 @@
+sequenceDiagram
+    participant Stream as Stream Dispatcher
+    participant Handler as Tenant Kafka Handler
+    participant Mapper as Log Event Mapper
+    participant Producer as Tenant Kafka Producer
+    participant Topic as Integrated Tool Topic
+    Stream->>Handler: Debezium message and enrichment
+    Handler->>Handler: Validate visibility and tenant identity
+    Handler->>Mapper: Map to IntegratedToolEvent
+    Mapper-->>Handler: IntegratedToolEvent
+    Handler->>Producer: Publish key and event
+    Producer->>Topic: Write event

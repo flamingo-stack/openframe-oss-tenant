@@ -1,0 +1,7 @@
+flowchart TD
+    Contract["Machine Delivery Sequence Repository"] --> Impl["Machine Delivery Sequence Repository Impl"]
+    Impl --> Domain["Machine Delivery Sequence"]
+    Impl --> Support["Tenant-Aware Repository Support"]
+    Support --> Template["Tenant-Aware Mongo Template"]
+    Impl --> SpringData["Spring Data MongoDB Operations"]
+    SpringData --> Database["MongoDB"]

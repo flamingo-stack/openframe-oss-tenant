@@ -1,7 +1,9 @@
-flowchart LR
-    Request["Execution request"] --> Service["Client execution service"]
+flowchart TD
+    Request["ExecutionRequest"] --> Service["ExecutionService::execute"]
     Service --> Params["ScriptParams"]
-    Params --> Unix["Executor Unix"]
-    Unix --> Process["Unix child process"]
-    Process --> Result["ExecResult"]
-    Result --> Service
+    Params --> Dispatch["Platform executor dispatch"]
+    Dispatch --> Unix["Executor Unix::execute_script"]
+    Dispatch --> Windows["Executor Windows::execute_script"]
+    Unix --> Result["ExecResult"]
+    Windows --> Result
+    Result --> Rmm["RmmResult"]

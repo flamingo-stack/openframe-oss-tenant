@@ -1,314 +1,287 @@
 # Platform Tool Updater Migration Standard To Gui App
 
-## Introduction
+The Platform Tool Updater Migration Standard To Gui App module migrates an installed tool from the `Standard` installation model to the `GuiApp` model. It is implemented in the OpenFrame client core library and is executed by the client running in this repository.
 
-The Platform Tool Updater Migration Standard To Gui App module converts an installed tool from a standard, service-oriented installation into a graphical application installation. It is part of the OpenFrame client core and is implemented in the OpenFrame OSS Library consumed by the client application.
+The module coordinates four concerns:
 
-The module is intentionally small: its `new` constructor creates a migrator, while the `ToolMigrator` implementation defines the migration lifecycle. The lifecycle stops the existing tool, installs the GUI-capable artifact, describes the resulting installation, starts the application in the interactive user session, and reports when rollback cannot safely restore the previous binary.
+- Stops the currently running tool before replacement.
+- Installs the platform-appropriate GUI application or executable.
+- Produces the new `Installation::GuiApp` record.
+- Starts the migrated application in the interactive user session when the migration lifecycle requires it.
 
-The implementation is platform-aware:
+The implementation is platform-specific at the installation and finalization stages. macOS receives an application bundle under `/Applications`; Windows receives a replacement executable at the managed agent path. The source implementation is [standard_to_gui_app.rs](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/platform/tool_updater/migration/standard_to_gui_app.rs).
 
-- On macOS, it removes the old executable, extracts an application bundle into `/Applications`, resolves the executable or bundle path, writes application preferences when possible, and launches the application as the console user.
-- On Windows, it downloads and writes the replacement executable at the agent path, then launches it in the user session so the graphical application is visible.
-- Rollback is deliberately conservative. The migrator does not attempt to reconstruct the standard installation after the old binary has been removed; it reports that reinstallation is required.
+## Module Context
 
-## Source And Runtime Ownership
-
-The implementation is defined in the OpenFrame OSS Library and runs as part of the OpenFrame client artifact consumed by this repository. The source file is [standard_to_gui_app.rs](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/platform/tool_updater/migration/standard_to_gui_app.rs).
-
-The module is therefore a client-side migration strategy rather than a server endpoint. Server-side services select or deliver tool configuration, while the client-side updater performs the local filesystem, process, preference, and user-session operations.
-
-## Position In The Tool Updater
-
-The module is one strategy in the broader tool updater subsystem. The surrounding components supplied by the module tree provide the following responsibilities:
-
-- The migration core defines `MigrationContext`, `ToolMigrator`, `create_migrator`, and `needs_migration`.
-- The updater core coordinates `run_migration`, `run_update`, `UpdateContext`, and `ToolUpdaterDeps`.
-- The standard updater handles ordinary standard installations.
-- The GUI application updater handles ordinary GUI application installations.
-- The service updater handles service-oriented installations.
-- The GUI application model is represented by `Installation::GuiApp`.
-- `InstalledTool` supplies the existing tool identity, command arguments, and installation state.
-- `DownloadConfiguration` supplies the target artifact name, bundle identifier, and platform-specific download details.
-
-The Platform Tool Updater Migration Standard To Gui App module supplies the transition between the standard and GUI application installation types. It does not decide whether a migration is required and does not own the general update orchestration.
-
-## Architecture Overview
+The module is a concrete migrator within the OpenFrame client core tool-updater subsystem. The surrounding migration layer selects a migrator based on the current and desired installation types, while the tool-updater core owns the broader update and migration workflow.
 
 ```mermaid
-flowchart LR
-    Coordinator["Tool Updater Coordinator"] --> Decision["Migration Decision"]
-    Decision --> Migrator["Standard To Gui App Migrator"]
-    Migrator --> Kill["Tool Kill Service"]
-    Migrator --> Download["Download And Installation Services"]
-    Migrator --> Paths["Directory Manager"]
-    Migrator --> Params["Command Parameters Resolver"]
-    Migrator --> Session["User Session Launcher"]
-    Migrator --> Result["GUI App Installation"]
-    Result --> Coordinator
+flowchart TD
+    ToolUpdater["Tool Updater Core"] --> Migration["Migration Selector"]
+    Migration --> StandardToGui["Standard To GuiApp Migrator"]
+    StandardToGui --> ToolKill["Tool Kill Service"]
+    StandardToGui --> Download["GitHub Download Service"]
+    StandardToGui --> Directories["Directory Manager"]
+    StandardToGui --> Params["Tool Command Params Resolver"]
+    StandardToGui --> UserSession["Platform User Session"]
+    StandardToGui --> Installation["Installation GuiApp Record"]
 ```
 
-### Main Types
+The migrator is constructed with `ToolUpdaterDeps`, which supplies the services it needs:
 
-| Type | Role |
+| Dependency | Role In This Migration |
 | --- | --- |
-| `StandardToGuiAppMigrator` | Concrete migration strategy holding `ToolUpdaterDeps`. |
-| `ToolMigrator` | Lifecycle contract implemented by the strategy. |
-| `ToolUpdaterDeps` | Collection of services used to stop tools, download artifacts, resolve paths, process arguments, and launch applications. |
-| `InstalledTool` | Description of the currently installed tool, including `tool_agent_id` and `run_command_args`. |
-| `DownloadConfiguration` | Description of the replacement artifact, including `target_file_name` and optional `bundle_id`. |
-| `MigrationContext` | State carried from preparation through finalization, including `old_cleaned` and `needs_start`. |
-| `Installation` | Resulting installation representation. This module produces `Installation::GuiApp`. |
+| Tool Kill Service | Stops the existing tool before files are removed or replaced. |
+| GitHub Download Service | Downloads and extracts macOS bundles. |
+| Directory Manager | Resolves managed executable paths and detects macOS application bundles. |
+| Tool Command Params Resolver | Resolves persisted command arguments before preferences are written or the GUI application is launched. |
+| Platform User Session APIs | Finds the console user on macOS and launches the GUI application in the user session on macOS or Windows. |
 
-## Migration Contract
+## Responsibilities And Boundaries
 
-The constructor is exposed as `new(deps: ToolUpdaterDeps) -> StandardToGuiAppMigrator`. It stores the dependency bundle without performing I/O. The actual work occurs through the `ToolMigrator` lifecycle:
+### Responsibilities
 
-1. `from_type` returns `InstallationType::Standard`.
-2. `to_type` returns `InstallationType::GuiApp`.
-3. `prepare` stops the old tool and waits briefly for process shutdown.
-4. `migrate` performs the platform-specific replacement.
-5. `finalize` starts the new GUI application when the context requires it.
-6. `rollback` emits a warning because the old standard binary may no longer exist.
+The migrator implements the `ToolMigrator` contract for the transition:
 
-```mermaid
-stateDiagram-v2
-    [*] --> StandardInstalled
-    StandardInstalled --> Prepared: prepare
-    Prepared --> GuiAppInstalled: migrate
-    GuiAppInstalled --> Running: finalize
-    GuiAppInstalled --> ReinstallRequired: rollback
-    Running --> [*]
-    ReinstallRequired --> [*]
-```
+- `from_type()` returns `InstallationType::Standard`.
+- `to_type()` returns `InstallationType::GuiApp`.
+- `prepare()` stops the old tool and returns migration state.
+- `migrate()` installs the new platform representation.
+- `finalize()` configures and starts the new GUI application when required.
+- `rollback()` reports that a failed migration may require reinstallation.
 
-The implementation reports errors from preparation and migration through `anyhow::Result`. Finalization is more tolerant: preference-writing and launch failures are logged as warnings so that a completed artifact migration is not converted into a failed migration solely because the interactive session is unavailable.
+### Boundaries
 
-## Preparation Phase
+The module does not select whether a tool needs migration. That decision belongs to the surrounding migration module, whose `needs_migration` and `create_migrator` operations choose and construct migration strategies. It also does not own the complete update transaction, persistent installed-tool storage, or command delivery protocol. Those concerns remain in the wider client tool-updater and service layers.
 
-`prepare` performs three operations:
+## Migration Lifecycle
 
-1. It records the tool identifier in an informational log entry.
-2. It calls `tool_kill_service.stop_tool(tool_agent_id)` and propagates a failure if the existing process cannot be stopped.
-3. It waits two seconds before returning a `MigrationContext` with `old_cleaned: false` and `needs_start: true`.
-
-The delay provides a shutdown window before files are removed or replaced. The context does not claim that the old installation has been cleaned because the actual cleanup is platform-specific and occurs during `migrate`.
+The lifecycle is deliberately split into preparation, installation, finalization, and rollback. This prevents the application from continuing to use the old installation while its representation is being changed.
 
 ```mermaid
 sequenceDiagram
-    participant U as "Updater"
-    participant M as "Migrator"
-    participant K as "Tool Kill Service"
-    participant T as "Existing Tool"
-    U->>M: prepare(installed tool)
-    M->>K: stop_tool(tool agent id)
-    K->>T: request shutdown
-    T-->>K: stopped or failed
-    K-->>M: result
-    M->>M: wait two seconds
-    M-->>U: MigrationContext
+    participant Updater as Tool Updater
+    participant Migrator as Standard To GuiApp Migrator
+    participant Kill as Tool Kill Service
+    participant Installer as Platform Installer
+    participant Session as User Session
+    Updater->>Migrator: prepare installed tool
+    Migrator->>Kill: stop tool by agent ID
+    Kill-->>Migrator: stopped or error
+    Migrator-->>Updater: migration context
+    Updater->>Migrator: migrate tool with download configuration
+    Migrator->>Installer: replace or install GUI representation
+    Installer-->>Migrator: GuiApp installation
+    Updater->>Migrator: finalize installation
+    Migrator->>Session: launch GUI application
+    Session-->>Migrator: process ID or launch error
+    Migrator-->>Updater: migration result
 ```
 
-## Migration Phase
+### Preparation
 
-The `migrate` method logs the transition and dispatches to a platform-specific helper. Both helpers return a new `Installation::GuiApp` containing an executable path and the optional bundle identifier from `DownloadConfiguration`.
+`prepare()` logs the transition, stops the tool through `tool_kill_service.stop_tool`, and waits two seconds before continuing. The delay gives the stopped process time to exit and release files or other resources.
 
-### macOS Migration
+It returns a `MigrationContext` with:
 
-The macOS path follows this sequence:
+- `old_cleaned: false`, indicating that this migrator does not report the old installation as independently cleaned during preparation.
+- `needs_start: true`, indicating that finalization should attempt to start the new GUI application.
 
-1. Resolve the existing standard executable with `DirectoryManager::get_agent_path`.
-2. Remove the old file when it exists. Removal errors are ignored at this point, allowing the download operation to determine whether the installation can proceed.
-3. Download and extract all configured assets into `/Applications` through `github_download_service.download_and_extract_all`.
-4. Build a candidate path from `/Applications` and `target_file_name`.
-5. Use `DirectoryManager::find_app_bundle_path` to determine whether the artifact resolves to an application bundle.
-6. Return either the application path or the conventional `Contents/MacOS/<tool agent id>` executable path.
+The stop operation is fallible. If it fails, preparation returns the error and installation does not begin.
 
-The resulting `Installation::GuiApp` retains `config.bundle_id`, if supplied. The bundle identifier is needed later for preference writing and is not used to infer the executable path.
+### Migration
+
+`migrate()` dispatches to a target-specific implementation using compile-time platform configuration:
+
+- macOS calls `migrate_macos`.
+- Windows calls `migrate_windows`.
+
+The resulting value is always an `Installation::GuiApp` containing an executable path and an optional bundle identifier.
+
+### Finalization
+
+`finalize()` exits early when the context says that a start is not needed. It then accepts only an `Installation::GuiApp`; any other installation variant is treated as a no-op rather than being forcefully reinterpreted.
+
+On successful launch, the implementation logs the process identifier. A launch failure is logged as a warning and does not cause finalization itself to fail. This makes installation success distinct from user-session availability.
+
+### Rollback
+
+`rollback()` does not reconstruct the old standard installation. It emits a warning that the binary may be lost and that reinstallation is required. Callers should therefore treat rollback as a diagnostic and recovery signal, not as an automatic restoration mechanism.
+
+## macOS Migration Path
+
+The macOS path changes both the file layout and the launch model.
 
 ```mermaid
 flowchart TD
-    StartMac["Start macOS Migration"] --> OldPath["Resolve Existing Agent Path"]
-    OldPath --> Exists{"Old Binary Exists?"}
-    Exists -->|"Yes"| Remove["Remove Old Standard Binary"]
-    Exists -->|"No"| DownloadMac["Download And Extract Into Applications"]
-    Remove --> DownloadMac
-    DownloadMac --> Candidate["Build Application Candidate Path"]
-    Candidate --> Bundle{"Application Bundle Found?"}
-    Bundle -->|"Yes"| AppPath["Use Application Bundle Path"]
-    Bundle -->|"No"| Executable["Use Contents/MacOS Executable Path"]
-    AppPath --> GuiResult["Return GUI App Installation"]
-    Executable --> GuiResult
-```
-
-### Windows Migration
-
-The Windows path uses the shared `download_and_write_binary` operation:
-
-1. Resolve the standard agent path with `DirectoryManager::get_agent_path`.
-2. Download the configured artifact and write it to that path.
-3. Return `Installation::GuiApp` with the written path and optional bundle identifier.
-
-Unlike the macOS path, Windows does not extract an application bundle or remove a separate old file in this module. The shared binary-writing operation owns the replacement details.
-
-## Finalization Phase
-
-`finalize` first checks `ctx.needs_start`. If startup is not required, it returns without changing the new installation. It then pattern-matches the new installation and only proceeds for `Installation::GuiApp`.
-
-Other installation variants are treated as no-ops. This protects the strategy from acting on an unexpected result and keeps startup behavior coupled to the installation type it created.
-
-### macOS Finalization
-
-The macOS finalization path has two independent responsibilities:
-
-- Persist launch arguments as application preferences when a bundle identifier exists.
-- Launch the application as the currently logged-in console user.
-
-Before writing preferences, the migrator resolves command parameters through `command_params_resolver.process`. If resolution fails, it falls back to the original `run_command_args`. It converts the resolved arguments with `args_to_pairs` and calls the preferences writer. A preferences failure is logged as a warning and does not prevent the launch attempt.
-
-The launch behavior is selected as follows:
-
-- If there is no console user, the migrator logs a warning and returns successfully.
-- For the chat tool with a bundle identifier, it passes `--background`.
-- For another bundled application, it passes no command-line arguments.
-- For an installation without a bundle identifier, it uses the original tool arguments.
-- It calls `launch_as_user` with the resolved executable path and selected arguments.
-
-A successful launch records the child process identifier. A launch failure is logged as a warning.
-
-### Windows Finalization
-
-The Windows finalization path resolves command parameters and falls back to the original arguments when resolution fails. For the chat tool, it appends `--background` so the application starts in the system tray. It then calls `launch_in_user_session`, which makes the GUI available in the interactive user session rather than only in the service context.
-
-Both successful and failed launches are logged. Launch errors do not cause finalization to return an error.
-
-```mermaid
-flowchart TD
-    Finalize["Finalize GUI App"] --> StartNeeded{"Startup Required?"}
-    StartNeeded -->|"No"| Done["Return Successfully"]
-    StartNeeded -->|"Yes"| Platform{"Target Platform"}
-    Platform -->|"macOS"| Preferences["Write Bundle Preferences When Possible"]
+    Start["Existing Standard Tool"] --> Stop["Stop Running Tool"]
+    Stop --> Remove["Remove Old Managed Binary"]
+    Remove --> Extract["Download And Extract Archive"]
+    Extract --> Applications["Install Under Applications"]
+    Applications --> Detect["Resolve App Bundle Or MacOS Executable"]
+    Detect --> Record["Create GuiApp Installation"]
+    Record --> Preferences["Write Bundle Preferences When Available"]
     Preferences --> Console["Find Console User"]
-    Console --> UserFound{"Console User Found?"}
-    UserFound -->|"No"| WarnMac["Warn And Finish"]
-    UserFound -->|"Yes"| LaunchMac["Launch As Console User"]
-    Platform -->|"Windows"| ResolveArgs["Resolve Launch Arguments"]
-    ResolveArgs --> Chat{"Chat Tool?"}
-    Chat -->|"Yes"| Background["Append Background Flag"]
-    Chat -->|"No"| LaunchWin["Launch In User Session"]
-    Background --> LaunchWin
-    LaunchMac --> Finish["Log Outcome And Finish"]
-    WarnMac --> Finish
-    LaunchWin --> Finish
-    Done --> Finish
+    Console --> Launch["Launch As Console User"]
 ```
 
-## Rollback Semantics
+### Removing The Standard Binary
 
-The `rollback` method does not restore the standard installation. It logs a warning stating that the binary may be lost and that reinstallation is required, then returns success.
+The old path is obtained from `DirectoryManager::get_agent_path`. If the path exists, the file is removed asynchronously. Removal errors are intentionally ignored at this step, allowing the subsequent download and extraction to determine whether the migration can proceed.
 
-This behavior is important operationally:
+### Installing The Application Bundle
 
-- A caller must not interpret a successful rollback result as proof that the old binary was restored.
-- Recovery depends on the normal tool installation or update path, not on an inverse migration.
-- Operators should preserve access to the configured artifact and verify the post-migration installation when a migration fails after cleanup.
+The configured asset is downloaded and extracted into `/Applications` through `GithubDownloadService::download_and_extract_all`. The target filename comes from `DownloadConfiguration::target_file_name`.
 
-## Inputs And Outputs
+The executable path is resolved in two ways:
 
-### Required Input State
+1. If `DirectoryManager::find_app_bundle_path` recognizes the target as an application bundle, the application path is used.
+2. Otherwise, the implementation falls back to `target/Contents/MacOS/{tool_agent_id}`.
 
-The migrator expects:
+The result is stored as `Installation::GuiApp` with the configured `bundle_id`, if one is present.
 
-- An `InstalledTool` with a stable `tool_agent_id`.
-- Existing command arguments in `run_command_args` when the tool requires them.
-- A `DownloadConfiguration` compatible with the current operating system.
-- A fully populated `ToolUpdaterDeps` bundle, including process control, directory, download, argument-resolution, and user-session services.
+### Writing Preferences And Launching
 
-### Produced Installation
+During finalization, a bundle identifier enables preference persistence. The migrator resolves the tool's stored command arguments and converts them into preference key-value pairs with `args_to_pairs`. A preference-write failure is logged but does not abort the launch attempt.
 
-The successful migration result is:
+The migrator then obtains the active console user. If no console user is available, it logs a warning and completes without launching. When a user is available, it launches the application with `launch_as_user`.
+
+For the chat tool, a bundle-backed installation receives the `--background` argument so it starts in the background. Other bundle-backed applications receive no explicit arguments. If no bundle identifier is available, the original run arguments are retained.
+
+## Windows Migration Path
+
+Windows keeps the managed executable location but changes the installation classification to `GuiApp`.
+
+```mermaid
+flowchart TD
+    Start["Existing Standard Tool"] --> Stop["Stop Running Tool"]
+    Stop --> Path["Resolve Managed Agent Path"]
+    Path --> Download["Download And Write Binary"]
+    Download --> Record["Create GuiApp Installation"]
+    Record --> Resolve["Resolve Command Arguments"]
+    Resolve --> ChatCheck{{"Chat Tool?"}}
+    ChatCheck -->|"Yes"| Background["Append Background Argument"]
+    ChatCheck -->|"No"| Existing["Keep Resolved Arguments"]
+    Background --> Launch["Launch In User Session"]
+    Existing --> Launch
+```
+
+`migrate_windows` calls `download_and_write_binary` with the managed agent path and tool agent identifier. The resulting path becomes the `Installation::GuiApp::executable_path`, while `DownloadConfiguration::bundle_id` is retained if supplied.
+
+During finalization, command arguments are resolved. For the chat tool, `--background` is appended so the GUI application starts in the system tray. The executable is then launched in the interactive user session through `launch_in_user_session`. A launch error is logged and does not fail the finalization operation.
+
+## Data Contracts
+
+### Installation
+
+The migrator consumes and produces the installation model used by the client:
 
 ```rust
-Installation::GuiApp {
-    executable_path,
-    bundle_id,
+pub enum Installation {
+    Standard {
+        executable_path: Option<String>,
+    },
+    GuiApp {
+        executable_path: String,
+        bundle_id: Option<String>,
+    },
+    Service {
+        service_name: String,
+        executable_path: Option<String>,
+    },
 }
 ```
 
-The `executable_path` is platform-dependent. The `bundle_id` is copied from the download configuration and may be absent.
+This module accepts an existing `InstalledTool` and emits only the `GuiApp` variant. The old installation's tool agent identifier remains the identity used to stop the process, resolve arguments, and report logs.
 
-### Side Effects
+### Download Configuration
 
-The migration can:
+The installation behavior is driven by `DownloadConfiguration`, especially:
 
-- Stop the existing tool process.
-- Delete the old macOS standard executable.
-- Download and extract files.
-- Write or replace a Windows executable.
-- Write macOS application preferences.
-- Start a GUI application in a user session.
-- Emit informational and warning logs.
+- `target_file_name`, which identifies the extracted target on macOS.
+- `bundle_id`, which is retained in the new installation and used for macOS preferences.
+- Platform and asset fields consumed by the download helpers.
 
-## Dependency And Failure Boundaries
+The module does not independently validate the entire configuration. Download and write helpers are responsible for reporting invalid or unusable asset details.
 
-| Operation | Dependency | Failure behavior |
+### Migration Context
+
+The context communicates state between lifecycle phases. In this implementation, preparation always requests a post-migration start and does not claim that old cleanup has completed. The wider migration coordinator can use this context when deciding how to sequence finalization and recovery.
+
+## Error And Recovery Behavior
+
+| Stage | Error Behavior | Operational Meaning |
 | --- | --- | --- |
-| Stop old tool | Tool kill service | Propagates from `prepare`; migration does not continue. |
-| macOS old-file removal | Tokio filesystem API | Individual removal errors are ignored. |
-| Artifact download | GitHub download service or shared binary writer | Propagates and prevents a successful migration result. |
-| Bundle discovery | Directory manager | Determines which executable path is returned. |
-| Argument resolution | Command parameters resolver | Falls back to original arguments. |
-| macOS preference writing | Preferences writer | Warning is logged; launch continues. |
-| Console-user lookup | User-session service | Missing user logs a warning; finalization succeeds. |
-| Application launch | macOS or Windows user-session launcher | Warning is logged; finalization succeeds. |
-| Rollback | No restoration service | Warning states that reinstallation is required. |
+| Stop old tool | Propagates the error | The migration has not safely entered installation. |
+| Remove macOS binary | Error is ignored | Continue toward replacement; later installation determines viability. |
+| Download or extraction | Propagates the error | No valid new installation is returned. |
+| Windows binary write | Propagates the error | The replacement could not be written. |
+| macOS preference write | Warning only | The application may still launch with default or existing preferences. |
+| Missing console user | Warning only | Installation can complete, but GUI startup is deferred or absent. |
+| GUI launch failure | Warning only | The installation exists, but the application was not started. |
+| Rollback | Warning only | Automatic restoration is unsupported; reinstall is required. |
 
-This split makes artifact replacement strict while making interactive startup best-effort. A downloaded artifact must be valid enough to produce an installation, but the absence of an interactive session should not invalidate the filesystem migration.
+The implementation therefore distinguishes asset replacement failures from interactive-session failures. A headless service context can complete the migration even when no user session is available, while operators should inspect warnings when the GUI application does not appear.
+
+## Security And Process Considerations
+
+- The old process is stopped before its binary or installation representation is replaced.
+- macOS GUI applications are launched as the console user rather than from the service context, preserving user-session ownership and visibility.
+- Windows GUI applications are launched in the user session so they can appear in the system tray or desktop session.
+- Command arguments are passed through the command-parameter resolver before preference persistence and launch, allowing the client to use the effective tool configuration rather than raw stored placeholders.
+- The module does not elevate privileges directly. Directory, file, and process permissions are delegated to the platform and tool-updater dependencies.
 
 ## Observability
 
-The module uses `tracing` with the tool identifier attached to migration messages. Important events include:
+The migrator emits structured tracing events containing the tool agent identifier. Important messages include:
 
-- Preparation of a standard-to-GUI migration.
-- Removal of the old macOS binary.
-- The macOS extraction destination.
-- Completion and resolved executable path.
-- Windows binary replacement.
-- Finalization start.
-- Preference-writing failures.
-- Missing console user.
-- Successful launch and process identifier.
-- Launch failures.
-- Rollback warnings.
+- Preparing the Standard-to-GuiApp transition.
+- Removing the old macOS standard binary.
+- Installing or writing the replacement asset.
+- Completing migration with the resolved executable path.
+- Finalizing and launching the GUI application.
+- Preference-write, user-session, and launch warnings.
+- Rollback warnings that identify the need for reinstallation.
 
-The tool identifier is the primary correlation value. Consumers should combine these messages with the updater's broader update state and installed-tool records when diagnosing a failed migration.
+These events provide a lifecycle trail without exposing a separate migration status model in this module.
 
-## Platform And Configuration Considerations
+## Relationship To Neighboring Tool-Updater Components
 
-- The macOS implementation assumes `/Applications` is the extraction destination.
-- macOS bundle discovery may return either a bundle path or a conventional executable path. Consumers should use the returned `executable_path` rather than reconstructing it.
-- A missing `bundle_id` is supported. In that case, macOS launch arguments remain command-line arguments instead of being written as application preferences.
-- The chat tool receives a special `--background` launch flag on both supported platforms when it is started as a GUI application.
-- The two-second preparation delay is part of the migration's process-shutdown behavior and should be considered when estimating migration duration.
-- Platform-specific code is compiled conditionally. The macOS and Windows helper methods are not interchangeable.
+The module participates in the following conceptual flow within the OpenFrame client core library:
 
-## Testing And Verification Guidance
+```mermaid
+flowchart LR
+    Installed["Installed Tool"] --> Decide["Migration Decision"]
+    Decide --> Migrator["Standard To GuiApp Migrator"]
+    Migrator --> GuiInstallation["GuiApp Installation"]
+    GuiInstallation --> RunManager["Tool Run Manager"]
+    RunManager --> Running["Running GUI Tool"]
+    Migrator -.-> StandardUpdater["Standard Tool Updater"]
+    Migrator -.-> ServiceUpdater["Service Tool Updater"]
+```
 
-Tests for this module should focus on observable lifecycle behavior and dependency interactions:
+The standard, service, and GUI-app updater implementations represent alternative installation strategies. This module is specifically the transition strategy between the standard and GUI-app representations; it should not be treated as the general GUI-app update implementation.
 
-1. Verify that `from_type` returns standard and `to_type` returns GUI application.
-2. Verify that preparation stops the tool and returns a context requiring startup.
-3. Verify that a stop failure prevents migration from proceeding.
-4. On macOS, verify old-path removal, extraction into `/Applications`, bundle-path detection, and fallback executable-path construction.
-5. On Windows, verify that the shared binary writer receives the resolved agent path.
-6. Verify that the returned installation preserves the configured bundle identifier.
-7. Verify that command-argument resolution falls back safely when it fails.
-8. Verify that the chat tool receives `--background` during GUI startup.
-9. Verify that preference and launch failures are logged without failing finalization.
-10. Verify that rollback does not claim to restore the standard binary.
+## Platform Comparison
 
-Because the implementation depends on platform APIs and process state, integration tests should run in platform-appropriate user-session environments. Unit tests can use dependency doubles for the kill service, download service, directory manager, preference writer, argument resolver, and session launcher.
+| Concern | macOS | Windows |
+| --- | --- | --- |
+| Replacement form | Extracted application bundle under `/Applications` | Binary written to the managed agent path |
+| Executable resolution | Detect bundle, then fall back to `Contents/MacOS/{tool_agent_id}` | Use the managed agent path directly |
+| Bundle identifier | Stored and optionally used to write preferences | Stored but not used for preference writing here |
+| Launch mechanism | Launch as the console user | Launch in the user session |
+| Chat startup behavior | Bundle launch receives `--background` | Executable launch receives `--background` |
+| Missing user session | Warn and complete without launch | Launch helper reports a warning on failure |
 
-## Operational Summary
+## Maintenance Guidance
 
-The Platform Tool Updater Migration Standard To Gui App module is a one-way installation transition with a strict replacement phase and a best-effort startup phase. It protects the migration boundary by stopping the old tool before replacement, delegates artifact handling to shared services, preserves configuration metadata, and launches the resulting GUI application in the correct interactive context. When replacement cannot be reversed, the module makes that limitation explicit and directs recovery toward reinstallation rather than presenting an unsafe rollback as successful.
+Changes to this module should preserve the following invariants:
+
+1. Stop the existing tool before replacing its executable or installation representation.
+2. Return `Installation::GuiApp` from both supported platform implementations.
+3. Keep the tool agent identifier stable across stop, argument resolution, logging, and launch operations.
+4. Treat user-session launch as a best-effort finalization step rather than silently converting installation failure into success.
+5. Keep rollback behavior explicit because the current implementation cannot restore the old standard binary.
+6. Preserve compile-time platform guards so platform-only APIs are not included in incompatible builds.
+
+The authoritative implementation is maintained in the OpenFrame OSS Library file linked in the introduction. This repository consumes that client library artifact at the version documented by its build configuration and runs the migrator as part of its client service.

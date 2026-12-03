@@ -1,0 +1,6 @@
+flowchart LR
+    Start["openframe-client command"] --> Parse["Parse Command"]
+    Parse --> Build["Build Runtime"]
+    Build --> Select["Select Handler"]
+    Select --> Work["Handler Performs Operation"]
+    Work --> Exit["Entrypoint Completes"]

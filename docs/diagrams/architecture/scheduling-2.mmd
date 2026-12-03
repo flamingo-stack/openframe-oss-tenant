@@ -1,0 +1,13 @@
+flowchart TD
+    Run["runDueDeviceLocalSchedules"] --> Query["Find ACTIVE DATE_TIME DEVICE_LOCAL schedules"]
+    Query --> Evaluate["Evaluate each schedule"]
+    Evaluate --> Targets["Resolve target machine IDs"]
+    Targets --> State["Load machine state and dispatch sentinels"]
+    State --> Online{"Machine online?"}
+    Online -->|"Yes"| OnlinePath["Evaluate online occurrence"]
+    Online -->|"No"| OfflinePath["Evaluate offline occurrence"]
+    OnlinePath --> Record["Record occurrence status"]
+    OfflinePath --> Record
+    Record --> Fire["ScheduleFireDispatcher"]
+    Fire --> Persist["Persist execution header and leaf rows"]
+    Persist --> Publish["Publish delivery message per machine"]

@@ -1,5 +1,14 @@
 flowchart LR
-    Lifecycle["Client installation or update"] --> Writable["ensure_writable"]
-    Writable --> Replace["Write or replace executable"]
-    Replace --> Harden["harden_executable"]
-    Harden --> Protected["Executable with controlled Windows ACLs"]
+    Caller["OpenFrame Client Caller"] --> Acl["Platform File Acl"]
+    Acl --> Writable["ensure_writable"]
+    Acl --> Harden["harden_executable"]
+    Writable --> Attrib["attrib"]
+    Writable --> TakeownWritable["takeown"]
+    Writable --> IcaclsWritable["icacls"]
+    Harden --> TakeownHarden["takeown"]
+    Harden --> IcaclsHarden["icacls"]
+    Attrib --> Filesystem["Windows Filesystem"]
+    TakeownWritable --> Filesystem
+    IcaclsWritable --> Filesystem
+    TakeownHarden --> Filesystem
+    IcaclsHarden --> Filesystem

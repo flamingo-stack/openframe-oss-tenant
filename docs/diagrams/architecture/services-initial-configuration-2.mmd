@@ -1,0 +1,11 @@
+flowchart TD
+    Start["Client Requests Configuration"] --> Read["read_json Reads File"]
+    Read --> Parse["Deserialize InitialConfiguration"]
+    Parse --> Accessor["Return Requested Field"]
+    Accessor --> Consumer["Authentication, Logging, or Client Service"]
+    Mutator["Lifecycle Mutation"] --> Lock["Acquire Shared Write Lock"]
+    Lock --> ReadCurrent["Read Current Configuration"]
+    ReadCurrent --> Change["Change One Field"]
+    Change --> Serialize["Serialize Complete Document"]
+    Serialize --> Atomic["atomic_write"]
+    Atomic --> Replace["Atomically Replace File"]

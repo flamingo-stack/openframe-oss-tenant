@@ -1,9 +1,11 @@
-flowchart TD
-    Input["Executable path and subcommand"] --> Command["Build structured process command"]
-    Command --> Platform{{"Supported platform?"}}
-    Platform -->|"macOS"| Session["Create new session with setsid"]
-    Platform -->|"Windows"| Flags["Apply detached creation flags"]
-    Platform -->|"Other"| Error["Return unsupported error"]
-    Session --> Spawn["Spawn child"]
-    Flags --> Spawn
-    Spawn --> Result["Return Child handle"]
+sequenceDiagram
+    participant Service as Client Service
+    participant Spawn as Detached Process Module
+    participant Launchd as launchd
+    participant Child as Detached Child
+    Service->>Spawn: Request executable and subcommand
+    Spawn->>Child: Create process with null standard streams
+    Spawn->>Child: Run setsid before exec
+    Child-->>Spawn: Return Child handle
+    Launchd->>Service: Stop client service
+    Note over Child: New session allows the child to outlive the service stop

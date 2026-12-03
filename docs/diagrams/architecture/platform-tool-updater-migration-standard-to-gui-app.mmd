@@ -1,10 +1,9 @@
-flowchart LR
-    Coordinator["Tool Updater Coordinator"] --> Decision["Migration Decision"]
-    Decision --> Migrator["Standard To Gui App Migrator"]
-    Migrator --> Kill["Tool Kill Service"]
-    Migrator --> Download["Download And Installation Services"]
-    Migrator --> Paths["Directory Manager"]
-    Migrator --> Params["Command Parameters Resolver"]
-    Migrator --> Session["User Session Launcher"]
-    Migrator --> Result["GUI App Installation"]
-    Result --> Coordinator
+flowchart TD
+    ToolUpdater["Tool Updater Core"] --> Migration["Migration Selector"]
+    Migration --> StandardToGui["Standard To GuiApp Migrator"]
+    StandardToGui --> ToolKill["Tool Kill Service"]
+    StandardToGui --> Download["GitHub Download Service"]
+    StandardToGui --> Directories["Directory Manager"]
+    StandardToGui --> Params["Tool Command Params Resolver"]
+    StandardToGui --> UserSession["Platform User Session"]
+    StandardToGui --> Installation["Installation GuiApp Record"]

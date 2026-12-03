@@ -1,0 +1,13 @@
+flowchart TD
+    Start["Start Publish"] --> Machine["Resolve Machine ID"]
+    Machine --> Subject["Build Machine Subject"]
+    Subject --> Console["Detect Console User"]
+    Console --> Managers["Resolve All Package Managers"]
+    Managers --> DependencyGate{{"Report Dependencies?"}}
+    DependencyGate -->|"No"| Empty["Use Empty Dependency List"]
+    DependencyGate -->|"Yes"| Filter["Keep Dependencies For Present Managers"]
+    Filter --> Map["Map Presence To Manager State"]
+    Empty --> Log["Log Report Contents"]
+    Map --> Log
+    Log --> Publish["Publish Through NATS"]
+    Publish --> Result["Return Publication Result"]

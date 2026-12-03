@@ -1,0 +1,12 @@
+flowchart TD
+    Event["Deserialized Debezium message"] --> Handler["DeviceSoftwareHandler"]
+    Handler --> Filter["Event and cache filters"]
+    Filter --> Resolver["FleetHostResolver"]
+    Resolver --> ToolRepo["Tool connection repository"]
+    Filter --> Membership["MachineFleetMembership"]
+    Membership --> MachineRepo["Machine repository"]
+    Handler --> SoftwareCache["FleetHostSoftwareCache"]
+    SoftwareCache --> ToolConfig["Integrated Fleet tool configuration"]
+    SoftwareCache --> FleetApi["Fleet MDM host software API"]
+    Handler --> SoftwareRepo["DeviceSoftwareRepository"]
+    Handler --> Projection["SoftwareProjectionTrigger"]

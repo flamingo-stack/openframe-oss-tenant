@@ -1,0 +1,11 @@
+stateDiagram-v2
+    [*] --> Loaded
+    Loaded --> Loaded: "load valid state"
+    Loaded --> Defaults: "read or parse failure"
+    Defaults --> Loaded: "construct service"
+    Loaded --> PersistedUnchanged: "apply resolves to current flags"
+    Loaded --> AwaitingRestart: "apply changes effective flags"
+    PersistedUnchanged --> PersistedUnchanged: "persist update"
+    AwaitingRestart --> AwaitingRestart: "persist update with delivery reference"
+    AwaitingRestart --> Loaded: "restart_reported clears marker"
+    PersistedUnchanged --> Loaded: "restart or reload"

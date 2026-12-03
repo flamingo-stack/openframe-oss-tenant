@@ -1,281 +1,218 @@
 # Platform Updater Launcher Macos
 
-The Platform Updater Launcher Macos module starts the OpenFrame client update workflow on Macos. It materializes the shared Macos update script, makes it executable, renders a temporary `launchd` property-list job with update-specific parameters, and loads that job through `launchctl`.
+The Platform Updater Launcher Macos module starts the OpenFrame client self-update process on macOS. It prepares a short-lived executable Bash updater, renders a temporary `launchd` property-list job with update parameters, and loads that job through `launchctl`. The updater is deliberately handed to `launchd` so it can continue after the OpenFrame client service stops during replacement or rollback.
 
-The launcher is intentionally detached from the running client service. The update process therefore remains available after the service stops to replace the client binary, record update state, and support boot-marker or last-known-good handling defined by the generated updater job.
+The implementation is provided by the `openframe_agent_lib` artifact from OpenFrame OSS Library and is used by the OpenFrame client in this repository. The pinned upstream artifact version is `v0.0.5`.
 
-The implementation is supplied by the `openframe_agent_lib` artifact in the OpenFrame OSS Library and is used by this repository's OpenFrame client. The source is available in [the OpenFrame OSS Library](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/platform/updater_launcher/macos.rs).
+**Source:** [macos.rs in OpenFrame OSS Library](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/platform/updater_launcher/macos.rs)
 
-## Responsibilities
+## Purpose And Responsibilities
 
-The Platform Updater Launcher Macos module has one public operation:
-
-- `launch_updater(params: UpdaterParams) -> Result<LaunchedUpdater>` asynchronously prepares and launches a one-shot `launchd` update job.
-
-Its responsibilities are limited to launch preparation and hand-off:
+The Platform Updater Launcher Macos module has one public operation, `launch_updater`. Its responsibilities are narrowly focused on process handoff:
 
 1. Resolve and create the update staging directory.
-2. Write the shared Macos update script into a unique staging file.
+2. Write the embedded macOS update script to a uniquely named file.
 3. Set executable permissions on that script.
-4. Remove a stale updater label from `launchctl` when possible.
-5. Render and write the temporary updater property list.
-6. Load the property list through `launchctl`.
-7. Return a `LaunchedUpdater` whose `exit_watch` is absent because `launchd` owns the child job.
+4. Remove a stale updater job from a previous failed attempt.
+5. Render a temporary `launchd` property list with paths, version, service, rollback, and boot-health parameters.
+6. Load the property list with `launchctl`.
+7. Return a `LaunchedUpdater` indicating that there is no in-process exit watcher.
 
-The module does not implement the binary swap itself. That work is performed by `UPDATE_SCRIPT_MACOS`, which is injected into the generated script, and by the `launchd` job described by `UPDATER_PLIST_TEMPLATE`.
+It does not perform the binary swap, wait for the new client to become healthy, or implement rollback itself. Those operations belong to the generated update script and the broader update lifecycle represented by the supplied `UpdaterParams` values.
 
-## Architectural Position
+## Module Context
 
-The launcher sits between the client update service and the Macos process supervisor. The client update service supplies an `UpdaterParams` value, while the launcher supplies the operating-system-specific persistence mechanism needed to survive service shutdown.
+The launcher is the macOS-specific implementation behind the platform updater launcher abstraction. The neighboring launcher implementations provide equivalent platform-specific entry points for Linux and Windows, while the launcher core supplies the shared `UpdaterParams` input and `LaunchedUpdater` result. The macOS implementation adds the operating-system integration required to persist the updater beyond service termination: `launchd`.
 
 ```mermaid
 flowchart LR
-    UpdateService["OpenFrame Client Update Service"] -->|"UpdaterParams"| Launcher["Platform Updater Launcher Macos"]
-    Launcher -->|"UPDATE_SCRIPT_MACOS"| Script["Staged Bash Updater"]
-    Launcher -->|"UPDATER_PLIST_TEMPLATE"| Plist["Temporary launchd Property List"]
-    Launcher -->|"launchctl load"| Launchd["launchd"]
-    Launchd -->|"runs after client stop"| Script
-    Script --> Binary["Target Client Binary"]
-    Script --> State["Update State and Boot Marker Files"]
-    Script --> Lkg["Last-Known-Good Data"]
+    UpdateService["Client Update Service"] --> LauncherCore["Updater Launcher Core"]
+    LauncherCore --> MacosLauncher["Platform Updater Launcher Macos"]
+    MacosLauncher --> Staging["Update Staging Directory"]
+    MacosLauncher --> Launchd["launchd via launchctl"]
+    Launchd --> Script["Generated macOS Update Script"]
+    Script --> Target["Target OpenFrame Binary"]
 ```
 
-The launcher belongs to the platform-specific updater-launcher family. Linux and Windows have separate launch operations, while the shared updater-launcher core defines `UpdaterParams` and `LaunchedUpdater`. The Macos implementation adds the `launchd` lifecycle behavior without changing the common update contract.
+The implementation is part of the upstream OpenFrame client library rather than a Java service in the tenant runtime. The tenant consumes the library as the `openframe_agent_lib` Cargo artifact; therefore, behavior changes to this module are delivered by changing the upstream library version used by the client build.
 
-## Core Components
+## Core API
 
 ### `launch_updater`
 
-`launch_updater` is an asynchronous Rust function that accepts `UpdaterParams` and returns an `anyhow::Result<LaunchedUpdater>`.
+`launch_updater` is an asynchronous Rust function with the following conceptual contract:
 
-The function combines asynchronous file operations for the staging directory and script with synchronous operating-system calls for permissions, property-list creation, and `launchctl` execution. This reflects the function's two phases:
+```text
+launch_updater(params: UpdaterParams) -> Result<LaunchedUpdater>
+```
 
-- **Preparation:** create files and render all runtime values.
-- **Activation:** register the rendered job with `launchd`.
+The function logs the launch attempt, prepares files synchronously or asynchronously according to the operation, and returns only after `launchctl load` has accepted the generated property list.
 
-The returned `LaunchedUpdater` has `exit_watch: None`. The launcher does not retain a process handle or poll the updater. Once `launchctl load` succeeds, `launchd` owns the job and observes its lifecycle independently of the client service.
+#### Input Parameters
 
-### `UpdaterParams`
+The function receives `UpdaterParams` from the shared updater-launcher core. The macOS implementation consumes these fields:
 
-`UpdaterParams` is consumed by the shared updater-launcher contract. This implementation reads the following fields while rendering the property list:
-
-| Parameter | Purpose in the Macos launcher |
+| Parameter | Role in the macOS launch |
 | --- | --- |
-| `binary_path` | Path to the currently running or managed client binary. |
-| `service_name` | Service identity inserted into the job configuration. |
-| `target_exe` | Target executable path used by the update script. |
-| `update_state_path` | Location used to persist update state. |
-| `target_version` | Version being installed or validated. |
-| `boot_marker_path` | Boot-attempt marker path used by update recovery. |
-| `lkg_path` | Last-known-good path used by rollback or recovery logic. |
-| `rollback_only` | Selects rollback-only behavior when rendered as `1` or `0`. |
-| `transcript_path` | Location for updater execution transcript output. |
+| `binary_path` | Path to the currently managed OpenFrame binary, supplied to the updater job. | 
+| `service_name` | Service identifier used by the updater while stopping, replacing, or restarting the client. | 
+| `target_exe` | Path of the executable that the update operation targets. | 
+| `update_state_path` | Persistent state file used to record update progress and outcome. | 
+| `target_version` | Version being installed or restored. | 
+| `boot_marker_path` | Health marker path used to determine whether the replacement boot succeeded. | 
+| `lkg_path` | Last-known-good information used for recovery or rollback. | 
+| `rollback_only` | Boolean selecting a rollback-only operation when set. | 
+| `transcript_path` | Path where updater activity is recorded. | 
 
-The launcher does not validate the semantic relationships between these paths. It passes the values into the template and delegates execution semantics to the generated update script and `launchd`.
+The implementation also injects the shared `BOOT_MARKER_WAIT_SECS` constant into the generated job. This controls how long the updater waits for the new process to establish its boot marker before the update flow makes a health decision.
 
-### Shared Update Artifacts
+#### Return Value
 
-Two shared artifacts provide the platform-specific job content:
-
-- `UPDATE_SCRIPT_MACOS` supplies the Bash updater body.
-- `UPDATER_PLIST_TEMPLATE` supplies the `launchd` job definition and placeholders.
-
-The launcher replaces each recognized placeholder before writing the property list. It also injects `BOOT_MARKER_WAIT_SECS`, a shared boot-marker timeout constant, rather than accepting that timing value from the caller.
+On success, the function returns `LaunchedUpdater` with `exit_watch: None`. This is intentional: the child update job is owned by `launchd`, not by the launching service process. An early updater exit is therefore observed through the persisted update state, boot marker, and transcript rather than through an in-process child-process watcher.
 
 ## Launch Sequence
 
 ```mermaid
 sequenceDiagram
-    participant Service as Update Service
+    participant Client as OpenFrame Client
     participant Launcher as Platform Updater Launcher Macos
     participant FS as Staging Filesystem
     participant LC as launchctl
-    participant LD as launchd
-    participant Script as Bash Updater
+    participant Job as launchd Updater Job
+    participant Binary as Target Binary
 
-    Service->>Launcher: launch_updater(UpdaterParams)
+    Client->>Launcher: launch_updater(UpdaterParams)
     Launcher->>FS: Create update staging directory
     FS-->>Launcher: Directory ready
-    Launcher->>FS: Write unique updater script
-    Launcher->>FS: Set script mode to 0755
+    Launcher->>FS: Write unique Bash updater script
+    Launcher->>FS: Set script mode to executable
     Launcher->>LC: remove com.openframe.updater
-    LC-->>Launcher: Ignore stale-job removal result
-    Launcher->>FS: Render and write updater property list
-    Launcher->>LC: load property list
-    LC->>LD: Register one-shot updater job
-    LD-->>LC: Job accepted
-    LC-->>Launcher: Successful command status
-    Launcher-->>Service: LaunchedUpdater with no exit watch
-    Service->>Service: Stop or restart client service
-    LD->>Script: Execute updater independently
+    Launcher->>FS: Render and write updater plist
+    Launcher->>LC: load updater plist
+    LC->>Job: Register one-shot job
+    LC-->>Launcher: Load status
+    Launcher-->>Client: LaunchedUpdater with no exit watch
+    Job->>Binary: Stop, replace, restart, or roll back
+    Job->>FS: Persist state and transcript
 ```
 
-The stale-job removal is best effort. The result of `launchctl remove com.openframe.updater` is deliberately ignored so a missing previous job does not prevent a new update from being prepared.
+The stale-job removal is best effort. Its output is intentionally ignored so that a missing previous job does not prevent a fresh update launch. In contrast, failure to create the staging directory, write the script, set its permissions, write the property list, or load the property list is returned as an error.
 
-## Detailed Processing Flow
+## File Preparation
 
-```mermaid
-flowchart TD
-    Start["Receive UpdaterParams"] --> Stage["Resolve Update Staging Directory"]
-    Stage --> MakeDir["Create Directory If Missing"]
-    MakeDir --> ScriptPath["Generate UUID-Based Script Path"]
-    ScriptPath --> WriteScript["Write Macos Update Script"]
-    WriteScript --> Executable["Set Permissions to 0755"]
-    Executable --> RemoveOld["Best-Effort Remove Old launchd Label"]
-    RemoveOld --> Render["Replace Template Placeholders"]
-    Render --> WritePlist["Write Temporary Property List"]
-    WritePlist --> Load["Run launchctl load"]
-    Load --> Decision{{"Command Succeeded?"}}
-    Decision -->|"Yes"| Return["Return LaunchedUpdater"]
-    Decision -->|"No"| Error["Return Error With launchctl Stderr"]
-    Return --> Detached["launchd Owns the Updater"]
+### Staging Directory
+
+The launcher obtains the directory through `get_update_staging_directory` and creates it recursively with `tokio::fs::create_dir_all`. This centralizes the location policy with the platform directories subsystem and allows the updater script and property list to be kept outside the active installation path.
+
+### Script Naming And Contents
+
+The script is written from the embedded `UPDATE_SCRIPT_MACOS` template to a unique path using a UUID:
+
+```text
+openframe-updater-{uuid}.sh
 ```
 
-### Staging Directory Preparation
-
-The function calls `get_update_staging_directory` and creates the directory tree asynchronously with `tokio::fs::create_dir_all`. Failure is annotated as `Failed to create update staging directory`, giving callers and logs a stable operational context.
-
-The script filename includes a newly generated UUID:
-
-`openframe-updater-{uuid}.sh`
-
-This avoids collisions between update attempts and prevents a new attempt from overwriting a script that may still be referenced by a previously loaded job.
-
-### Script Materialization
-
-The launcher writes `UPDATE_SCRIPT_MACOS` to the UUID-named path. It then reads the file metadata, changes the Unix mode to `0o755`, and applies the permissions. A script that cannot be made executable causes the launch operation to fail before the property list is loaded.
-
-The implementation logs the resulting script path and the principal update values. These logs help operators correlate a `launchd` job with the binary, service, target executable, and state file involved in an update.
+The unique name prevents concurrent or recently failed update attempts from accidentally sharing the same script file. After writing, the launcher changes the file mode to `0755`, allowing the job to execute it directly.
 
 ### Property-List Rendering
 
-The property-list path is fixed within the staging directory as:
+The temporary property list is always written to:
 
-`com.openframe.updater.plist`
-
-Before writing it, the launcher attempts to remove the same `launchd` label, `com.openframe.updater`. This handles leftovers from a failed or interrupted update. The removal output and status are not used to gate the new attempt.
-
-The template receives paths and values through literal placeholder replacement. The replacements include:
-
-- Script path
-- Binary path
-- Service label
-- Target executable
-- Update-state path
-- Target version
-- Boot-marker path
-- Last-known-good path
-- Boot-marker wait duration
-- Rollback-only flag
-- Transcript path
-
-Because the template is rendered as text, the correctness of quoting and escaping is a property of `UPDATER_PLIST_TEMPLATE`. Callers should provide paths and values compatible with that template's expected format.
-
-### Job Activation
-
-The launcher invokes:
-
-```bash
-launchctl load /path/to/com.openframe.updater.plist
+```text
+com.openframe.updater.plist
 ```
 
-The exact path is supplied programmatically from the staging directory. If the command cannot be started, the function returns `Failed to load updater plist`. If the command starts but exits unsuccessfully, the function returns an error containing the command's standard error output.
+Before writing, the launcher substitutes placeholders in `UPDATER_PLIST_TEMPLATE`. The substitutions pass operational values from `UpdaterParams` into the `launchd` job, including the script path, service label, target paths, version, rollback mode, boot marker wait interval, and transcript path.
 
-A successful `launchctl load` means the job was accepted by `launchd`; it does not mean the update script has completed successfully. Completion, rollback, boot-marker processing, and transcript generation belong to the updater script and its configured paths.
+Because the property list is generated from paths and values, the correctness of those values is important. In particular, paths must refer to locations accessible to the launchd context, and the service label must match the service that the updater is expected to control.
 
-## Error Handling
+## Launchd Handoff
 
-The function returns early for failures in these operations:
+The module invokes two `launchctl` operations:
 
-| Operation | Failure behavior |
-| --- | --- |
-| Create staging directory | Returns contextual filesystem error. |
-| Write updater script | Returns contextual filesystem error. |
-| Read or update script permissions | Returns filesystem or permission error. |
-| Write updater property list | Returns contextual filesystem error. |
-| Start `launchctl` | Returns contextual process-launch error. |
-| Load property list | Returns an error containing `launchctl` standard error. |
+| Operation | Error policy | Purpose |
+| --- | --- | --- |
+| `launchctl remove com.openframe.updater` | Ignored | Clears a leftover job from a failed or interrupted update. |
+| `launchctl load com.openframe.updater.plist` | Checked | Registers and starts the newly rendered one-shot updater job. |
 
-The stale-job removal is the only intentionally non-fatal operation. Its failure is ignored because removal is cleanup, not activation.
+If the load command returns a non-success status, the launcher converts standard error into an `anyhow` error containing the failure reported by `launchctl`. If the command cannot be started at all, the process-spawn error is also returned with context.
 
-## Lifecycle And Recovery Semantics
+```mermaid
+flowchart TD
+    Start["Receive Updater Parameters"] --> Directory["Create Update Staging Directory"]
+    Directory --> WriteScript["Write Unique macOS Script"]
+    WriteScript --> Permissions["Set Executable Permissions"]
+    Permissions --> RemoveOld["Remove Previous launchd Job"]
+    RemoveOld --> Render["Render Updater Property List"]
+    Render --> WritePlist["Write Property List"]
+    WritePlist --> Load["Run launchctl load"]
+    Load --> Decision{{"Load Successful?"}}
+    Decision -->|"Yes"| Return["Return LaunchedUpdater"]
+    Decision -->|"No"| Error["Return launchctl Error"]
+    Return --> Job["launchd Continues Update Independently"]
+```
 
-The central lifecycle guarantee is process independence. A normal client update often requires the existing service to stop before its executable can be replaced. If the updater were a child of that service, stopping the service could terminate the updater as well. By loading a temporary `launchd` job, the launcher transfers ownership to the operating-system supervisor first.
+The central lifecycle guarantee is the handoff boundary at `launchctl load`: after successful registration, stopping the OpenFrame client does not inherently terminate the update job because `launchd` owns it.
 
-The rendered job receives recovery-related paths and values:
+## Error Handling And Recovery
 
-- The boot-marker path allows the update workflow to recognize whether the new binary completed a boot attempt.
-- The last-known-good path supports recovery or rollback decisions.
-- The update-state path records progress across process boundaries.
-- The transcript path preserves updater diagnostics.
-- The rollback-only flag lets the same script be used for a recovery-only invocation.
+The function uses contextual errors for filesystem and process operations so callers can distinguish the broad failure stage:
 
-The launcher itself does not inspect or mutate these files. It only makes them available to the update process through the property-list configuration.
+- **Staging failure:** the update directory cannot be created.
+- **Script write failure:** the embedded updater cannot be persisted.
+- **Permission failure:** the script cannot be made executable.
+- **Property-list failure:** the temporary job description cannot be written.
+- **Launch failure:** `launchctl` cannot be invoked or rejects the property list.
 
-## Concurrency And Cleanup Considerations
+The module does not delete the generated script or property list after a successful load. This leaves artifacts available to the updater job and supports post-failure diagnosis. Cleanup is expected to be handled by the wider update-cleanup lifecycle after the job has completed.
 
-The script filename is unique per invocation, but the property-list filename and `launchd` label are shared. This means the launcher is designed around one active OpenFrame updater job at a time:
+The updater receives both last-known-good and boot-marker paths. Together with the update state and transcript paths, these inputs support recovery after a service stop, failed boot, or rollback-only launch. The launcher itself only transports those values into the job; it does not interpret their contents.
 
-- A new invocation removes the known shared job label before loading a replacement.
-- The property list is overwritten in the staging directory.
-- A previously staged UUID script may remain if an earlier attempt failed after writing it.
-- Cleanup of old scripts and update artifacts is outside this launcher function.
+## Operational Considerations
 
-Higher-level update coordination should prevent concurrent launches for the same client installation. The shared update-state and update-cleanup services are the appropriate places to coordinate completion and remove leftovers; the launcher should remain focused on creating and activating the operating-system job.
+### Service Stop Safety
 
-## Observability
+The implementation explicitly uses a temporary `launchd` job because the client service may stop as part of the update. Running the script as a normal child process would make the update vulnerable to termination with its parent service.
 
-The function emits informational log entries for:
+### Idempotence Across Failed Attempts
 
-- Start of the Macos Bash updater launch.
-- Script path after it is written.
-- Binary, service, target, and state values used for the update.
-- Property-list path after it is created.
-- Successful launch through `launchd`.
+A fixed launchd label, `com.openframe.updater`, is used for cleanup and registration. Removing the prior label before loading the new property list avoids retaining a previous failed job. The script filename remains unique, so the new attempt does not overwrite an earlier script.
 
-Failures from filesystem operations and `launchctl` are returned with context so the caller can record them through the client's normal logging and update-state paths. Since no exit watcher is returned, the launch log confirms hand-off only; it is not an indication that the update completed.
+### Observability
 
-## Security And Reliability Notes
+The launcher emits informational logs for the launch start, script path, input paths and service identifier, property-list path, and successful launch. Detailed update progress is delegated to the updater transcript and persisted update state supplied through `UpdaterParams`.
 
-- The script is explicitly made executable, so the staging directory and its permissions are part of the updater's trust boundary.
-- Runtime paths and identifiers are inserted into a property-list template. Template quoting must remain correct for paths containing spaces or other special characters.
-- The fixed `launchd` label prevents arbitrary accumulation of duplicate jobs, but it also makes concurrent updates unsafe without higher-level serialization.
-- The UUID-based script name reduces file-name collisions and makes individual update attempts distinguishable.
-- The launcher uses `launchctl` rather than directly spawning the Bash script, ensuring the updater can outlive the client service.
-- A successful hand-off must not be confused with successful update completion. Recovery state and boot markers must be checked by the surrounding update workflow.
+### Privilege And Execution Context
 
-## Integration Boundaries
+The launcher does not elevate privileges itself. It relies on the permissions and execution context of the OpenFrame client process and on the behavior of the loaded `launchd` job. Deployment and service installation must therefore ensure that the client can write its staging directory and invoke `launchctl` successfully.
 
-The Platform Updater Launcher Macos module depends on the following library-provided boundaries:
+## Related Components In The Runtime Flow
 
-| Boundary | Role |
-| --- | --- |
-| Updater-launcher core | Defines `UpdaterParams` and `LaunchedUpdater`, the cross-platform launch contract. |
-| Update directories | Provides `get_update_staging_directory`. |
-| Macos update scripts | Provides `UPDATE_SCRIPT_MACOS` and `UPDATER_PLIST_TEMPLATE`. |
-| Tokio filesystem runtime | Performs asynchronous directory and script writes. |
-| Unix permissions API | Applies executable mode `0755`. |
-| `launchctl` and `launchd` | Registers and supervises the detached updater job. |
-| UUID generation | Produces unique script filenames. |
-| Tracing | Records launch and hand-off diagnostics. |
+The following components are relevant to the behavior documented here:
 
-In this repository, the implementation is consumed transitively through the OpenFrame client supplied by the pinned `openframe_agent_lib` dependency from the OpenFrame OSS Library. The repository's dependency graph records the OpenFrame OSS Library at version `7.0.11` for the corresponding Maven integrations; the Rust client implementation shown here is sourced from the OpenFrame OSS Library commit linked above.
+- **Updater launcher core:** defines `UpdaterParams` and `LaunchedUpdater`, the shared input and output types used by platform launchers.
+- **Update scripts for Macos:** provides `UPDATE_SCRIPT_MACOS` and `UPDATER_PLIST_TEMPLATE`, the two embedded templates consumed by this module.
+- **Platform directories:** provides `get_update_staging_directory`, which determines where temporary update artifacts are stored.
+- **Client update service:** reserves and applies a client update before delegating platform-specific process launch.
+- **Update state and cleanup services:** persist update progress and remove temporary artifacts after completion or failure.
+- **Last-known-good service:** supplies recovery information consumed by the update lifecycle represented in the launch parameters.
 
-## Testing And Failure Scenarios
+These components are listed in the provided module tree. Their implementation details are intentionally not duplicated here; this module documents the macOS handoff boundary and its contract with them.
 
-Tests or operational checks for this module should cover the observable boundaries rather than the internal string replacement alone:
+## Limitations And Non-Responsibilities
 
-1. The staging directory is created when absent.
-2. The generated script has executable permissions.
-3. The script filename is unique across launches.
-4. Every required updater value is present in the rendered property list.
-5. A stale updater label does not block a new launch.
-6. Failure to write either staging file is reported with useful context.
-7. Failure to start `launchctl` is returned.
-8. A non-zero `launchctl load` result includes standard error.
-9. A successful load returns no exit watcher and represents hand-off, not completion.
-10. The generated job remains usable after the client service stops.
+The Platform Updater Launcher Macos module does not:
+
+- Validate whether the target version is newer than the installed version.
+- Download or extract update assets.
+- Stop or restart the service directly.
+- Replace the binary directly.
+- Poll for completion after `launchctl load`.
+- Decide whether rollback is necessary.
+- Parse updater transcript or state files.
+
+Those concerns remain in the shared update services, platform update script, or recovery services. This module is successful when it has produced a runnable update job and handed ownership of that job to `launchd`.
 
 ## Summary
 
-Platform Updater Launcher Macos is the Macos hand-off layer for OpenFrame client self-updates. It converts shared update inputs into a temporary executable script and `launchd` property list, removes a stale updater label when possible, and asks `launchctl` to load the job. Its most important design property is lifecycle independence: `launchd` owns the update after activation, allowing the client service to stop while the updater performs replacement and recovery work.
+Platform Updater Launcher Macos is a small but critical process-boundary component. It converts shared update parameters into concrete macOS filesystem artifacts, creates an executable updater script, installs a one-shot `launchd` job, and returns without attaching an exit watcher. This design allows OpenFrame client replacement and rollback to continue across service shutdown while preserving state, boot-marker, last-known-good, and transcript paths for the broader update lifecycle.

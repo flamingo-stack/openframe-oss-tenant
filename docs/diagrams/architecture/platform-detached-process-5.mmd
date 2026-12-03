@@ -1,0 +1,11 @@
+flowchart TD
+    Request["Caller supplies install path and subcommand"] --> Dispatch["Compile-time platform dispatch"]
+    Dispatch --> Validate["Build executable invocation"]
+    Validate --> Supported{"Supported platform?"}
+    Supported -->|"No"| Unsupported["Return unsupported-platform error"]
+    Supported -->|"macOS"| Session["Create new process session"]
+    Supported -->|"Windows"| Detached["Apply detached creation flags"]
+    Session --> Spawn["Spawn child"]
+    Detached --> Spawn
+    Spawn --> Success["Return Child handle"]
+    Spawn --> Failure["Return contextual spawn error"]

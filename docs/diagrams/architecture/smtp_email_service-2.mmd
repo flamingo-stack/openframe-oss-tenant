@@ -1,0 +1,7 @@
+flowchart TD
+    Start["Application Starts"] --> Property["Read openframe.mail.provider"]
+    Property --> Decision{{"Provider is smtp or missing?"}}
+    Decision -->|"Yes"| Active["Register SmtpEmailService"]
+    Decision -->|"No"| Inactive["Do Not Register SmtpEmailService"]
+    Active --> Ready["EmailService Uses SMTP"]
+    Inactive --> Other["Another Provider May Handle Email"]

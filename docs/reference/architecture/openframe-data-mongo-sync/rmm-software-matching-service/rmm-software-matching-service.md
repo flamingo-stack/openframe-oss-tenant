@@ -1,131 +1,162 @@
 # Rmm Software Matching Service
 
-The Rmm Software Matching Service module correlates software reported by managed devices with package-catalog entries used by OpenFrame RMM workflows. It is implemented in the OpenFrame OSS Library and consumed by this repository through the pinned `com.openframe.oss:openframe-data-mongo-sync` artifact at version `7.0.11`.
+## Overview
 
-The module covers three matching strategies:
+The Rmm Software Matching Service is the software-correlation layer used to identify which catalog package corresponds to software reported by managed devices. It is implemented in the OpenFrame OSS Library and consumed by OpenFrame OSS Tenant through the `openframe-data-mongo-sync` artifact at version `7.0.11`.
 
-- **Manager-native identifiers:** Winget package IDs and Homebrew formula or cask tokens are looked up directly.
-- **Adoption correlation:** Programs reported by Windows inventory or Chocolatey are correlated with catalog entries using package family names, product codes, upgrade codes, normalized names, and publishers.
-- **macOS application correlation:** Installed applications are matched to Homebrew casks using bundle identifiers, bundle-ID prefixes, application names, aliases, and cask metadata.
+The module converts installed-program records into ordered `PackageMatch` results. A result can identify a catalog entry, indicate that the match is ambiguous, or indicate that no catalog package was found. Matching preserves the input order so callers can associate each result with the originating installed-program row.
 
-All matchers return one `PackageMatch` per input program in input order. A match can be positive, absent, or ambiguous; ambiguity is preserved rather than silently converted into an unsafe package association.
+The module supports four operational paths:
 
-## Module Position
+- Homebrew formulas, matched by the reported package token.
+- Homebrew casks, matched by the reported package token and cask type.
+- macOS applications, matched for adoption using bundle identifiers and cask metadata.
+- Winget and Chocolatey programs, correlated with catalog keys using Winget-style search rules.
 
-The module belongs to the MongoDB synchronization and RMM software service area of the OpenFrame OSS Library. Its catalog data is read through `PackageCatalogRepository`, while tenant scoping is supplied by `TenantIdProvider` for the cached Homebrew cask index.
+## Module Location and Ownership
 
-```mermaid
-flowchart LR
-    Inventory["Installed program inventory"] --> Matcher["Rmm Software Matching Service"]
-    Catalog["Package catalog repository"] --> Matcher
-    Matcher --> Match["PackageMatch results"]
-    Match --> Adoption["Adoption and software state workflows"]
-    Match --> Delivery["RMM package operations"]
-    Tenant["Tenant identity"] --> Cache["Tenant scoped cask index cache"]
-    Cache --> Matcher
-```
+The implementation belongs to the `com.openframe.data.service.rmm.software.matching` package in the OpenFrame OSS Library. The tenant service assembles it through the pinned `com.openframe.oss:openframe-data-mongo-sync:7.0.11` dependency rather than redefining these matchers locally.
 
-## Matching Architecture
+Source files:
 
-The common `PackageMatcher` contract identifies the Fleet source, declares whether the result is intended for adoption, and matches an ordered list of installed programs. Concrete implementations select a manager-specific strategy.
-
-```mermaid
-flowchart TD
-    Contract["PackageMatcher contract"] --> WingetInstalled["Winget installed package matcher"]
-    Contract --> BrewPackage["Brew package matcher"]
-    Contract --> BrewCaskPackage["Brew cask package matcher"]
-    Contract --> WingetAdoption["Winget program adoption matcher"]
-    Contract --> ChocoAdoption["Chocolatey adoption matcher"]
-    WingetAdoption --> Correlator["Program package correlator"]
-    ChocoAdoption --> Correlator
-    Correlator --> CatalogRepository["Package catalog repository"]
-    WingetInstalled --> CatalogRepository
-    BrewPackage --> CatalogRepository
-    BrewCaskPackage --> BrewPackage
-    BrewPackage --> FormulaOrCask["Formula or cask catalog entries"]
-    BrewApp["Brew app matcher"] --> CaskCache["Brew cask index cache"]
-    CaskCache --> CaskIndex["Brew cask index"]
-    BrewApp --> CaskIndex
-```
-
-## Sub-Modules
-
-### [Brew Matching](rmm-software-matching-service/brew_matching/brew_matching.md)
-
-Builds and caches a tenant-specific Homebrew cask index, matches macOS applications using conservative bundle-ID and name rules, and handles Homebrew formula and cask tokens. It distinguishes adoption of an application from software already managed by Homebrew.
-
-### [Program Correlation](rmm-software-matching-service/program_correlation/program_correlation.md)
-
-Implements Winget-style correlation for program inventory. It prioritizes strong identifiers, uses architecture-aware name searches before plain names, applies publisher constraints, and preserves ambiguity when multiple catalog candidates remain.
-
-### [Manager Matchers](rmm-software-matching-service/manager_matchers/manager_matchers.md)
-
-Documents the manager-facing adapters that expose the common contract for Winget, Homebrew, and Chocolatey, including their Fleet sources and adoption semantics.
-
-The detailed child documents above are the complete documentation set generated for this module.
-
-## End-to-End Processing
-
-```mermaid
-sequenceDiagram
-    participant Inventory as Inventory source
-    participant Adapter as Manager matcher
-    participant Catalog as Package catalog
-    participant Correlator as Correlation strategy
-    participant Result as RMM software workflow
-
-    Inventory->>Adapter: Ordered installed programs
-    Adapter->>Catalog: Lookup manager-specific keys
-    Adapter->>Correlator: Correlate when adoption is required
-    Correlator-->>Adapter: Match, no match, or ambiguity
-    Adapter-->>Result: One result per input program
-    Result->>Result: Persist or evaluate software state
-```
-
-## Result Semantics
-
-- **Positive match:** The catalog entry is sufficiently identified for the manager and reported program.
-- **No package:** Required identifiers are absent, the record is excluded by safety rules, or no catalog entry satisfies the strategy.
-- **Ambiguous match:** Multiple plausible packages remain, or a device can report more than one identifier for the same software title. Callers should not treat this as a unique package association.
-- **Ordering:** Results retain the order of the supplied program list, allowing callers to associate each result with its source row.
-
-## Safety And Data-Quality Rules
-
-The matching logic deliberately favors false negatives over unsafe associations:
-
-- System components are excluded from program adoption correlation.
-- Name-only correlation requires a publisher and is weaker than product, upgrade, or package-family identifiers.
-- A candidate with a different installed version is not accepted as a definitive match.
-- Homebrew apps without bundle identifiers are not matched by display name alone.
-- Apple-owned apps, nested applications, and known App Store, Setapp, or iOS editions are excluded from cask adoption matching.
-- Cask variants are reduced to a base package only when the candidate set proves that relationship.
-- Formula and cask entries sharing a token are disambiguated by the reported Homebrew type.
-
-## Caching And Tenant Isolation
-
-`BrewCaskIndexCache` keeps one `BrewCaskIndex` per tenant and expires entries five minutes after write. A cache miss loads only catalog entries classified as Homebrew casks. The tenant ID is part of the cache key, preventing one tenant's cask metadata from being reused for another tenant.
-
-## Dependencies And Delivery
-
-The module is supplied at runtime by the OpenFrame OSS Library dependency:
-
-- Artifact: `com.openframe.oss:openframe-data-mongo-sync`
-- Version: `7.0.11`
-- Source package: `com.openframe.data.service.rmm.software.matching`
-
-Source implementation files are maintained in the library repository:
-
+- [PackageMatcher](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/service/rmm/software/matching/PackageMatcher.java)
+- [BrewPackageMatcher](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/service/rmm/software/matching/BrewPackageMatcher.java)
+- [BrewCaskPackageMatcher](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/service/rmm/software/matching/BrewCaskPackageMatcher.java)
 - [BrewAppMatcher](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/service/rmm/software/matching/BrewAppMatcher.java)
 - [BrewCaskIndex](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/service/rmm/software/matching/BrewCaskIndex.java)
 - [BrewCaskIndexCache](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/service/rmm/software/matching/BrewCaskIndexCache.java)
-- [BrewCaskPackageMatcher](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/service/rmm/software/matching/BrewCaskPackageMatcher.java)
-- [BrewPackageMatcher](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/service/rmm/software/matching/BrewPackageMatcher.java)
-- [ChocoAdoptionMatcher](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/service/rmm/software/matching/ChocoAdoptionMatcher.java)
-- [PackageMatcher](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/service/rmm/software/matching/PackageMatcher.java)
 - [ProgramPackageCorrelator](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/service/rmm/software/matching/ProgramPackageCorrelator.java)
-- [WingetInstalledPackageMatcher](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/service/rmm/software/matching/WingetInstalledPackageMatcher.java)
 - [WingetPackageMatcher](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/service/rmm/software/matching/WingetPackageMatcher.java)
+- [WingetInstalledPackageMatcher](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/service/rmm/software/matching/WingetInstalledPackageMatcher.java)
+- [ChocoAdoptionMatcher](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/service/rmm/software/matching/ChocoAdoptionMatcher.java)
 
-## Maintenance Guidance
+## Architecture Overview
 
-When changing a matcher, preserve the ordered-result contract and add coverage for positive, absent, and ambiguous outcomes. Changes to catalog keys or normalization should be evaluated across all managers because adoption correlation and manager-native matching intentionally use different evidence thresholds.
+```mermaid
+flowchart LR
+    Device["Installed Program Records"] --> Dispatcher["Package Matcher Implementations"]
+    Dispatcher --> Brew["Homebrew Matching"]
+    Dispatcher --> Correlator["Program Package Correlator"]
+    Brew --> Catalog["Package Catalog Repository"]
+    Correlator --> Catalog
+    Catalog --> Results["Ordered Package Match Results"]
+    Results --> Adoption["Adoption or Inventory Processing"]
+
+    subgraph brew_path["Homebrew Path"]
+        Brew --> CaskIndex["Tenant Cask Index"]
+        CaskIndex --> CaskCache["Five Minute Tenant Cache"]
+    end
+```
+
+## Matching Contract
+
+`PackageMatcher` defines the common contract for all strategies:
+
+- `getFleetSource()` identifies the source category assigned to the result, such as Homebrew packages, Homebrew casks, Winget packages, or programs.
+- `isForAdoption()` distinguishes package-manager-owned observations from program observations that can be adopted into a manager-managed package.
+- `match(...)` returns exactly one result per input program, in input order.
+
+A matcher must not silently reorder records. This is important because downstream inventory and adoption processing uses positional correspondence between the osquery rows and the returned matches.
+
+## Matching Strategies
+
+### Homebrew Formulas and Casks
+
+`BrewPackageMatcher` extracts each reported program name as a lower-case token and performs a package-catalog lookup for the Homebrew manager. It filters entries without a package identifier or version and prefers the catalog entry whose package type matches the type reported by the device. Formula matching is the default path.
+
+`BrewCaskPackageMatcher` delegates to the same matcher with the cask type and reports the `HOMEBREW_CASKS` source. Both paths are manager-owned observations, so they are not adoption matches.
+
+### macOS Application Adoption
+
+`BrewAppMatcher` handles applications that Homebrew may manage even when the device reports the application separately from the cask. It uses a tenant-scoped cask index and combines:
+
+1. Bundle identifier equality or bundle-identifier prefix matches.
+2. Strong name evidence from application names, cask install names, and normalized tokens.
+3. Weaker name evidence from removed application names and display names.
+4. Variant reduction and deterministic tie-breaking by variant status, popularity, and package identifier.
+
+Apple applications, known nested applications, applications without a usable bundle identifier, and App Store, Setapp, or iOS editions are excluded. This prevents a display-name coincidence from causing an unsafe adoption.
+
+### Winget Program Correlation
+
+`WingetPackageMatcher` delegates program correlation to `ProgramPackageCorrelator` for the Winget manager. The correlator searches product codes, upgrade codes, package-family names, and normalized name-plus-publisher keys. Architecture-qualified names are tried before plain names. System components are excluded.
+
+Strong code or package-family matches take precedence over name-and-publisher matches. When multiple candidates remain, the package tie-break rules and catalog popularity determine whether the result is a unique or ambiguous match. A catalog entry with a different version is never accepted as a definitive match.
+
+### Winget-Installed Packages
+
+`WingetInstalledPackageMatcher` is used when the device reports Winget package identifiers directly. It looks up those identifiers in the Winget catalog. A program with multiple identifiers is marked ambiguous because devices grouped under a common title can report different package IDs, and using one ID for a shared update order could target the wrong device.
+
+### Chocolatey Adoption
+
+`ChocoAdoptionMatcher` reuses `ProgramPackageCorrelator` with the Chocolatey manager. Chocolatey does not provide an independent correlation mechanism in this module; its catalog entries carry Winget-compatible keys. The matcher therefore treats the result as an adoption candidate and reports it under the generic `PROGRAMS` source.
+
+## Data Flow
+
+```mermaid
+sequenceDiagram
+    participant Device as "Managed Device"
+    participant Matcher as "Matcher Strategy"
+    participant Repo as "Package Catalog Repository"
+    participant Index as "Tenant Cask Index Cache"
+    participant Consumer as "RMM Software Consumer"
+
+    Device->>Matcher: Report installed program rows
+    alt Homebrew application adoption
+        Matcher->>Index: Get tenant cask index
+        Index->>Repo: Load Brew cask entries on cache miss
+        Repo-->>Index: Return catalog entries
+        Index-->>Matcher: Return indexed cask metadata
+    else Token or key correlation
+        Matcher->>Repo: Query manager and matching keys
+        Repo-->>Matcher: Return catalog candidates
+    end
+    Matcher-->>Consumer: Ordered package matches
+```
+
+## Tenant-Scoped Caching
+
+`BrewCaskIndexCache` stores one `BrewCaskIndex` per tenant ID using Caffeine. Entries expire five minutes after writing. A cache miss loads only catalog entries classified as Homebrew casks, then builds indexes for application names, removed names, display names, current and historical tokens, exact bundle IDs, and bundle-ID prefixes.
+
+The tenant key prevents cask metadata from one tenant from being reused for another tenant. The cache is an optimization only; repository data remains the source of truth.
+
+## Candidate Safety and Ambiguity
+
+The matching code favors conservative outcomes:
+
+- No catalog key or insufficient evidence yields `noPackage`.
+- Multiple plausible candidates yield an ambiguous result rather than an arbitrary adoption.
+- Exact identifiers and package-family names outrank names alone.
+- Version mismatches are rejected by program correlation.
+- Homebrew variants are collapsed only when a clear base package owns all variants.
+- Deterministic popularity and identifier ordering makes repeated decisions stable.
+
+These rules are especially important for adoption, where a false positive can cause a package manager to claim software it did not install.
+
+## Integration Notes
+
+The module depends on the OpenFrame OSS Library's package-catalog documents, repository abstraction, tenant-ID provider, and RMM software model. The tenant service supplies the runtime wiring and surrounding RMM workflows through its pinned library dependencies. This module itself does not define HTTP endpoints, scheduled jobs, or deployment manifests.
+
+For repository-level deployment and service composition, consult the OpenFrame OSS Tenant configuration and manifests. The matching implementation source remains in the linked OpenFrame OSS Library files above.
+
+## Operational Summary
+
+| Matcher | Fleet source | Adoption candidate | Primary evidence |
+|---|---|---:|---|
+| `BrewPackageMatcher` | Homebrew packages | No | Homebrew package token and package type |
+| `BrewCaskPackageMatcher` | Homebrew casks | No | Homebrew cask token and package type |
+| `BrewAppMatcher` | Apps | Yes | Bundle ID plus cask names and variants |
+| `WingetPackageMatcher` | Programs | No | Winget-style catalog correlation |
+| `WingetInstalledPackageMatcher` | Winget packages | No | Reported Winget package ID |
+| `ChocoAdoptionMatcher` | Programs | Yes | Winget-compatible catalog keys under Chocolatey |
+
+## Maintenance Considerations
+
+When changing matching behavior, preserve result ordering and the distinction between `noPackage`, unique, and ambiguous matches. Changes to cask keys should be evaluated together with cache invalidation and tenant isolation. Changes to catalog lookup keys should retain the strong-key-before-name fallback ordering, because that ordering is the primary guard against accidental cross-package adoption.
+
+
+## Detailed Sub-Modules
+
+- [Brew Matching](brew_matching/brew_matching.md) covers Homebrew formula, cask, and application adoption matching.
+- [Program Correlation](program_correlation/program_correlation.md) covers identifier normalization, catalog lookup, candidate selection, and version safety.
+- [Package Matchers](package_matchers/package_matchers.md) documents the common matcher contract and manager-specific adapters.

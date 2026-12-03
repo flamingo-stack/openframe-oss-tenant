@@ -1,8 +1,11 @@
 flowchart TD
-    request["Page Request"] --> parse["Parse Cursor"]
-    parse --> valid{"Cursor Valid?"}
-    valid -->|"No"| error["BadRequestException"]
-    valid -->|"Yes"| criteria["Build Tenant and Filter Criteria"]
-    criteria --> values["Query Rows With Sort Value"]
-    values --> nulls["Query Rows Without Sort Value"]
-    nulls --> page["Return Stable Page"]
+    Request["Page request"] --> Parse["Parse cursor"]
+    Parse --> Valid{"Cursor valid?"}
+    Valid -->|"No"| Reject["Raise BadRequestException"]
+    Valid -->|"Yes"| HasTime{"Cursor has sort time?"}
+    HasTime -->|"Yes"| Valued["Query rows with sort value"]
+    HasTime -->|"No"| Missing["Query rows without sort value"]
+    Valued --> Tie["Use timestamp and object identifier"]
+    Missing --> Id["Use object identifier"]
+    Tie --> Page["Return bounded page"]
+    Id --> Page

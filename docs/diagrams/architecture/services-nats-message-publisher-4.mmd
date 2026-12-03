@@ -1,0 +1,15 @@
+sequenceDiagram
+    participant S as Caller Service
+    participant P as NatsMessagePublisher
+    participant M as NatsConnectionManager
+    participant J as NATS JetStream
+
+    S->>P: publish_acked(subject, bytes)
+    P->>M: get_client()
+    M-->>P: Connected client or error
+    P->>J: Create JetStream context
+    P->>J: Publish subject and bytes
+    J-->>P: Publish acknowledgement future
+    P->>J: Await acknowledgement
+    J-->>P: Acknowledgement or error
+    P-->>S: Result

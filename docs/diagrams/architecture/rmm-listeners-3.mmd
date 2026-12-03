@@ -1,11 +1,7 @@
 flowchart TD
-    Event["Device Came Online Event"] --> Valid{"Machine and IDs valid?"}
-    Valid -->|"No"| Ignore["Ignore event"]
-    Valid -->|"Yes"| Find["Find active DEVICE_ONLINE schedules"]
-    Find --> Match["Evaluate machine criteria"]
-    Match --> Exists{"Dispatch sentinel exists?"}
-    Exists -->|"Yes"| Skip["Skip existing sentinel"]
-    Exists -->|"No"| Save["Save NEW dispatch sentinel"]
-    Save --> Race{"Duplicate key race?"}
-    Race -->|"Yes"| Safe["Treat as already armed"]
-    Race -->|"No"| Armed["Schedule is armed"]
+    Published["Agent report published"] --> Consumer["Durable JetStream consumer"]
+    Consumer --> Validate["Extract machine and validate payload"]
+    Validate -->|"Malformed"| Drop["Log and acknowledge"]
+    Validate -->|"Valid"| Apply["Apply through domain service"]
+    Apply -->|"Success"| Ack["Acknowledge message"]
+    Apply -->|"Unexpected failure"| Retry["Leave unacknowledged for retry"]

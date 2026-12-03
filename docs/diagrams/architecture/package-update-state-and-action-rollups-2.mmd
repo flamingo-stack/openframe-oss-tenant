@@ -1,0 +1,8 @@
+flowchart TD
+    RepositoryContract["Custom Package Update Device State Repository"] --> StateImplementation["Custom Package Update Device State Repository Implementation"]
+    StateImplementation --> MongoTemplate["Spring MongoTemplate"]
+    MongoTemplate --> PackageState["Package Update Device State Collection"]
+    AggregationContract["Software Action Aggregation Repository Contract"] --> AggregationImplementation["Software Action Aggregation Repository Implementation"]
+    AggregationImplementation --> ResultCollection["Software Action Result Collection"]
+    AggregationImplementation --> ExecutionCollection["script_executions Collection"]
+    AggregationImplementation --> SummaryModel["Software Action Summary"]

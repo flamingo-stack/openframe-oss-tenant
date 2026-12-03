@@ -1,0 +1,8 @@
+flowchart LR
+    Check["Update Check"] --> Status["Set Status"]
+    Status --> Target["Set Target Version"]
+    Target --> CheckTime["Record Last Update Check"]
+    CheckTime --> Persist["Persist Client Info"]
+    Persist --> Launch["Client Update Lifecycle"]
+    Launch --> Reconcile["Reconcile Running Version"]
+    Reconcile --> Current["Record Current Version"]

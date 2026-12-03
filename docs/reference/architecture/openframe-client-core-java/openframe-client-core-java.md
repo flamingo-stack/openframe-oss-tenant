@@ -2,124 +2,245 @@
 
 ## Purpose
 
-Openframe Client Core Java is the Java client-service module that provides the runtime foundation for OpenFrame client enrollment, authentication, messaging, remote monitoring and management, software delivery, device lifecycle operations, scheduling, logging, metrics, and platform integration.
+Openframe Client Core Java provides the shared client-runtime functionality used by the OpenFrame Client service. It is consumed from the `com.openframe.oss:openframe-client-core` artifact at version `7.0.11` and supplies the application boundary between endpoint agents, tenant services, messaging systems, persistence, and platform-specific operating-system integrations.
 
-The module is supplied by the `com.openframe.oss:openframe-client-core` Maven artifact at version `7.0.11`. In this repository, it is consumed by the `openframe-client` service.
-
-The module contains 94 documented component groups and 873 indexed components under:
+The module includes approximately 873 components organized under the OpenFrame OSS Library client-core source tree:
 
 `openframe-oss-lib/openframe-client-core/src/main/java/com/openframe/client`
 
+Its responsibilities include:
+
+- Agent authentication, registration, configuration, and lifecycle management.
+- Remote-access and tool-agent communication.
+- Command, delivery, package, and operating-system update processing.
+- NATS and Kafka message handling.
+- Scheduling, execution, retries, and result tracking.
+- Cross-platform support for Linux, macOS, and Windows.
+- Logging, metrics, diagnostics, self-healing, and client updates.
+- Shared domain models and transport messages.
+
 ## Architecture Overview
 
-Openframe Client Core Java is organized as a layered client runtime:
-
-```mermaid
-flowchart TD
-    Entry["Client Service Entry Point"] --> Controller["Controllers and Datafetchers"]
-    Controller --> Auth["Authentication and Registration"]
-    Auth --> Services["Client and RMM Services"]
-    Services --> Scheduling["Schedulers and Run Managers"]
-    Services --> Listeners["NATS, JetStream, and Kafka Listeners"]
-    Services --> Publishing["Publishers and Messaging"]
-    Services --> Models["Domain Models and DTOs"]
-    Services --> Platform["Platform and Execution Abstractions"]
-    Services --> Persistence["Repositories and State Services"]
-    Listeners --> Services
-    Scheduling --> Services
-    Services --> External["OpenFrame APIs and Agent Runtime"]
-```
-
-The module separates transport handling from client-domain processing. Controllers, listeners, and datafetchers accept external requests or events, while services coordinate registration, device state, execution, delivery, and reporting workflows. Platform abstractions isolate operating-system-specific behavior for Unix, Windows, and macOS environments.
-
-## Runtime Data Flow
+Openframe Client Core Java is organized as a layered client-runtime module. Controllers and listeners receive external requests or messages, services coordinate domain workflows, models represent state and messages, and platform components perform operating-system-specific operations.
 
 ```mermaid
 flowchart LR
-    Agent["OpenFrame Agent"] --> Nats["NATS and JetStream"]
-    Agent --> Kafka["Kafka Delivery Channels"]
-    Nats --> Listeners["Client Event Listeners"]
-    Kafka --> Delivery["Delivery Listeners"]
-    Listeners --> Services["Client Services"]
-    Delivery --> Services
-    Services --> State["Device, Tool, Package, and Execution State"]
-    Services --> Publisher["NATS and Kafka Publishers"]
-    Publisher --> Agent
-    Services --> Metrics["Metrics and Event Logs"]
+    External["Tenant APIs and Agent Messages"] --> Boundary["Controllers and Listeners"]
+    Boundary --> Services["Client Services"]
+    Services --> Domain["Core Models and State"]
+    Services --> Messaging["NATS and Kafka Messaging"]
+    Services --> Persistence["Repositories and Configuration"]
+    Services --> Platform["Platform and Executor Components"]
+    Platform --> OperatingSystem["Linux, macOS, and Windows"]
+    Services --> Observability["Logging, Metrics, and Diagnostics"]
+```
+
+## Runtime Data Flow
+
+The client receives commands and lifecycle events through HTTP, NATS, Kafka, and application events. Core services validate and process those inputs, persist results, publish status updates, and invoke platform-specific executors when local work is required.
+
+```mermaid
+sequenceDiagram
+    participant Agent as Endpoint Agent
+    participant Listener as Client Listener
+    participant Service as Client Service
+    participant Store as Persistence
+    participant Bus as NATS or Kafka
+    participant Executor as Platform Executor
+
+    Agent->>Listener: Send registration, status, or result message
+    Listener->>Service: Validate and delegate message
+    Service->>Store: Read or update client and device state
+    Service->>Executor: Run local command or platform operation
+    Executor-->>Service: Return execution result
+    Service->>Store: Record result and state transition
+    Service->>Bus: Publish status or delivery event
+    Bus-->>Agent: Deliver follow-up work or result
 ```
 
 ## Core Component Areas
 
-### Client Entry Points
+### Client Entry and Configuration
 
-- **Controller** — exposes client authentication, registration, reinstallation, uninstallation, and log-key endpoints.
-- **Datafetcher** — exposes client feature flags through GraphQL.
-- **DTO** — defines transport models such as `CreateClientRequest` and `MetricsMessage`.
-- **Config** — assembles Spring Security, scheduling, ShedLock, and conditional Kafka listener infrastructure.
+- `cli-entrypoint`
+- `banner`
+- `config-core`
+- `http-client-factory`
+- `installation-initial-config-service`
+- `system-info`
+
+These components initialize the client, assemble runtime configuration, create HTTP clients, and provide installation and system metadata.
 
 ### Authentication and Registration
 
-- **Auth Services** — issues access and refresh tokens, guards machine-token issuance, and records authentication failures.
-- **Agent Registration Services** — sends feature flags and update configuration, installs integrated tools, creates machine identifiers, and assigns device tags.
-- **Agent Registration Processors** — provides the post-registration processing extension point.
-- **Agent Registration Transformers** — normalizes Fleet MDM and MeshCentral agent identifiers.
-- **Device Lifecycle Service** — promotes eligible devices from pending to managed status after first connection requirements are satisfied.
+- `auth-client`
+- `registration-client`
+- `services-agent-auth`
+- `services-agent-registration`
+- `services-agent-configuration`
+- `services-agent-session`
+- `services-initial-authentication-processor`
+- `services-registration-processor`
+- `models-agent`
+- `models-agent-registration`
+- `models-agent-registration-response`
+- `models-agent-token-response`
 
-### Messaging and Event Processing
+This area manages client credentials, token exchange, machine registration, initial authentication, tenant configuration, and registration responses.
 
-- **Core Listeners** — processes connectivity, heartbeat, machine inventory, installed-agent, tool-connection, and tool-uninstall events.
-- **Delivery Listeners** — receives Kafka delivery commands and NATS JetStream delivery results.
-- **RMM Listeners** — processes execution results, acknowledgements, operating-system update reports, package-manager reports, and device-online events.
-- **Package Adopt Listeners** — reconciles package-adoption status with package-update requests.
-- **Package Update Listeners** — processes package-update status, retry, and delivery-failure events.
-- **Publisher** — publishes command-result and event-log messages to the configured Kafka transport.
+### Command, Listener, and Delivery Processing
 
-### RMM and Update Processing
+- `listener-command-core`
+- `listener-command-handlers`
+- `listener-command-package-adopt`
+- `listener-command-package-update`
+- `listener-command-restart`
+- `listener-execution`
+- `listener-remote-access-message`
+- `delivery-listeners`
+- `core-listeners`
+- `rmm-listeners`
+- `package-adopt-listeners`
+- `package-update-listeners`
 
-- **RMM Services** — coordinates device eligibility, schedules, script execution, software dispatch, package-manager bootstrapping, reconnect handling, and delivery persistence.
-- **RMM Watchdog Services** — republishes recoverable scheduled-script and software-delivery messages.
-- **OS Update Services** — reconciles operating-system state, pending updates, installation history, and device-facing update projections.
-- **OS Update Parsers** — normalizes platform-specific update reports and preserves tenant and device context.
-- **Scheduler** — runs recurring dispatch, retry, cleanup, synchronization, and operating-system support tasks.
-- **Metrics** — exposes Micrometer gauges for device-online dispatch processing.
+These components consume incoming commands and status events, route them to application services, process delivery results, and acknowledge or retry messages according to processing outcomes.
 
-## Repository Structure
+### RMM and Software Operations
 
-The module is organized into the following major areas:
+- `services-execution`
+- `services-device-data-fetcher`
+- `services-package-manager-core`
+- `services-package-manager-adopt`
+- `services-package-manager-update`
+- `services-package-manager-update-orders`
+- `services-tool-installation`
+- `services-tool-connection`
+- `services-tool-run-manager`
+- `services-tool-restart`
+- `services-tool-uninstall`
+- `services-tool-kill`
+- `services-tool-ops`
+- `services-remote-access-mode`
 
-- **Entry and Configuration:** `config`, `controller`, `datafetcher`, `dto`
-- **Authentication and Enrollment:** `auth-services`, `agent-registration-services`, `agent-registration-processors`, `agent-registration-transformers`
-- **Messaging:** `core-listeners`, `delivery-listeners`, `rmm-listeners`, `publisher`
-- **RMM and Software Management:** `rmm-services`, `rmm-watchdog-services`, `osupdate-services`, `osupdate-parsers`, `package-adopt-listeners`, `package-update-listeners`
-- **Operations:** `scheduler`, `metrics`, device lifecycle processing
-- **Client Runtime Foundation:** platform adapters, execution services, logging, configuration, models, utilities, and service components
+This area coordinates scripts, package-manager operations, tool installation, tool connectivity, remote access, execution state, and delivery outcomes.
 
-The complete indexed structure also includes client models, platform integrations, doctor and healing workflows, tool installation and update services, logging and metrics pipelines, command listeners, executors, remote-access support, and shared utilities.
+### Scheduling and State Management
 
-## Core Components Documentation
+- `service-core`
+- `service-adapter`
+- `services-last-known-good`
+- `services-result-store-core`
+- `services-result-store-ledger`
+- `services-result-outbox-run-manager`
+- `services-update-state`
+- `services-token-refresh-run-manager`
+- `services-machine-heartbeat-run-manager`
+- `services-machine-timezone-run-manager`
+- `services-os-updates-report-run-manager`
+- `services-package-manager-report-run-manager`
+- `services-tool-run-manager`
 
-The repository structure provides component-level documentation for these Openframe Client Core Java areas:
+These components provide reusable service contracts, adapters, scheduled processing, durable result storage, retry coordination, and state transitions.
 
-- [Config](#config)
-- [Controller](#controller)
-- [Datafetcher](#datafetcher)
-- [DTO](#dto)
-- [Core Listeners](#core-listeners)
-- [Delivery Listeners](#delivery-listeners)
-- [Package Adopt Listeners](#package-adopt-listeners)
-- [Package Update Listeners](#package-update-listeners)
-- [RMM Listeners](#rmm-listeners)
-- [Metrics](#metrics)
-- [Publisher](#publisher)
-- [Scheduler](#scheduler)
-- [Device Lifecycle Service](#device-lifecycle-service)
-- [Agent Registration Services](#agent-registration-services)
-- [Agent Registration Processors](#agent-registration-processors)
-- [Agent Registration Transformers](#agent-registration-transformers)
-- [Auth Services](#auth-services)
-- [RMM Services](#rmm-services)
-- [OS Update Services](#os-update-services)
-- [OS Update Parsers](#os-update-parsers)
-- [RMM Watchdog Services](#rmm-watchdog-services)
+### Logging, Metrics, and Diagnostics
 
-These component documents describe the responsibilities, runtime context, architecture, and implementation boundaries of the corresponding areas. The module-level overview should be read together with those component documents when tracing a client workflow from an incoming event or request through service orchestration and outbound messaging.
+- `logging-core`
+- `logging-log-parser`
+- `logging-log-rotation`
+- `logging-log-source`
+- `logging-metrics`
+- `logging-nats-streaming`
+- `logging-shipping`
+- `metrics-init`
+- `doctor-core`
+- `doctor-checks`
+- `doctor-healing`
+- `doctor-healing-webview2`
+- `monitoring-permissions`
+
+This area handles local log collection and rotation, log shipping, metrics initialization, health checks, diagnostics, permissions, and automated repair workflows.
+
+### Platform Integration
+
+- `executor-core`
+- `executor-unix`
+- `executor-windows`
+- `platform-directories`
+- `platform-file-acl`
+- `platform-file-lock`
+- `platform-machine-info-persistence`
+- `platform-os-version`
+- `platform-os-updates`
+- `platform-os-updates-windows-model`
+- `platform-powershell`
+- `platform-system-service`
+- `platform-user-session-macos`
+- `platform-chat-channel-macos`
+- `platform-chat-channel-windows`
+- `platform-tool-updater-core`
+- `platform-tool-updater-service`
+- `platform-uninstall`
+
+Platform components isolate operating-system behavior from the client service layer. The executor modules provide command execution, while platform modules manage files, permissions, services, updates, processes, user sessions, installers, and uninstall behavior.
+
+### Shared Models and Utilities
+
+The `models-*` components define messages and state objects for agents, devices, delivery, execution, packages, tools, updates, and feature flags. The `utils-*` components provide filesystem operations, latches, timed permits, failure backoff, in-progress tracking, and version comparison.
+
+```mermaid
+flowchart TD
+    Messages["Agent and Delivery Messages"] --> Services["Client Services"]
+    Services --> State["Device, Tool, Package, and Update State"]
+    State --> Results["Execution and Delivery Results"]
+    Services --> Utilities["Shared Utilities"]
+    Utilities --> Platform["Platform Implementations"]
+```
+
+## Core Component Documentation
+
+The following component documentation describes the primary functional areas of Openframe Client Core Java:
+
+- **Config** — Spring configuration for password encoding, Redis-backed scheduling locks, and Kafka delivery dispatch.
+- **Controller** — HTTP endpoints for agent authentication, registration, lifecycle operations, and log-key retrieval.
+- **Feature Flags Datafetcher** — GraphQL access to tenant-specific client feature flags.
+- **Dto** — Transport objects for client authorization requests and metrics messages.
+- **Core Listeners** — Event ingestion for machine, user, and delivery events.
+- **Delivery Listeners** — Kafka dispatch handling and NATS JetStream delivery-result processing.
+- **Package Adopt Listeners** — Package-adoption status processing and execution-result correlation.
+- **Package Update Listeners** — Package-update status, delivery failure, retry, and request-state processing.
+- **Rmm Listeners** — Direct NATS, JetStream, and application-event processing for RMM activity.
+- **Metrics** — Micrometer gauges for device-online dispatch backlog and batch capacity.
+- **Publisher** — Default Kafka publishing for event logs and command results.
+- **Scheduler** — Periodic orchestration for device, Fleet, script, software, package, and tool workflows.
+- **Device Lifecycle Service** — Promotion of eligible devices from pending to managed state.
+- **Agent Registration Services** — Machine registration, configuration delivery, tool installation, and tag assignment.
+- **Agent Registration Processors** — Post-registration extension processing.
+- **Agent Registration Transformers** — Tool-specific agent-identifier normalization.
+- **Auth Services** — Machine token generation, refresh handling, access guards, and authentication auditing.
+- **RMM Services** — Scheduling, delivery eligibility, software dispatch, and package-manager bootstrap.
+- **OS Update Services** — Reconciliation of update catalogs, device state, pending updates, and installation history.
+- **OS Update Parsers** — Normalization of operating-system update reports into domain objects.
+- **RMM Watchdog Services** — Channel-specific delivery republishing and recovery.
+
+## Module Structure
+
+The module source is organized by technical responsibility rather than by deployable application. The primary package areas are:
+
+```text
+com.openframe.client
+├── config
+├── controller
+├── datafetcher
+├── dto
+├── listener
+├── metrics
+├── models
+├── platform
+├── publisher
+├── scheduler
+├── service
+├── system
+└── utils
+```
+
+Openframe Client Core Java is therefore a reusable client-runtime foundation. The OpenFrame Client service supplies application assembly and deployment configuration, while this module supplies the shared authentication, event processing, service orchestration, platform integration, and operational behavior.

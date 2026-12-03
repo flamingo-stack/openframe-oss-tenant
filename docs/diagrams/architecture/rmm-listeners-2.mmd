@@ -1,14 +1,13 @@
 sequenceDiagram
-    participant NATS as "NATS Dispatcher"
-    participant Listener as "RMM Result Listener"
-    participant Extractor as "Machine ID Extractor"
-    participant Parser as "RMM Result Parser"
-    participant Service as "RMM Result Service"
+    participant Agent as "Endpoint agent"
+    participant Nats as "NATS subject"
+    participant Listener as "RMM result listener"
+    participant Parser as "RMM result parser"
+    participant Service as "RMM result service"
 
-    NATS->>Listener: Result message on machine subject
-    Listener->>Extractor: Extract machine ID from subject
-    Extractor-->>Listener: Machine ID
-    Listener->>Parser: Parse payload as expected result type
+    Agent->>Nats: Publish execution result
+    Nats->>Listener: Deliver matching subject
+    Listener->>Parser: Parse payload and message type
     Parser-->>Listener: Typed result message
-    Listener->>Service: Process result with machine ID
-    Service-->>Listener: Processing complete
+    Listener->>Service: Process machine and result
+    Service-->>Listener: Complete domain handling

@@ -1,7 +1,0 @@
-flowchart TD
-    Failure["Throwable received"] --> Optimistic["Optimistic locking failure?"]
-    Optimistic -->|"yes"| Retryable["Retryable"]
-    Optimistic -->|"no"| Transient["Transient data-access failure?"]
-    Transient -->|"yes"| Retryable
-    Transient -->|"no"| Other["Not logged by this listener"]
-    Retryable --> Lifecycle["Lifecycle-specific log handling"]

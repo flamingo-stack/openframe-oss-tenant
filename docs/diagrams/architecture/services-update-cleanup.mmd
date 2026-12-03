@@ -1,0 +1,8 @@
+flowchart LR
+    UpdateFlow["Client Update Flow"] --> Cleanup["UpdateCleanupService"]
+    Cleanup --> BinaryBackups["Executable Directory"]
+    Cleanup --> TempDirectory["Operating-System Temp Directory"]
+    Cleanup --> StagingDirectory["Update Staging Directory"]
+    Cleanup --> Logs["Tracing Logs"]
+    Config["Update Configuration"] --> Cleanup
+    Directories["Directory Helpers"] --> Cleanup

@@ -1,0 +1,14 @@
+flowchart LR
+    ActivityInput["ActivityMessage"] --> ActivityKey["Activity id key"]
+    HostInput["HostActivityMessage"] --> HostKey["Activity id key"]
+    ActivityKey --> Join["Five-second left join"]
+    HostKey --> Join
+    Join --> HostFields["hostId and agentId"]
+    HostFields --> Headers["Message classification headers"]
+    Headers --> ActivityOutput["Enriched activity event"]
+
+    DebeziumInput["DeserializedDebeziumMessage"] --> SourceChoice{{"Source already enriched?"}}
+    SourceChoice -->|"Yes"| DirectFields["Organization, user, tenant"]
+    SourceChoice -->|"No, native RMM"| Lookups["Machine, execution, script, tenant lookups"]
+    DirectFields --> EnrichmentResult["IntegratedToolEnrichedData"]
+    Lookups --> EnrichmentResult

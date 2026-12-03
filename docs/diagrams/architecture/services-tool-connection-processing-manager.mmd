@@ -1,0 +1,10 @@
+flowchart LR
+    InstalledTools["Installed tools registry"] --> Manager["Tool Connection Processing Manager"]
+    Params["Tool command parameter resolver"] --> Manager
+    Ops["Tool operation state"] --> Manager
+    Config["Agent configuration service"] --> Manager
+    Manager --> Publisher["Tool connection message publisher"]
+    Manager --> ConnectionStore["Tool connection service"]
+    Publisher --> Nats["NATS message publisher"]
+    Manager --> ProcessTree["Process tree and orphan reaper"]
+    Manager --> ToolExecutable["Installed tool executable"]

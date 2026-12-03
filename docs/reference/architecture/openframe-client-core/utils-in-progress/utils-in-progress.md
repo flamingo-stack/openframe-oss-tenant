@@ -1,176 +1,230 @@
 # Utils In Progress
 
-The Utils In Progress module provides a small, thread-safe operation-tracking primitive for the OpenFrame client. It counts active operations, exposes a read-only view for status checks, and uses an RAII guard to decrement the count automatically when an operation finishes.
+## Overview
 
-The module is implemented in the OpenFrame OSS Library and consumed by this repository through the `openframe_agent_lib` client artifact. See the verified [Utils In Progress source file](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/utils/in_progress.rs) for the implementation.
+The Utils In Progress module provides a small, thread-safe operation-tracking primitive for the OpenFrame client. It represents in-flight work with a shared atomic counter and exposes a read-only view that reports whether at least one operation is active.
 
-## Purpose And Scope
+The module is implemented in the `openframe_agent_lib` artifact from the OpenFrame OSS Library and is used at runtime by the OpenFrame client assembled by this repository. Its implementation is deliberately narrow: it does not identify operations, store metadata, or provide progress percentages. It answers one question: whether tracked work is currently in progress.
 
-Utils In Progress is intended for coordination scenarios where one part of the client starts work and another part needs to determine whether any work remains active. Its public API separates responsibilities into three types:
+Source implementation: [OpenFrame OSS Library `in_progress.rs`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/utils/in_progress.rs)
 
-- `InProgress` owns the shared counter and starts tracked operations.
-- `InProgressView` provides a cloneable, read-only status handle.
-- `InProgressGuard` represents one active operation and ends that operation when dropped.
+## Responsibilities
 
-The module reports only whether the counter is zero or nonzero. It does not identify individual operations, expose the count, or retain operation metadata.
+The module has three public operations:
+
+| Operation | Purpose |
+| --- | --- |
+| `begin` | Atomically increments the shared operation count and returns a guard for that operation. |
+| `view` | Creates a read-only view over the same shared count. |
+| `is_active` | Returns `true` when the shared count is greater than zero. |
+
+The operation lifecycle is RAII-based. A caller starts tracking by retaining the guard returned by `begin`; dropping that guard decrements the count. This also makes cleanup occur during unwinding when a tracked operation panics.
 
 ## Architecture Overview
 
+`InProgress` owns the shared state. Both `InProgressView` and `InProgressGuard` hold an `Arc` pointing to the same `AtomicUsize`, so the owner, observers, and operation guards can be moved or cloned independently while retaining a common counter.
+
 ```mermaid
 flowchart LR
-    Owner["InProgress owner"] -->|"begin()"| Guard["InProgressGuard"]
+    Owner["InProgress owner"] --> Counter["Shared AtomicUsize"]
     Owner -->|"view()"| View["InProgressView"]
-    Owner --> Counter["Shared AtomicUsize"]
+    Owner -->|"begin()"| Guard["InProgressGuard"]
+    View -->|"is_active()"| Counter
     Guard -->|"drop() decrements"| Counter
-    View -->|"is_active() reads"| Counter
 ```
 
-All three handles reference the same `AtomicUsize` through `Arc`. Cloning a view or guard reference shares the counter rather than creating a separate tracking state.
+### Shared State
 
-## Core Components
+The internal state is an `Arc<AtomicUsize>`:
 
-### In Progress
+- `Arc` allows the owner, views, and guards to share the counter safely across ownership boundaries.
+- `AtomicUsize` stores the number of active guards.
+- `Ordering::SeqCst` is used for increments, reads, and decrements, providing a single sequentially consistent ordering for these operations.
+- `InProgress` derives `Default`, producing a new counter initialized to zero.
 
-`InProgress` is the primary coordinator. It derives `Clone` and `Default`, so callers can create a new tracker without configuration and pass cloned ownership into cooperating components.
+The counter is intentionally private. Consumers interact through the lifecycle methods instead of directly manipulating the count.
 
-Its methods are:
+## Component Interaction
 
-- `begin()` increments the shared counter and returns an `InProgressGuard` for the newly started operation.
-- `view()` returns an `InProgressView` that can observe the same counter without starting or ending work.
+The three types have distinct roles:
 
-The type itself does not provide a direct `count()` method. Callers use guards to manage lifecycle and views to ask whether activity exists.
+| Type | Role | State Access |
+| --- | --- | --- |
+| `InProgress` | Counter owner and factory for guards and views. | Can increment by starting an operation and can create views. |
+| `InProgressGuard` | Lifetime token for one active operation. | Decrements the counter when dropped. |
+| `InProgressView` | Observation handle for status checks. | Reads whether the counter is above zero. |
 
-### In Progress View
-
-`InProgressView` is a cloneable observation handle. Its `is_active()` method loads the shared counter and returns `true` when the value is greater than zero.
-
-A view can outlive the `InProgress` value that created it because it owns an `Arc` reference to the counter. It cannot change the counter and cannot accidentally mark work as complete.
-
-### In Progress Guard
-
-`InProgressGuard` represents one active operation. It is marked with `#[must_use]` and documents that the operation ends as soon as the guard is dropped. This helps prevent callers from discarding the return value of `begin()` immediately.
-
-When the guard is dropped, its `Drop` implementation decrements the shared counter. Rust drops the guard during ordinary scope exit and during stack unwinding, so tracked work is also released when a panic unwinds through the guard's scope.
-
-## Operation Lifecycle
-
-A normal tracked operation follows this sequence:
+A view does not affect the counter. A guard does not expose the counter directly. This separation prevents status observers from accidentally ending or starting work.
 
 ```mermaid
 sequenceDiagram
     participant Caller
     participant Tracker as InProgress
     participant Counter as AtomicUsize
-    participant Guard as InProgressGuard
     participant Observer as InProgressView
+    participant Token as InProgressGuard
     Caller->>Tracker: begin()
     Tracker->>Counter: fetch_add(1)
     Tracker-->>Caller: return guard
     Caller->>Observer: is_active()
     Observer->>Counter: load()
-    Counter-->>Observer: value greater than zero
+    Counter-->>Observer: count greater than zero
     Observer-->>Caller: true
-    Caller->>Guard: scope ends or guard is dropped
-    Guard->>Counter: fetch_sub(1)
+    Caller->>Token: drop guard
+    Token->>Counter: fetch_sub(1)
 ```
 
-The important lifecycle rule is that the guard must remain alive for the duration of the operation. Dropping it marks that operation as finished, even if the underlying work has not actually completed.
+## Operation Lifecycle
 
-## Concurrency And Memory Ordering
+### Starting Work
 
-The counter is an `AtomicUsize` wrapped in `Arc`, which allows multiple threads or asynchronous tasks to share the same tracking state without a mutex. The implementation uses sequentially consistent ordering for all three atomic operations:
-
-- `begin()` uses `fetch_add(1, Ordering::SeqCst)`.
-- `is_active()` uses `load(Ordering::SeqCst)`.
-- Guard cleanup uses `fetch_sub(1, Ordering::SeqCst)`.
-
-Sequential consistency provides a single globally ordered view of these counter operations. The module uses the atomic value only as a lifecycle signal; it does not synchronize or protect the data belonging to the tracked operation.
-
-## Typical Usage Pattern
-
-The intended usage is to create a tracker, obtain a status view, and bind a guard to the operation's scope:
+Calling `begin` performs an atomic increment before returning an `InProgressGuard`. The returned guard represents exactly one increment made by that call.
 
 ```rust
-use openframe_agent_lib::utils::in_progress::InProgress;
-
 let tracker = InProgress::default();
-let status = tracker.view();
+let view = tracker.view();
+let operation = tracker.begin();
 
-{
-    let _operation = tracker.begin();
-    assert!(status.is_active());
-    // Perform the operation while the guard remains in scope.
-}
-
-assert!(!status.is_active());
+assert!(view.is_active());
 ```
 
-The binding should normally use a descriptive name or an underscore-prefixed name so the guard remains alive until the intended scope ends. Explicitly calling `drop` can end the tracked operation earlier when that is required.
+The guard must remain alive for the duration of the operation. If it is assigned to a temporary or otherwise dropped immediately, the operation is considered complete immediately from the tracker’s perspective.
 
-## Nested And Concurrent Operations
+### Observing Work
 
-Each call to `begin()` contributes one to the shared counter. This supports nested or concurrent work:
+Calling `view` clones the shared reference and creates an `InProgressView`. Calling `is_active` loads the current counter and returns whether it is greater than zero.
+
+The result is aggregate state rather than ownership state. If several guards exist, dropping one guard keeps `is_active` true until the final guard is dropped.
+
+### Completing Work
+
+`InProgressGuard` implements `Drop`. Dropping a guard atomically decrements the shared counter. Completion therefore happens automatically when the guard leaves scope, including normal return paths and panic unwinding.
+
+```rust
+{
+    let _operation = tracker.begin();
+    assert!(view.is_active());
+}
+
+assert!(!view.is_active());
+```
+
+The guard is marked `must_use` with a message explaining that the operation ends as soon as the guard is dropped. This helps catch code that starts tracking without retaining the lifetime token.
+
+## State And Concurrency Model
+
+The counter transitions according to guard ownership:
 
 ```mermaid
 stateDiagram-v2
     [*] --> Idle
-    Idle --> ActiveOne: begin operation A
-    ActiveOne --> ActiveMany: begin operation B
-    ActiveMany --> ActiveOne: drop one guard
-    ActiveOne --> Idle: drop final guard
+    Idle --> Active: begin increments count
+    Active --> Active: another begin increments count
+    Active --> Active: one guard drops and count remains above zero
+    Active --> Idle: final guard drops
     Idle --> [*]
 ```
 
-The observable behavior is:
+The important invariants are:
 
-- No live guards: `is_active()` returns `false`.
-- One or more live guards: `is_active()` returns `true`.
-- Dropping one of several guards keeps the tracker active.
-- Dropping the final guard returns the tracker to inactive status.
+1. Each successful `begin` adds one active operation.
+2. Each corresponding guard drop removes one active operation.
+3. `is_active` is true exactly when the observed counter is greater than zero.
+4. Cloning `InProgress`, `InProgressView`, or the internal shared reference does not itself change the active-operation count.
+5. The tracker can be shared between concurrent producers and observers without requiring a mutex around the counter.
 
-## Ownership And Lifetime Model
+Because the status check is a point-in-time atomic read, a concurrent operation may begin or end immediately before or after `is_active` reads the counter. Consumers should use the result as a current activity signal, not as a reservation or synchronization barrier.
 
-```mermaid
-flowchart TD
-    Tracker["InProgress"] --> Shared["Arc<AtomicUsize>"]
-    View["InProgressView"] --> Shared
-    Guard["InProgressGuard"] --> Shared
-    Shared --> State["Active operation count"]
+## API Reference
+
+### `InProgress::begin`
+
+- **Input:** no arguments.
+- **Effect:** atomically increments the shared count.
+- **Output:** an `InProgressGuard` tied to the increment.
+- **Completion behavior:** the guard decrements the count when dropped.
+
+### `InProgress::view`
+
+- **Input:** no arguments.
+- **Effect:** clones the shared counter reference.
+- **Output:** an `InProgressView`.
+- **Counter effect:** none.
+
+### `InProgressView::is_active`
+
+- **Input:** no arguments.
+- **Effect:** atomically loads the shared count.
+- **Output:** `true` when the count is greater than zero, otherwise `false`.
+- **Counter effect:** none.
+
+### `InProgressGuard`
+
+`InProgressGuard` is a lifetime token rather than a manually controlled result object. Its `Drop` implementation owns the completion action. It should be stored in the scope that owns the operation so that its lifetime matches the work being tracked.
+
+## Integration With the OpenFrame Client
+
+The module sits in the client’s utility layer and can support higher-level client services that need a lightweight busy signal. It is complementary to, rather than a replacement for, the client’s service and execution modules:
+
+- Execution or service code owns the actual work.
+- The utility creates a guard at the beginning of that work.
+- UI, lifecycle, health, or coordination code retains an `InProgressView` and checks `is_active`.
+- Scope exit releases the guard and makes the aggregate status inactive when no other tracked work remains.
+
+The module does not publish messages, persist state, perform retries, or coordinate cancellation. Those responsibilities remain with the surrounding client services and listener components.
+
+## Usage Pattern
+
+A typical integration keeps the tracker with the component that coordinates work and passes a view to code that only needs to observe status:
+
+```rust
+#[derive(Clone)]
+struct OperationState {
+    tracker: InProgress,
+    status: InProgressView,
+}
+
+impl OperationState {
+    fn new() -> Self {
+        let tracker = InProgress::default();
+        let status = tracker.view();
+        Self { tracker, status }
+    }
+
+    fn run_operation(&self) {
+        let _guard = self.tracker.begin();
+        // Perform the operation while _guard remains in scope.
+    }
+
+    fn busy(&self) -> bool {
+        self.status.is_active()
+    }
+}
 ```
 
-The `Arc` keeps the atomic counter allocated as long as any tracker, view, or guard still references it. This means a view can be retained for monitoring and a guard can safely perform cleanup even when the original tracker has been moved or dropped.
+This pattern keeps mutation and observation separate while allowing both to use the same shared state. The example represents the module’s ownership model; the surrounding client determines how operations are scheduled and reported.
 
-The counter is not persisted. Restarting the process or constructing a new `InProgress` value starts a new tracking domain with a zero count.
+## Failure And Cleanup Considerations
 
-## Integration Considerations
+The guard-based design provides automatic cleanup for ordinary scope exit and panic unwinding. Maintainers should still ensure that every `begin` call returns a guard whose lifetime covers the intended operation. In particular:
 
-Utils In Progress is a low-level utility rather than a service boundary. It has no network endpoints, configuration files, persistence layer, logging integration, or external message subjects. Higher-level client services can use it to coordinate shutdown, updates, cleanup, or other operations that need a lightweight active-state signal.
+- Do not discard the guard before the work starts.
+- Do not move the guard into a shorter-lived scope than the operation it represents.
+- Do not treat a cloned `InProgress` or `InProgressView` as an active operation; only a guard increments the count.
+- Do not use `is_active` as proof that a specific operation is still running, because it reports only aggregate activity.
 
-When integrating it:
+## Dependency And Ownership
 
-1. Create one tracker for the lifecycle or coordination domain being monitored.
-2. Create and retain a view wherever status checks are needed.
-3. Call `begin()` immediately before the operation starts.
-4. Keep the returned guard alive until the operation is complete.
-5. Avoid using `is_active()` as proof that a specific operation exists, because the view exposes only aggregate activity.
+The implementation belongs to the OpenFrame OSS Library source tree and is consumed through the `openframe_agent_lib` artifact by the OpenFrame client. In this repository’s ecosystem, the library dependency is pinned to version `v0.0.5` for the Cargo artifact. The module has no network, filesystem, database, or platform-specific dependency of its own; its behavior is based on Rust standard-library synchronization primitives.
 
-## Failure And Safety Characteristics
+## Summary
 
-The guard-based design reduces the risk of counter leaks on ordinary early returns and panic unwinding. However, correctness still depends on pairing every `begin()` call with a live guard. If a guard is intentionally or accidentally dropped too early, the module will report the operation as inactive before the work finishes.
+Utils In Progress is a compact RAII activity tracker:
 
-The implementation assumes guards are dropped in a balanced way. It does not validate ownership identities or prevent a caller from arranging unusual drop behavior. The module should therefore be used as a scoped lifecycle signal, not as an audited accounting system.
+- `begin` starts one tracked operation.
+- `view` creates an observation handle.
+- `is_active` reports whether any tracked operation remains.
+- Dropping the guard ends its operation automatically.
+- `Arc<AtomicUsize>` enables shared, thread-safe aggregate state without a mutex.
 
-## API Summary
-
-| Component | Operation | Behavior |
-|---|---|---|
-| `InProgress` | `begin()` | Atomically increments the active-operation counter and returns a guard. |
-| `InProgress` | `view()` | Returns a cloneable read-only view over the same counter. |
-| `InProgressView` | `is_active()` | Returns `true` when at least one operation is active. |
-| `InProgressGuard` | `Drop` | Atomically decrements the counter when the guard is released. |
-
-## Relationship To The OpenFrame Client
-
-The module belongs to the Rust client utility layer of the `openframe_agent_lib` artifact. It is designed to be composed by client services rather than invoked as a standalone feature. Its narrow contract makes it suitable for shared lifecycle state across service objects, listeners, update flows, and other client subsystems that need to observe whether work is in progress.
-
-Because the provided implementation contains no domain-specific operation names, callers define the meaning of “in progress” by choosing the scope in which they create and retain each guard.
+Its value is predictable lifetime management for client work that needs a simple, concurrency-safe busy indicator.

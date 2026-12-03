@@ -1,224 +1,230 @@
 # Openframe Notification Mail
 
-## Purpose
+Openframe Notification Mail is the provider abstraction and delivery adapter used by OpenFrame services to send account and onboarding email. It is supplied by the OpenFrame OSS Library as `com.openframe.oss:openframe-notification-mail` version `7.0.11`, which this tenant repository consumes at runtime.
 
-The Openframe Notification Mail module provides the application-facing email delivery abstraction used by OpenFrame services. It supplies two Spring-managed implementations of the shared `EmailService` contract:
+The module keeps notification use cases independent from transport details. Spring selects either the default SMTP implementation or the explicitly configured HubSpot API implementation. The two implementations share the `EmailService` contract but intentionally support different notification capabilities.
 
-- `SmtpEmailService`, which sends plain-text messages through Spring's `JavaMailSender`.
-- `HubspotApiEmailService`, which sends transactional messages through the HubSpot single-send API using configured email templates.
+## Module Scope
 
-The module is consumed by OpenFrame OSS Tenant services through the pinned Maven artifact `com.openframe.oss:openframe-notification-mail:7.0.11`. The implementation runs inside the tenant service applications; it is not a standalone process or HTTP service.
+Openframe Notification Mail handles:
 
-## Position in OpenFrame OSS Tenant
+- Invitation messages containing an onboarding link.
+- Password-reset messages containing a reset link.
+- Email-verification messages when HubSpot is selected.
+- Organization-ownership transfer notices.
+- Account-deletion notices.
+- Download-link messages when HubSpot is selected.
+- Generic HubSpot template sends through the provider-specific `send` operation.
 
-Openframe Notification Mail is an upstream library module from the OpenFrame OSS Library repository. The tenant repository assembles it with the application and service-core artifacts that need notification delivery. The repository's ecosystem metadata records the following dependency edge:
+The module does not own user accounts, invitation persistence, token generation, link routing, SMTP server configuration, HubSpot template authoring, delivery retries, or notification auditing. Those responsibilities remain with callers, application configuration, the mail provider, or surrounding infrastructure.
 
-- `flamingo-stack/openframe-oss-tenant` consumes `com.openframe.oss:openframe-notification-mail` version `7.0.11` from `flamingo-stack/openframe-oss-lib`.
+## Source And Artifact Boundary
 
-The source implementation is maintained in the upstream library:
+The implementation is not defined in this tenant repository. It is assembled from the pinned OpenFrame OSS Library dependency:
 
+- Artifact: `com.openframe.oss:openframe-notification-mail`
+- Version: `7.0.11`
+- Source repository: [OpenFrame OSS Library](https://github.com/flamingo-stack/openframe-oss-lib)
 - [HubspotApiEmailService source](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-notification-mail/src/main/java/com/openframe/notification/mail/service/HubspotApiEmailService.java)
 - [SmtpEmailService source](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-notification-mail/src/main/java/com/openframe/notification/mail/service/SmtpEmailService.java)
 
-## Architecture Overview
+The tenant application consumes the library; it does not publish a separate notification-mail implementation. The module's runtime behavior is therefore determined by the library version and the consuming service's Spring configuration.
 
-Both providers implement the same notification contract, while Spring property conditions ensure that only the configured provider is registered as the active service.
+## Architecture Overview
 
 ```mermaid
 flowchart LR
-    Caller["Application notification caller"] --> Contract["EmailService contract"]
-    Contract --> Provider{{"Configured provider?"}}
-    Provider -->|"smtp or missing"| SMTP["SmtpEmailService"]
-    Provider -->|"hubspot-api"| HubSpot["HubspotApiEmailService"]
-    SMTP --> MailSender["Spring JavaMailSender"]
-    MailSender --> SMTPServer["Configured SMTP server"]
-    HubSpot --> WebClient["Spring WebClient"]
-    WebClient --> HubSpotAPI["HubSpot single-send API"]
+    Caller["OpenFrame application service"] --> Contract["EmailService contract"]
+    Config["Spring mail configuration"] --> Selection["Conditional provider selection"]
+    Contract --> Selection
+    Selection --> SMTP["SmtpEmailService"]
+    Selection --> HubSpot["HubspotApiEmailService"]
+    SMTP --> MailSender["JavaMailSender"]
+    MailSender --> SmtpServer["SMTP server"]
+    HubSpot --> WebClient["Configured WebClient"]
+    WebClient --> HubSpotApi["HubSpot Marketing API"]
 ```
 
-### Provider Selection
+The caller depends on the common contract rather than a concrete provider. Provider selection occurs during Spring bean creation:
 
-`SmtpEmailService` is conditional on `openframe.mail.provider=smtp` and also uses `matchIfMissing=true`. SMTP is therefore the default implementation when no provider is explicitly selected.
+- `openframe.mail.provider=smtp`, or no provider property, activates `SmtpEmailService`.
+- `openframe.mail.provider=hubspot-api` activates `HubspotApiEmailService`.
+- A different value activates neither implementation supplied by this module.
 
-`HubspotApiEmailService` is conditional on `openframe.mail.provider=hubspot-api`. When this value is selected, the HubSpot implementation is created and the SMTP implementation is not selected by its condition.
+The two conditional annotations are the module's provider-selection mechanism. They also make the default behavior explicit: SMTP is the fallback when the provider property is absent.
 
-The module does not define fallback behavior between providers after a send failure. Provider selection happens during Spring bean creation, and delivery failures propagate from the selected transport.
+## Provider Implementations
 
-## Notification Operations
+| Provider | Activation | Delivery mechanism | Supported notifications | Important limitations |
+|---|---|---|---|---|
+| [Hubspot Api Email Service](hubspot_api_email_service.md) | `openframe.mail.provider=hubspot-api` | Synchronous `WebClient` call to HubSpot Marketing API | Invitation, password reset, email verification, ownership transfer, account deletion, download link, and generic templated sends | Requires HubSpot access token, base URL, and template IDs; no retry or queue |
+| [Smtp Email Service](smtp_email_service.md) | `openframe.mail.provider=smtp` or property absent | Spring `JavaMailSender` and SMTP | Invitation, password reset, ownership transfer, and account deletion | Verification and download-link operations throw `UnsupportedOperationException`; plain text only |
 
-The provider contract exposes these notification categories:
+Detailed implementation behavior is documented in the linked child documents. The links point only to documentation generated for this module in this run.
 
-| Operation | SMTP | HubSpot API | Data used |
-|---|---:|---:|---|
-| Invitation email | Supported | Supported | Recipient and invitation identifier or link |
-| Password reset email | Supported | Supported | Recipient and reset token or link |
-| Email verification email | Not supported | Supported | Recipient and verification token or link |
-| Ownership transfer email | Supported | Supported | Recipient |
-| Account deletion email | Supported | Supported | Recipient |
-| Download link email | Not supported | Supported | Recipient and download identifier |
-| Generic templated send | Not exposed by the SMTP implementation | Supported | Template identifier, recipient, subject, and custom properties |
+## Notification Contract
 
-### Invitation and Password Reset
+Both provider classes implement `EmailService`. The shared operations are conceptually:
 
-Both implementations construct a link from a configured template:
+| Operation | Inputs | SMTP | HubSpot |
+|---|---|---:|---:|
+| `sendInvitationEmail` | Recipient, invitation ID | Supported | Supported |
+| `sendPasswordResetEmail` | Recipient, reset token | Supported | Supported |
+| `sendEmailVerificationEmail` | Recipient, verification token | Unsupported | Supported |
+| `sendOwnershipTransferEmail` | Recipient | Supported | Supported |
+| `sendAccountDeletedEmail` | Recipient | Supported | Supported |
+| `sendDownloadLinkEmail` | Recipient, download ID | Unsupported | Supported |
+| `send` | Template ID, recipient, subject, properties | Not implemented by the SMTP adapter | Supported |
 
-- Invitation links replace `{id}` with the invitation identifier.
-- Password-reset links replace `{token}` with the reset token.
+The contract methods are synchronous from the caller's perspective. SMTP delegates to `JavaMailSender.send`, while HubSpot uses a reactive HTTP client internally and calls `.block()` before returning. A successful return means the provider adapter completed its local send operation; it does not establish end-user inbox delivery.
 
-SMTP embeds the resulting link directly in a plain-text message. HubSpot sends the link as the template custom property named `link`.
-
-### Email Verification
-
-Email verification is deliberately provider-specific. HubSpot sends a templated verification message using the configured verification link template and email ID. SMTP throws `UnsupportedOperationException`, so deployments that require email verification must use the HubSpot provider.
-
-### Ownership Transfer and Account Deletion
-
-Both providers support these lifecycle notifications. SMTP generates fixed plain-text content. HubSpot selects the configured template and sends no custom properties for either operation.
-
-### Download Links
-
-HubSpot sends the configured download-link template with a custom property named `download_id`. SMTP does not implement this notification and throws `UnsupportedOperationException`.
-
-## SMTP Provider
-
-`SmtpEmailService` is a Spring `@Service` with constructor-injected `JavaMailSender`. Its supported messages are built with `SimpleMailMessage`, containing a recipient, subject, and plain-text body.
-
-### SMTP Behavior
-
-1. The caller invokes an operation on the `EmailService` contract.
-2. The service resolves any invitation or password-reset link template.
-3. The service creates a `SimpleMailMessage`.
-4. `JavaMailSender.send` submits the message to the configured SMTP transport.
-5. A successful submission is logged with the subject and recipient.
-
-```mermaid
-sequenceDiagram
-    participant Caller
-    participant SMTP as "SmtpEmailService"
-    participant Sender as "JavaMailSender"
-    participant Server as "SMTP server"
-    Caller->>SMTP: Send supported notification
-    SMTP->>SMTP: Resolve link template when required
-    SMTP->>Sender: Send SimpleMailMessage
-    Sender->>Server: Submit plain-text email
-    Server-->>Sender: Delivery submission result
-    Sender-->>SMTP: Return or throw
-    SMTP-->>Caller: Complete or propagate failure
-```
-
-### SMTP Limitations
-
-SMTP does not provide template IDs, custom properties, or provider-specific API payloads. The following calls fail immediately with an explicit unsupported-operation exception:
-
-- `sendEmailVerificationEmail`
-- `sendDownloadLinkEmail`
-
-The SMTP implementation also does not define `send(String templateId, ...)` as a public generic templating operation in the provided component. Generic template delivery is a HubSpot capability.
-
-## HubSpot API Provider
-
-`HubspotApiEmailService` is a conditional Spring `@Service` that uses a `WebClient` initialized after construction. Its `@PostConstruct` method creates a client with the configured HubSpot base URL.
-
-### HubSpot Request Flow
-
-For each send, the service creates a JSON payload with three logical sections:
-
-- `emailId`: the configured HubSpot transactional email template identifier.
-- `message`: recipient, sender, and subject.
-- `customProperties`: template variables such as `link` or `download_id`.
-
-The client posts the payload to `/marketing/v4/email/single-send` with a bearer token and `application/json` content type.
+## Provider Selection And Startup
 
 ```mermaid
 flowchart TD
-    Start["Notification requested"] --> Select["Select configured HubSpot template"]
-    Select --> Properties["Build custom properties"]
-    Properties --> Payload["Build email payload"]
-    Payload --> Request["POST single-send endpoint"]
-    Request --> Status{{"2xx response?"}}
-    Status -->|"yes"| Success["Release response body and log success"]
-    Status -->|"no"| ErrorBody["Read response body"]
-    ErrorBody --> Failure["Raise IllegalStateException"]
+    Start["Application startup"] --> Read["Read openframe.mail.provider"]
+    Read --> HubChoice{{"Value is hubspot-api?"}}
+    HubChoice -->|"Yes"| HubBean["Register HubspotApiEmailService"]
+    HubChoice -->|"No"| SmtpChoice{{"Value is smtp or missing?"}}
+    SmtpChoice -->|"Yes"| SmtpBean["Register SmtpEmailService"]
+    SmtpChoice -->|"No"| NoBean["No provider bean from this module"]
+    HubBean --> HubInit["Create WebClient from base URL"]
+    SmtpBean --> SmtpReady["Use injected JavaMailSender"]
 ```
 
-The reactive request is terminated with `block()`, so the public send methods behave synchronously from the caller's perspective. A successful 2xx response releases its body and completes. A non-2xx response is converted into an `IllegalStateException` containing the HTTP status and response body.
+For HubSpot, `@PostConstruct` creates a `WebClient` with `openframe.mail.hubspot.base-url`. For SMTP, Spring supplies a configured `JavaMailSender`; the provider class does not construct the SMTP connection itself.
 
-### HubSpot Logging and Sensitive Data
+## Configuration Model
 
-The implementation intentionally does not log the request payload. This prevents recipients and working password-reset or verification links from appearing in logs. Debug logging identifies the operation and template ID, while info logging records successful delivery context without logging the payload.
+### Shared Link Templates
 
-## Configuration Reference
+Both implementations use URL templates for the workflows that carry a token or identifier:
 
-The following keys are read by the provided implementations.
-
-### Provider Selection and Sender Identity
-
-| Property | Used by | Purpose |
+| Property | Placeholder | Used by |
 |---|---|---|
-| `openframe.mail.provider` | Both conditions | Selects `smtp` or `hubspot-api`; SMTP is the default when absent |
-| `openframe.mail.from` | HubSpot | Sender address placed in the HubSpot message payload |
+| `openframe.invitations.link-template` | `{id}` | Invitation email |
+| `openframe.password-reset.link-template` | `{token}` | Password-reset email |
+| `openframe.email-verify.link-template` | `{token}` | HubSpot email-verification email |
 
-SMTP transport properties are supplied through Spring Boot mail configuration and are consumed by `JavaMailSender`. The exact SMTP property set is outside the provided module components.
+The implementations perform literal string replacement. They do not validate that the placeholder exists, URL-encode the value, or fail fast when a template is empty. Deployment configuration must therefore provide valid templates and ensure that supplied identifiers are safe for their intended URL context.
 
-### Link Templates
+### SMTP Properties
 
-| Property | Default | Used for |
-|---|---|---|
-| `openframe.invitations.link-template` | Empty string | Invitation link, with `{id}` replaced |
-| `openframe.password-reset.link-template` | Empty string | Password-reset link, with `{token}` replaced |
-| `openframe.email-verify.link-template` | Empty string | HubSpot verification link, with `{token}` replaced |
+The SMTP adapter reads the provider selector and the invitation and reset templates directly. SMTP host, port, credentials, sender behavior, and transport security are provided through the application's standard Spring Mail configuration and the injected `JavaMailSender`.
 
-The templates are treated as strings and substituted directly. The implementations do not validate that a placeholder exists before sending.
+The SMTP class constructs `SimpleMailMessage` values with a recipient, subject, and plain-text body. It does not set a sender, reply-to address, CC, BCC, attachments, HTML content, or custom headers.
 
-### HubSpot Settings
+### HubSpot Properties
 
-| Property | Default | Purpose |
-|---|---|---|
-| `openframe.mail.hubspot.access-token` | Required | Bearer token for HubSpot API authorization |
-| `openframe.mail.hubspot.base-url` | Required | Base URL used to construct the `WebClient` |
-| `openframe.mail.hubspot.invitation-email-id` | Empty string | Invitation template ID |
-| `openframe.mail.hubspot.reset-email-id` | Empty string | Password-reset template ID |
-| `openframe.mail.hubspot.verify-email-id` | Empty string | Email-verification template ID |
-| `openframe.mail.hubspot.owner-transfer-email-id` | Empty string | Ownership-transfer template ID |
-| `openframe.mail.hubspot.delete-account-email-id` | Empty string | Account-deletion template ID |
-| `openframe.mail.hubspot.download-link-email-id` | Empty string | Download-link template ID |
+The HubSpot adapter reads:
 
-The component declares template ID defaults as empty strings, but the resulting provider requests still depend on valid IDs configured for the enabled notification types.
+| Property | Purpose |
+|---|---|
+| `openframe.mail.provider` | Must be `hubspot-api` to activate the adapter |
+| `openframe.mail.from` | Sender address placed in the HubSpot message payload |
+| `openframe.mail.hubspot.access-token` | Bearer token for HubSpot API authentication |
+| `openframe.mail.hubspot.base-url` | Base URL used by `WebClient` |
+| `openframe.mail.hubspot.invitation-email-id` | Invitation template ID |
+| `openframe.mail.hubspot.reset-email-id` | Password-reset template ID |
+| `openframe.mail.hubspot.verify-email-id` | Verification template ID |
+| `openframe.mail.hubspot.owner-transfer-email-id` | Ownership-transfer template ID |
+| `openframe.mail.hubspot.delete-account-email-id` | Account-deletion template ID |
+| `openframe.mail.hubspot.download-link-email-id` | Download-link template ID |
 
-## Failure and Operational Semantics
+The HubSpot template-ID properties default to empty strings in the implementation. This permits startup with incomplete template configuration but can cause a provider rejection when a corresponding notification is sent. Secret values such as the access token should come from a secret-backed configuration source.
 
-- Transport errors from `JavaMailSender` propagate to the caller.
-- Unsupported SMTP operations fail synchronously with `UnsupportedOperationException`.
-- HubSpot non-2xx responses fail with `IllegalStateException` after the response body is read.
-- HubSpot calls are made with `block()`, so callers should account for network latency and failures on the calling thread.
-- The module does not show retry, queueing, persistence, or delivery-status reconciliation logic.
-- HubSpot request payloads are intentionally excluded from logs because they may contain recipients and active links.
-
-## Security Considerations
-
-- Keep `openframe.mail.hubspot.access-token` in secret-managed configuration rather than source control.
-- Treat invitation, password-reset, and verification links as credentials while they are valid.
-- Avoid enabling request or body logging around the HubSpot `WebClient`, because transport-level body logging could expose the same sensitive data that the service-level logs omit.
-- Configure sender and template identifiers per environment; an incorrect template ID can cause provider rejection or an unintended message template.
-- Use HubSpot when email verification or download-link notifications are required, since the SMTP implementation explicitly does not support those operations.
-
-## Component Responsibilities
-
-| Component | Responsibility | Source |
-|---|---|---|
-| `HubspotApiEmailService` | Conditional HubSpot implementation, template selection, payload construction, authenticated API request, response validation, and sensitive-payload-safe logging | [Upstream source](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-notification-mail/src/main/java/com/openframe/notification/mail/service/HubspotApiEmailService.java) |
-| `SmtpEmailService` | Default SMTP implementation, plain-text message construction, supported-operation delivery, and explicit unsupported-operation failures | [Upstream source](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-notification-mail/src/main/java/com/openframe/notification/mail/service/SmtpEmailService.java) |
-
-## End-to-End Selection Summary
+## End-To-End Delivery Flow
 
 ```mermaid
-flowchart LR
-    Config["openframe.mail.provider"] --> Decision{{"Provider configured?"}}
-    Decision -->|"missing or smtp"| Plain["Plain-text SMTP notifications"]
-    Decision -->|"hubspot-api"| Templates["HubSpot template notifications"]
-    Plain --> SupportedSMTP["Invitation, reset, ownership, deletion"]
-    Plain --> UnsupportedSMTP["Verification and download link rejected"]
-    Templates --> SupportedHubSpot["Invitation, reset, verification, ownership, deletion, download link"]
+sequenceDiagram
+    participant App as OpenFrame application
+    participant Mail as EmailService implementation
+    participant Transport as Provider transport
+    participant Provider as External mail provider
+    App->>Mail: Invoke notification operation
+    Mail->>Mail: Resolve template and compose content
+    Mail->>Transport: Submit synchronous send request
+    Transport->>Provider: Deliver through SMTP or HubSpot API
+    Provider-->>Transport: Return provider response
+    Transport-->>Mail: Return or raise transport result
+    Mail-->>App: Return normally or propagate failure
 ```
 
-Openframe Notification Mail therefore acts as a small policy and transport boundary: callers use notification operations, while deployment configuration determines whether messages are rendered as local plain text over SMTP or as provider-managed HubSpot templates.
+The module does not introduce an outbox, queue, retry policy, idempotency key, or persistence record. Callers that require durable delivery semantics must provide those concerns outside these two adapters.
+
+## HubSpot Request Flow
+
+HubSpot sends use `POST /marketing/v4/email/single-send` relative to the configured base URL. The payload contains an email template ID, message metadata, and custom properties. Typical custom properties are:
+
+```json
+{
+  "emailId": "configured-template-id",
+  "message": {
+    "to": "recipient@example.com",
+    "from": "configured-sender@example.com",
+    "subject": "Reset your OpenFrame password"
+  },
+  "customProperties": {
+    "link": "https://example.test/reset/token-value"
+  }
+}
+```
+
+Invitation, password-reset, and verification messages pass a `link` property. Download-link messages pass `download_id`. Ownership-transfer and account-deletion messages pass an empty property map. Generic callers can provide a caller-defined property map.
+
+The adapter sends an authorization header using the configured bearer token and treats every 2xx response as success. For a non-2xx response it reads the response body and raises `IllegalStateException` containing the status and body. The method then blocks until the exchange completes, so failures propagate synchronously.
+
+## SMTP Message Flow
+
+SMTP message construction is intentionally small:
+
+1. Replace the invitation ID or reset token in the configured URL template where applicable.
+2. Choose a fixed subject and plain-text body.
+3. Create a `SimpleMailMessage`.
+4. Set the recipient, subject, and body.
+5. Call `JavaMailSender.send`.
+6. Log successful supported sends.
+
+Email verification and download-link operations fail immediately with `UnsupportedOperationException`, directing deployments toward the HubSpot provider. They do not create or submit an SMTP message.
+
+## Error Handling And Observability
+
+| Condition | Result |
+|---|---|
+| Provider configuration selects an implementation | Corresponding Spring bean is registered |
+| Provider value is unsupported | Neither supplied adapter is registered |
+| Link template is empty | An empty or incomplete link can be composed; no startup validation is performed |
+| SMTP transport fails | `JavaMailSender` exception propagates; no retry is performed |
+| HubSpot returns non-2xx | `IllegalStateException` includes status and response body |
+| HubSpot succeeds | Response body is released and a success log is written |
+| Unsupported SMTP operation is called | `UnsupportedOperationException` is thrown |
+
+The HubSpot implementation avoids logging its full payload because it contains recipients and working links, including reset links. The SMTP implementation logs the subject and recipient after a successful send. Operators should account for that difference when applying privacy and log-retention policies.
+
+## Security And Correctness Considerations
+
+- Store SMTP credentials and the HubSpot access token in secret-backed configuration, not source-controlled files.
+- Protect invitation, reset, and verification links because they contain authorization material or onboarding credentials.
+- Use HTTPS for the HubSpot base URL and secure SMTP transport according to the deployment's mail-provider requirements.
+- Validate link-template origins and placeholders during deployment configuration because the module does not validate them at startup.
+- Review recipient-address logging for SMTP deployments with strict privacy requirements.
+- Treat provider exceptions as failed notification attempts; this module does not retry or record them.
+- Configure every template ID required by the enabled notification flows, even though HubSpot properties have empty defaults.
+
+## Testing And Maintenance Guidance
+
+Changes to the module should be reviewed against both provider implementations and the shared `EmailService` contract. At minimum, test:
+
+- Conditional activation for `smtp`, `hubspot-api`, missing, and unsupported provider values.
+- Placeholder replacement for invitation and reset links.
+- HubSpot payload fields, custom properties, authorization header, and endpoint path.
+- Success and non-success response handling for HubSpot.
+- SMTP message recipient, subject, body, and exception propagation.
+- Explicit unsupported behavior for SMTP verification and download-link operations.
+- Logging behavior, especially protection of HubSpot recipients and working links.
+
+If a new notification operation is added, update the contract, every provider implementation, configuration documentation, and the provider capability matrix together. If a provider-specific operation cannot be supported everywhere, preserve an explicit failure rather than silently dropping the message.
+
+## Summary
+
+Openframe Notification Mail is a small, replaceable provider boundary. It gives OpenFrame callers one notification contract while supporting plain-text SMTP as the default and HubSpot templated delivery as an opt-in provider. The module composes links and message metadata, delegates transport, propagates failures synchronously, and leaves persistence, retries, token lifecycle, and higher-level notification policy to the surrounding application.

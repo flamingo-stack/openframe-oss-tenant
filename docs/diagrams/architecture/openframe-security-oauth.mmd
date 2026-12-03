@@ -1,11 +1,11 @@
 flowchart LR
-    Browser["Browser"] --> Gateway["OpenFrame Gateway"]
-    Mobile["Native Mobile App"] --> Gateway
+    Client["Browser or Mobile Client"] --> Gateway["OpenFrame Gateway"]
     Gateway --> Controller["OAuth BFF Controller"]
-    Controller --> Resolver["Redirect Target Resolver"]
-    Controller --> BffService["OAuth BFF Service"]
+    Controller --> Service["OAuth BFF Service"]
     Controller --> Cookies["Cookie Service"]
-    Controller --> Tickets["Dev Ticket Store"]
-    BffService --> Identity["OAuth Identity Provider"]
-    BffService --> AuthServer["OpenFrame Authorization Server"]
-    Controller --> Client["Web or Native Client"]
+    Controller --> Redirects["Redirect Target Resolver"]
+    Controller --> Tickets["OAuth Dev Ticket Store"]
+    Service --> Authorization["Authorization Server"]
+    Service --> Identity["Identity and Tenant Resolution"]
+    Controller --> Client
+    Tickets --> Client

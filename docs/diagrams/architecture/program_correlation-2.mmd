@@ -1,12 +1,10 @@
-flowchart TD
-    Input["Program List"] --> Filter["Exclude System Components"]
-    Filter --> Product["Product Codes"]
-    Filter --> Upgrade["Upgrade Codes"]
-    Filter --> Family["Package Family Names"]
-    Filter --> Names["Name Keys"]
-    Product --> Any{{"Any keys?"}}
-    Upgrade --> Any
-    Family --> Any
-    Names --> Any
-    Any -->|"No"| Empty["Empty lookup"]
-    Any -->|"Yes"| Repository["Query catalog once"]
+flowchart LR
+    Runtime["OpenFrame Client Runtime"] --> Factory["build_agent_http_client"]
+    Factory --> SharedClient["Configured reqwest Client"]
+    SharedClient --> Auth["AuthClient"]
+    SharedClient --> Registration["RegistrationClient"]
+    Auth --> TokenEndpoint["/clients/oauth/token"]
+    Registration --> RegisterEndpoint["/clients/api/agents/register"]
+    Registration --> ReinstallEndpoint["/clients/api/agents/reinstall"]
+    Registration --> UninstallEndpoint["/clients/api/agents/uninstall"]
+    Auth --> DeactivationService["DeactivationService"]

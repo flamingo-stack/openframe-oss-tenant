@@ -1,0 +1,9 @@
+stateDiagram-v2
+    [*] --> DataAvailable
+    DataAvailable --> MessageConstructed: "Create OsInfoReportMessage"
+    MessageConstructed --> Serialized: "Serialize with Serde"
+    Serialized --> PublicationAttempted: "Publisher sends report"
+    PublicationAttempted --> Published: "Transport succeeds"
+    PublicationAttempted --> PublicationWarning: "Transport fails"
+    Published --> [*]
+    PublicationWarning --> [*]

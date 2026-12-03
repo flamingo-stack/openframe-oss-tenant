@@ -1,26 +1,12 @@
-sequenceDiagram
-    participant C as Caller
-    participant P as TimedPermitPool
-    participant S as Semaphore
-    participant B as Blocking task
-    C->>P: call(what, timeout, closure)
-    P->>S: acquire_owned with timeout
-    alt permit unavailable
-        S-->>P: acquisition timeout
-        P-->>C: Busy
-    else permit acquired
-        S-->>P: owned permit
-        P->>B: spawn_blocking closure with permit
-        alt closure completes in time
-            B-->>P: value
-            P-->>C: Ok(value)
-            Note over B: Permit is dropped after the closure returns
-        else execution timeout
-            P-->>C: TimedOut
-            Note over B: Task may continue and retains the permit
-            B-->>S: Permit is released when the task finally returns
-        else task join fails
-            B-->>P: JoinError
-            P-->>C: TaskFailed
-        end
-    end
+flowchart TD
+    Start["Call Requested"] --> Acquire["Wait For Owned Permit"]
+    Acquire --> AcquireTimeout{{"Permit Available Before Timeout?"}}
+    AcquireTimeout -->|"No"| Busy["Return Busy"]
+    AcquireTimeout -->|"Semaphore Closed"| Closed["Return Closed"]
+    AcquireTimeout -->|"Yes"| Spawn["Spawn Blocking Task"]
+    Spawn --> ExecuteTimeout{{"Task Completes Before Timeout?"}}
+    ExecuteTimeout -->|"No"| TimedOut["Return Timed Out"]
+    ExecuteTimeout -->|"Join Failure"| Failed["Return Task Failed"]
+    ExecuteTimeout -->|"Yes"| Success["Return Closure Value"]
+    Spawn --> Held["Permit Held Inside Closure"]
+    Held --> Release["Release Permit When Closure Returns"]

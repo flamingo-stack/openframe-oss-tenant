@@ -1,29 +1,13 @@
 flowchart TD
-    subgraph input["Inventory Inputs"]
-        System["System Facts"]
-        Filter["Write Filter Facts"]
-        Management["Management Signals"]
-        BitLocker["BitLocker Facts"]
-    end
-    subgraph gate["Manageability Evaluation"]
-        Channel["Edition And Product Channel"]
-        Build["Build Compatibility"]
-        Policies["Policy And Management Checks"]
-        Services["Update Service Checks"]
-        Protection["BitLocker Protection Check"]
-        Reasons["Ordered Failure Reasons"]
-    end
-    Result["Manageability"]
-    System --> Channel
-    Channel --> Build
-    System --> Build
-    Filter --> Policies
-    Management --> Policies
-    Management --> Services
-    BitLocker --> Protection
-    Channel --> Reasons
-    Build --> Reasons
-    Policies --> Reasons
-    Services --> Reasons
-    Protection --> Reasons
-    Reasons --> Result
+    Start["Receive Windows Inventory"] --> System["Evaluate System Facts"]
+    System --> Channel{"Supported Channel?"}
+    Channel -->|"No"| UnsupportedEdition["Add Unsupported Edition"]
+    Channel -->|"Yes"| Build["Parse Current Build"]
+    Build --> BuildValid{"Build Supported?"}
+    BuildValid -->|"No Or Unreadable"| BuildReason["Add Version Or Readability Reason"]
+    BuildValid -->|"Yes"| Signals["Evaluate Management And Security Signals"]
+    UnsupportedEdition --> Signals
+    BuildReason --> Signals
+    Signals --> Reasons{"Any Reasons?"}
+    Reasons -->|"No"| Manageable["Return Manageable"]
+    Reasons -->|"Yes"| Blocked["Return Not Manageable With Reasons"]

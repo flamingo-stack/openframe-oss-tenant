@@ -1,13 +1,12 @@
 sequenceDiagram
-    participant Service as "Configuration client"
-    participant Controller as "LoggingConfigController"
+    participant Service as "OpenFrame Service"
+    participant Controller as "Logging Config Controller"
     participant Classpath as "Classpath logging resources"
 
     Service->>Controller: GET /logging/{filename}
     Controller->>Controller: Validate filename allow-list
-    Controller->>Classpath: Check resource and read UTF-8 content
-    Classpath-->>Controller: Logback XML
-    Controller->>Controller: Rewrite logging includes to server URLs
-    Controller-->>Service: 200 application/xml
-    Service->>Controller: GET rewritten nested logging resource
+    Controller->>Classpath: Read logging/{filename} as UTF-8
+    Classpath-->>Controller: Logback XML content
+    Controller->>Controller: Build context-relative logging URL
+    Controller->>Controller: Rewrite classpath includes to URL includes
     Controller-->>Service: 200 application/xml

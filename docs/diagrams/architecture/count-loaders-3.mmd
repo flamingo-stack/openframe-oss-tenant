@@ -1,6 +1,0 @@
-flowchart TD
-    Start["Batch of schedule IDs"] --> Service["Call ScheduleScriptDeviceService"]
-    Service --> Map["Receive counts by schedule ID"]
-    Map --> Lookup["Look up IDs in original order"]
-    Lookup --> Default["Use zero for missing IDs"]
-    Default --> Return["Return completed future"]

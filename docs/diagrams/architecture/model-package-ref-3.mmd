@@ -1,9 +1,0 @@
-flowchart TD
-    Event["Package operation event"] --> Ref["Deserialize PackageRef"]
-    Ref --> Discover["Select manager-specific handling"]
-    Discover --> Compare["Match against local package identity"]
-    Compare --> Adopt["Adoption flow"]
-    Compare --> Update["Update flow"]
-    Adopt --> Status["Operation status"]
-    Update --> Status
-    Status --> Serialize["Serialize result or follow-up message"]

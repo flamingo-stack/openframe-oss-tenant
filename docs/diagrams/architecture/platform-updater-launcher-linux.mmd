@@ -1,6 +1,7 @@
-flowchart LR
-    UpdateService["Client Update Service"] --> LauncherContract["Updater Launcher Contract"]
-    LauncherContract --> LinuxLauncher["Platform Updater Launcher Linux"]
-    LinuxLauncher --> Log["Tracing Info Log"]
-    LinuxLauncher --> Failure["Explicit Not Implemented Error"]
-    Failure --> Systemd["Existing systemd Service Restart Path"]
+flowchart TD
+    UpdateService["OpenFrame Client Update Service"] --> LauncherCore["Platform Updater Launcher Core"]
+    LauncherCore --> LinuxLauncher["Platform Updater Launcher Linux"]
+    LauncherCore --> MacLauncher["Platform Updater Launcher macOS"]
+    LauncherCore --> WindowsLauncher["Platform Updater Launcher Windows"]
+    LinuxLauncher --> AgentLib["openframe_agent_lib"]
+    AgentLib --> Tenant["OpenFrame OSS Tenant Client"]

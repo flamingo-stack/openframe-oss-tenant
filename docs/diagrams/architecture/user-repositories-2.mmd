@@ -1,8 +1,13 @@
 flowchart TD
-    Start["User Search Request"] --> Filter["Build User Query Filter"]
-    Filter --> Criteria["Add Status, Name, and Email Criteria"]
-    Criteria --> Exclude["Apply Self-Deleted Email Rule"]
-    Exclude --> Sort["Sort by Created Time and Identifier"]
-    Sort --> Limit["Apply Result Limit"]
-    Limit --> Execute["Execute MongoDB Query"]
-    Execute --> Results["Return User Results"]
+    UserFilter["User Query Filter"] --> UserQuery["User Query Builder"]
+    UserList["User List Filter"] --> UserListQuery["User List Criteria"]
+    InvitationFilter["Invitation List Filter"] --> InvitationQuery["Invitation Criteria"]
+    UserSort["User Sort Key"] --> SearchAfter["Search After Criteria"]
+    UserQuery --> UserMongo["User Mongo Query"]
+    UserListQuery --> UserMongo
+    SearchAfter --> UserMongo
+    InvitationQuery --> InvitationMongo["Invitation Mongo Query"]
+    UserMongo --> UserTemplate["Mongo Template Find or Count"]
+    InvitationMongo --> InvitationTemplate["Mongo Template Find or Count"]
+    UserTemplate --> UserCollection["User Collection"]
+    InvitationTemplate --> InvitationCollection["Invitation Collection"]

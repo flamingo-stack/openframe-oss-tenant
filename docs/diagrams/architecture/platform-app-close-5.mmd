@@ -1,11 +1,8 @@
-flowchart TD
-    Relaunch["Call reopen With Application Image"] --> Platform{"Target Platform?"}
-    Platform -->|"macOS"| Console["Resolve Console User"]
-    Console --> UserFound{"Console User Found?"}
-    UserFound -->|"No"| MacFailure["Log Warning And Return False"]
-    UserFound -->|"Yes"| LaunchUser["Launch As Console User"]
-    LaunchUser --> WaitLaunch["Wait Up To 10 Seconds"]
-    WaitLaunch --> MacResult["Return Based On Launcher Result"]
-    Platform -->|"Windows"| Session["Launch In User Session"]
-    Session --> WinResult["Return Based On Launch Result"]
-    Platform -->|"Other"| Unsupported["Log Unsupported And Return False"]
+stateDiagram-v2
+    [*] --> LaunchRequested
+    LaunchRequested --> Relaunched: Launcher accepted request
+    LaunchRequested --> RelaunchFailed: User or session unavailable
+    LaunchRequested --> RelaunchFailed: Launch error
+    LaunchRequested --> RelaunchFailed: Unsupported target
+    Relaunched --> [*]
+    RelaunchFailed --> [*]

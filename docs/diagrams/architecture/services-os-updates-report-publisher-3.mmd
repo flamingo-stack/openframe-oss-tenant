@@ -1,0 +1,21 @@
+sequenceDiagram
+    participant Run as Report Run Manager
+    participant Read as OS Updates Reader
+    participant Build as Report Builder
+    participant Pub as Report Publisher
+    participant Config as Agent Configuration
+    participant Nats as NATS Publisher
+    participant JS as JetStream
+    Run->>Read: Read inventory
+    Read-->>Run: Windows inventory
+    Run->>Build: Build report
+    Build-->>Run: Machine OS updates message
+    Run->>Pub: Publish report
+    Pub->>Config: Get machine ID
+    Config-->>Pub: Machine ID
+    Pub->>Nats: Get maximum payload
+    Nats-->>Pub: Optional server limit
+    Pub->>Nats: Publish acknowledged bytes
+    Nats->>JS: Publish subject and payload
+    JS-->>Nats: Acknowledgement
+    Nats-->>Pub: Success

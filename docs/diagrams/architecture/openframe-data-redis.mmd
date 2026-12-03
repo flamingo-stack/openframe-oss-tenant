@@ -1,16 +1,12 @@
 flowchart LR
-    App["OpenFrame Application"] --> Boot["Spring Boot Redis Infrastructure"]
-    Boot --> Connection["Redis Connection Factories"]
-    Connection --> RedisConfig["RedisConfig"]
-    Connection --> CacheConfig["CacheConfig"]
-    Connection --> Lettuce["LettuceClientConfig"]
-    Properties["OpenframeRedisProperties"] --> KeyConfig["OpenframeRedisKeyConfiguration"]
-    KeyConfig --> KeyBuilder["OpenframeRedisKeyBuilder"]
-    KeyBuilder --> CacheConfig
-    RedisConfig --> Templates["String Redis Templates"]
-    RedisConfig --> Repositories["Redis Repository Scanning"]
-    CacheConfig --> CacheManager["Redis Cache Manager"]
-    Templates --> Redis["Redis or Valkey"]
-    Repositories --> Redis
-    CacheManager --> Redis
-    Lettuce --> Connection
+    App["OpenFrame API service"] --> Auto["Openframe Data Redis auto-configuration"]
+    Auto --> Props["Openframe Redis properties"]
+    Props --> Keys["Tenant-aware key builder"]
+    Auto --> Templates["Redis templates"]
+    Auto --> Cache["Redis cache manager"]
+    Auto --> Lettuce["Lettuce client customizer"]
+    Templates --> Redis["Redis or Valkey cluster"]
+    Cache --> Redis
+    Lettuce --> Redis
+    Keys --> Templates
+    Keys --> Cache

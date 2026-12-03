@@ -1,0 +1,11 @@
+flowchart TD
+    Processor["Registration Processor"] --> Attempt["attempt_registration"]
+    Attempt --> Register["Agent Registration Service"]
+    Register --> InitialKey["Initial Configuration Service"]
+    Register --> Saved["Persisted Credentials"]
+    Register --> Fresh["Fresh Install Flow"]
+    Register --> Reinstall["Reinstall Flow"]
+    Fresh --> Save["Save Machine And Client Credentials"]
+    Reinstall --> Save
+    Save --> Response["Agent Registration Response"]
+    Response --> Processor

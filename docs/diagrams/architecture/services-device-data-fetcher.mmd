@@ -1,0 +1,8 @@
+flowchart LR
+    ClientRuntime["OpenFrame Client Runtime"] --> Fetcher["DeviceDataFetcher"]
+    Fetcher --> Hostname["Hostname Sources"]
+    Fetcher --> Timezone["IANA Timezone Provider"]
+    Fetcher --> Version["OPENFRAME_VERSION"]
+    Fetcher --> Platform["Compile-Time Target Platform"]
+    Fetcher --> DeviceServices["Device Reporting Services"]
+    DeviceServices --> Messages["Client Registration, Heartbeat, And Inventory Data"]

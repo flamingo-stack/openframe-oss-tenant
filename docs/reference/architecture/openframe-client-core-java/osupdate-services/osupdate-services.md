@@ -2,41 +2,40 @@
 
 ## Purpose
 
-The Osupdate Services module is the operating-system update domain service layer used by the OpenFrame client. It turns device reports into durable tenant-scoped records, preserves report state across partial or out-of-order observations, classifies updates, and publishes an append-only history event for downstream consumers.
+The Osupdate Services module provides the device-side operating-system update domain services used by the OpenFrame client. It turns device reports into durable update inventory, pending-update state, installation history, reboot state, and device-level status. It also classifies updates and emits an event-log record for newly observed installation history.
 
-The module is implemented in the `com.openframe.oss:openframe-client-core` library at version `7.0.11`, which this repository consumes. The source files documented here are maintained in the [OpenFrame OSS Library](https://github.com/flamingo-stack/openframe-oss-lib/tree/7a569d782b661df3a80986fb78063b66ec1c244b).
+The implementation is supplied by the `com.openframe.oss:openframe-client-core` library at version `7.0.11` and runs in this repository's `openframe/services/openframe-client` service. The source files are maintained in [OpenFrame OSS Library](https://github.com/flamingo-stack/openframe-oss-lib/tree/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/service/rmm/osupdate).
 
 ## Responsibilities
 
-Osupdate Services coordinates five related concerns:
+The module has five related responsibilities:
 
-- **Update catalog management**: stores one tenant and platform scoped description of each reported update and keeps classification current.
-- **Pending update reconciliation**: treats each device report as the complete current pending-update list, while preserving the original discovery time for updates that remain pending.
-- **Device operating-system state**: accepts only reports that are not older than the state already stored and tracks how long a reboot has been pending.
-- **Installation history**: deduplicates reported installation history by entry key, applies retention, and publishes known outcomes to the event-log stream.
-- **Device update projections**: combines state, pending updates, and successful or failed history into the device-facing status of each update.
+- **Update catalog management:** Store updates by identifier, fill in incomplete metadata from later reports, and recalculate classifications.
+- **Device state management:** Accept only the newest device OS-state report and preserve the start time of an ongoing reboot requirement.
+- **Pending-update reconciliation:** Treat each pending-update report as the device's complete current list, preserve discovery timestamps, and retain failure context.
+- **Installation-history retention:** Store previously unseen history entries within the configured retention period and publish known outcomes to the event log.
+- **Device inventory projection:** Combine pending updates, successful installation history, and stored state into `OsUpdateDevice` records with statuses such as installed, not installed, failed, and restart pending.
 
 ## Architecture Overview
 
-The services receive reports from the client RMM reporting flow and persist separate projections for catalog updates, device state, pending updates, installation history, and device update status. Metrics are emitted throughout reconciliation, and known history entries are converted into a Debezium-shaped event for the event-log publisher.
+The module is a service layer over OS-update documents and repositories. Device reports enter through the surrounding RMM reporting pipeline. The services reconcile those reports, persist changes, update report metrics, and publish durable history events.
 
 ```mermaid
 flowchart LR
-    Report["Device OS report"] --> Catalog["OsUpdateService"]
+    Report["Device OS Update Report"] --> Catalog["OsUpdateService"]
     Report --> State["DeviceOsStateService"]
     Report --> Pending["DeviceOsPendingUpdateService"]
     Report --> History["DeviceOsUpdateHistoryService"]
-    Report --> Projection["OsUpdateDeviceService"]
-    Catalog --> Classifier["OsUpdateClassifier"]
-    Catalog --> Refresher["StoredOsUpdateRefresher"]
-    History --> HistoryLog["DeviceOsUpdateHistoryLogService"]
-    State --> StateStore[("OS state repository")]
-    Pending --> PendingStore[("Pending update repository")]
-    History --> HistoryStore[("History repository")]
-    Catalog --> UpdateStore[("OS update repository")]
-    Projection --> DeviceStore[("Device update repository")]
-    HistoryLog --> Events["Event logs publisher"]
-    Catalog --> Metrics["OS report metrics"]
+    State --> Projection["OsUpdateDeviceService"]
+    Pending --> Projection
+    History --> Projection
+    Catalog --> CatalogStore["OsUpdate Repository"]
+    State --> StateStore["Device OS State Repository"]
+    Pending --> PendingStore["Pending Update Repository"]
+    History --> HistoryStore["Update History Repository"]
+    Projection --> DeviceStore["OS Update Device Repository"]
+    History --> Log["Event Logs Publisher"]
+    Catalog --> Metrics["Device OS Report Metrics"]
     State --> Metrics
     Pending --> Metrics
     History --> Metrics
@@ -44,171 +43,160 @@ flowchart LR
 
 ## Component Responsibilities
 
-### OsUpdateService
+| Component | Responsibility | Main persistence or delivery boundary |
+|---|---|---|
+| `OsUpdateService` | Stores catalog updates for a tenant and platform, classifies new updates, and refreshes incomplete or reclassified records. | `OsUpdateRepository` |
+| `StoredOsUpdateRefresher` | Copies missing category IDs and update type from a later report, then recalculates classification. | Mutates an existing `OsUpdate` before it is saved |
+| `OsUpdateClassifier` | Applies the ordered Windows classification rules and returns `OTHER` for non-Windows updates or unmatched metadata. | In-memory classification |
+| `DeviceOsStateService` | Rejects older reports, replaces newer state, and tracks continuous reboot-pending time. | `DeviceOsStateRepository` |
+| `DeviceOsPendingUpdateService` | Reconciles the complete pending-update list, preserving identity and discovery time for continuing updates. | `DeviceOsPendingUpdateRepository` |
+| `DeviceOsUpdateHistoryService` | Filters history to the retention window and saves entries not already present by entry key. | `DeviceOsUpdateHistoryRepository` |
+| `DeviceOsUpdateHistoryLogService` | Converts known history outcomes into Debezium-style create events and publishes them. | `EventLogsPublisher` |
+| `OsUpdateDeviceService` | Projects pending and installed facts into per-device update records and derives their status. | `OsUpdateDeviceRepository` |
 
-[OsUpdateService source](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/service/rmm/osupdate/OsUpdateService.java) manages the tenant-level catalog of updates.
+## Report Processing Flow
 
-For a non-empty report, it queries existing updates by tenant, platform, and identifier. New updates are classified and saved individually. Saving one update at a time prevents a duplicate-key race for one identifier from preventing other updates in the same report from being stored. Existing records are refreshed only when later reports provide missing category IDs or an update type. Classification is recalculated on every refresh, allowing rule changes to repair previously stored classifications.
-
-The service uses `OsUpdateClassifier` for classification and `StoredOsUpdateRefresher` for non-destructive enrichment. It records save and reclassification metrics and treats a concurrent duplicate as a benign race.
-
-### OsUpdateClassifier
-
-[OsUpdateClassifier source](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/service/rmm/osupdate/OsUpdateClassifier.java) maps update metadata to an `OsUpdateClassification`.
-
-The classifier applies ordered rules:
-
-1. Non-Windows updates become `OTHER`.
-2. Windows driver updates become `DRIVER`.
-3. The Windows upgrade category becomes `OS_VERSION`.
-4. Browse-only updates become `PREVIEW`.
-5. The security category becomes `SECURITY`.
-6. Critical, rollup, update, or service-pack categories become `QUALITY`.
-7. Unmatched updates become `OTHER`.
-
-Category IDs are normalized to lowercase before comparison, and null category lists or entries are safely ignored. The first matching rule wins, so an update carrying multiple categories is classified according to this precedence.
-
-### StoredOsUpdateRefresher
-
-[StoredOsUpdateRefresher source](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/service/rmm/osupdate/StoredOsUpdateRefresher.java) enriches an existing catalog record without replacing useful data with empty values.
-
-It fills category IDs only when the stored record lacks them and the report supplies them. It fills the update type only when the stored type is absent. It then reclassifies the stored update using the current classifier and reports whether either metadata or classification changed.
-
-### DeviceOsPendingUpdateService
-
-[DeviceOsPendingUpdateService source](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/service/rmm/osupdate/DeviceOsPendingUpdateService.java) reconciles the complete pending-update list for one machine.
-
-The algorithm is:
-
-1. Select the latest install history entry per identifier.
-2. Load the currently stored pending updates.
-3. Delete stored entries absent from the new report.
-4. Continue matching stored entries by identifier, preserving their database ID and `discoveredAt` timestamp.
-5. Derive `lastInstallFailedAt` from the latest install result, retaining a stored failure when the report contains shorter history.
-6. Save only new or changed entries.
-7. Record added, changed, and removed counts.
-
-A failed or aborted install establishes a failure timestamp. A later install result clears it unless the later result is itself failed. When failure and another result have the same timestamp, the non-failure result wins the latest-entry comparison.
-
-## Device State and Projection
-
-### DeviceOsStateService
-
-[DeviceOsStateService source](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/service/rmm/osupdate/DeviceOsStateService.java) maintains the latest operating-system state for a machine.
-
-Reports are ordered by `receivedAt`. An older report is rejected, while an equal-or-newer report replaces the stored document using its existing database ID and version. Optimistic versioning ensures that a concurrent replacement causes delivery to retry rather than overwrite a newer state.
-
-When reboot is pending, `rebootPendingSince` is preserved across reports. It is initialized from the first pending report and cleared as soon as a report says that reboot is no longer pending. First-report and interval metrics distinguish initial state creation from later updates.
-
-### OsUpdateDeviceService
-
-[OsUpdateDeviceService source](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/service/rmm/osupdate/OsUpdateDeviceService.java) builds the per-device update projection.
-
-It combines:
-
-- Stored device update projections.
-- The current device OS state.
-- Pending updates, unless the device is marked not manageable.
-- Successful history within retention.
-- The latest install history, used to recover failure error codes.
-
-An update remains represented when it is pending or has a retained successful installation. Its status is derived as follows:
-
-| Condition | Status |
-| --- | --- |
-| No pending record | `INSTALLED` |
-| Pending and a previous install failure exists | `FAILED` |
-| Pending and reboot is required | `RESTART_PENDING` |
-| Pending without failure or reboot requirement | `NOT_INSTALLED` |
-
-The projection preserves a stored installation timestamp when a later report omits the relevant history. This protects against reports that contain a shorter history than an earlier report. Conversely, a later successful uninstall can remove the stored installation timestamp.
+A report can contain catalog updates, device state, pending updates, and history entries. The surrounding client workflow should persist the constituent facts before building the device projection, because `OsUpdateDeviceService` uses the reconciled pending list and history to determine the device's current inventory.
 
 ```mermaid
 flowchart TD
-    State["Device OS state"] --> Combine["Combine by update identifier"]
-    Pending["Pending updates"] --> Combine
-    History["Retained update history"] --> Combine
-    Stored["Stored device projections"] --> Combine
-    Combine --> Presence{"Pending or installed?"}
-    Presence -->|"no"| Remove["Remove projection"]
-    Presence -->|"yes"| Failure{"Pending install failed?"}
-    Failure -->|"yes"| Failed["FAILED"]
-    Failure -->|"no"| Reboot{"Reboot required?"}
-    Reboot -->|"yes"| Restart["RESTART_PENDING"]
-    Reboot -->|"no"| NotInstalled["NOT_INSTALLED"]
-    Combine --> Installed["Installed timestamp"]
-    Installed --> Result["Save changed projection"]
-    Failed --> Result
-    Restart --> Result
-    NotInstalled --> Result
+    Start["Receive device report"] --> CatalogStep["Save and classify reported updates"]
+    CatalogStep --> StateStep["Accept state if not older"]
+    StateStep --> HistoryStep["Retain unseen history entries"]
+    HistoryStep --> PendingStep["Replace current pending list"]
+    PendingStep --> ProjectionStep["Build OS update device projection"]
+    ProjectionStep --> EventStep["Publish known history outcomes"]
+    EventStep --> EndStep["Record metrics and finish"]
 ```
+
+## Update Catalog Management
+
+### Classification Rules
+
+`OsUpdateClassifier` classifies only Windows updates using Microsoft category identifiers. The first matching rule wins:
+
+1. Non-Windows updates are `OTHER`.
+2. Driver updates are `DRIVER`.
+3. The Windows upgrade category is `OS_VERSION`.
+4. Browse-only updates are `PREVIEW`.
+5. The security category is `SECURITY`.
+6. Critical updates, update rollups, ordinary updates, and service packs are `QUALITY`.
+7. Anything else is `OTHER`.
+
+Category identifiers are normalized to lower case and null values are ignored. This makes classification insensitive to the case used by a device report.
+
+### First-Report and Refresh Behavior
+
+`OsUpdateService.saveReported` assumes one report belongs to one tenant and platform. It loads existing records by identifier, then processes each reported update:
+
+- A new update is classified and saved individually. A duplicate-key race caused by another device report is logged at debug level and does not prevent the remaining updates from being processed.
+- An existing update is passed to `StoredOsUpdateRefresher`.
+- Missing category IDs and missing update type are filled only when the later report supplies them. Non-empty stored values are not overwritten by empty or null values.
+- Classification is recalculated on every refresh, so a rule change can update the stored classification even when no metadata was filled in.
+- Refreshed records are saved as a batch and reclassification metrics are recorded per affected platform.
+
+This design makes the first complete description authoritative for most fields while still allowing later reports to improve incomplete metadata.
+
+## Device OS State
+
+`DeviceOsStateService.saveIfNotOlder` implements report ordering using `receivedAt`:
+
+- If no state exists, the report is saved.
+- If the report is older than the stored state, it is rejected and returns `false`.
+- If the report is equal or newer, it replaces the stored document and returns `true`.
+
+When `rebootPending` is `YES`, `rebootPendingSince` is preserved across reports. It is initialized from the first report's `receivedAt` and cleared when a report says that a reboot is no longer pending. Repository version information is copied to replacements so optimistic concurrency can cause a stale save to fail and be retried by the delivery workflow instead of overwriting a newer report.
+
+## Pending-Update Reconciliation
+
+`DeviceOsPendingUpdateService.replacePendingUpdates` treats the reported pending list as a full snapshot:
+
+1. Load the stored pending updates for the tenant and machine.
+2. Delete stored identifiers absent from the report.
+3. Match reported updates by identifier.
+4. For continuing updates, preserve the stored database ID and `discoveredAt` timestamp.
+5. For new updates, use the reported object and its discovery time.
+6. Derive `lastInstallFailedAt` from the latest reported install history, while retaining a stored failure when the new report has shorter history.
+7. Save only new or changed records.
+
+Install history is compared by `installedAt`. Failed and aborted installs count as failures. If multiple entries share a timestamp, the non-failed result wins for the failure timestamp decision. This avoids incorrectly leaving an update marked as failed when a same-time successful outcome is the latest result.
+
+The service records counts for added, changed, and removed pending updates through `DeviceOsReportMetrics`.
 
 ## Installation History
 
-### DeviceOsUpdateHistoryService
+`DeviceOsUpdateHistoryService.saveMissing` first applies `DeviceOsUpdateHistoryEntry.RETENTION`. Entries outside the window are discarded before lookup, preventing an old entry repeated in a device report from being reintroduced after expiration. Remaining entries are compared by `entryKey` within the tenant and machine scope, and only missing entries are saved.
 
-[DeviceOsUpdateHistoryService source](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/service/rmm/osupdate/DeviceOsUpdateHistoryService.java) stores missing history entries within the domain retention period.
-
-It filters entries by `installedAt`, records how many reports fell outside retention, queries existing entries by tenant, machine, and entry key, and saves only missing entries. Repeated device reports are therefore idempotent. Entries older than retention are deliberately not reintroduced when the client repeats its historical report.
-
-### DeviceOsUpdateHistoryLogService
-
-[DeviceOsUpdateHistoryLogService source](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/service/rmm/osupdate/DeviceOsUpdateHistoryLogService.java) preserves known installation outcomes in the event-log stream after stored history can expire.
-
-Only entries with both an operation and result are published. The service maps the entry to an `OsUpdateHistoryEvent`, wraps it in a create-style Debezium payload, adds the OS update history message type header, publishes it using the machine ID, and records a publication metric. Unknown operation or result values are skipped because the service cannot safely infer success or failure.
+`DeviceOsUpdateHistoryLogService.logNewEntries` handles the entries returned by the save operation. It publishes only entries with both a known operation and a known result. Each event contains the tenant, machine, entry key, update identifier, title, operation, result, error code, and installation timestamp. The event is wrapped as a Debezium create payload and marked with the `OS_UPDATE_HISTORY_EVENT` message type.
 
 ```mermaid
 sequenceDiagram
-    participant Device as "Device report"
-    participant History as "History service"
-    participant Store as "History repository"
-    participant Log as "History log service"
-    participant Events as "Event logs publisher"
+    participant Client as "OpenFrame Client"
+    participant History as "History Service"
+    participant Repository as "History Repository"
+    participant Logger as "History Log Service"
+    participant Events as "Event Logs Publisher"
 
-    Device->>History: Report history entries
-    History->>History: Filter by retention
-    History->>Store: Find existing entry keys
-    Store-->>History: Stored keys
-    History->>Store: Save missing entries
-    History-->>Log: Newly saved entries
-    Log->>Log: Keep known operation and result
-    Log->>Events: Publish OS update history event
+    Client->>History: Report installation history
+    History->>History: Apply retention window
+    History->>Repository: Find stored entry keys
+    Repository-->>History: Existing keys
+    History->>Repository: Save missing entries
+    Repository-->>History: Newly saved entries
+    History-->>Logger: Newly saved entries
+    Logger->>Logger: Drop entries with unknown outcome
+    Logger->>Events: Publish OS update history event
 ```
 
-## Reconciliation Invariants
+## Device Update Projection
 
-The implementation relies on several invariants that are important when changing the module:
+`OsUpdateDeviceService.replaceOsUpdateDevices` creates the device-facing projection used for update inventory and status queries. It combines:
 
-- **Tenant and machine scope**: repository lookups always use the reporting tenant and machine identifiers.
-- **Identifier identity**: pending updates and device projections are reconciled by update identifier, while history entries are deduplicated by entry key.
-- **Monotonic state**: OS state is never replaced by an older `receivedAt` value.
-- **Stable discovery time**: an update that remains pending keeps its original `discoveredAt` value.
-- **Partial-history tolerance**: missing older history in a later report does not erase a stored failure or installation state.
-- **Retention boundary**: history outside the configured retention window is not stored again.
-- **Non-destructive enrichment**: empty or missing later metadata does not erase populated catalog fields.
-- **Concurrency tolerance**: duplicate catalog writes and optimistic state-version conflicts are handled as expected concurrent-report conditions.
+- Existing `OsUpdateDevice` records.
+- Current pending updates.
+- Successful retained history entries.
+- The latest install entry, including failed installs used for error context.
+- The current `DeviceOsState`, including platform and manageability.
+
+An update is included when it is pending or has a retained successful installation. For a device marked `NOT_MANAGEABLE`, pending updates are excluded from the projection, so pending counts do not imply that the device can be managed.
+
+The derived status follows this order:
+
+| Condition | Status |
+|---|---|
+| No pending update exists | `INSTALLED` |
+| A pending update has a recorded failed or aborted install | `FAILED` |
+| A pending update requires reboot | `RESTART_PENDING` |
+| Otherwise | `NOT_INSTALLED` |
+
+The installed timestamp is preserved until a later successful install or uninstall is reported. A shorter history report therefore cannot erase a previously known installation. The same preservation rule applies to the last failure and its error code when the failing entry is absent from a later report.
+
+## Persistence and Delivery Semantics
+
+The module relies on repository operations supplied by the OpenFrame data libraries. Its consistency rules are intentionally different for each data shape:
+
+- **Catalog updates:** Duplicate-key races are tolerated per update, allowing the rest of a report to continue.
+- **Device state:** Newer `receivedAt` wins, with repository versioning protecting replacement writes.
+- **Pending updates:** The report is authoritative for membership, but stored identity and discovery time survive for continuing identifiers.
+- **History:** Entry keys provide idempotency, and retention prevents old entries from returning.
+- **Device projection:** Stored installed and failure facts survive incomplete or shorter reports unless a later definitive outcome supersedes them.
+- **History events:** Only newly stored entries with known operation and result are published, avoiding duplicate event emission from repeated reports.
 
 ## Metrics and Observability
 
-All persistence-oriented services receive `DeviceOsReportMetrics`. The module records, among other events:
+All report-oriented services use `DeviceOsReportMetrics` to expose processing outcomes. The recorded dimensions include:
 
-- First OS state reports and report intervals.
+- First state reports and report intervals by platform.
 - Pending updates added, changed, and removed.
-- History entries outside retention and newly saved entries.
+- History entries outside retention and entries saved.
 - History log events published.
-- New catalog updates and reclassified updates.
+- New catalog updates saved and existing updates reclassified.
 
-These metrics provide visibility into report freshness, reconciliation churn, retention behavior, and event-log delivery without changing the persisted domain model.
-
-## Integration Context
-
-In the consuming OpenFrame client service, Osupdate Services sits beside the broader RMM services and is fed by the client report/listener flow. Its repository abstractions persist Mongo-style device and update documents, while the event-log publisher forwards durable history events to the platform messaging path.
-
-The module does not expose HTTP endpoints itself. API-facing access to the resulting device update data is provided by higher-level application services and controllers outside this module. For deployment and service wiring, refer to the consuming application configuration rather than assuming an endpoint owned by Osupdate Services.
+These metrics help distinguish an empty device report, a report that removed state, and a report whose data was ignored because it was older or outside retention.
 
 ## Source Components
 
-All eight documented components come from the OpenFrame OSS Library artifact `com.openframe.oss:openframe-client-core` version `7.0.11`:
+The implementation is in the `openframe-oss-lib` repository and is consumed by this repository's OpenFrame client service. The following links point to the exact source revision supplied in the component metadata:
 
 - [DeviceOsPendingUpdateService](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/service/rmm/osupdate/DeviceOsPendingUpdateService.java)
 - [DeviceOsStateService](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/service/rmm/osupdate/DeviceOsStateService.java)
@@ -218,3 +206,7 @@ All eight documented components come from the OpenFrame OSS Library artifact `co
 - [OsUpdateDeviceService](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/service/rmm/osupdate/OsUpdateDeviceService.java)
 - [OsUpdateService](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/service/rmm/osupdate/OsUpdateService.java)
 - [StoredOsUpdateRefresher](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/service/rmm/osupdate/StoredOsUpdateRefresher.java)
+
+## Operational Summary
+
+Osupdate Services is an idempotent reconciliation layer rather than a package-installation engine. It does not itself execute an OS update. Instead, it records what the device reports, derives a stable view of pending and installed updates, preserves facts that shorter reports cannot safely invalidate, and emits durable history events for downstream processing and observability.

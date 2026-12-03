@@ -1,311 +1,274 @@
 # Package Update Listeners
 
-The Package Update Listeners module consumes package-update status events, reconciles them with per-device package-update state, and coordinates delivery completion, prompting, deadline enforcement, and automatic retry behavior. It runs as part of the OpenFrame client service and is supplied by the `com.openframe.oss:openframe-client-core` library.
+## Overview
 
-The implementation is enabled only when both `openframe.rmm.software.enabled` and `openframe.rmm.software.package-update.enabled` are set to `true`.
+The Package Update Listeners module processes package-update status events for the OpenFrame client. It is implemented in the OpenFrame OSS Library's `openframe-client-core` artifact and runs as part of this repository's `openframe/services/openframe-client` service.
 
-## Module Scope
+The module connects three concerns:
 
-Package Update Listeners is the package-update event boundary within OpenFrame Client Core. It handles two inbound paths:
+- Consuming package-update status messages from NATS JetStream.
+- Reconciling device state, delivery state, execution history, and request-level status.
+- Recovering from delivery and update failures, including policy-controlled automatic retries.
 
-- JetStream package-update status messages emitted by agents.
-- Delivery-failure events raised when a package-update order cannot reach a device.
-
-It also contains the retry policy used after eligible automatic-update failures. The module does not directly install packages. Instead, it updates durable state and asks the delivery subsystem to schedule, replace, cancel, or complete package-update orders.
+All four components are conditional Spring components. They are active only when both `openframe.rmm.software.enabled` and `openframe.rmm.software.package-update.enabled` are set to `true`.
 
 ## Source Components
 
-The four components are implemented in the upstream OpenFrame OSS Library:
+The implementation comes from `com.openframe.oss:openframe-client-core`. The source files are:
 
-- [`PackageUpdateStatusListener`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/listener/packageupdate/PackageUpdateStatusListener.java) — receives and validates JetStream status messages.
-- [`PackageUpdateStatusProcessor`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/listener/packageupdate/PackageUpdateStatusProcessor.java) — applies status events to device and request state and drives delivery orchestration.
-- [`PackageUpdateDeliveryFailureListener`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/listener/packageupdate/PackageUpdateDeliveryFailureListener.java) — converts undelivered package-update orders into terminal device state when appropriate.
-- [`PackageAutoUpdateRetry`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/listener/packageupdate/PackageAutoUpdateRetry.java) — schedules eligible automatic-update retries and disables obsolete policies when a package is no longer installed.
+- [`PackageUpdateStatusListener`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/listener/packageupdate/PackageUpdateStatusListener.java) — receives and validates NATS messages.
+- [`PackageUpdateStatusProcessor`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/listener/packageupdate/PackageUpdateStatusProcessor.java) — coordinates state transitions and delivery bookkeeping.
+- [`PackageUpdateDeliveryFailureListener`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/listener/packageupdate/PackageUpdateDeliveryFailureListener.java) — converts undelivered orders into package-update failures.
+- [`PackageAutoUpdateRetry`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/listener/packageupdate/PackageAutoUpdateRetry.java) — schedules eligible automatic-update retries and disables policies when a package is absent.
+
+The module relies on shared data, delivery, and NATS types supplied by the OpenFrame OSS Library. Those types include package-update requests and device state documents, package-update wire messages, repositories, delivery tracking, and event dispatching.
 
 ## Architecture Overview
 
-The listener layer separates transport concerns from state reconciliation. The status listener owns message decoding and acknowledgement. The processor owns the workflow and persistence decisions. The delivery-failure listener feeds failures into the same processor, while the retry component schedules a new delivery only after the current policy and request are verified.
+The listener is an event-driven adapter around the package-update state model. Incoming agent messages enter through NATS, while delivery failures enter through the Spring application event bus. Both paths converge on `PackageUpdateStatusProcessor`.
 
 ```mermaid
 flowchart LR
-    Agent["Package Update Agent"] -->|"status message"| JetStream["NATS JetStream"]
-    JetStream --> StatusListener["Package Update Status Listener"]
-    StatusListener --> StatusProcessor["Package Update Status Processor"]
-    DeliveryEvents["Delivery Failed Event"] --> FailureListener["Delivery Failure Listener"]
-    FailureListener --> StatusProcessor
-    StatusProcessor --> Reducer["Package Update State Reducer"]
-    StatusProcessor --> DeviceState["Device State Repository"]
-    StatusProcessor --> RequestState["Request Repository"]
-    StatusProcessor --> Delivery["Delivery Dispatcher and Tracker"]
-    StatusProcessor --> Retry["Automatic Update Retry"]
-    Retry --> Policy["Automatic Update Policy Repository"]
-    Retry --> Delivery
+    Agent["OpenFrame Client Agent"] -->|"package-update status"| Nats["NATS JetStream"]
+    Nats --> Listener["PackageUpdateStatusListener"]
+    Delivery["Delivery Engine"] -->|"DeliveryFailedEvent"| Failure["PackageUpdateDeliveryFailureListener"]
+    Listener --> Processor["PackageUpdateStatusProcessor"]
+    Failure --> Processor
+    Processor --> State["Package Update Device State"]
+    Processor --> Request["Package Update Request"]
+    Processor --> History["Execution History"]
+    Processor --> Tracker["Delivery Tracker"]
+    Processor --> Retry["PackageAutoUpdateRetry"]
+    Retry --> Dispatcher["Delivery Dispatcher"]
+    Dispatcher --> Delivery
 ```
 
-## Runtime Activation
+### Component Responsibilities
 
-All four Spring components are conditional. They are not registered unless software management and package updates are both enabled. This prevents the listeners from consuming package-update traffic or reacting to package-update delivery events in deployments where the feature is disabled.
+| Component | Responsibility | Entry Point |
+| --- | --- | --- |
+| `PackageUpdateStatusListener` | Subscribes to the package-update status stream, decodes messages, validates required fields, and acknowledges permanent failures. | `handleMessage` |
+| `PackageUpdateStatusProcessor` | Loads or creates device state, rejects duplicates and stale events, applies state transitions, manages prompts and deadline forces, records execution history, and rolls state up to the request. | `process` and `failUndelivered` |
+| `PackageUpdateDeliveryFailureListener` | Filters delivery-failure events to package updates and closes orders that never reached a device. | `onDeliveryFailed` |
+| `PackageAutoUpdateRetry` | Decides whether an automatic update may be retried, marks the policy before dispatch, and schedules the next attempt. | `scheduleIfDue` and `turnOffIfPackageRemoved` |
 
-The module is hosted by the OpenFrame client service. The repository’s published client artifact is `com.openframe:openframe-client` at version `1.0.0-SNAPSHOT`, and the listener implementation comes from the upstream `com.openframe.oss:openframe-client-core` dependency pinned at version `7.0.11`.
+## NATS Status Ingestion
 
-## Status Message Ingestion
+`PackageUpdateStatusListener` extends the shared `AbstractJetStreamPushListener`. Its subscription contract is defined by `PackageUpdateStatusMessage`:
 
-### JetStream Subscription
+- Stream: `PackageUpdateStatusMessage.STREAM`.
+- Subject filter: `PackageUpdateStatusMessage.SUBJECT_FILTER`.
+- Consumer name: `package-update-status-processor-v1`.
+- Delivery group: `package-update-status`.
+- Delivery subject: `machine.package-update.status.delivery`.
 
-`PackageUpdateStatusListener` extends `AbstractJetStreamPushListener` and configures the package-update status subscription with these identifiers:
+For each message, the listener extracts the machine identifier from the NATS subject, decodes the UTF-8 payload with `ObjectMapper`, and checks that the event contains an event ID, request ID, machine ID, and state.
 
-| Setting | Value | Purpose |
-|---|---|---|
-| Stream | `PackageUpdateStatusMessage.STREAM` | Selects the package-update status stream. |
-| Subject filter | `PackageUpdateStatusMessage.SUBJECT_FILTER` | Limits delivery to package-update status subjects. |
-| Consumer | `package-update-status-processor-v1` | Gives the processor a stable JetStream consumer identity. |
-| Delivery group | `package-update-status` | Groups related package-update status handling. |
-| Delivery subject | `machine.package-update.status.delivery` | Identifies the delivery path for machine package-update statuses. |
-
-For each message, the listener extracts the machine identifier from the subject, decodes the UTF-8 payload as a `PackageUpdateStatusMessage`, and verifies that the event contains an event ID, request ID, machine ID, and state.
-
-### Acknowledgement Behavior
-
-The listener acknowledges messages that are permanently unusable:
-
-- The event is incomplete.
-- JSON deserialization fails.
-- The payload contains an illegal argument or malformed value.
-
-It leaves unexpected processing failures unacknowledged by not calling `ack` in the general exception branch. This allows the messaging infrastructure to apply its redelivery behavior rather than silently losing a potentially recoverable event.
-
-A decoded event is passed to `PackageUpdateStatusProcessor` only after the completeness check succeeds.
+Malformed JSON, invalid arguments, and incomplete events are treated as permanently bad input and acknowledged so that they do not remain in the consumer's redelivery loop. Unexpected processing failures are logged without acknowledgement, allowing the JetStream delivery mechanism to retry the message according to its configuration.
 
 ```mermaid
 flowchart TD
-    Message["JetStream Message"] --> Decode["Decode UTF-8 and JSON"]
-    Decode --> Complete{"Complete event?"}
-    Complete -->|"No"| AckRejected["Log and acknowledge"]
-    Complete -->|"Yes"| Process["Process status event"]
-    Process --> Success["Acknowledge"]
-    Process --> Permanent["Malformed or illegal input"]
-    Permanent --> AckPermanent["Log and acknowledge"]
-    Process --> Unexpected["Unexpected processing error"]
-    Unexpected --> Redeliver["Leave unacknowledged for redelivery"]
+    Start["NATS Message"] --> Decode["Decode UTF-8 Payload"]
+    Decode --> Extract["Extract Machine ID"]
+    Extract --> Validate{{"Complete Event?"}}
+    Validate -->|"No"| AckBad["Log and Acknowledge"]
+    Validate -->|"Yes"| Process["Call Status Processor"]
+    Process --> AckGood["Acknowledge"]
+    Process --> Unexpected["Unexpected Failure"]
+    Unexpected --> Redeliver["Leave Unacknowledged for Redelivery"]
 ```
 
-## Status Processing Workflow
+## Status Processing Lifecycle
 
-`PackageUpdateStatusProcessor.process` is the central orchestration method. Its processing order is significant:
+`PackageUpdateStatusProcessor.process` is the main orchestration path:
 
-1. Resolve the machine from the machine ID in the message subject.
-2. Ignore the event when the machine is unknown.
-3. Load the device state by tenant, request, and machine, creating a scheduled initial state when none exists.
-4. Detect duplicate events by event ID.
-5. Detect stale events by event timestamp.
-6. Ignore a late `WAITING` event after the device state is already completed.
-7. Load the package-update request.
-8. Apply the event through `PackageUpdateDeviceStateReducer`.
-9. Calculate a later prompt for postponed waiting states.
-10. Schedule or withdraw the next prompt as appropriate.
-11. Schedule, replace, or withdraw a deadline force when appropriate.
-12. Close an acknowledged delivery order once a status proves that the order reached the device.
-13. Schedule an automatic retry or disable an obsolete policy when the resulting state requires it.
-14. Record execution history and persist the device state.
-15. Roll device state up into the request-level status.
+1. Resolve the machine by the machine ID extracted from the subject. Unknown machines are logged and ignored.
+2. Load the device state by tenant, request, and machine, or create an initial `SCHEDULED` state.
+3. Reject duplicate events. A duplicate still triggers request roll-up, which repairs an incomplete aggregate without reapplying the event.
+4. Reject events older than the last recorded event time.
+5. Ignore a late `WAITING` event after the update has already completed.
+6. Apply the event to the device state through the package-update reducer.
+7. Calculate the next user prompt when the event represents a postponed wait.
+8. Schedule the next prompt or withdraw a pending prompt when the state is terminal.
+9. Schedule, replace, or cancel the deadline force as required.
+10. Close an acknowledged delivery order after a status proves that the order reached the device.
+11. Schedule an eligible automatic-update retry or disable an automatic-update policy when appropriate.
+12. Record execution history and save the device state.
+13. Roll the device status up across all devices belonging to the request.
+
+The processor deliberately performs idempotency checks before applying the reducer. This protects state and execution history from duplicate NATS deliveries and out-of-order device reports.
 
 ```mermaid
 sequenceDiagram
-    participant Agent as Package Update Agent
+    participant Nats as NATS JetStream
     participant Listener as Status Listener
     participant Processor as Status Processor
-    participant State as Device State Repository
-    participant Delivery as Delivery System
-    participant Request as Request Repository
+    participant Repos as State and Request Repositories
+    participant Delivery as Delivery Services
+    participant History as Execution Recorder
 
-    Agent->>Listener: Publish package-update status
-    Listener->>Processor: Validated status event
-    Processor->>State: Load state by tenant, request, and machine
-    Processor->>Processor: Drop duplicate, stale, or invalidly late event
-    Processor->>Processor: Reduce device state
-    Processor->>Delivery: Schedule or cancel prompt and deadline orders
-    Processor->>State: Save device state and execution history
-    Processor->>Request: Roll up device status to request status
-    Processor-->>Listener: Return successfully
-    Listener-->>Agent: Acknowledge message
+    Nats->>Listener: Package-update status
+    Listener->>Listener: Decode and validate event
+    Listener->>Processor: process(machineId, event)
+    Processor->>Repos: Load machine and device state
+    Processor->>Processor: Reject duplicate or stale event
+    Processor->>Processor: Apply state transition
+    Processor->>Delivery: Schedule or cancel prompt and force
+    Processor->>History: Record execution outcome
+    Processor->>Repos: Save device state
+    Processor->>Repos: Roll up request status
+    Processor-->>Listener: Return
+    Listener->>Nats: Acknowledge message
 ```
 
-## Duplicate, Stale, and Late Event Handling
+## Prompt And Deadline Coordination
 
-The processor protects the state machine from common delivery races:
+Package updates can have a user-controlled wait period and a later forced-update deadline. The processor keeps these actions ordered:
 
-- **Duplicate event:** An event with the same event ID as the last recorded event is not applied again. The processor still re-checks request roll-up, which can repair a request-level status if a previous roll-up was interrupted.
-- **Stale event:** An event whose timestamp precedes the last recorded event timestamp is ignored.
-- **Waiting after completion:** A `WAITING` status that arrives after completion is ignored. This can occur when a deadline force and the original wait order overlap.
-- **Unknown machine:** A status for a machine that cannot be resolved is logged and ignored.
+- A postponed `WAITING` event with a timestamp schedules the next prompt after `askAgainSeconds`. The default is 86,400 seconds when the property is not set.
+- A prompt is scheduled only when a request is available. If the state is terminal, a pending prompt for the same request is cancelled.
+- A new or changed deadline schedules either an approved force or a deadline force. An approved force is selected when the waiting phase is `APPROVED`; otherwise the deadline force is used.
+- If the update completes before the deadline, the deadline force is cancelled.
+- If the deadline force completes the update, the original wait order is withdrawn so the two delivery rows do not compete for the result.
+- A status event that proves delivery closes an acknowledged delivery order. A pending order is preserved when it represents the next prompt.
 
-These checks are performed before the reducer mutates the device state.
-
-## Prompt and Deadline Orchestration
-
-Package updates can remain in a postponed waiting state. When a postponed event includes a timestamp, the processor calculates `askAgainAt` by adding `openframe.rmm.software.package-update.ask-again-seconds`, which defaults to `86400` seconds. The next prompt is scheduled only when it occurs before the current deadline.
-
-When a deadline exists, the processor schedules one of two force deliveries:
-
-- An approved force when the waiting phase is `APPROVED`.
-- A deadline force for other deadline-driven waiting states.
-
-A force is rescheduled when the deadline changes or when a new prompt would otherwise outrank the force held for that deadline. Once the update is terminal, pending prompts and forces are withdrawn when they are no longer needed.
-
-```mermaid
-stateDiagram-v2
-    [*] --> Scheduled
-    Scheduled --> Waiting: agent reports WAITING
-    Waiting --> Waiting: postponed status and next prompt
-    Waiting --> Forced: deadline reached or approved force
-    Waiting --> Completed: update completes
-    Waiting --> Failed: update fails
-    Forced --> Completed: forced update completes
-    Forced --> Failed: forced update fails
-    Failed --> Retrying: eligible automatic-update failure
-    Retrying --> Scheduled: retry delivery becomes due
-    Failed --> [*]: no retry remains
-    Completed --> [*]
-```
-
-## Delivery Order Lifecycle
-
-The processor uses `DeliveryTracker` and `DeliveryDispatcher` to keep delivery records aligned with the device state:
-
-- A status received from the device proves that the package-update order arrived. If the matching order is acknowledged, it is marked done.
-- A pending order for a future prompt is retained until its scheduled moment or withdrawn when the update becomes terminal.
-- A deadline force is scheduled at the recorded deadline and can replace the force already held for that deadline.
-- If the deadline force finishes the update, the original wait order is withdrawn so it does not remain open until its own timeout.
-
-The delivery system therefore represents transport progress, while `PackageUpdateDeviceState` represents the device’s package-update outcome.
+This coordination accounts for the agent holding more than one order for a request. In particular, a wait order may report after a deadline force has already completed the update, so late `WAITING` events are ignored after completion.
 
 ## Delivery Failure Handling
 
-`PackageUpdateDeliveryFailureListener` subscribes to `DeliveryFailedEvent` through Spring’s event mechanism. It ignores every delivery type other than `PACKAGE_UPDATE`.
+`PackageUpdateDeliveryFailureListener` receives `DeliveryFailedEvent` from the delivery subsystem and ignores every delivery type except `PACKAGE_UPDATE`.
 
-A failure targeting the special deadline-force target is logged but not converted into an undelivered update failure. The deadline force is associated with a wait order that is already on the device and may still complete after the application closes, so the listener must not prematurely close the update from that transport failure.
-
-For other package-update delivery failures, the listener calls `PackageUpdateStatusProcessor.failUndelivered`. Exceptions are caught and logged because this callback can run inside a delivery sweep or delivery-result listener and must not break the surrounding delivery workflow.
+The listener also distinguishes the deadline-force target. A deadline-force order is already represented by the device update state and is intentionally not closed through the undelivered-order path. For other package-update targets, the listener calls `PackageUpdateStatusProcessor.failUndelivered`.
 
 `failUndelivered` then:
 
 1. Resolves the machine and tenant.
-2. Loads or creates the device state.
-3. Leaves the state unchanged when the device has already reported an event.
+2. Loads or creates the package-update device state.
+3. Leaves the state unchanged if the device has already reported an event for the request.
 4. Applies an undelivered failure to the state.
-5. Evaluates automatic retry behavior.
+5. Offers the failure to automatic retry processing.
 6. Records the undelivered execution result.
-7. Saves the device state.
-8. Rolls the state up to the request.
+7. Saves the state and rolls the status up to the request.
+
+Exceptions are contained and logged by the event listener because this callback can run inside a delivery sweep or a delivery-result listener. A failure in package-update closure must not break the surrounding delivery workflow.
 
 ## Automatic Update Retry
 
-`PackageAutoUpdateRetry` retries only automatic package updates. A retry is due when all of the following conditions hold:
+`PackageAutoUpdateRetry` is enabled by the same two feature properties as the other components. It retries only automatic updates whose current policy still identifies the exact execution.
 
-- The request source is `AUTO`.
-- The device state status is `FAILED`.
-- The failure reason is one of:
-  - `MANAGER_ERROR`
-  - `TIMEOUT`
-  - `CLOSE_FAILED`
-  - `NOT_DELIVERED`
-- The retry count has not reached the configured maximum.
-- The current enabled policy still exists for the tenant, machine, package manager, and package name.
-- The request execution ID still matches the current policy version.
+### Retry Eligibility
 
-The maximum attempt count is read from `openframe.rmm.software.package-update.retry.max-attempts`. The delay before the next attempt is read from `openframe.rmm.software.package-update.retry.backoff-seconds`.
+A retry is due only when all of the following are true:
 
-Before dispatching the retry, the component atomically marks the policy version as retry-scheduled. This prevents a policy that has moved on from producing a retry that can no longer be withdrawn. It then creates a `PackageUpdateDeliverySeed`, schedules it for the backoff time, increments the in-memory retry count, and clears the current deadline so the new attempt can establish its own deadline.
+- The request exists and its source is `AUTO`.
+- The device state is `FAILED`.
+- The failure reason is known and retryable.
+- The retry count is below the configured maximum.
+- The current policy is enabled.
+- The policy's package manager, package name, tenant, and last version produce the same automatic-update execution ID as the request.
+
+The retryable reasons are manager error, timeout, close failure, and not delivered. A missing reason is not retried. This is explicit because the retry-reason set does not accept null values.
+
+The maximum attempt count is read from `openframe.rmm.software.package-update.retry.max-attempts`. The delay is read from `openframe.rmm.software.package-update.retry.backoff-seconds`.
+
+### Retry Ordering And Concurrency
+
+The policy is marked as retry-scheduled before a new delivery is dispatched. If the conditional repository update affects no rows, the policy has moved on and the retry is abandoned. This prevents dispatching an attempt that no longer belongs to the current policy version.
+
+When the policy update succeeds, the component creates a package-update delivery seed, schedules it for the backoff time, increments the device retry count, and clears the device deadline so that the new attempt establishes its own deadline.
 
 ```mermaid
 flowchart TD
-    Failure["Automatic update failure"] --> Eligible{"Retryable reason and attempts remain?"}
-    Eligible -->|"No"| Retain["Keep failed state"]
-    Eligible -->|"Yes"| Policy["Load current enabled policy"]
-    Policy --> Match{"Policy version matches request?"}
-    Match -->|"No"| Retain
-    Match -->|"Yes"| Mark["Mark retry scheduled"]
-    Mark --> Marked{"Policy update succeeded?"}
-    Marked -->|"No"| Retain
-    Marked -->|"Yes"| Schedule["Schedule delivery after backoff"]
-    Schedule --> Reset["Increment retry and reset deadline"]
+    Failure["Failed Automatic Update"] --> Eligible{{"Retryable and Under Limit?"}}
+    Eligible -->|"No"| KeepFailed["Keep Failed State"]
+    Eligible -->|"Yes"| Policy["Load Current Enabled Policy"]
+    Policy --> Match{{"Execution Still Matches?"}}
+    Match -->|"No"| Abandon["Do Not Retry"]
+    Match -->|"Yes"| Mark["Mark Retry Scheduled"]
+    Mark --> Updated{{"Policy Update Succeeded?"}}
+    Updated -->|"No"| Abandon
+    Updated -->|"Yes"| Schedule["Schedule Delivery After Backoff"]
+    Schedule --> Reset["Increment Retry and Reset Deadline"]
 ```
 
-## Automatic Policy Shutdown
+## Automatic Update Policy Shutdown
 
-When an automatic update reports `NOT_INSTALLED`, `PackageAutoUpdateRetry` checks the current policy and disables it. The disable operation is guarded by the policy’s last version. If the policy moved to a newer version concurrently, no row is disabled and the component logs that the policy was left enabled.
+When an automatic update reports `NOT_INSTALLED`, `turnOffIfPackageRemoved` checks the same current-policy and execution identity conditions used for retry scheduling. If the policy is still current, it is disabled with the reason `package-auto-update` and the current timestamp.
 
-The disable marker is `package-auto-update`, which identifies why the policy was turned off.
+The policy update is conditional on the policy ID and last version. If no row is changed, the policy has moved on since the report and remains enabled. This protects a newer policy version from being disabled by an older device result.
 
-## Request-Level Roll-Up
+## State And Request Consistency
 
-The processor stores state per tenant, request, and machine. After applying a status or an undelivered failure, it loads all device states for the request and delegates the aggregate decision to `PackageUpdateDeviceStateReducer.rollUpStatus`.
+The processor maintains two levels of status:
 
-If the aggregate status differs from the request’s current status, the request status and update timestamp are changed and persisted. A missing package-update request is tolerated: device state and execution processing can continue, but no request-level roll-up is written.
+- **Device state:** one state for a tenant, request, and machine. It stores the latest event identity and time, action status, waiting information, retry data, deadline information, and failure details.
+- **Request status:** the aggregate status across all device states for the request.
 
-```mermaid
-flowchart LR
-    DeviceOne["Device State 1"] --> Rollup["Reducer Roll-Up"]
-    DeviceTwo["Device State 2"] --> Rollup
-    DeviceMany["Device State N"] --> Rollup
-    Rollup --> RequestStatus["Package Update Request Status"]
-```
+After a valid event or undelivered failure, the processor loads all device states for the request, computes the reducer's rolled-up status, and saves the request only when the aggregate differs from its current status. A missing request is tolerated for device-state processing, but no request-level roll-up occurs.
 
-## Persistence and Collaborators
+The event identity and event timestamp provide complementary safeguards:
 
-The module coordinates the following collaborators:
+- The event ID blocks exact duplicates.
+- The event timestamp blocks older events that arrive after a newer event.
+- The completed-state check blocks a late wait report after a force has completed the update.
 
-| Collaborator | Responsibility |
-|---|---|
-| `MachineRepository` | Resolves the machine and supplies the tenant ID. |
-| `PackageUpdateDeviceStateRepository` | Loads and saves per-device package-update state. |
-| `PackageUpdateRequestRepository` | Loads requests and persists rolled-up request status. |
-| `PackageAutoUpdatePolicyRepository` | Validates, marks, and disables automatic-update policies. |
-| `DeliveryDispatcher` | Schedules package-update prompts, retries, and forces. |
-| `DeliveryTracker` | Finds, completes, and cancels delivery records. |
-| `PackageUpdateExecutionRecorder` | Records normal and undelivered execution outcomes. |
-| `NatsTopicMachineIdExtractor` | Extracts a machine ID from the status subject. |
-| `ObjectMapper` | Deserializes status payloads. |
-| `PackageUpdateDeviceStateReducer` | Applies events and derives terminal and aggregate statuses. |
-| `PackageUpdateWire` | Builds delivery seeds for normal, approved-force, deadline-force, and retry orders. |
+## Configuration And Activation
 
-## Failure And Recovery Characteristics
+The module has two activation switches:
 
-The module is designed for at-least-once message delivery and out-of-order status reporting:
+- `openframe.rmm.software.enabled`
+- `openframe.rmm.software.package-update.enabled`
 
-- Malformed or contract-breaking messages are acknowledged after logging because retrying them cannot repair the payload.
-- Unexpected processing errors are not acknowledged by the status listener, preserving the opportunity for redelivery.
-- Duplicate events are safe because event IDs are compared with the last applied event.
-- Older events are safe because event timestamps are compared before reduction.
-- Delivery failures are routed through the same state processor as agent status events.
-- Retry scheduling is guarded by the current policy version and a repository update before delivery dispatch.
-- Delivery callback exceptions are contained by the delivery-failure listener.
+Both must be `true` for the listeners, processor, and retry component to be registered.
 
-## Configuration Reference
+The processing behavior also reads these settings:
 
 | Property | Use | Default |
-|---|---|---:|
-| `openframe.rmm.software.enabled` | Enables the software-management feature gate. | None in this module |
-| `openframe.rmm.software.package-update.enabled` | Enables package-update listeners and processing. | None in this module |
-| `openframe.rmm.software.package-update.ask-again-seconds` | Delay before prompting again after a postponed update. | `86400` |
-| `openframe.rmm.software.package-update.retry.max-attempts` | Maximum automatic-update retry limit. | Required configuration |
-| `openframe.rmm.software.package-update.retry.backoff-seconds` | Delay before an automatic retry is dispatched. | Required configuration |
+| --- | --- | --- |
+| `openframe.rmm.software.package-update.ask-again-seconds` | Delay before scheduling another prompt after a postponed wait. | `86400` in the processor |
+| `openframe.rmm.software.package-update.retry.max-attempts` | Upper bound used by automatic-update retry eligibility. | Supplied by application configuration |
+| `openframe.rmm.software.package-update.retry.backoff-seconds` | Delay before dispatching an automatic-update retry. | Supplied by application configuration |
 
-The two retry properties are injected into `PackageAutoUpdateRetry`; deployments should provide them whenever automatic package updates are enabled.
+The module also depends on the application's NATS connection, JSON object mapper, machine repository, package-update repositories, delivery dispatcher, delivery tracker, and execution recorder. These dependencies are injected by Spring and are not constructed by the listeners themselves.
 
-## Operational Invariants
+## Failure And Recovery Semantics
 
-Maintainers should preserve these invariants when changing the module:
+| Situation | Behavior |
+| --- | --- |
+| Unknown machine | Log and ignore the event or undelivered failure. |
+| Missing event identifiers or state | Log, acknowledge, and discard the malformed status. |
+| Invalid JSON or invalid argument | Log, acknowledge, and discard the message. |
+| Unexpected processing exception | Do not acknowledge the NATS message, allowing delivery retry. |
+| Duplicate event | Do not reapply state; re-check request roll-up. |
+| Older event | Ignore it. |
+| Waiting event after completion | Ignore it. |
+| Package-update order never delivered | Convert it to an undelivered failure unless it is a deadline-force target. |
+| Retry policy changed since failure | Do not dispatch a retry. |
+| Automatic update reports package absent | Disable the still-current matching policy. |
+| Delivery callback throws while closing an order | Log the error and protect the surrounding delivery workflow. |
 
-1. A status event must not be applied before machine, request, and device-state context are resolved.
-2. Duplicate and stale events must remain non-mutating.
-3. A deadline force must not be mistaken for an ordinary undelivered order.
-4. Policy validation must occur before scheduling an automatic retry.
-5. The policy version must be marked before the retry is dispatched.
-6. A delivered order must be closed without prematurely closing a future prompt order.
-7. Device-state persistence must precede request-level roll-up so the aggregate reads the latest state.
-8. Message acknowledgement behavior must continue to distinguish permanent input errors from unexpected processing failures.
+## Operational Observability
 
-## Summary
+The components use structured log prefixes such as `[package-update]` for state changes and recovery decisions. Useful fields include request ID, machine ID, event ID, retry count, due time, deadline, failure reason, and final state.
 
-Package Update Listeners is the reliability boundary for package-update execution in OpenFrame Client Core. It turns agent status messages and delivery failures into durable device state, maintains request-level status, and manages the timing of prompts, deadline forces, and automatic retries. Its behavior is deliberately split across transport listeners, a stateful processor, and policy-aware retry logic so that duplicate messages, delayed deliveries, device races, and concurrent policy changes do not produce inconsistent package-update outcomes.
+When investigating a package-update issue, correlate these values in order:
+
+1. The request ID and machine ID identify the device-level state.
+2. The event ID and event timestamp show whether a message was applied, duplicated, or rejected as stale.
+3. The delivery target and dispatch state show whether the order reached the device.
+4. The failure reason determines whether automatic retry is possible.
+5. The policy ID, last version, and execution ID determine whether the retry still belongs to the current automatic-update policy.
+6. The rolled-up request status shows the aggregate result across devices.
+
+## Design Summary
+
+Package Update Listeners is intentionally narrow: it does not implement package installation on the device. Instead, it provides the server-side event and delivery boundary that turns agent reports into durable state, coordinates follow-up orders, and keeps request-level status consistent.
+
+Its most important design properties are:
+
+- Feature-gated activation prevents package-update processing when the capability is disabled.
+- Explicit validation and acknowledgement rules prevent malformed messages from being retried forever.
+- Duplicate, stale, and late-wait protections make event processing idempotent.
+- Delivery tracking and device state are coordinated so prompts, deadline forces, and retries do not leave conflicting orders behind.
+- Automatic retries are guarded by conditional policy updates and execution identity checks, preventing obsolete policy versions from generating work.
+- Request roll-up is performed after both normal status events and undelivered-order failures, keeping aggregate status aligned with device state.

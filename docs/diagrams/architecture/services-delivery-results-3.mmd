@@ -1,0 +1,13 @@
+flowchart TD
+    Settle["settle(machine_id, message)"] --> Enabled{{"Store Enabled?"}}
+    Enabled -->|"Yes"| Persist["Persist Settled Result"]
+    Persist --> Persisted{{"Persistence Succeeded?"}}
+    Persisted -->|"Yes"| Wake["Notify Flush Runner"]
+    Wake --> True["Return true"]
+    Persisted -->|"No"| FalsePersist["Log Persistence Failure"]
+    FalsePersist --> False["Return false"]
+    Enabled -->|"No"| Publish["Publish Directly"]
+    Publish --> Published{{"Publish Succeeded?"}}
+    Published -->|"Yes"| True
+    Published -->|"No"| FalsePublish["Log Publish Failure"]
+    FalsePublish --> False

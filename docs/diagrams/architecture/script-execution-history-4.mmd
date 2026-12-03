@@ -1,0 +1,7 @@
+flowchart LR
+    Headers["Schedule Run Page"] --> Ids["Execution IDs"]
+    Ids --> Match["Match Tenant And Terminal Leaves"]
+    Match --> DeviceGroup["Group By Execution And Machine"]
+    DeviceGroup --> ExecutionGroup["Group By Execution ID"]
+    ExecutionGroup --> Progress["Responded Device Counts"]
+    Progress --> Headers

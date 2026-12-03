@@ -2,337 +2,188 @@
 
 ## Overview
 
-The Device Documents module defines the MongoDB document model and embedded value objects used to represent managed devices, their configuration, health, compliance, and security posture. It is part of the `openframe-data-mongo-common` artifact in OpenFrame OSS Library and is consumed by OpenFrame OSS Tenant at version `7.0.11`.
+The Device Documents module defines the MongoDB document model for tenant-scoped managed devices. It belongs to the `com.openframe.oss:openframe-data-mongo-common` library, which this repository consumes at version `7.0.11`. The model groups a device's identity, operational status, configuration, health telemetry, compliance information, and security state into Java data objects that can be persisted or exchanged by higher-level OpenFrame services.
 
-The module is a data-contract layer rather than a service layer. Its classes describe persisted state and typed status values; they do not contain repositories, controllers, scheduling, transport, or device-management workflows.
+The module is a data-contract layer rather than an orchestration layer. It does not contain repositories, controllers, schedulers, or device-management workflows. Those responsibilities are implemented by consumers such as the device repositories and API services. The classes here provide the stable shape those consumers use when reading and writing device information.
 
-## Module Scope
+## Module Location And Ownership
 
-The module contains ten Java components in two conceptual groups:
+- **Logical module:** `openframe-data-mongo-common/device-documents`
+- **Java package:** `com.openframe.data.document.device`
+- **Owning artifact:** `com.openframe.oss:openframe-data-mongo-common`
+- **Consumed version:** `7.0.11`
+- **Persistence technology:** Spring Data MongoDB, for the `Device` root document
+- **Primary aggregate:** `Device`
 
-- **Device persistence model:** `Device` is the MongoDB document root.
-- **Embedded device state:** `DeviceConfiguration`, `DeviceHealth`, `Alert`, `SecuritySettings`, `SecurityAlert`, `ComplianceRequirement`, and the `ComplianceState` and `SecurityState` enumerations.
-- **Client installation classification:** `InstallationType` classifies how the OpenFrame Client is installed. It belongs to the client-configuration document namespace and is included in the module tree alongside the device documents.
-
-All supplied implementations come from the OpenFrame OSS Library source repository. The source links below point to the exact library revision represented by the provided component code.
+The implementation is supplied by OpenFrame OSS Library rather than defined in this repository. The source links below point to the exact library revision represented by the supplied components.
 
 ## Architecture Overview
 
-The document model uses composition. `Device` owns the tenant and machine identity fields, operational metadata, and two embedded objects: `DeviceConfiguration` and `DeviceHealth`. Configuration embeds `SecuritySettings`, while health embeds a collection of `Alert` objects.
+The module uses `Device` as the aggregate root. Scalar identity and lifecycle fields live directly on that document, while configuration and health are embedded value objects. Health contains operational alerts, and configuration contains security settings. Compliance and security state enums are part of the same device-domain vocabulary, although the supplied `Device` class does not embed them directly.
 
 ```mermaid
 flowchart TD
-    Device["Device MongoDB document"] --> Identity["Identity and tenancy"]
-    Device --> Operations["Operational metadata"]
-    Device --> Configuration["DeviceConfiguration"]
-    Device --> Health["DeviceHealth"]
+    Consumer["OpenFrame Services"] --> Root["Device MongoDB Document"]
+    Root --> Identity["Identity And Lifecycle Fields"]
+    Root --> Configuration["DeviceConfiguration"]
+    Root --> Health["DeviceHealth"]
     Configuration --> SecuritySettings["SecuritySettings"]
-    Configuration --> Software["Installed software"]
-    Configuration --> Network["Network configuration"]
-    Health --> Alerts["Alert collection"]
-    Alerts --> Alert["Alert"]
-    Device --> DeviceType["DeviceType reference"]
+    Health --> Alert["Alert"]
+    ComplianceRequirement["ComplianceRequirement"] --> ComplianceState["ComplianceState"]
+    SecurityAlert["SecurityAlert"] --> SecurityState["SecurityState"]
+    Root --> MongoDB["MongoDB devices Collection"]
 ```
 
-`DeviceType` is referenced by `Device` but is not one of the supplied core components. Its definition therefore belongs to another part of the library model and is not described as part of this module.
+## Aggregate Root: Device
 
-## Persistence Boundary
+`Device` is annotated with Spring Data's `@Document(collection = "devices")`, so instances map to the MongoDB `devices` collection. Its `id` field is the MongoDB identifier, and `tenantId` is indexed for tenant-aware lookup. The class implements `TenantScoped`, establishing that the document participates in the platform's tenant isolation contract.
 
-`Device` is annotated with Spring Data MongoDB’s `@Document(collection = "devices")`, making it the persistence root for the `devices` collection. Its `id` field is annotated with `@Id`, and `tenantId` is annotated with `@Indexed`.
+The class provides Lombok-generated data methods, a builder, a no-argument constructor, and an all-argument constructor. This supports both persistence frameworks and convenient construction in service code.
 
-The tenant index is important for tenant-scoped lookups. `Device` also implements `TenantScoped`, which establishes the model’s participation in the shared tenant-scoping contract. The contract itself is outside the supplied component set.
+| Field | Type | Role |
+| --- | --- | --- |
+| `id` | `String` | MongoDB document identifier, mapped with `@Id` |
+| `tenantId` | `String` | Tenant boundary and indexed lookup key |
+| `machineId` | `String` | Link to the corresponding machine entity |
+| `serialNumber` | `String` | Hardware or inventory identifier |
+| `model` | `String` | Device model description |
+| `osVersion` | `String` | Reported operating-system version |
+| `status` | `String` | Lifecycle state such as `ACTIVE`, `OFFLINE`, or `MAINTENANCE` |
+| `type` | `DeviceType` | Device category, such as desktop, laptop, or server |
+| `lastCheckin` | `Instant` | Most recent device check-in timestamp |
+| `configuration` | `DeviceConfiguration` | Embedded settings and installed software |
+| `health` | `DeviceHealth` | Embedded resource and alert telemetry |
 
-```mermaid
-flowchart LR
-    Tenant["Tenant context"] --> TenantId["Device.tenantId"]
-    TenantId --> TenantIndex["MongoDB tenant index"]
-    DeviceRecord["Device instance"] --> Collection["devices collection"]
-    DeviceRecord --> Identifier["Device.id"]
-    Identifier --> MongoId["MongoDB document identifier"]
-```
+The status values are documented as comments in the source, not enforced by an enum in the supplied class. Consumers should therefore preserve the established values and validate external input before writing it.
 
-### Persistence Characteristics
+Source: [Device.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-common/src/main/java/com/openframe/data/document/device/Device.java)
 
-| Concern | Implementation | Effect |
-|---|---|---|
-| Collection | `@Document(collection = "devices")` | Persists device roots in the `devices` collection. |
-| Identifier | `@Id private String id` | Maps the device identifier to MongoDB’s document identifier. |
-| Tenant partitioning | `@Indexed private String tenantId` | Provides an indexed tenant key for scoped access. |
-| Tenant contract | `implements TenantScoped` | Makes the document compatible with the shared tenant-scoped data model. |
-| Embedded state | `DeviceConfiguration configuration`, `DeviceHealth health` | Stores configuration and health as nested document data. |
+## Configuration Model
 
-## Core Document Model
+`DeviceConfiguration` is an embedded value object containing the device's configurable and installed-software state.
 
-### Device
+| Field | Type | Description |
+| --- | --- | --- |
+| `settings` | `Map<String, String>` | General device settings represented as key-value pairs |
+| `installedSoftware` | `List<String>` | Software identifiers or names currently installed |
+| `networkConfig` | `Map<String, String>` | Network-related configuration values |
+| `security` | `SecuritySettings` | Embedded security controls and policy values |
 
-`Device` is the aggregate-like document root. It carries identity, inventory, lifecycle, and embedded state fields:
+The maps are intentionally open-ended. This allows platform integrations to carry settings that vary by operating system or device type without changing the document class. A consumer should define key conventions and avoid putting secrets into these maps unless the persistence and masking policies explicitly allow it.
 
-| Field | Type | Purpose |
-|---|---|---|
-| `id` | `String` | Persistent device identifier. |
-| `tenantId` | `String` | Tenant ownership and query partition key. |
-| `machineId` | `String` | Link to the related machine entity. |
-| `serialNumber` | `String` | Hardware serial number. |
-| `model` | `String` | Device model information. |
-| `osVersion` | `String` | Operating-system version recorded for the device. |
-| `status` | `String` | Operational status such as `ACTIVE`, `OFFLINE`, or `MAINTENANCE`. |
-| `type` | `DeviceType` | Device category such as desktop, laptop, or server. |
-| `lastCheckin` | `Instant` | Most recent device check-in time. |
-| `configuration` | `DeviceConfiguration` | Current configuration and security settings. |
-| `health` | `DeviceHealth` | Current resource-health measurements and alerts. |
-
-The class uses Lombok `@Data`, `@Builder`, `@NoArgsConstructor`, and `@AllArgsConstructor`. These annotations provide generated accessors and utility methods, a builder, and both no-argument and full-argument construction paths. The source class does not enforce allowed values for the string fields; values such as device status and alert severity are documented conventions in the model comments rather than Java enums.
-
-Source: [`Device.java`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-common/src/main/java/com/openframe/data/document/device/Device.java)
-
-### Device Configuration
-
-`DeviceConfiguration` is an embedded configuration object with four areas of state:
-
-- `settings`: arbitrary string key-value settings.
-- `installedSoftware`: names or identifiers of software installed on the device.
-- `networkConfig`: arbitrary network-related key-value settings.
-- `security`: nested `SecuritySettings` describing endpoint security controls.
-
-It uses Lombok `@Data`, `@Builder`, `@NoArgsConstructor`, and `@AllArgsConstructor`, matching the construction and accessor conventions of the root document.
-
-Source: [`DeviceConfiguration.java`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-common/src/main/java/com/openframe/data/document/device/DeviceConfiguration.java)
-
-### Device Health
-
-`DeviceHealth` captures point-in-time or latest-known health information:
-
-- `cpuUsage`, `memoryUsage`, and `diskUsage` are numeric utilization values.
-- `activeProcesses` lists currently active process names or identifiers.
-- `alerts` contains embedded `Alert` records.
-
-The class uses Lombok `@Data`, so callers receive generated accessors and value-oriented utility methods.
-
-Source: [`DeviceHealth.java`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-common/src/main/java/com/openframe/data/document/device/DeviceHealth.java)
-
-## Configuration and Security
+Source: [DeviceConfiguration.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-common/src/main/java/com/openframe/data/document/device/DeviceConfiguration.java)
 
 ### Security Settings
 
-`SecuritySettings` is embedded within `DeviceConfiguration`. It models endpoint-control settings using:
+`SecuritySettings` captures the security posture reported by a device:
 
-| Field | Type | Meaning |
-|---|---|---|
-| `firewallEnabled` | `boolean` | Whether the firewall is enabled. |
-| `antivirusEnabled` | `boolean` | Whether antivirus protection is enabled. |
-| `encryptionStatus` | `String` | Recorded encryption status. |
-| `lastSecurityScan` | `String` | Recorded time or representation of the latest security scan. |
-| `securityPolicies` | `Map<String, String>` | Extensible security-policy key-value data. |
+- `firewallEnabled` indicates whether the firewall is enabled.
+- `antivirusEnabled` indicates whether antivirus protection is enabled.
+- `encryptionStatus` records the reported encryption state.
+- `lastSecurityScan` records the latest scan value as a string.
+- `securityPolicies` stores policy names and values.
 
-The class deliberately leaves encryption and scan representations as strings, allowing the consuming services or API contracts to define the accepted format.
+The class does not normalize `encryptionStatus` or `lastSecurityScan` into enums or temporal types. Any normalization, interpretation, or validation belongs to the consuming service.
 
-Source: [`SecuritySettings.java`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-common/src/main/java/com/openframe/data/document/device/SecuritySettings.java)
+Source: [SecuritySettings.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-common/src/main/java/com/openframe/data/document/device/SecuritySettings.java)
 
-### Security Alerts
+## Health And Alert Model
 
-`SecurityAlert` represents a security-specific alert record with a resolution trail:
+`DeviceHealth` is embedded in `Device` and represents a point-in-time operational snapshot:
 
-- `id` identifies the alert.
-- `severity` records its severity as a string.
-- `description` explains the detected condition.
-- `detectedAt` records detection time.
-- `resolved` indicates whether remediation is complete.
-- `resolvedAt` records resolution time when resolved.
-- `resolution` records the resolution description.
+- `cpuUsage`, `memoryUsage`, and `diskUsage` are numeric utilization values.
+- `activeProcesses` lists processes observed during collection.
+- `alerts` contains operational `Alert` objects.
 
-The supplied components define this class as a standalone data object. They do not show it being embedded directly in `DeviceHealth` or `DeviceConfiguration`; consumers should therefore preserve that distinction rather than assuming a storage relationship not present in this module.
-
-Source: [`SecurityAlert.java`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-common/src/main/java/com/openframe/data/document/device/SecurityAlert.java)
-
-### Security State
-
-`SecurityState` provides a constrained status vocabulary:
-
-- `COMPLIANT`
-- `NON_COMPLIANT`
-- `UNKNOWN`
-
-It is a status enum rather than a field on the supplied `Device` class. It can be used by higher-level security or API models that need a normalized security posture.
-
-Source: [`SecurityState.java`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-common/src/main/java/com/openframe/data/document/device/SecurityState.java)
-
-## Health and Compliance
-
-### Alerts
-
-`Alert` is the alert type embedded in `DeviceHealth.alerts`. It contains:
-
-| Field | Type | Meaning |
-|---|---|---|
-| `id` | `String` | Alert identifier. |
-| `severity` | `String` | Severity conventionally represented as `HIGH`, `MEDIUM`, or `LOW`. |
-| `message` | `String` | Human-readable alert message. |
-| `timestamp` | `Instant` | Time at which the alert was recorded. |
-| `resolved` | `boolean` | Whether the alert has been resolved. |
-
-Because severity is a string, the class does not prevent values outside the documented convention. Validation, normalization, and resolution workflows must be supplied by the consuming service layer.
-
-Source: [`Alert.java`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-common/src/main/java/com/openframe/data/document/device/Alert.java)
-
-### Compliance Requirements
-
-`ComplianceRequirement` describes one control check against a named standard:
-
-- `standard` identifies the framework, for example `NIST` or `ISO27001`.
-- `control` identifies the relevant control.
-- `compliant` records the result of the check.
-- `details` provides explanatory data.
-- `lastCheck` records when the requirement was last evaluated.
-
-The class is a reusable data object. No collection mapping or parent relationship is declared in the supplied source.
-
-Source: [`ComplianceRequirement.java`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-common/src/main/java/com/openframe/data/document/device/ComplianceRequirement.java)
-
-### Compliance State
-
-`ComplianceState` defines four lifecycle outcomes for compliance evaluation:
-
-- `COMPLIANT`: the evaluated requirement or subject meets the expected policy.
-- `NON_COMPLIANT`: the evaluated requirement or subject does not meet the policy.
-- `IN_REMEDIATION`: corrective action is in progress.
-- `UNKNOWN`: no reliable compliance state is available.
-
-The enum supplies vocabulary only; it does not perform evaluation or transition management.
-
-Source: [`ComplianceState.java`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-common/src/main/java/com/openframe/data/document/device/ComplianceState.java)
-
-## Client Installation Classification
-
-`InstallationType` belongs to `com.openframe.data.document.clientconfiguration` and classifies the OpenFrame Client installation form:
-
-- `STANDARD`: standard client installation.
-- `GUI_APP`: GUI application installation.
-- `SERVICE`: service-oriented installation.
-
-The enum has no behavior or metadata. It is suitable for persistence or configuration contracts that need a stable installation-mode vocabulary.
-
-Source: [`InstallationType.java`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-common/src/main/java/com/openframe/data/document/clientconfiguration/InstallationType.java)
-
-## Data Flow Through the Model
-
-The supplied classes support a data flow from device identity to nested operational state. This is a structural view of the model, not an assertion about a particular runtime publisher or API endpoint.
+`Alert` contains an `id`, a severity string, a message, an `Instant` timestamp, and a `resolved` flag. The source documents the severity vocabulary as `HIGH`, `MEDIUM`, and `LOW`. Resolution is represented as a boolean; there is no resolution timestamp or resolution explanation on this class.
 
 ```mermaid
-flowchart TD
-    Checkin["Device check-in or inventory input"] --> Identity["Device identity and tenant fields"]
-    Identity --> Root["Device document"]
-    Root --> Config["DeviceConfiguration"]
-    Root --> Health["DeviceHealth"]
-    Config --> Software["Installed software list"]
-    Config --> Network["Network configuration map"]
-    Config --> Security["SecuritySettings"]
-    Health --> Usage["Resource usage"]
-    Health --> Processes["Active processes"]
-    Health --> DeviceAlerts["Device alerts"]
-    Root --> Persist["Persisted in devices collection"]
+flowchart LR
+    Device["Device"] --> Health["DeviceHealth"]
+    Health --> Utilization["CPU Memory Disk Usage"]
+    Health --> Processes["Active Processes"]
+    Health --> Alerts["Alert List"]
+    Alerts --> Severity["Severity Message Timestamp"]
+    Alerts --> Resolution["Resolved Flag"]
 ```
 
-## State Vocabulary
+Sources: [DeviceHealth.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-common/src/main/java/com/openframe/data/document/device/DeviceHealth.java) and [Alert.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-common/src/main/java/com/openframe/data/document/device/Alert.java)
 
-The module mixes typed enums and open string fields. This distinction is important when integrating with APIs, repositories, or event handlers.
+## Compliance Model
 
-| Domain | Typed values | Open string conventions |
-|---|---|---|
-| Installation mode | `STANDARD`, `GUI_APP`, `SERVICE` | None in `InstallationType`. |
-| Compliance posture | `COMPLIANT`, `NON_COMPLIANT`, `IN_REMEDIATION`, `UNKNOWN` | `ComplianceRequirement.compliant` remains boolean. |
-| Security posture | `COMPLIANT`, `NON_COMPLIANT`, `UNKNOWN` | `SecuritySettings.encryptionStatus` remains a string. |
-| Device status | Not typed in supplied `Device` source | `ACTIVE`, `OFFLINE`, `MAINTENANCE`. |
-| Device type | Referenced as `DeviceType` | Definition not supplied in this module input. |
-| Alert severity | Not typed in supplied `Alert` source | `HIGH`, `MEDIUM`, `LOW`. |
-| Security alert severity | Not typed in supplied `SecurityAlert` source | String-defined by consumers. |
+`ComplianceRequirement` describes an individual control check against a named standard. It contains:
 
-## Integration Considerations
+- `standard`, such as `NIST` or `ISO27001`
+- `control`, identifying the checked control
+- `compliant`, indicating the result
+- `details`, containing explanatory information
+- `lastCheck`, recording when the check was performed
 
-### Tenant Isolation
+`ComplianceState` provides the broader state vocabulary: `COMPLIANT`, `NON_COMPLIANT`, `IN_REMEDIATION`, and `UNKNOWN`. The requirement object and state enum are separate so a consumer can retain detailed control results while also presenting an aggregate state.
 
-Every persisted `Device` carries `tenantId`, and that field is indexed. Repository and service integrations should include tenant scoping in reads, updates, and deletes rather than treating `id` as the only lookup boundary.
+Sources: [ComplianceRequirement.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-common/src/main/java/com/openframe/data/document/device/ComplianceRequirement.java) and [ComplianceState.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-common/src/main/java/com/openframe/data/document/device/ComplianceState.java)
 
-### Embedded-State Updates
+## Security Alert Model
 
-Configuration and health are nested under the root document. Integrations should account for the possibility of partial updates to nested maps, lists, and objects. The model itself does not define merge semantics, conflict handling, or update timestamps for nested state.
+`SecurityAlert` represents a security-specific finding. It records the finding's identity, severity, description, detection time, resolution state, resolution time, and resolution text. Compared with `Alert`, it supports a fuller remediation history through `resolvedAt` and `resolution`.
 
-### Time Representation
+`SecurityState` provides the high-level security vocabulary: `COMPLIANT`, `NON_COMPLIANT`, and `UNKNOWN`.
 
-Device check-ins, alert timestamps, and compliance checks use `java.time.Instant`, which represents an absolute point in time. `SecuritySettings.lastSecurityScan` is instead a `String`; consumers should not assume it has the same precision or timezone guarantees as the `Instant` fields.
+Sources: [SecurityAlert.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-common/src/main/java/com/openframe/data/document/device/SecurityAlert.java) and [SecurityState.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-common/src/main/java/com/openframe/data/document/device/SecurityState.java)
 
-### Validation
+## Data Lifecycle
 
-The data classes do not declare Bean Validation annotations, constructors with validation, or normalization logic. Validation of status strings, severity values, utilization ranges, required tenant data, and security-policy formats belongs to the consuming application layer.
-
-### Serialization
-
-Lombok-generated accessors make the classes compatible with conventional Java bean serialization patterns. The supplied source does not declare JSON names, Mongo converters, custom serializers, or schema-version fields, so integrations should use the default field/property conventions unless another layer configures them.
-
-## Component Relationships
+A typical device-data flow uses the module as the shared contract between collection, persistence, and presentation layers. The supplied classes do not implement this flow, but their fields support the following integration pattern:
 
 ```mermaid
-classDiagram
-    class Device {
-        String id
-        String tenantId
-        String machineId
-        String serialNumber
-        String model
-        String osVersion
-        String status
-        DeviceType type
-        Instant lastCheckin
-        DeviceConfiguration configuration
-        DeviceHealth health
-    }
-    class DeviceConfiguration {
-        Map settings
-        List installedSoftware
-        Map networkConfig
-        SecuritySettings security
-    }
-    class DeviceHealth {
-        double cpuUsage
-        double memoryUsage
-        double diskUsage
-        List activeProcesses
-        List alerts
-    }
-    class Alert {
-        String id
-        String severity
-        String message
-        Instant timestamp
-        boolean resolved
-    }
-    class SecuritySettings {
-        boolean firewallEnabled
-        boolean antivirusEnabled
-        String encryptionStatus
-        String lastSecurityScan
-        Map securityPolicies
-    }
-    Device *-- DeviceConfiguration
-    Device *-- DeviceHealth
-    DeviceConfiguration *-- SecuritySettings
-    DeviceHealth *-- Alert
+sequenceDiagram
+    participant Agent as Device Agent
+    participant Service as Device Service
+    participant Repository as Device Repository
+    participant Mongo as MongoDB
+    participant Api as API Consumer
+    Agent->>Service: Report identity configuration and health
+    Service->>Service: Map report into Device model
+    Service->>Repository: Save tenant-scoped Device
+    Repository->>Mongo: Upsert devices document
+    Mongo-->>Repository: Persisted document
+    Repository-->>Service: Device result
+    Service->>Api: Return device data and derived states
 ```
 
-## Source Inventory
+Tenant context must be preserved when creating or updating a `Device`. Because `tenantId` is indexed and the document implements `TenantScoped`, repository and service code should include tenant filtering in reads, updates, and deletes rather than treating `id` as the only authorization boundary.
 
-| Component | Package | Source |
-|---|---|---|
-| `InstallationType` | `com.openframe.data.document.clientconfiguration` | [`InstallationType.java`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-common/src/main/java/com/openframe/data/document/clientconfiguration/InstallationType.java) |
-| `Alert` | `com.openframe.data.document.device` | [`Alert.java`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-common/src/main/java/com/openframe/data/document/device/Alert.java) |
-| `ComplianceRequirement` | `com.openframe.data.document.device` | [`ComplianceRequirement.java`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-common/src/main/java/com/openframe/data/document/device/ComplianceRequirement.java) |
-| `ComplianceState` | `com.openframe.data.document.device` | [`ComplianceState.java`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-common/src/main/java/com/openframe/data/document/device/ComplianceState.java) |
-| `Device` | `com.openframe.data.document.device` | [`Device.java`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-common/src/main/java/com/openframe/data/document/device/Device.java) |
-| `DeviceConfiguration` | `com.openframe.data.document.device` | [`DeviceConfiguration.java`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-common/src/main/java/com/openframe/data/document/device/DeviceConfiguration.java) |
-| `DeviceHealth` | `com.openframe.data.document.device` | [`DeviceHealth.java`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-common/src/main/java/com/openframe/data/document/device/DeviceHealth.java) |
-| `SecurityAlert` | `com.openframe.data.document.device` | [`SecurityAlert.java`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-common/src/main/java/com/openframe/data/document/device/SecurityAlert.java) |
-| `SecuritySettings` | `com.openframe.data.document.device` | [`SecuritySettings.java`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-common/src/main/java/com/openframe/data/document/device/SecuritySettings.java) |
-| `SecurityState` | `com.openframe.data.document.device` | [`SecurityState.java`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-common/src/main/java/com/openframe/data/document/device/SecurityState.java) |
+## Component Interaction And Responsibilities
+
+| Concern | Device Documents responsibility | Consumer responsibility |
+| --- | --- | --- |
+| Persistence mapping | Declares the `devices` collection and document identifier | Configures MongoDB and invokes repositories |
+| Tenant scope | Carries `tenantId` and implements `TenantScoped` | Applies tenant-aware query and authorization rules |
+| Device identity | Defines machine, serial, model, and OS fields | Collects and validates reported identity |
+| Operational state | Stores status and last check-in | Determines transitions and stale-device behavior |
+| Configuration | Stores settings, software, network data, and security settings | Merges updates and protects sensitive values |
+| Health | Stores utilization, processes, and alerts | Samples telemetry and derives health views |
+| Compliance | Defines requirement and aggregate-state types | Runs checks and computes aggregate compliance |
+| Security | Defines security settings, alerts, and state vocabulary | Performs scans, remediation, and reporting |
+
+## Construction And Serialization Characteristics
+
+All supplied classes use Lombok `@Data`, which provides accessors and standard object methods. `Device`, `DeviceConfiguration`, and `SecuritySettings` additionally use builder and constructor annotations appropriate for creating nested document values. The remaining classes rely on a no-argument Java construction model and generated accessors.
+
+Temporal values in the model use `java.time.Instant` for alerts, compliance checks, device check-ins, and security detection or resolution times. Consumers should serialize these values using the application's standard UTC-compatible time representation.
+
+The model contains mutable lists and maps. When applying partial device reports, consumers should define whether nested values are replaced or merged; the data classes themselves do not provide merge semantics.
+
+## Operational Considerations
+
+- Treat `tenantId` as mandatory for persisted devices even though the Java field is nullable at the type level.
+- Validate string vocabularies such as device status and alert severity at service boundaries.
+- Keep timestamps consistent and use `Instant` values rather than local machine time.
+- Avoid assuming that all optional nested objects are present. `configuration`, `health`, and their children may be absent on an incomplete first report.
+- Distinguish operational alerts from security alerts. They have different fields and different resolution detail.
+- Preserve unknown enum values at integration boundaries only through an explicit compatibility strategy, because Java enum deserialization can fail when an upstream producer adds a value.
+- Treat `settings`, `networkConfig`, and `securityPolicies` as potentially sensitive data and apply the platform's logging and access controls.
 
 ## Summary
 
-The Device Documents module provides the shared persistence vocabulary for tenant-owned devices. `Device` anchors the MongoDB representation and embeds configuration and health state. Supporting classes model software, networking, endpoint security, alerts, and compliance-related values, while enums provide stable vocabularies for installation, compliance, and security states. Runtime workflows, validation, and data access are intentionally outside this data-model module.
+Device Documents provides the shared persistence vocabulary for managed devices. `Device` anchors tenant-aware MongoDB storage, while configuration, health, alert, compliance, and security classes describe the information collected around that device. The module intentionally leaves collection, validation, aggregation, authorization, and workflow behavior to higher-level OpenFrame services, allowing those services to share one consistent document shape without coupling the data model to a particular operational process.

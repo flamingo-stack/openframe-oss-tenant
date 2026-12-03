@@ -1,12 +1,8 @@
 flowchart LR
-    UpdateService["Client Update Service"] --> Staging["Staged Replacement Binary"]
-    UpdateService --> Plist["Launchd Plist Template"]
-    Plist --> Script["macOS Update Script"]
-    Staging --> Script
-    Script --> Launchd["launchd Service"]
-    Script --> Target["Target Executable"]
-    Script --> State["Update State File"]
-    Script --> Marker["Boot Marker File"]
-    Script --> Transcript["Updater Transcript"]
-    Launchd --> Client["Restarted Client"]
-    Client --> Marker
+    UpdateService["Client Update Service"] --> Launcher["Macos Updater Launcher"]
+    Launcher --> Scripts["Platform Update Scripts Macos"]
+    Scripts --> Launchd["launchd Service"]
+    Scripts --> Binary["Target Executable"]
+    Scripts --> State["Update State and Boot Marker"]
+    Scripts --> Reserve["Last-Known-Good or Previous Binary"]
+    Handler["Update Handler Service"] --> State

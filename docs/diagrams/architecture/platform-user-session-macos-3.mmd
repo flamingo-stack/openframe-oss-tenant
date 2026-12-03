@@ -1,11 +1,7 @@
 flowchart TD
-    Start["Launch request"] --> Check["Executable exists?"]
-    Check -->|"No"| Error["Return error"]
-    Check -->|"Yes"| BundleCheck["Path contains .app ancestor?"]
-    BundleCheck -->|"Yes"| AppLaunch["launchctl asuser with open -g -a"]
-    BundleCheck -->|"No"| DirectLaunch["launchctl asuser with executable"]
-    AppLaunch --> Result["Return child"]
-    DirectLaunch --> Result
-    AppLaunch -->|"Spawn failure"| Sudo["sudo -u username"]
-    DirectLaunch -->|"Spawn failure"| Sudo
-    Sudo --> Result
+    Start["Read /dev/console Owner"] --> Valid{{"Regular Login User?"}}
+    Valid -->|"No"| NoneResult["Return None"]
+    Valid -->|"Yes"| ReadUid["Run id -u"]
+    ReadUid --> Parsed{{"UID Parsed?"}}
+    Parsed -->|"No"| NoneResult
+    Parsed -->|"Yes"| UserResult["Return ConsoleUser"]

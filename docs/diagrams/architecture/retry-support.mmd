@@ -1,0 +1,7 @@
+flowchart LR
+    Operation["MongoDB Update Operation"] --> Retry["Spring Retry Policy"]
+    Retry --> Listener["Optimistic Locking Retry Listener"]
+    Retry --> Result["Operation Result"]
+    Listener --> Filter["Retryable Failure Filter"]
+    Filter --> Logs["Structured Retry Logs"]
+    Listener -.-> Retry

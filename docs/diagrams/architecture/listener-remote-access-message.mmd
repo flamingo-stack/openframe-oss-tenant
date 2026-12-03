@@ -1,0 +1,6 @@
+flowchart LR
+    NatsServer["NATS Server"] -->|"machine-scoped remote-access message"| Listener["RemoteAccessMessageListener"]
+    ConnectionManager["NatsConnectionManager"] -->|"current client and replacement signal"| Listener
+    ConfigService["AgentConfigurationService"] -->|"machine ID"| Listener
+    Listener -->|"ensure GUI app is running"| ToolRunManager["ToolRunManager"]
+    ToolRunManager --> ChatAgent["Chat Tool Agent GUI"]

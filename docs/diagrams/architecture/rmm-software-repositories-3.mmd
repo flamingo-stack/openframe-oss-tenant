@@ -1,0 +1,7 @@
+flowchart TD
+    TitleRequest["Tenant and Software Title ID"] --> ConnectedMatch["Match Connected Device Software"]
+    ConnectedMatch --> SummaryFacet["Build Title Summary"]
+    ConnectedMatch --> VersionFacet["Count Devices by Version"]
+    SummaryFacet --> Normalize["Normalize and De-duplicate Metadata"]
+    VersionFacet --> TitleRollup["Software Title Rollup"]
+    Normalize --> TitleRollup

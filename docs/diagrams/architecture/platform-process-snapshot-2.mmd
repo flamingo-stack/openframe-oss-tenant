@@ -1,13 +1,14 @@
 flowchart TD
-    Caller["OpenFrame Client Caller"] --> PublicApi["snapshot() or alive()"]
-    PublicApi --> Refresh["Refresh Process Executable Details"]
-    Refresh --> ProcessTable["sysinfo Process Table"]
-    ProcessTable --> Image["Readable Process Image"]
-    ProcessTable --> Parent["Parent Process Lookup"]
-    Parent --> ParentImage["Optional Parent Image"]
-    Image --> Record["RunningProcess"]
-    ParentImage --> Record
-    Record --> Service["Windows Service Classification"]
-    Record --> Session["Platform Session Lookup"]
-    Service --> Result["Process Snapshot Result"]
-    Session --> Result
+    Start["Call snapshot"] --> Create["Create sysinfo System"]
+    Create --> Refresh["Refresh process data and executable paths"]
+    Refresh --> Iterate["Iterate over process table"]
+    Iterate --> ReadImage{{"Readable executable image?"}}
+    ReadImage -->|"No"| Skip["Discard process"]
+    ReadImage -->|"Yes"| ParentLookup["Look up parent process image"]
+    ParentLookup --> ServiceCheck["Detect Windows services.exe parent"]
+    ServiceCheck --> SessionLookup["Resolve platform session"]
+    SessionLookup --> Record["Create RunningProcess"]
+    Skip --> More{{"More processes?"}}
+    Record --> More
+    More -->|"Yes"| Iterate
+    More -->|"No"| Return["Return process records"]

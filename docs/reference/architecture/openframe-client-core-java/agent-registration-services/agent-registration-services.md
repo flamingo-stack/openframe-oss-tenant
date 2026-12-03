@@ -2,256 +2,211 @@
 
 ## Purpose
 
-The Agent Registration Services module contains the registration-time operations that prepare a newly registered OpenFrame client for normal operation. It is implemented in the OpenFrame OSS Library's `openframe-client-core` artifact and runs inside this repository's `openframe-client` service.
+The Agent Registration Services module coordinates the work performed when an OpenFrame client registers a machine with its tenant. It is implemented in the OpenFrame OSS Library's `openframe-client-core` artifact and runs inside this repository's `openframe/services/openframe-client` service.
 
-The module performs five related responsibilities:
+Registration has two responsibilities in this module:
 
-- Sends the tenant's current client feature flags to the registering machine.
-- Sends the tenant's current client update configuration to the registering machine.
-- Starts installation of all enabled integrated tool agents.
-- Generates cryptographically strong agent secrets and unique machine identifiers.
-- Resolves the organization for registration and creates or assigns device tags.
+- Establish registration identity and tenant context by generating machine credentials and resolving the target organization.
+- Start post-registration work, including delivery of the current client configuration, asynchronous tool installation, and device tag assignment.
 
-The registration path is deliberately tolerant of post-registration work. Feature-flag and client-update delivery failures are logged without failing registration, while tool installation is explicitly asynchronous. This keeps a machine's initial enrollment independent from optional rollout and tooling work.
+The module is deliberately tolerant of optional post-registration failures. Client feature flags and client-update delivery errors are logged without failing registration, while tag failures are isolated to the individual tag being processed.
 
-## Runtime Context
+## Source and Runtime Context
 
-The module is supplied by `com.openframe.oss:openframe-client-core`, pinned by this repository to version `7.0.11`. The documented source files are maintained in the OpenFrame OSS Library:
+The implementation is supplied by the pinned `com.openframe.oss:openframe-client-core` library. The component source is available in the [OpenFrame OSS Library](https://github.com/flamingo-stack/openframe-oss-lib/tree/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/service/agentregistration).
 
-- [AgentRegistrationClientFeatureFlagsService](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/service/agentregistration/AgentRegistrationClientFeatureFlagsService.java)
-- [AgentRegistrationClientUpdateService](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/service/agentregistration/AgentRegistrationClientUpdateService.java)
-- [AgentRegistrationToolInstallationService](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/service/agentregistration/AgentRegistrationToolInstallationService.java)
-- [AgentSecretGenerator](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/service/agentregistration/AgentSecretGenerator.java)
-- [MachineIdGenerator](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/service/agentregistration/MachineIdGenerator.java)
-- [OrganizationIdResolver](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/service/agentregistration/OrganizationIdResolver.java)
-- [RegistrationTagAssignmentService](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/service/agentregistration/RegistrationTagAssignmentService.java)
+The module is a Spring-managed service boundary:
+
+- `@Service` classes coordinate registration side effects.
+- `@Component` classes provide small identity and lookup utilities.
+- Lombok constructor injection supplies repositories and domain services.
+- Spring's asynchronous executor isolates tool installation from the registration request.
 
 ## Architecture Overview
 
-The services use Spring dependency injection. Registration-related collaborators provide tenant configuration, delivery routing, integrated-tool definitions, persistence, and audit recording.
-
 ```mermaid
 flowchart LR
-    Registration["Agent Registration"] --> Identity["Identity and Organization"]
-    Registration --> Rollouts["Registration-Time Rollouts"]
-    Registration --> Tools["Integrated Tool Installation"]
-    Registration --> Tags["Device Tag Assignment"]
+    Registration["Agent Registration"] --> Identity["Identity and Tenant Context"]
+    Registration --> Delivery["Registration Deliveries"]
+    Registration --> Tools["Tool Installation"]
+    Registration --> Tags["Tag Assignment"]
 
-    Identity --> MachineId["MachineIdGenerator"]
-    Identity --> Secret["AgentSecretGenerator"]
-    Identity --> Organization["OrganizationIdResolver"]
+    Identity --> MachineId["Machine ID Generator"]
+    Identity --> Secret["Agent Secret Generator"]
+    Identity --> Organization["Organization ID Resolver"]
 
-    Rollouts --> Flags["AgentRegistrationClientFeatureFlagsService"]
-    Rollouts --> Update["AgentRegistrationClientUpdateService"]
-    Flags --> Config["OpenFrameClientConfigurationService"]
-    Update --> Config
-    Flags --> Router["DeliveryRouter"]
+    Delivery --> Flags["Feature Flags Delivery"]
+    Delivery --> Update["Client Update Delivery"]
+    Flags --> Configuration["Client Configuration Service"]
+    Update --> Configuration
+    Flags --> Router["Delivery Router"]
     Update --> Router
-    Router --> Delivery["Client Delivery Pipeline"]
 
-    Tools --> ToolService["AgentRegistrationToolInstallationService"]
-    ToolService --> ToolDefinitions["IntegratedToolAgentService"]
-    ToolService --> Installer["ToolInstallationService"]
-    ToolService --> Audit["AuditRecorder"]
+    Tools --> ToolCatalog["Enabled Tool Agents"]
+    Tools --> Installer["Tool Installation Service"]
+    Tools --> Audit["Audit Context"]
 
-    Tags --> TagService["RegistrationTagAssignmentService"]
-    TagService --> TagRepository["TagRepository"]
-    TagService --> AssignmentRepository["TagAssignmentRepository"]
-    TagService --> Audit
+    Tags --> TagRepository["Tag Repository"]
+    Tags --> AssignmentRepository["Tag Assignment Repository"]
+    Tags --> Audit
 ```
+
+## Components
+
+### Agent Registration Client Feature Flags Service
+
+`AgentRegistrationClientFeatureFlagsService` sends the tenant's current client feature flags to a newly registered machine.
+
+The `process(machineId)` operation:
+
+1. Checks whether `DeliveryType.CLIENT_FEATURE_FLAGS` is enabled in `DeliveryProperties`.
+2. Reads the current `OpenFrameClientConfiguration` through `OpenFrameClientConfigurationService`.
+3. Treats a missing feature-flag map as empty.
+4. Creates a machine-scoped `ClientFeatureFlagsDeliverySeed`.
+5. Dispatches the seed through `DeliveryRouter`.
+
+Any runtime exception is logged with the machine identifier and suppressed so that feature-flag delivery cannot make registration fail. This makes registration converge on the current state without replaying historical rollouts to a machine that did not exist when they ran.
+
+### Agent Registration Client Update Service
+
+`AgentRegistrationClientUpdateService` applies the same registration-time convergence pattern to the client version.
+
+The `process(machineId)` operation checks `DeliveryType.CLIENT_UPDATE`, loads the current client configuration, creates a `ClientUpdateDeliverySeed` for the machine, and dispatches it through `DeliveryRouter`. Delivery failures are logged and suppressed. A client that already runs the configured version can complete the delivery immediately, while a newly registered client receives the current version regardless of when a rollout began.
+
+### Agent Registration Tool Installation Service
+
+`AgentRegistrationToolInstallationService` installs all currently enabled integrated tool agents for the new machine.
+
+Its `process(machineId, registration)` method is annotated with `@Async(AsyncConfig.TOOL_INSTALL_EXECUTOR)`, so installation does not block the registration request. It:
+
+1. Retrieves enabled `IntegratedToolAgent` definitions from `IntegratedToolAgentService`.
+2. Re-enters the supplied `AuditContext` through `AuditRecorder.runInContext`.
+3. Passes each tool agent to `ToolInstallationService.process` for machine-specific installation.
+
+The audit context is preserved across the asynchronous boundary, allowing tool installation activity to remain associated with the registration that initiated it.
+
+### Agent Secret Generator
+
+`AgentSecretGenerator` creates a 32-byte secret using `SecureRandom`. It encodes the result with URL-safe Base64 without padding. The output is suitable for transport in URL- and configuration-oriented contexts while retaining cryptographic randomness.
+
+The generator owns one `SecureRandom` instance and exposes a single `generate()` operation. It does not persist the generated value; persistence and association with an agent are responsibilities of the surrounding registration flow.
+
+### Machine ID Generator
+
+`MachineIdGenerator` produces a machine identifier using `UUID.randomUUID()`.
+
+The current identifier is a UUID string. The implementation contains a TODO indicating that an organization prefix may be added in the future, so consumers should treat the identifier as an opaque value rather than depending on a particular textual layout.
+
+### Organization ID Resolver
+
+`OrganizationIdResolver` chooses the organization associated with registration.
+
+Resolution follows this order:
+
+1. If a requested organization identifier has text and exists, return it.
+2. If a non-empty requested identifier does not exist, log a warning and continue.
+3. Resolve the tenant's default organization through `OrganizationService`.
+4. Throw `IllegalStateException` if no default organization exists.
+
+This prevents an invalid requested organization from silently becoming a valid but unintended organization while still allowing registration to use the tenant default when no valid organization was supplied.
+
+### Registration Tag Assignment Service
+
+`RegistrationTagAssignmentService` creates and assigns tenant-wide device tags supplied with registration. It uses tag repositories directly because `openframe-client-core` does not depend on `openframe-api-lib`.
+
+For each requested tag, `assignTags(machineId, tags)`:
+
+1. Returns an empty list when the request contains no tags.
+2. Validates the tag key and values with `TagValidation`.
+3. Finds an existing tag by key and `TagEntityType.DEVICE`, or creates one.
+4. If an existing tag receives new values, merges and deduplicates those values, then records a tag-update audit event.
+5. Creates a `TagAssignment` for the machine with entity type `DEVICE`.
+6. Records a tag-create audit event when a new tag is persisted.
+7. Returns the keys successfully assigned.
+
+Invalid input and duplicate-key errors are logged and skipped for the affected tag. Unexpected failures are also logged, allowing other requested tags to continue processing. Assignment timestamps use one `Instant` captured at the start of the operation, providing a consistent registration-time timestamp for the batch.
+
+The assignment repository's device-tag persistence path may trigger downstream data publication through the repository/domain infrastructure. This module itself is responsible for validation, persistence, and audit recording rather than for directly publishing analytics events.
 
 ## Registration Flow
 
-The following flow shows the responsibilities exposed by the module. The caller that coordinates registration is outside the supplied component set, so the diagram models that caller as the registration orchestrator rather than inventing a concrete class.
-
 ```mermaid
 sequenceDiagram
-    participant Orchestrator as "Registration Orchestrator"
+    participant Client as "OpenFrame Client"
+    participant Registration as "Registration Flow"
     participant Identity as "Identity Services"
-    participant Rollouts as "Rollout Services"
-    participant Tools as "Tool Installation Service"
-    participant Tags as "Tag Assignment Service"
-    participant Router as "Delivery Router"
+    participant Delivery as "Delivery Services"
+    participant Tools as "Tool Installation"
+    participant Tags as "Tag Assignment"
 
-    Orchestrator->>Identity: Generate or resolve registration identity
-    Identity-->>Orchestrator: Machine ID, secret, organization ID
-    Orchestrator->>Rollouts: Process current client rollouts
-    Rollouts->>Router: Dispatch feature flags and client update seeds
-    Router-->>Rollouts: Delivery accepted or failure observed
-    Orchestrator->>Tools: Start enabled tool installation
-    Tools-->>Orchestrator: Return without waiting for installation
-    Orchestrator->>Tags: Assign requested device tags
-    Tags-->>Orchestrator: Return assigned tag keys
+    Client->>Registration: Register machine
+    Registration->>Identity: Generate machine ID and secret
+    Identity-->>Registration: Registration identity
+    Registration->>Identity: Resolve organization ID
+    Identity-->>Registration: Organization ID
+    Registration->>Delivery: Process feature flags and client update
+    Delivery-->>Registration: Dispatch accepted or failure logged
+    Registration->>Tools: Start asynchronous tool installation
+    Tools-->>Registration: Work scheduled with audit context
+    Registration->>Tags: Validate and assign requested tags
+    Tags-->>Registration: Assigned tag keys
+    Registration-->>Client: Registration response
 ```
 
-## Registration-Time Rollouts
+## Failure and Consistency Behavior
 
-### Client Feature Flags
+### Optional Delivery Work
 
-`AgentRegistrationClientFeatureFlagsService` sends the current tenant feature-flag state to a machine immediately after registration.
+Feature-flag and client-update delivery are best-effort registration side effects. A disabled delivery type returns immediately. A runtime failure is logged with the machine identifier and does not propagate to the registration caller. The next applicable release or configuration delivery can still reach the machine.
 
-The service:
+### Asynchronous Installation
 
-1. Checks `DeliveryProperties` for the `CLIENT_FEATURE_FLAGS` delivery type.
-2. Returns immediately when that delivery type is disabled.
-3. Reads the current `OpenFrameClientConfiguration` through `OpenFrameClientConfigurationService`.
-4. Treats a missing feature-flag map as an empty map.
-5. Creates a machine-specific `ClientFeatureFlagsDeliverySeed`.
-6. Dispatches the seed through `DeliveryRouter`.
-7. Logs any runtime failure and allows registration to continue.
+Tool installation is intentionally decoupled from the registration response. The executor configured by `AsyncConfig.TOOL_INSTALL_EXECUTOR` owns scheduling and execution. The registration audit context is explicitly restored inside the asynchronous task.
 
-The machine-specific seed ensures that a machine registering after an earlier rollout still receives the current state. The receiving agent can also answer completion immediately when its existing flags already match the delivered state.
+### Per-Tag Isolation
 
-### Client Update Configuration
+Tag processing is independent per input item. Validation failures, duplicate-key conflicts, and unexpected persistence failures do not prevent subsequent tags from being attempted. The returned list is therefore a success list, not a copy of the request.
 
-`AgentRegistrationClientUpdateService` follows the same non-blocking failure policy for client updates:
+### Organization Safety
 
-1. Checks whether `DeliveryType.CLIENT_UPDATE` is enabled.
-2. Reads the current tenant configuration.
-3. Creates a `ClientUpdateDeliverySeed` for the machine.
-4. Dispatches it with `DeliveryRouter`.
-5. Logs failures without rejecting registration.
+An explicitly requested organization is accepted only when it exists. Otherwise, the resolver falls back to the default organization, and it fails loudly if tenant initialization did not create one.
 
-The update seed represents the current client version configuration rather than replaying historical rollout events. This allows newly registered machines to converge on the current desired version.
+## Dependencies and Data Boundaries
 
-```mermaid
-flowchart TD
-    Start["Registration rollout processing"] --> FlagGate{"Feature flags enabled?"}
-    FlagGate -->|"No"| UpdateGate{"Client update enabled?"}
-    FlagGate -->|"Yes"| ReadFlags["Read client configuration"]
-    ReadFlags --> BuildFlags["Build machine feature-flag seed"]
-    BuildFlags --> DispatchFlags["Dispatch feature-flag seed"]
-    DispatchFlags --> UpdateGate
-    UpdateGate -->|"No"| RolloutEnd["Rollout processing complete"]
-    UpdateGate -->|"Yes"| ReadUpdate["Read client configuration"]
-    ReadUpdate --> BuildUpdate["Build machine update seed"]
-    BuildUpdate --> DispatchUpdate["Dispatch client-update seed"]
-    DispatchUpdate --> RolloutEnd
-    ReadFlags -.->|"Runtime failure is logged"| UpdateGate
-    ReadUpdate -.->|"Runtime failure is logged"| RolloutEnd
-```
+The module consumes the following domain boundaries from the OpenFrame platform:
 
-## Integrated Tool Installation
+| Boundary | Role |
+| --- | --- |
+| `OpenFrameClientConfigurationService` | Reads current client version and feature flags. |
+| `DeliveryProperties` | Enables or disables registration-time delivery types. |
+| `DeliveryRouter` | Dispatches machine-scoped delivery seeds. |
+| `IntegratedToolAgentService` | Lists enabled integrated tool agents. |
+| `ToolInstallationService` | Performs installation work for a machine and tool agent. |
+| `OrganizationService` | Validates requested organizations and obtains the default organization. |
+| `TagRepository` | Finds and persists tenant-wide device tags. |
+| `TagAssignmentRepository` | Persists machine-to-tag associations. |
+| `AuditRecorder` | Records tag changes and carries registration context into async work. |
 
-`AgentRegistrationToolInstallationService` installs enabled integrated tool agents for the newly registered machine.
+The module's immediate outputs are delivery dispatches, asynchronous installation tasks, organization selection, generated identity values, audit entries, tag records, and device-tag assignments. It does not own the HTTP registration endpoint or the complete registration response model; those are assembled by the surrounding client service and related registration-processing components.
 
-Its `process` method is annotated with `@Async(AsyncConfig.TOOL_INSTALL_EXECUTOR)`. The registration caller therefore does not wait for the complete installation set. The asynchronous task:
+## Configuration and Operational Notes
 
-1. Loads all enabled `IntegratedToolAgent` definitions from `IntegratedToolAgentService`.
-2. Reuses the registration `AuditContext` with `AuditRecorder.runInContext`.
-3. Invokes `ToolInstallationService.process` once for each enabled tool agent and the machine ID.
+- Configure delivery enablement for `CLIENT_FEATURE_FLAGS` and `CLIENT_UPDATE` through the application's delivery properties.
+- Ensure a default organization exists before accepting registrations that do not specify a valid organization.
+- Ensure the tool-install executor is configured with capacity appropriate for the number of integrated agents and expected registration bursts.
+- Preserve audit context when invoking asynchronous installation so installation events remain attributable to the originating registration.
+- Monitor logs for messages beginning with `Failed to send the client feature flags on registration`, `Failed to send the client update on registration`, and tag-assignment warnings or errors.
 
-Preserving the audit context is important because tool installation is detached from the initiating registration thread. It keeps installation activity attributable to the registration operation while allowing slow or unavailable tools to be handled independently.
+## Related Module Boundaries
 
-The supplied implementation does not define retry, ordering, or per-tool error handling. Those policies, if present, belong to the delegated `ToolInstallationService` or to surrounding infrastructure.
+The broader `openframe-client-core` tree contains adjacent registration processors and agent-ID transformers. They are separate from this module: this module provides reusable registration services and side effects, while processors coordinate registration handling and transformers adapt IDs from external tools. The Java client service also contains authentication, configuration, lifecycle, listener, and delivery components that consume the identity and registration results produced here.
 
-## Identity and Organization Resolution
+## Source Files
 
-### Agent Secret Generation
-
-`AgentSecretGenerator` creates a 32-byte secret with `SecureRandom`. It encodes the bytes using unpadded URL-safe Base64. The result is suitable for transport in URL- and token-oriented contexts without introducing padding characters.
-
-The generator creates a new random value for every `generate()` call. Secret persistence, rotation, and association with a machine are outside this component's responsibility.
-
-### Machine ID Generation
-
-`MachineIdGenerator` returns a new UUID string for every `generate()` call. The current implementation does not include an organization prefix; its source contains a TODO noting that an organization prefix may be added later. Callers should therefore treat the generated value as an opaque identifier and should not depend on a prefixed format.
-
-### Organization Resolution
-
-`OrganizationIdResolver` selects the organization associated with a registration request:
-
-1. If the requested organization ID has text and exists, it is returned.
-2. If a non-empty requested ID does not exist, a warning is logged.
-3. Otherwise, the default organization is loaded and its organization ID is returned.
-4. If no default organization exists, an `IllegalStateException` is raised with a message directing operators to tenant registration.
-
-The resolver uses `OrganizationService` for both explicit lookup and default-organization lookup. An explicit but invalid organization does not fail immediately; it falls back to the default organization.
-
-## Device Tag Assignment
-
-`RegistrationTagAssignmentService` applies tags supplied in the registration request to the newly registered device. It works directly with `TagRepository` and `TagAssignmentRepository`, rather than a higher-level tag service, because the client-core artifact does not depend on the API library.
-
-### Assignment Algorithm
-
-For each `AgentRegistrationTagInput`, the service:
-
-1. Validates the tag key with `TagValidation.validateKey`.
-2. Validates the values with `TagValidation.validateValues`.
-3. Finds a tag by key and `TagEntityType.DEVICE`.
-4. Creates the device-scoped tag if it does not exist.
-5. Merges newly supplied values into an existing tag's option list, deduplicating values.
-6. Creates a `TagAssignment` for the machine with entity type `DEVICE`.
-7. Saves the assignment and records the tag key as successfully assigned.
-
-When a tag is created, the service records a successful `TAG_CREATE` audit event. When new values are appended to an existing tag, it records a `TAG_UPDATE` event containing the previous and updated values. The assignment itself is also persisted so downstream device-tag processing can observe it.
-
-```mermaid
-flowchart TD
-    TagStart["Tag list received"] --> Empty{"Tags empty?"}
-    Empty -->|"Yes"| NoAssignments["Return empty assignment list"]
-    Empty -->|"No"| Validate["Validate key and values"]
-    Validate --> Existing{"Device tag exists?"}
-    Existing -->|"No"| Create["Create device tag"]
-    Existing -->|"Yes"| Merge{"New values to merge?"}
-    Merge -->|"Yes"| Update["Merge values and audit update"]
-    Merge -->|"No"| Assign["Create device tag assignment"]
-    Create --> AuditCreate["Audit tag creation"]
-    AuditCreate --> Assign
-    Update --> Assign
-    Assign --> Save["Save assignment"]
-    Save --> Added["Add key to assigned results"]
-    Validate -.->|"Invalid or duplicate"| Skip["Warn and skip this tag"]
-    Save -.->|"Unexpected failure"| Log["Log error and continue"]
-    Added --> More{"More tags?"}
-    Skip --> More
-    Log --> More
-    More -->|"Yes"| Validate
-    More -->|"No"| Complete["Return assigned keys"]
-```
-
-### Failure Isolation
-
-The method handles each tag independently:
-
-- `IllegalArgumentException` and `DuplicateKeyException` produce a warning and exclude only the affected tag.
-- Other exceptions produce an error log and processing continues with the next tag.
-- An empty or null tag collection returns an immutable empty list.
-
-This behavior favors partial success during registration. A malformed or concurrently created tag does not prevent other valid tags from being assigned.
-
-## Dependency Responsibilities
-
-| Collaborator | Used by | Responsibility |
-| --- | --- | --- |
-| `OpenFrameClientConfigurationService` | Feature flags and client updates | Reads current tenant client configuration. |
-| `DeliveryProperties` | Feature flags and client updates | Enables or disables delivery categories. |
-| `DeliveryRouter` | Feature flags and client updates | Dispatches machine-specific delivery seeds. |
-| `IntegratedToolAgentService` | Tool installation | Lists enabled integrated tool agents. |
-| `ToolInstallationService` | Tool installation | Performs installation for a machine and tool definition. |
-| `AuditRecorder` | Tool installation and tags | Preserves registration context and records audit events. |
-| `OrganizationService` | Organization resolution | Looks up requested and default organizations. |
-| `TagRepository` | Tag assignment | Finds, creates, and updates device-scoped tags. |
-| `TagAssignmentRepository` | Tag assignment | Persists the relationship between a machine and a tag. |
-
-## Operational Characteristics
-
-- **Spring lifecycle:** The service classes are Spring components, with constructor injection generated by Lombok's `@RequiredArgsConstructor`.
-- **Delivery gating:** Feature-flag and update delivery are independently controlled by `DeliveryProperties`.
-- **Registration resilience:** Rollout delivery exceptions are logged and suppressed so they do not fail registration.
-- **Asynchronous work:** Integrated tool installation uses the configured tool-install executor.
-- **Audit continuity:** Tool installation runs under the registration audit context, and tag creation or value changes create explicit audit entries.
-- **Tenant scoping:** Feature flags and update configuration come from the tenant configuration; tags are explicitly scoped to the `DEVICE` entity type.
-- **Identifier opacity:** Machine IDs and generated secrets should be treated as opaque strings. The machine ID is currently UUID-shaped, while the secret is unpadded URL-safe Base64.
-
-## Boundaries and Extension Points
-
-The module coordinates registration side effects but does not own the complete registration transaction. In particular, the supplied components do not show:
-
-- The registration controller or processor that invokes these services.
-- Persistence of the generated machine secret.
-- The receiving-side handling of delivery seeds.
-- Retry behavior for tool installation.
-- The implementation of delivery routing, tag propagation, or audit storage.
-
-Those behaviors should be documented with their owning modules when their source components are available. Changes to the delivery types, registration DTOs, organization fallback rules, or tag entity semantics should be reviewed together with this module because they directly affect registration compatibility.
+- [AgentRegistrationClientFeatureFlagsService.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/service/agentregistration/AgentRegistrationClientFeatureFlagsService.java)
+- [AgentRegistrationClientUpdateService.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/service/agentregistration/AgentRegistrationClientUpdateService.java)
+- [AgentRegistrationToolInstallationService.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/service/agentregistration/AgentRegistrationToolInstallationService.java)
+- [AgentSecretGenerator.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/service/agentregistration/AgentSecretGenerator.java)
+- [MachineIdGenerator.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/service/agentregistration/MachineIdGenerator.java)
+- [OrganizationIdResolver.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/service/agentregistration/OrganizationIdResolver.java)
+- [RegistrationTagAssignmentService.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/service/agentregistration/RegistrationTagAssignmentService.java)

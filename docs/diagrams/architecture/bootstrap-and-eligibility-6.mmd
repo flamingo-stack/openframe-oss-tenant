@@ -1,0 +1,7 @@
+flowchart TD
+    Input["Machine Input"] --> NullManaged{"Machine Exists and Is Connected?"}
+    NullManaged -->|"No"| NotManaged["Not Managed"]
+    NullManaged -->|"Yes"| Managed["Managed"]
+    Managed --> TelemetryCheck{"Telemetry Is Online?"}
+    TelemetryCheck -->|"No"| NotDispatchable["Not Dispatchable"]
+    TelemetryCheck -->|"Yes"| Dispatchable["Dispatchable"]

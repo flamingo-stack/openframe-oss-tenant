@@ -1,0 +1,10 @@
+flowchart TD
+    Client["OpenFrame Client"] --> ToolApi["Tool API Client"]
+    Client --> Connection["Tool Connection Services"]
+    Client --> Installation["Tool Installation Services"]
+    Client --> Runs["Tool Run Manager"]
+    ToolApi --> Resolver["Services Tool Url Params Resolver"]
+    Connection --> Resolver
+    Installation --> Resolver
+    Runs --> Resolver
+    Resolver --> Config["Initial Configuration Service"]

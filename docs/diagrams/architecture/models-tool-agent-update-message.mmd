@@ -1,0 +1,8 @@
+flowchart LR
+    ControlPlane["Update Request Producer"] --> Message["ToolAgentUpdateMessage"]
+    Message --> Agent["Tool Agent Update Service"]
+    Message --> Asset["AssetUpdate Entries"]
+    Message --> Config["DownloadConfiguration Entries"]
+    Agent --> Installer["Tool Installation Or Updater"]
+    Agent --> State["Installed Tool And Update State"]
+    Agent --> Result["Delivery Or Result Reporting"]

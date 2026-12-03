@@ -1,6 +1,6 @@
 flowchart LR
-    Producer["Log Producer"] -->|"send(log)"| Shipper["LogShipper"]
-    Shipper -->|"bounded channel, capacity 1000"| Worker["Background Shipping Task"]
-    Worker -->|"collect up to 100 logs"| Batch["LogBatch"]
-    Batch -->|"HTTP POST with JSON"| Endpoint["Configured Logging Endpoint"]
-    Worker -->|"tracing::error on failure"| Diagnostics["Runtime Diagnostics"]
+    Producer["Client Logging Producer"] -->|"send(log)"| Queue["Bounded Tokio Channel"]
+    Queue --> Worker["Background Shipping Task"]
+    Worker --> Batch["LogBatch"]
+    Batch -->|"HTTP POST JSON"| Endpoint["Configured Log Endpoint"]
+    Worker -->|"tracing error on failure"| Diagnostics["Client Diagnostics"]

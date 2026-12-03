@@ -1,0 +1,7 @@
+stateDiagram-v2
+    [*] --> Unknown
+    Unknown --> UpdatesAvailable: confirmed list has applicable patch
+    Unknown --> UpToDate: confirmed empty patch set and fresh or aging scan
+    Unknown --> Unknown: unreadable, unconfirmed, stale, or missing facts
+    UpdatesAvailable --> [*]
+    UpToDate --> [*]

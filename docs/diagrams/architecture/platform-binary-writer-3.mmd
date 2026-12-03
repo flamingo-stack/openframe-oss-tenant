@@ -1,15 +1,9 @@
 sequenceDiagram
-    participant Caller
-    participant Writer
-    participant Filesystem
-    participant Storage
-    Caller->>Writer: replace_executable(bytes, path)
-    Writer->>Filesystem: create or recover target
-    Filesystem-->>Writer: file handle
-    Writer->>Filesystem: write_all(bytes)
-    Writer->>Filesystem: flush()
-    Writer->>Storage: sync_all() with bounded timeout
-    Storage-->>Writer: success, error, or timeout
-    Writer->>Filesystem: close writer handle
-    Writer->>Filesystem: apply executable permissions
-    Writer-->>Caller: success or contextual error
+    participant Caller as Update Caller
+    participant Writer as Binary Writer
+    participant Stage as Staging File
+    participant Target as Destination
+    Caller->>Writer: replace executable bytes
+    Writer->>Stage: write, flush, sync, close
+    Writer->>Target: rename staged file over destination
+    Writer-->>Caller: replacement result

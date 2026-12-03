@@ -1,0 +1,14 @@
+flowchart TD
+    Root["Identity And Tenant Administration"] --> ApiKeys["ApiKeyController\n/api-keys"]
+    Root --> Invitations["InvitationController\n/invitations"]
+    Root --> Me["MeController\n/me"]
+    Root --> Organizations["OrganizationController\n/organizations"]
+    Root --> Sso["SSOConfigController\n/sso"]
+    Root --> Users["UserController\n/users"]
+
+    ApiKeys --> ApiKeyService["ApiKeyService"]
+    Invitations --> InvitationService["InvitationService"]
+    Me --> SuperUserResolver["SuperUserResolver"]
+    Organizations --> OrganizationServices["Organization Services"]
+    Sso --> SsoConfigService["SSOConfigService"]
+    Users --> UserService["UserService"]

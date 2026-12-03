@@ -1,12 +1,29 @@
-flowchart TD
-    Input["Operation label, timeout, closure"] --> Acquire["Acquire owned permit"]
-    Acquire --> Decision{{"Permit acquired?"}}
-    Decision -->|"No, elapsed"| Busy["Return Busy"]
-    Decision -->|"No, closed"| Closed["Return Closed"]
-    Decision -->|"Yes"| Move["Move permit and closure into task"]
-    Move --> Execute["Run closure on blocking pool"]
-    Execute --> Result{{"Task result before timeout?"}}
-    Result -->|"Yes"| Return["Return value"]
-    Result -->|"No"| Timeout["Return TimedOut"]
-    Result -->|"Join failure"| Failure["Return TaskFailed"]
-    Execute --> Release["Drop permit after closure returns"]
+sequenceDiagram
+    participant Caller as Async Caller
+    participant Pool as TimedPermitPool
+    participant Sem as Tokio Semaphore
+    participant Task as Blocking Task
+
+    Caller->>Pool: call(what, timeout, closure)
+    Pool->>Sem: acquire_owned()
+    alt permit unavailable before timeout
+        Sem-->>Pool: acquisition timeout
+        Pool-->>Caller: Busy
+    else semaphore closed
+        Sem-->>Pool: AcquireError
+        Pool-->>Caller: Closed
+    else permit acquired
+        Sem-->>Pool: Owned permit
+        Pool->>Task: spawn_blocking(permit, closure)
+        alt closure completes in time
+            Task-->>Pool: value
+            Note over Task: permit is released when the closure returns
+            Pool-->>Caller: value
+        else async execution timeout
+            Pool-->>Caller: TimedOut
+            Note over Task: closure may continue while retaining the permit
+        else join failure
+            Task-->>Pool: JoinError
+            Pool-->>Caller: TaskFailed
+        end
+    end

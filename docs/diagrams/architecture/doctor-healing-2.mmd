@@ -1,9 +1,11 @@
 flowchart TD
-    Report["Doctor report input"] --> CheckResult["CheckResult"]
-    CheckResult --> RemediationField["Optional Remediation"]
-    RemediationField --> Dedup["First-seen deduplication"]
-    Dedup --> Dispatcher["Remediation dispatcher"]
-    Dispatcher --> WebView2["WebView2 installer"]
-    WebView2 --> HealOutcome["HealOutcome"]
-    Dispatcher --> HealResult["HealResult"]
-    HealOutcome --> HealResult
+    Start["Input CheckResult Values"] --> Scan["Scan Results In Order"]
+    Scan --> HasRemediation{{"Has Remediation?"}}
+    HasRemediation -->|"No"| Next["Continue To Next Result"]
+    HasRemediation -->|"Yes"| Seen{{"Already Collected?"}}
+    Seen -->|"Yes"| Next
+    Seen -->|"No"| Add["Append To Pending List"]
+    Add --> Next
+    Next --> More{{"More Results?"}}
+    More -->|"Yes"| Scan
+    More -->|"No"| Return["Return Ordered, Deduplicated List"]

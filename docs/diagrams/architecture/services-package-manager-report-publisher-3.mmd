@@ -1,0 +1,8 @@
+flowchart TD
+    Core["Package Manager Core Types"] --> Resolver["State Resolver"]
+    Adopt["Package Adoption Flow"] --> LocalState["Local Package State"]
+    Update["Package Update Flow"] --> LocalState
+    LocalState --> Resolver
+    Resolver --> Publisher["Services Package Manager Report Publisher"]
+    Publisher --> Report["Package Manager Report"]
+    Report --> Nats["NATS Package Manager Subject"]

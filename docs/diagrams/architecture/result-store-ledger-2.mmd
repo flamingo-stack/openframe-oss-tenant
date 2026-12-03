@@ -1,7 +1,0 @@
-flowchart TD
-    Dispatch["DeliveryRef"] --> DispatchKey["dispatch_id"]
-    DispatchKey --> LedgerTable["delivery_ledger"]
-    Dispatch --> SequenceKey["delivery_type + target_id"]
-    SequenceKey --> SequenceTable["delivery_sequence"]
-    LedgerTable --> Record["LedgerRecord"]
-    SequenceTable --> Applied["AppliedSequence"]

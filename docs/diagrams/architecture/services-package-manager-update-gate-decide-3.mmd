@@ -1,0 +1,11 @@
+sequenceDiagram
+    participant Manager as Package Update Manager
+    participant Snapshot as Process Snapshot
+    participant Gate as Gate Decision
+    participant Result as Gate Decision Result
+    Manager->>Snapshot: Read running processes
+    Snapshot-->>Manager: RunningProcess list
+    Manager->>Gate: decide identity and processes
+    Gate->>Gate: Filter paths, services, parents, and image names
+    Gate-->>Result: Clear or Blocked with holders
+    Result-->>Manager: Continue or defer update

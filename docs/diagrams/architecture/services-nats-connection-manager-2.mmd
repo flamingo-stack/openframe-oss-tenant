@@ -1,0 +1,31 @@
+classDiagram
+    class NatsConnectionManager {
+        +new(serverUrl, config, initialConfig, auth, tls, deactivation, machineId)
+        +connect() Result
+        +get_client() Result~Arc_Client~
+        +subscribe_reconnect() Receiver
+        +on_client_replaced() Receiver
+        +start_connection_watchdog()
+    }
+    class AgentConfigurationService {
+        +get_machine_id()
+        +get_access_token()
+    }
+    class AgentAuthService {
+        +reauthenticate()
+    }
+    class LocalTlsConfigProvider {
+        +create_tls_config()
+    }
+    class DeactivationService {
+        +is_suspended()
+    }
+    class Client {
+        +statistics()
+        +connection_state()
+    }
+    NatsConnectionManager --> AgentConfigurationService : reads identity and token
+    NatsConnectionManager --> AgentAuthService : refreshes authorization
+    NatsConnectionManager --> LocalTlsConfigProvider : local mode only
+    NatsConnectionManager --> DeactivationService : controls backoff and grace
+    NatsConnectionManager --> Client : stores current connection

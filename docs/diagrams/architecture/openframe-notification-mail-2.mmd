@@ -1,12 +1,9 @@
-sequenceDiagram
-    participant Caller
-    participant SMTP as "SmtpEmailService"
-    participant Sender as "JavaMailSender"
-    participant Server as "SMTP server"
-    Caller->>SMTP: Send supported notification
-    SMTP->>SMTP: Resolve link template when required
-    SMTP->>Sender: Send SimpleMailMessage
-    Sender->>Server: Submit plain-text email
-    Server-->>Sender: Delivery submission result
-    Sender-->>SMTP: Return or throw
-    SMTP-->>Caller: Complete or propagate failure
+flowchart TD
+    Start["Application startup"] --> Read["Read openframe.mail.provider"]
+    Read --> HubChoice{{"Value is hubspot-api?"}}
+    HubChoice -->|"Yes"| HubBean["Register HubspotApiEmailService"]
+    HubChoice -->|"No"| SmtpChoice{{"Value is smtp or missing?"}}
+    SmtpChoice -->|"Yes"| SmtpBean["Register SmtpEmailService"]
+    SmtpChoice -->|"No"| NoBean["No provider bean from this module"]
+    HubBean --> HubInit["Create WebClient from base URL"]
+    SmtpBean --> SmtpReady["Use injected JavaMailSender"]

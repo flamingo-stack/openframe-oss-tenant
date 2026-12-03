@@ -1,10 +1,8 @@
-sequenceDiagram
-    participant Caller
-    participant API as Persistence API
-    participant Platform as Platform Store
-    Caller->>API: write(machine_info)
-    API->>API: Validate machine_id and client_secret
-    API->>API: Serialize one JSON record
-    API->>Platform: Replace existing record atomically where supported
-    Platform-->>API: Success or contextual error
-    API-->>Caller: Ok or Err
+stateDiagram-v2
+    [*] --> Absent
+    Absent --> Valid: write valid record
+    Valid --> Valid: read valid record
+    Valid --> Invalid: partial, corrupt, or inaccessible store
+    Invalid --> Valid: repair permissions and successful retry
+    Invalid --> [*]: repair or decode failure
+    Valid --> Valid: atomic replacement

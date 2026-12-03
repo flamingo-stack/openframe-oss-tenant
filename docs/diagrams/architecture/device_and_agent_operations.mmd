@@ -1,0 +1,11 @@
+flowchart LR
+    Caller["API caller"] --> Api["OpenFrame API"]
+    Api --> Device["DeviceController"]
+    Api --> Force["ForceAgentController"]
+    Api --> Config["OpenFrameClientConfigurationController"]
+    Device --> DeviceService["DeviceService"]
+    Force --> ForceServices["Force operation services"]
+    Config --> ConfigService["OpenFrameClientConfigurationQueryService"]
+    DeviceService --> DeviceState["Device state processing"]
+    ForceServices --> AgentClient["Client and tool-agent processing"]
+    ConfigService --> ClientConfig["Client configuration query"]

@@ -1,19 +1,15 @@
 flowchart TD
-    Params["ScriptParams"] --> Resolve["Resolve interpreter"]
-    Resolve -->|"powershell"| Ps["PowerShell Interpreter"]
-    Resolve -->|"cmd"| Cmd["Command Prompt Interpreter"]
-    Resolve -->|"unsupported"| Error["ExecResult error, code 85"]
-    Ps --> Privilege["Map privilege"]
-    Cmd --> Privilege
-    Privilege --> Temp["Create temporary script"]
-    Temp --> Guard["Install TempFileGuard"]
-    Guard --> Ready["Check file readability"]
-    Ready -->|"locked after retries"| Locked["ExecResult error, code 85"]
-    Ready -->|"readable"| Dispatch["Select execution path"]
-    Dispatch -->|"Agent"| Normal["Normal process runner"]
-    Dispatch -->|"User or ElevatedUser"| Interactive["Interactive-user runner"]
-    Normal --> Outcome["ExecResult"]
-    Interactive --> Outcome
-    Outcome --> Cleanup["Guard cleans temporary script"]
-    Error --> Cleanup
-    Locked --> Cleanup
+    Entry["execute_script"] --> Shell["resolve_interpreter"]
+    Shell -->|"supported"| Privilege["Map privilege"]
+    Shell -->|"unsupported"| Failure["spawn_error"]
+    Privilege --> TempFile["create_temp_script"]
+    TempFile -->|"write failure"| Failure
+    TempFile --> Guard["TempFileGuard"]
+    Guard --> ReadCheck["wait_until_readable"]
+    ReadCheck -->|"locked after retries"| Failure
+    ReadCheck -->|"readable"| Mode{Run mode?}
+    Mode -->|"Agent"| Normal["process::run_normal"]
+    Mode -->|"User or ElevatedUser"| User["run_as_user::run_as_interactive"]
+    Normal --> Result["ExecResult"]
+    User --> Result
+    Failure --> Result

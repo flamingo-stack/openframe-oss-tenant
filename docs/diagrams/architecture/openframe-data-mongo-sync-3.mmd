@@ -1,12 +1,15 @@
 sequenceDiagram
-    participant Service as OpenFrame Service
-    participant Repo as Repository Component
+    participant Service as Application Service
+    participant Repo as Repository Contract
+    participant Impl as Repository Implementation
     participant Template as Tenant-Aware Mongo Template
     participant Mongo as MongoDB
 
-    Service->>Repo: Submit domain query or update
-    Repo->>Template: Build tenant-scoped operation
-    Template->>Mongo: Execute query, update, or aggregation
-    Mongo-->>Template: Return persisted data
-    Template-->>Repo: Map MongoDB documents
-    Repo-->>Service: Return domain result
+    Service->>Repo: Submit query or domain operation
+    Repo->>Impl: Delegate custom behavior when required
+    Impl->>Template: Apply tenant and domain criteria
+    Template->>Mongo: Execute query, aggregation, or update
+    Mongo-->>Template: Return document or result
+    Template-->>Impl: Map persistence result
+    Impl-->>Repo: Return domain data
+    Repo-->>Service: Return application result

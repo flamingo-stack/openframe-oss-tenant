@@ -1,11 +1,10 @@
 flowchart LR
-    RunUpdate["Platform Tool Updater Core"] --> Factory["Updater Factory"]
-    Factory --> Standard["Standard Tool Updater"]
+    UpdateService["Client Update Service"] --> UpdaterCore["Tool Updater Core"]
+    UpdaterCore --> Factory["Updater Factory"]
+    Factory --> Standard["Platform Tool Updater Standard"]
+    Factory --> Service["Service Tool Updater"]
+    Factory --> Gui["GUI App Tool Updater"]
     Standard --> Download["GitHub Download Service"]
     Standard --> Kill["Tool Kill Service"]
     Standard --> Directories["Directory Manager"]
     Standard --> Writer["Binary Writer"]
-    Standard --> Backup["Backup And Restore Helpers"]
-    Writer --> Executable["Installed Tool Executable"]
-    Backup --> Executable
-    Standard --> Restart["Tool Run Manager Restart"]

@@ -1,0 +1,8 @@
+stateDiagram-v2
+    [*] --> Received
+    Received --> Parsed: toolAgentId deserialized
+    Parsed --> Processing: handler accepts request
+    Processing --> Completed: uninstall service succeeds
+    Processing --> Failed: validation or uninstall error
+    Completed --> [*]
+    Failed --> [*]

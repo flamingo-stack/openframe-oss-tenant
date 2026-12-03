@@ -1,14 +1,20 @@
-flowchart TD
-    Start["install()"] --> Label["Build normalized service label"]
-    Label --> Detect["Detect native service manager"]
-    Detect --> Resolve["Resolve working directory and environment"]
-    Resolve --> Policy["Select restart policy"]
-    Policy --> Context["Build installation context"]
-    Context --> Platform["Apply platform-specific settings"]
-    Platform --> Logs["Create log parent directories"]
-    Logs --> Install["Install service"]
-    Install --> Recovery{{"Windows recovery configured?"}}
-    Recovery -->|"Yes"| Apply["Apply SCM failure actions"]
-    Recovery -->|"No"| StartService["Start service"]
-    Apply --> StartService
-    StartService --> Done["Return success"]
+sequenceDiagram
+    participant Caller
+    participant Manager as CrossPlatformServiceManager
+    participant Native as Native Service Manager
+    participant Process as Client Process
+
+    Caller->>Manager: new or with_config
+    Caller->>Manager: Apply optional setters
+    Caller->>Manager: install
+    Manager->>Manager: Build service label
+    Manager->>Native: Detect native manager
+    Manager->>Manager: Build install context
+    Manager->>Manager: Apply platform configuration
+    Manager->>Native: Install service
+    Native-->>Manager: Installation result
+    Manager->>Native: Start service
+    Native->>Process: Launch executable with run-as-service
+    Process-->>Native: Running service process
+    Native-->>Manager: Start result
+    Manager-->>Caller: Result

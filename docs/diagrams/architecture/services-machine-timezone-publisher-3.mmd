@@ -1,0 +1,11 @@
+flowchart TD
+    Start["Run manager starts"] --> Ready{"Timezone available?"}
+    Ready -->|"No"| Skip["Skip report and retain caller control"]
+    Ready -->|"Yes"| Lookup["Read machine ID"]
+    Lookup --> Build["Build JSON message"]
+    Build --> Publish["Publish with acknowledgement"]
+    Publish --> Result{"Publish completed?"}
+    Result -->|"Yes"| Log["Log reported timezone"]
+    Result -->|"No"| Error["Return transport error"]
+    Lookup -->|"Failure"| Error
+    Build -->|"Failure"| Error

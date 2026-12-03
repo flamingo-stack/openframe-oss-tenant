@@ -1,0 +1,9 @@
+flowchart LR
+    Request["Package Update Request"] --> Orders["Package Update Orders"]
+    Orders --> Decision["Update Run Manager"]
+    Decision -->|"Rejected"| Reporter["Status Reporter"]
+    Decision -->|"Superseded"| Reporter
+    Reporter --> Outbox["Status Outbox"]
+    Outbox --> Store["Result Store"]
+    Outbox --> Publisher["NATS Message Publisher"]
+    Publisher --> Backend["Backend Package Status Consumer"]

@@ -1,0 +1,9 @@
+flowchart TD
+    Tool["InstalledTool"] --> Kind{{"Installation Kind?"}}
+    Kind -->|"Standard"| Standard["Executable And Tool Directory"]
+    Kind -->|"Service"| Service["Executable And Operating-System Service"]
+    Kind -->|"GUI App"| Gui["Executable And Platform GUI State"]
+    Standard --> Cleanup["Process And Filesystem Cleanup"]
+    Service --> Cleanup
+    Gui --> Cleanup
+    Cleanup --> Record["Local Tool Records"]

@@ -1,11 +1,10 @@
 flowchart LR
-    Client["GraphQL Client"] --> Gateway["OpenFrame Gateway"]
-    Gateway --> Api["OpenFrame API"]
-    Api --> Fetchers["Api Datafetchers"]
-    Fetchers --> Validation["Validation and ID Decoding"]
+    Client["GraphQL Client"] --> Gateway["GraphQL DGS Runtime"]
+    Gateway --> Fetchers["Api Datafetchers"]
+    Fetchers --> Validation["Validation and Relay ID Conversion"]
+    Fetchers --> Mappers["GraphQL Mappers"]
     Fetchers --> Services["Domain Services"]
     Fetchers --> Loaders["DataLoaders"]
-    Fetchers --> Audit["Audit Services"]
-    Services --> Data["MongoDB, Redis, Pinot, and External APIs"]
+    Services --> Data["Repositories and Data Services"]
     Loaders --> Data
-    Audit --> Data
+    Fetchers --> Audit["Authorization and Audit"]

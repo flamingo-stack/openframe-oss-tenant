@@ -1,194 +1,201 @@
 # Rmm Software Repositories
 
-The Rmm Software Repositories module provides the MongoDB persistence and aggregation boundary for remote monitoring and management software inventory. It is implemented by the OpenFrame OSS Library's `openframe-data-mongo-sync` artifact and consumed by the tenant service at version `7.0.11`.
+The Rmm Software Repositories module provides the MongoDB persistence and aggregation boundary for software inventory in OpenFrame. It is implemented by the OpenFrame OSS Library and consumed by the OpenFrame OSS Tenant through the `com.openframe.oss:openframe-data-mongo-sync` artifact, pinned to version `7.0.11`.
 
-The module has two complementary responsibilities:
+The module has three core components:
 
-- Query software-title documents with tenant, vulnerability, manageability, source, and automatic-update filters.
-- Aggregate device-level software records into software-title and CVE rollups for inventory, vulnerability, and device-targeting workflows.
+- `CustomSoftwareRepository` defines the paginated software-title query contract.
+- `CustomSoftwareRepositoryImpl` translates tenant-scoped title filters into MongoDB criteria and returns pageable results.
+- `DeviceSoftwareAggregationRepositoryImpl` derives software-title and vulnerability rollups from connected device inventory.
 
-The implementation is intentionally repository-focused. It does not perform package matching or projection itself; those concerns are supplied by adjacent RMM software services in the library. The repository translates domain filters into MongoDB criteria and translates aggregation results into domain rollup objects.
+The implementation source is maintained in the [OpenFrame OSS Library](https://github.com/flamingo-stack/openframe-oss-lib/tree/7a569d782b661df3a80986fb78063b66ec1c244b).
 
-## Module Contents
+## Purpose And Scope
 
-| Component | Responsibility | Source |
-|---|---|---|
-| `CustomSoftwareRepository` | Defines the paginated software-title query contract. | [CustomSoftwareRepository.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/rmm/software/CustomSoftwareRepository.java) |
-| `CustomSoftwareRepositoryImpl` | Builds MongoDB criteria for title search and returns a pageable `Page<Software>`. | [CustomSoftwareRepositoryImpl.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/rmm/software/CustomSoftwareRepositoryImpl.java) |
-| `DeviceSoftwareAggregationRepositoryImpl` | Aggregates connected device software into title and CVE rollups and distinct machine-ID lists. | [DeviceSoftwareAggregationRepositoryImpl.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/rmm/software/DeviceSoftwareAggregationRepositoryImpl.java) |
+Rmm Software Repositories separates software-inventory query behavior from service and API layers. It supports two complementary read patterns:
+
+1. **Title search** — find software titles for a tenant with optional name, vulnerability, manageability, source, and automatic-update filters.
+2. **Device aggregation** — summarize the devices reporting a title or vulnerability, including versions, package metadata, CVE counts, and affected machine identifiers.
+
+The module is read-oriented. It does not install, update, adopt, or remove software. Those lifecycle operations are handled by higher-level RMM services and device-delivery workflows, while this module supplies the inventory and reporting views they need.
 
 ## Architecture Overview
 
-The module sits between RMM application services and MongoDB. Title searches operate on `Software` documents, while inventory and vulnerability views operate on `DeviceSoftware` documents. Both paths enforce tenant isolation in their database criteria.
-
 ```mermaid
 flowchart LR
-    Service["RMM application service"] --> TitleRepo["Custom software repository"]
-    Service --> DeviceRepo["Device software aggregation repository"]
-    TitleRepo --> Software["Software collection"]
-    DeviceRepo --> DeviceSoftware["Device software collection"]
-    Software --> TitleResult["Paged software titles"]
-    DeviceSoftware --> Rollups["Title and CVE rollups"]
-    DeviceSoftware --> MachineIds["Distinct machine IDs"]
+    ServiceLayer["RMM Services"] --> TitleRepository["Custom Software Repository"]
+    ServiceLayer --> DeviceRepository["Device Software Aggregation Repository"]
+    TitleRepository --> MongoTemplate["Spring MongoTemplate"]
+    DeviceRepository --> MongoTemplate
+    MongoTemplate --> SoftwareCollection["Software Collection"]
+    MongoTemplate --> DeviceSoftwareCollection["Device Software Collection"]
+    TitleRepository --> TitleResults["Paged Software Titles"]
+    DeviceRepository --> Rollups["Title and CVE Rollups"]
 ```
 
-The repository implementation is provided by the upstream library artifact rather than by tenant-specific source. The tenant assembles that library with the RMM API, service, and data modules listed in the repository's dependency graph.
+### Component Responsibilities
 
-## Query Contract
+| Component | Responsibility | Primary data shape |
+|---|---|---|
+| `CustomSoftwareRepository` | Declares the title-search extension point used by the software repository layer. | `Page<Software>` |
+| `CustomSoftwareRepositoryImpl` | Builds tenant-aware MongoDB criteria, executes count and page queries, and applies software-management filters. | `Software` documents |
+| `DeviceSoftwareAggregationRepositoryImpl` | Aggregates connected device inventory by software title or CVE and extracts distinct machine identifiers. | `SoftwareTitleRollup`, `CveRollup`, machine-ID collections |
 
-`CustomSoftwareRepository` exposes one operation:
+## Title Search Flow
 
-```java
-Page<Software> findTitles(SoftwareTitleQuery titles, Pageable pageable);
-```
-
-The method returns a Spring Data `Page` and therefore preserves both the requested paging metadata and the total number of matching documents. The implementation performs a count using the same criteria before applying the page's offset and limit, then executes the paged query.
-
-### Base Constraints
-
-Every title query begins with two constraints:
-
-1. `tenantId` must equal the tenant ID carried by `SoftwareTitleQuery`.
-2. `devicesCount` must be greater than zero, excluding titles that are not currently present on any device.
-
-Optional filters are combined with the base constraints through an `andOperator`. When no optional filters are provided, the base criteria is used directly.
-
-### Name Search
-
-When `nameLower` contains text, the repository applies a quoted regular expression against `nameLower`. Quoting the input treats user-provided characters as literal search text rather than as regular-expression operators.
-
-### Vulnerability Search
-
-When `vulnerableOnly` is enabled, the query requires `cveCount` to be greater than zero. This selects software titles whose projected inventory contains at least one CVE.
-
-### Manageability Search
-
-The `manageable` filter distinguishes software that can be managed through a package manager from software that cannot.
-
-- Managed titles match an installer source in `managerSources` or have `packageMatch.state` equal to `MATCHED`.
-- Unmanaged titles have a source outside `managerSources` and do not have a matched package state.
-
-The unmanaged query deliberately uses a not-equal match-state condition. This includes records with no match state, which is important for titles that have not yet been seen by a matcher.
-
-### Source Search
-
-The repository supports two source dimensions:
-
-- `osSources` filters the stored software `source` directly.
-- `installerSources` selects installed sources and can additionally include matched or unmanaged records according to the query flags.
-
-For matched installer results, the implementation specifically recognizes a `WINGET` package match. This allows a title discovered through inventory to be associated with the supported package-management view without changing its original installed source.
-
-### Automatic-Update Status Search
-
-Automatic-update filtering maps each requested status to MongoDB criteria:
-
-- `ON` selects titles whose IDs are in the enabled policy-title set.
-- `OFF` selects policy titles that are not enabled, plus titles without a policy that are already matched or are Homebrew titles not explicitly marked as having no package.
-- `NO_PACKAGE` selects titles without a policy and without a package, excluding titles that are adoptable.
-- `NEEDS_ADOPTION` selects titles without a policy, not already package-matched, with an adoption match handled by one of the requested adoption managers.
-
-The implementation treats a missing `packageMatch` as meaningful for some Homebrew records. A Homebrew title projected before matching has no match state and remains effectively off until a subsequent synchronization updates its state.
-
-## Device Software Aggregations
-
-`DeviceSoftwareAggregationRepositoryImpl` uses `MongoTemplate` aggregation pipelines over `DeviceSoftware`. Only connected devices participate in the rollups. This prevents stale inventory from affecting counts, versions, vulnerability exposure, or machine targeting.
-
-### Software-Title Rollup
-
-`rollUpTitle(tenantId, softwareTitleId)` performs a faceted aggregation:
-
-1. Match the tenant, software-title ID, and `machineConnected: true`.
-2. Sort by machine ID for stable first-value selection.
-3. Build a summary containing device count, displayable names, source, vendor, upgrade code, versions, CVEs, package metadata, bundle identifiers, application filenames, and system-component indicators.
-4. Build a second facet containing device counts by installed version.
-5. Convert the summary into a `SoftwareTitleRollup`.
-
-Set-like fields are normalized by combining arrays with MongoDB set-union operations. Blank strings are removed before selecting representative values. The display name is chosen through `SoftwareNames.firstDisplayable`, and the system-component flag is true only when every record that reports the field reports it as true.
-
-The method returns an empty `Optional` when no connected device software record matches the tenant and title.
-
-### CVE Rollup
-
-`rollUpCve(tenantId, cveId)` finds connected device software records containing the requested vulnerability and groups them by software title. For each title, it returns the title ID, representative name, source, installed version, and distinct device count. It also returns the distinct device count across all affected titles.
-
-This two-level grouping prevents a device with the same CVE across multiple software titles from being counted repeatedly in the overall device count.
-
-### Machine-ID Lookups
-
-The repository exposes two direct targeting operations:
-
-- `machineIdsWithCve(tenantId, cveId)` returns distinct connected machine IDs affected by a CVE.
-- `machineIdsWithTitle(tenantId, softwareTitleId)` returns distinct connected machine IDs that report a software title.
-
-It also exposes `machineIdsByTitleWithCve(tenantId, cveId)`, which groups affected machine IDs by software-title ID. Null machine IDs are filtered out before returning results.
-
-## Data Flow
+`CustomSoftwareRepositoryImpl.findTitles` accepts a `SoftwareTitleQuery` and a Spring `Pageable`. It first constructs a MongoDB `Criteria`, counts matching documents, applies the requested page, and returns a `PageImpl<Software>`.
 
 ```mermaid
 flowchart TD
-    Request["RMM inventory or software request"] --> Criteria["Build tenant and filter criteria"]
-    Criteria --> Query["Query Software documents"]
-    Query --> Page["Return paged software titles"]
-    Request --> DeviceFilter["Match connected DeviceSoftware records"]
-    DeviceFilter --> Facets["Run title or CVE aggregation"]
-    Facets --> Normalize["Normalize sets, names, versions, and counts"]
-    Normalize --> Rollup["Return domain rollup"]
-    DeviceFilter --> Target["Find distinct machine IDs"]
+    QueryInput["Software Title Query"] --> TenantFilter["Restrict to Tenant"]
+    TenantFilter --> DeviceFilter["Require Devices Count Greater Than Zero"]
+    DeviceFilter --> OptionalFilters["Apply Optional Filters"]
+    OptionalFilters --> CountQuery["Count Matching Software"]
+    OptionalFilters --> PageQuery["Apply Pageable"]
+    PageQuery --> SoftwarePage["Return Paged Software Titles"]
+    CountQuery --> SoftwarePage
 ```
 
-## Persistence Semantics
+### Base Constraints
+
+Every title query is scoped to the requested tenant and excludes software titles whose `devicesCount` is zero. This keeps the result set focused on software currently represented in device inventory.
+
+If a title name is supplied, the implementation searches the normalized `nameLower` field using a quoted regular expression. Quoting the input prevents user-provided text from being interpreted as an unintended regular-expression expression.
+
+If `vulnerableOnly` is enabled, the query requires `cveCount` to be greater than zero.
+
+### Manageability Filtering
+
+The `manageable` filter combines inventory source and package-match state:
+
+- A title is considered managed when its source belongs to the selected manager sources, or when `packageMatch.state` is `MATCHED`.
+- A title is considered unmanaged when its source is outside the manager sources and its package match state is not `MATCHED`.
+
+The unmanaged branch deliberately uses a non-equality check for `packageMatch.state`. This includes titles that have not yet been evaluated by a matcher, rather than treating an absent match state as managed.
+
+### Source Filtering
+
+The query can narrow results by two source categories:
+
+- **Operating-system sources** are matched directly against the `source` field.
+- **Installer sources** can include directly installed sources, matched Winget packages, and explicitly selected unmanaged titles.
+
+The installer-source branch combines these alternatives with a MongoDB `orOperator`. A matched package is recognized through `packageMatch.state = MATCHED` and `packageMatch.manager = WINGET`.
+
+### Automatic-Update Status Filtering
+
+Automatic-update filtering maps each requested `SoftwareAutoUpdateStatus` to a MongoDB predicate:
+
+- **ON** selects titles whose `softwareTitleId` is enabled by a policy.
+- **OFF** selects policy titles that are not enabled, plus titles without a policy that are already matched or are eligible non-package Homebrew records.
+- **NO_PACKAGE** selects titles without a policy and without a package match, while excluding titles that have an adoption match.
+- **NEEDS_ADOPTION** selects titles without a policy, not already package-matched, but matched by an adoption manager.
+
+Homebrew package and cask sources receive special handling. A Brew title projected before matching has no package-match state and remains effectively off until the next synchronization cycle.
+
+## Device Software Aggregation
+
+`DeviceSoftwareAggregationRepositoryImpl` reads `DeviceSoftware` documents for connected machines and returns domain-specific rollups. Aggregation stages are assembled with Spring Data MongoDB and expressed as MongoDB pipeline documents where the required grouping behavior is more specific than a simple repository query.
+
+### Software-Title Rollup
+
+`rollUpTitle` matches a tenant, software-title identifier, and `machineConnected = true`. It then uses a facet pipeline to produce two related outputs:
+
+1. A title summary containing device count, display name, source, vendor, upgrade code, versions, vulnerability count, package metadata, application metadata, and system-component information.
+2. A version distribution containing the number of devices reporting each version.
+
+The implementation merges nested arrays with set-union operations so that version, CVE, ARP-key, package-family, installer-type, and application-file data are de-duplicated. Blank names and metadata are removed before projection. The final display name is selected with `SoftwareNames.firstDisplayable`.
+
+The `systemComponent` result is conservative: it is true only when at least one device reported a boolean value and every reported boolean value was true. Missing or non-boolean reports do not establish that a title is a system component.
+
+```mermaid
+flowchart TD
+    TitleRequest["Tenant and Software Title ID"] --> ConnectedMatch["Match Connected Device Software"]
+    ConnectedMatch --> SummaryFacet["Build Title Summary"]
+    ConnectedMatch --> VersionFacet["Count Devices by Version"]
+    SummaryFacet --> Normalize["Normalize and De-duplicate Metadata"]
+    VersionFacet --> TitleRollup["Software Title Rollup"]
+    Normalize --> TitleRollup
+```
+
+If no connected device reports the requested title, `rollUpTitle` returns an empty `Optional` rather than an empty rollup object.
+
+### CVE Rollup
+
+`rollUpCve` finds connected devices in a tenant that report a specified CVE. It groups records by `softwareTitleId`, captures representative title information and installed versions, counts distinct machines per title, and then computes a tenant-wide distinct device count.
+
+The result is a `CveRollup` containing:
+
+- The total number of affected devices.
+- The affected software titles.
+- Each title's identifier, name, source, representative installed version, and affected-device count.
+
+If no device reports the CVE, the method returns an empty `Optional`.
+
+### Machine-Id Lookups
+
+The repository also exposes focused lookup operations for downstream workflows:
+
+- `machineIdsWithCve` returns distinct connected machine identifiers reporting a CVE.
+- `machineIdsByTitleWithCve` groups affected machine identifiers by software-title identifier.
+- `machineIdsWithTitle` returns distinct connected machine identifiers reporting a title.
+
+Null machine identifiers are filtered from all returned collections. These methods use either `findDistinct` or a compact grouping aggregation instead of materializing complete device records.
+
+## Data And Query Semantics
 
 ### Tenant Isolation
 
-All public operations that read inventory include the tenant ID in their MongoDB criteria. This is the primary repository-level isolation boundary for multi-tenant software data.
+Both title search and device aggregation include `tenantId` in their database predicates. This is the primary boundary that prevents software inventory from one tenant from appearing in another tenant's result set.
 
-### Connected-Device Semantics
+### Connected Devices Only
 
-Aggregation and machine-targeting operations require `machineConnected` to be true. A disconnected device may remain in MongoDB for historical purposes, but it does not contribute to current software inventory or vulnerability exposure.
+Device-based rollups and machine-ID lookups require `machineConnected = true`. Historical or disconnected device records therefore do not contribute to current software counts, vulnerability counts, or affected-machine lists.
 
-### Null and Blank Handling
+### Distinctness And Representative Values
 
-The aggregation code uses explicit null-safe expressions:
+The aggregation code uses different operators according to the meaning of each field:
 
-- Missing arrays become empty arrays before union operations.
-- Null machine IDs and non-string values are excluded from distinct counts.
-- Blank names, vendors, and upgrade codes are removed before representative values are selected.
-- CVE counts exclude null entries.
-- Version counts include only string versions.
+- `$addToSet` removes duplicates for versions, CVEs, package identifiers, and related arrays.
+- `$push` preserves the available values so a displayable or representative value can be selected later.
+- `$first` supplies a representative source, vendor, or upgrade code after a stable machine sort.
+- `$min` and `$max` select deterministic values for bundle identifiers and top-level application flags.
+- `$setDifference` removes null placeholders before counting distinct values.
 
-These rules keep incomplete agent reports from inflating counts or producing unusable display values.
+The source code intentionally filters and normalizes values in the projection and conversion steps rather than relying on every device payload being complete.
 
-## Relationships With Adjacent RMM Capabilities
+## Dependencies And Integration Boundary
 
-The module is a persistence boundary for several related workflows:
+The module is part of the OpenFrame OSS Library's MongoDB synchronization artifact:
 
-- Software projection and vulnerability projection populate or update the `Software` and `DeviceSoftware` inventory represented here.
-- Package matching determines `packageMatch` and `adoptionMatch` state used by manageability and automatic-update filters.
-- Policy repositories and package-management services consume title and device rollups when determining update scope.
-- API data fetchers can use title, CVE, and machine-ID results to expose inventory and vulnerability views.
+- **Artifact:** `com.openframe.oss:openframe-data-mongo-sync`
+- **Version consumed by OpenFrame OSS Tenant:** `7.0.11`
+- **Persistence technology:** Spring Data MongoDB through `MongoTemplate`
+- **Primary collections:** `Software` and `DeviceSoftware`
+- **Domain results:** `Software`, `SoftwareTitleRollup`, and `CveRollup`
 
-Those services are outside the current module's three provided components. This module should remain focused on query composition, aggregation, and conversion to repository result types rather than embedding package-manager or policy business rules.
+The implementation depends on shared domain types such as `Software`, `DeviceSoftware`, package-manager enums, package-match states, automatic-update states, and software-name normalization utilities. Those types are supplied by neighboring OpenFrame OSS Library modules and are not redefined here.
 
 ## Operational Considerations
 
-- Preserve the tenant predicate when adding a query or aggregation stage.
-- Preserve `machineConnected: true` for current-inventory and vulnerability operations unless a historical-reporting use case explicitly requires otherwise.
-- Keep count and page queries aligned so `Page.getTotalElements()` describes the same result set as the returned content.
-- Treat missing match states deliberately. In particular, do not replace not-equal criteria with existence checks without reviewing the behavior for never-matched and pre-matching Homebrew records.
-- When adding an aggregated field, update both the MongoDB projection and the domain conversion method so the field is not silently discarded.
-- Keep distinct-device calculations based on sets rather than raw record counts to avoid duplicate inventory rows.
+### Pagination
 
-## Dependency and Delivery Context
+Title search performs a count query and a separate paged content query. Callers should provide a bounded `Pageable`, especially when name or source filters are broad.
 
-The tenant publishes and assembles multiple OpenFrame services, including API, client, management, gateway, and stream artifacts. The Rmm Software Repositories module itself comes from the pinned OpenFrame OSS Library dependency:
+### Aggregation Cost
 
-```text
-com.openframe.oss:openframe-data-mongo-sync:7.0.11
-```
+Title and CVE rollups scan connected device-software records and perform grouping, array union, and distinct-count operations. Appropriate MongoDB indexes on tenant, connectivity, title, vulnerability, and machine fields are important for predictable performance.
 
-At runtime, the repositories require the tenant's MongoDB deployment and the service configuration that points OpenFrame data access to that deployment. The repository logic does not open connections directly; Spring Data's `MongoTemplate` supplies the database interaction.
+### Data Freshness
 
-## Source Traceability
+The module reports the latest persisted inventory state. It does not trigger a device synchronization or package scan. A title may therefore temporarily lack package-match or adoption-match data until the relevant inventory and matching processes complete.
 
-The implementation documented here is maintained in the OpenFrame OSS Library at commit `7a569d782b661df3a80986fb78063b66ec1c244b`. The three source files are linked in the module contents table so changes to query criteria, aggregation stages, or conversion rules can be reviewed against the exact upstream implementation used for this documentation.
+### Empty Results
+
+The repository uses empty optionals for rollups with no matching connected records and empty lists for machine-ID queries with no matches. Consumers should treat these outcomes as valid inventory states rather than persistence failures.
+
+## Source Components
+
+- [`CustomSoftwareRepository.java`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/rmm/software/CustomSoftwareRepository.java)
+- [`CustomSoftwareRepositoryImpl.java`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/rmm/software/CustomSoftwareRepositoryImpl.java)
+- [`DeviceSoftwareAggregationRepositoryImpl.java`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/rmm/software/DeviceSoftwareAggregationRepositoryImpl.java)

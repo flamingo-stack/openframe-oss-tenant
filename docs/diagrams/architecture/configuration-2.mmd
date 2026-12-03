@@ -1,0 +1,11 @@
+sequenceDiagram
+    participant App as "Stream Service"
+    participant Spring as "Spring Context"
+    participant Config as "Configuration Beans"
+    participant Kafka as "Kafka Streams"
+    App->>Spring: "Start application"
+    Spring->>Config: "Evaluate conditional properties"
+    Config-->>Spring: "Register selected beans"
+    Spring->>Kafka: "Create Streams runtime"
+    Kafka->>Kafka: "Build topology and state stores"
+    Kafka-->>App: "Begin event processing"

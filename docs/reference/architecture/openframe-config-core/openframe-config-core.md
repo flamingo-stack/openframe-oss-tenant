@@ -1,185 +1,190 @@
 # Openframe Config Core
 
-## Purpose
+## Overview
 
-Openframe Config Core is the configuration-server foundation used by the `openframe-config` service. It combines Spring Cloud Config Server startup, recovery of a persistent JGit working copy, and a controlled HTTP endpoint for serving Logback XML resources.
+Openframe Config Core is the shared Spring Cloud Config Server module used by the OpenFrame configuration service. It enables the service to serve centralized application configuration, recover a damaged local Git-backed configuration cache during startup, and expose the module's packaged Logback XML resources to downstream services over HTTP.
 
-The module is published by the OpenFrame OSS Library as `com.openframe.oss:openframe-config-core` at version `7.0.11` and is consumed by the tenant repository's Openframe Config Server application. The application entry point is `ConfigServerApplication`; the module supplies the configuration and operational components that make the server usable in a containerized deployment.
+The module is published by OpenFrame OSS Library as `com.openframe.oss:openframe-config-core`, pinned by this repository at version `7.0.11`. The module runs in this repository's `openframe/services/openframe-config` service alongside the service application bootstrap.
 
-## Responsibilities
+The implementation is provided by three Spring-managed components:
 
-The module has three focused responsibilities:
-
-1. **Enable the configuration server** through Spring Cloud Config Server.
-2. **Repair the Git-backed configuration cache** before the web server accepts requests.
-3. **Serve logging configuration resources** while rewriting classpath includes so remote services resolve nested resources from the configuration server.
+- `ConfigServerConfiguration` enables the Spring Cloud Config Server runtime.
+- `ConfigGitCacheRepair` repairs or removes an interrupted Git working copy before the service accepts requests.
+- `LoggingConfigController` serves allow-listed logging configuration files and rewrites their classpath includes to server-relative HTTP includes.
 
 ## Architecture Overview
 
+Openframe Config Core sits between configuration consumers and the Git-backed configuration repository. Spring Cloud Config owns configuration lookup and refresh behavior, while the module contributes startup recovery and a small HTTP resource controller for shared logging configuration.
+
 ```mermaid
-flowchart TD
-    App["Openframe Config Server Application"] --> Config["ConfigServerConfiguration"]
-    Config --> Cloud["Spring Cloud Config Server"]
-    Cloud --> Git["Git-backed configuration repository"]
-    Startup["Application startup"] --> Repair["ConfigGitCacheRepair"]
-    Repair --> Cache["Persistent JGit cache"]
-    Cache --> Cloud
-    Client["Configuration client"] --> Logging["LoggingConfigController"]
-    Logging --> Resource["Classpath logging XML"]
-    Logging --> Client
+flowchart LR
+    Client["OpenFrame Service"] -->|"Requests configuration"| ConfigServer["Spring Cloud Config Server"]
+    ConfigServer -->|"Reads configuration"| GitCache["Local Git Configuration Cache"]
+    GitCache -->|"Backed by"| GitRepo["Configuration Git Repository"]
+    Startup["Service Startup"] --> Repair["Config Git Cache Repair"]
+    Repair -->|"Cleans or wipes"| GitCache
+    Client -->|"GET /logging/{filename}"| Logging["Logging Config Controller"]
+    Logging -->|"Reads packaged XML"| Resources["Classpath logging resources"]
+    Logging -->|"Rewrites includes"| Client
 ```
 
-`ConfigServerConfiguration` activates the Spring Cloud Config Server infrastructure. `ConfigGitCacheRepair` operates on the local Git cache during startup, before normal request handling. `LoggingConfigController` is an explicit web surface for Logback resources and is independent of the Git cache repair path.
+### Component Responsibilities
 
-## Components
+| Component | Spring Role | Responsibility |
+| --- | --- | --- |
+| `ConfigServerConfiguration` | Configuration class and `@EnableConfigServer` entry point | Activates the Spring Cloud Config Server infrastructure. |
+| `ConfigGitCacheRepair` | Conditional configuration component | Removes stale JGit lock files, resets dirty state, and wipes an unrecoverable cache. |
+| `LoggingConfigController` | REST controller at `/logging` | Validates and serves packaged Logback XML files while rewriting classpath include references. |
 
-### Config Server Configuration
+## Configuration Server Enablement
 
-Source: [ConfigServerConfiguration.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-config-core/src/main/java/com/openframe/config/core/ConfigServerConfiguration.java)
+`ConfigServerConfiguration` is intentionally minimal. Its `@Configuration` annotation registers the class with Spring, and `@EnableConfigServer` enables the Spring Cloud Config Server infrastructure supplied by the Spring Cloud dependency stack.
 
-`ConfigServerConfiguration` is a Spring configuration class annotated with `@EnableConfigServer`. Its purpose is deliberately small: importing the module into the Openframe Config Server application enables Spring Cloud Config Server without requiring the application to duplicate that bootstrap configuration.
+This component does not define repository credentials, the Git URI, search paths, or the local cache location. Those values belong to the service's Spring configuration. The cache repair component activates only when `spring.cloud.config.server.git.basedir` is configured.
 
-The class has no application logic or configurable methods. Spring Cloud Config Server supplies the request handling and repository access behavior around it.
+Source: [`ConfigServerConfiguration.java`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-config-core/src/main/java/com/openframe/config/core/ConfigServerConfiguration.java)
 
-### Config Git Cache Repair
+## Git Cache Repair
 
-Source: [ConfigGitCacheRepair.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-config-core/src/main/java/com/openframe/config/core/ConfigGitCacheRepair.java)
+### Purpose
 
-`ConfigGitCacheRepair` is a conditional Spring configuration component. It is created only when `spring.cloud.config.server.git.basedir` is configured, because that property identifies the local working copy that needs repair.
+`ConfigGitCacheRepair` addresses a failure mode in which a pod stops during a JGit branch switch. The persistent-volume clone can be left dirty, partially checked out, or protected by stale `.lock` files. A later Spring Cloud Config request may fail before the normal force-pull or checkout recovery path can run.
 
-At `@PostConstruct`, it performs the following sequence:
+The repair runs from `@PostConstruct`, before the embedded server begins handling requests. This startup timing is important because it allows the component to repair the clone while no application request should be using it.
 
-1. Resolves the `.git` directory below the configured cache directory.
-2. Returns without changes when the cache is not an existing Git directory.
-3. Walks the Git directory and removes stale files whose names end in `.lock`.
-4. Opens the repository with JGit and checks its status.
-5. If the working copy is dirty, performs a hard reset and forced clean, including clean directories.
-6. If repair fails because of an I/O error, a JGit error, or another runtime failure, recursively deletes the cache so Spring Cloud Config can clone it again on a later request.
+### Activation and Inputs
 
-This protects the service from a common persistent-volume failure mode: a pod can stop during a branch switch, leaving a half-checked-out repository or stale lock files. The repair runs during initialization, before request processing, reducing the chance that concurrent requests encounter the damaged checkout.
+The component is active only when the property `spring.cloud.config.server.git.basedir` is present. Spring injects that property as a `Path`, which becomes the cache directory inspected by the repair process.
+
+The repair logic assumes the cache directory contains the standard `.git` directory when it represents an existing clone. If that directory is absent, the component returns without creating or modifying the cache.
+
+### Repair Sequence
 
 ```mermaid
 flowchart TD
-    Start["Application initialization"] --> Configured{{"Git base directory configured?"}}
-    Configured -->|"No"| Skip["Skip repair"]
-    Configured -->|"Yes"| GitDir{{"Cache contains .git?"}}
-    GitDir -->|"No"| Ready["Continue startup"]
-    GitDir -->|"Yes"| Locks["Delete stale lock files"]
-    Locks --> Status["Read JGit status"]
-    Status --> Clean{{"Working copy clean?"}}
-    Clean -->|"Yes"| Ready
-    Clean -->|"No"| Reset["Hard reset and clean"]
+    Start["Application startup"] --> GitDir["Check cache/.git"]
+    GitDir -->|"Missing"| Skip["Skip repair"]
+    GitDir -->|"Present"| Locks["Find stale .lock files"]
+    Locks --> Delete["Delete stale lock files"]
+    Delete --> Status["Open repository and inspect status"]
+    Status -->|"Clean"| Ready["Leave cache unchanged"]
+    Status -->|"Dirty"| Reset["Hard reset and force clean"]
     Reset --> Ready
-    Locks -->|"Failure"| Wipe["Delete cache directory"]
-    Status -->|"Failure"| Wipe
-    Reset -->|"Failure"| Wipe
-    Wipe --> Reclone["Allow Spring Cloud Config to re-clone"]
+    Delete -->|"I O, Git, or runtime failure"| Wipe["Delete cache directory"]
+    Status -->|"I O, Git, or runtime failure"| Wipe
+    Wipe --> Reclone["Spring Cloud Config can re-clone later"]
 ```
 
-The fallback is intentionally destructive to the local cache. The cache is treated as a recoverable clone rather than the authoritative source of configuration; the authoritative repository remains external to this component.
+### Recovery Steps
 
-### Logging Config Controller
+1. Resolve the configured cache directory's `.git` path.
+2. Return immediately if `.git` is not a directory.
+3. Walk the Git directory recursively and identify regular files whose names end in `.lock`.
+4. Delete each stale lock file and log the deletion.
+5. Open the repository with JGit and inspect its status.
+6. If the working tree is dirty, perform a hard reset and force-clean untracked files and directories.
+7. If any checked operation fails, log a warning and recursively delete the complete cache directory. Spring Cloud Config can then recreate the clone on a later request.
 
-Source: [LoggingConfigController.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-config-core/src/main/java/com/openframe/config/controller/LoggingConfigController.java)
+The fallback is deliberately destructive: it removes the local cache rather than attempting to preserve a repository that may be inconsistent. A failure to wipe the directory is surfaced as an `UncheckedIOException`.
 
-`LoggingConfigController` is a REST controller rooted at `/logging`. It exposes Logback XML resources stored under the `logging/` classpath directory.
+### Operational Considerations
 
-The endpoint is:
+- The configured cache directory is mutable state and should normally be backed by the same persistent volume used by the Config Server.
+- A hard reset discards local changes in the cache. The cache is treated as a disposable checkout, not as a source of authoritatively edited configuration.
+- The wipe fallback causes a later re-clone, so Git connectivity and credentials must remain available after startup.
+- Repair activity is recorded through the component's warning-level logs, including stale locks, dirty caches, and unrecoverable repairs.
 
-| Method | Path | Response | Behavior |
-| --- | --- | --- | --- |
-| `GET` | `/logging/{filename}` | `application/xml` | Returns an allowed, existing logging XML resource, or `404 Not Found` |
+Source: [`ConfigGitCacheRepair.java`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-config-core/src/main/java/com/openframe/config/core/ConfigGitCacheRepair.java)
 
-The filename is restricted by the pattern `[a-z0-9-]+\\.xml`. This allow-list prevents the path variable from being used to request unrelated classpath resources such as application configuration files. The controller also checks that the resolved resource exists before reading it.
+## Logging Configuration Delivery
 
-When a resource is found, its contents are read as UTF-8. Classpath include declarations beginning with `resource="logging/` are rewritten to URL-based includes rooted at the current request context and `/logging/`. This matters when another service downloads the main XML file over HTTP: nested includes must resolve against the configuration server rather than the downloading service's own classpath.
+### Endpoint
+
+`LoggingConfigController` is mapped to `/logging` and exposes a filename-based GET resource:
+
+```text
+GET /logging/{filename}
+```
+
+The response is declared as `application/xml`. A matching resource is returned with HTTP 200. A filename that is not permitted by the allow-list, or a permitted filename that does not exist in the packaged resources, returns HTTP 404.
+
+### Filename Safety
+
+The controller accepts only filenames matching the pattern `[a-z0-9-]+\\.xml`. This limits requests to lower-case, numeric, hyphenated XML filenames and prevents the path variable from being used to address unrelated classpath resources such as `application.yml`.
+
+The resource is resolved beneath the fixed `logging/` classpath directory. The controller checks both the filename pattern and resource existence before reading content.
+
+### Include Rewriting
+
+Logging XML resources can contain classpath includes beginning with `resource="logging/`. Because a downstream service downloads the configuration over HTTP, those includes must resolve against the Config Server rather than the downstream service's own classpath.
+
+For a valid request, the controller:
+
+1. Reads the resource as UTF-8.
+2. Builds the current server context path from the incoming servlet request.
+3. Appends `/logging/` to form the logging resource base URL.
+4. Replaces the known classpath include prefix with an HTTP `url=` prefix.
+5. Returns the transformed XML body.
 
 ```mermaid
 sequenceDiagram
-    participant Service as "Configuration client"
-    participant Controller as "LoggingConfigController"
+    participant Service as "OpenFrame Service"
+    participant Controller as "Logging Config Controller"
     participant Classpath as "Classpath logging resources"
 
     Service->>Controller: GET /logging/{filename}
     Controller->>Controller: Validate filename allow-list
-    Controller->>Classpath: Check resource and read UTF-8 content
-    Classpath-->>Controller: Logback XML
-    Controller->>Controller: Rewrite logging includes to server URLs
+    Controller->>Classpath: Read logging/{filename} as UTF-8
+    Classpath-->>Controller: Logback XML content
+    Controller->>Controller: Build context-relative logging URL
+    Controller->>Controller: Rewrite classpath includes to URL includes
     Controller-->>Service: 200 application/xml
-    Service->>Controller: GET rewritten nested logging resource
-    Controller-->>Service: 200 application/xml
 ```
 
-Invalid filenames and missing resources are logged as warnings and return `404`. Read failures are converted to `UncheckedIOException`, allowing the application error handling layer to process an unexpected classpath read failure.
+### Failure Behavior
 
-## Request And Startup Flows
+If validation fails or the resource is absent, the controller logs a warning containing the requested filename and returns `404 Not Found`. If the resource exists but cannot be read, the controller converts the checked `IOException` into an `UncheckedIOException`, allowing the application-level error handling path to process the failure.
 
-### Configuration Server Startup
+Source: [`LoggingConfigController.java`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-config-core/src/main/java/com/openframe/config/controller/LoggingConfigController.java)
 
-The Openframe Config Server application imports the module's Spring configuration. Spring Boot discovers `ConfigServerConfiguration`, which enables the Spring Cloud Config Server infrastructure. If a Git base directory is configured, `ConfigGitCacheRepair` runs during bean initialization before the embedded web server is ready to handle normal traffic.
+## Request and Startup Flows
 
-```mermaid
-flowchart LR
-    Boot["Spring Boot startup"] --> Discover["Discover module configuration"]
-    Discover --> Enable["Enable Spring Cloud Config Server"]
-    Enable --> Repair["Repair persistent Git cache"]
-    Repair --> Web["Start web server"]
-    Web --> Requests["Serve configuration requests"]
-```
+### Configuration Request Flow
 
-### Logging Resource Retrieval
+The Config Server enablement supplies the configuration-serving runtime. A service requests its configuration from the Config Server, which uses the configured Git-backed repository and local cache. The module's repair logic is not part of the normal request path; it runs before request handling to make that cache usable.
 
-A service requests a Logback XML file from `/logging`. The controller validates the filename, loads only resources below `logging/`, rewrites nested classpath includes to server-relative HTTP URLs, and returns XML. A client can then request each rewritten include from the same configuration server.
+### Logging Resource Request Flow
 
-## Configuration And Operational Assumptions
+Logging configuration is a separate resource path. A service requests an allow-listed XML file from `/logging`, and the controller returns XML whose include references point back to the Config Server. This allows a single packaged logging configuration set to be shared without requiring every consuming service to contain the same resources.
 
-The module's repair behavior depends on the following Spring property:
+## Integration Boundary
 
-- `spring.cloud.config.server.git.basedir`: local directory containing the Spring Cloud Config Git cache. When absent, the repair component is not enabled.
+Openframe Config Core is consumed by the `openframe-config` service in this repository. The surrounding service provides the application bootstrap and deployment configuration, while this library supplies the reusable Config Server, Git cache recovery, and logging-resource behavior.
 
-Other Git repository settings, such as the remote URI, credentials, branch, and refresh behavior, belong to the Spring Cloud Config Server configuration consumed by the host application. They are not defined by the three components documented here.
+The module does not itself define:
 
-Operationally, the Git base directory should be writable by the service and should be located on the persistent volume intended for the configuration cache. Because repair may remove the cache after an unrecoverable error, deployments should ensure that the service can clone the configured repository again.
+- A Git repository location or credentials.
+- Service-specific configuration keys.
+- A separate persistence model.
+- Authentication or authorization rules for the logging endpoint.
+- A client-side refresh scheduler.
 
-## Security And Reliability Boundaries
+Those concerns must be supplied by the host service or the broader Spring Cloud deployment configuration.
 
-- **Resource allow-listing:** only lowercase letters, digits, hyphens, and the `.xml` suffix are accepted for logging resource names.
-- **Resource scoping:** resources are resolved below the fixed `logging/` classpath directory.
-- **No cache trust:** a dirty or locked local Git checkout is reset or discarded rather than treated as authoritative.
-- **Startup isolation:** cache repair occurs during initialization, before ordinary request traffic.
-- **Explicit missing-resource behavior:** invalid or absent logging resources return `404` rather than exposing arbitrary classpath content.
-- **UTF-8 handling:** logging XML is read with an explicit character set.
+## Published Artifact and Version
 
-## Module Integration
+| Artifact | Version | Role |
+| --- | --- | --- |
+| `com.openframe.oss:openframe-config-core` | `7.0.11` | Shared library used by the Openframe Config service |
 
-Openframe Config Core is an upstream library module, not a standalone executable. In this repository it is part of the Openframe Config Server service and is published as the Maven artifact `com.openframe:openframe-config` at version `1.0.0-SNAPSHOT`. The service also consumes the library artifact `com.openframe.oss:openframe-config-core` pinned at version `7.0.11`.
+The artifact source is maintained in the [OpenFrame OSS Library](https://github.com/flamingo-stack/openframe-oss-lib). The source links in this document are pinned to the revision used for the documented implementation.
 
-The module's direct runtime boundary is therefore:
+## Design Summary
 
-```mermaid
-flowchart LR
-    TenantApp["Openframe Config Server application"] -->|"uses"| Library["Openframe Config Core library"]
-    Library -->|"enables"| Spring["Spring Cloud Config Server"]
-    Library -->|"reads"| GitCache["Persistent Git cache"]
-    Library -->|"serves"| LoggingFiles["Classpath logging XML"]
-    ConfigClients["Configuration clients"] -->|"HTTP requests"| TenantApp
-```
+Openframe Config Core combines three focused responsibilities:
 
-The library source is maintained in the [OpenFrame OSS Library](https://github.com/flamingo-stack/openframe-oss-lib). This documentation links directly to the verified source files there because the components are assembled into the tenant service from that upstream artifact.
+- **Enablement:** one configuration class turns on Spring Cloud Config Server.
+- **Resilience:** one startup component makes a persistent Git cache recoverable after interrupted JGit operations, with a wipe-and-reclone fallback.
+- **Distribution:** one controller serves safe, packaged Logback XML resources and adapts their includes for HTTP consumption.
 
-## Failure Modes And Recovery
-
-| Condition | Result |
-| --- | --- |
-| Git base directory is not configured | Cache repair is disabled; Spring Cloud Config uses its normal behavior |
-| Cache directory has no `.git` directory | Repair exits without modifying the directory |
-| Stale Git lock files exist | Lock files are removed before status inspection |
-| Working copy is dirty | JGit hard reset and forced clean restore the checkout |
-| Repair cannot complete | The cache directory is deleted so it can be cloned again |
-| Logging filename violates the allow-list | The controller returns `404` and logs a warning |
-| Logging resource does not exist | The controller returns `404` and logs a warning |
-| Logging resource cannot be read | An unchecked I/O failure is raised |
-
-## Scope And Non-Responsibilities
-
-Openframe Config Core does not define the configuration repository's business properties, tenant-specific configuration values, Git credentials, deployment manifests, or client-specific configuration contracts. It provides the server enablement and the two operational extensions required by the host service: cache recovery and remote logging-resource delivery.
+Together, these components keep configuration delivery centralized while making the local Git cache self-healing and allowing shared logging configuration to be consumed by the other OpenFrame services.

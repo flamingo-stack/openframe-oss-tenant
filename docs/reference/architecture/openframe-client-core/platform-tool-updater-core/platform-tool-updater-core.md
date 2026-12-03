@@ -1,268 +1,295 @@
 # Platform Tool Updater Core
 
-The Platform Tool Updater Core module is the orchestration layer for replacing an installed tool with a newer downloaded artifact. It belongs to the Rust OpenFrame client library, published as `openframe_agent_lib`, and is consumed at runtime by the OpenFrame client in this repository.
+The Platform Tool Updater Core module coordinates safe updates and installation-mode migrations for tools managed by the OpenFrame client. It defines the updater lifecycle, selects an implementation for the installed tool type, downloads artifacts before stopping the running process, applies the replacement, finalizes the change, and attempts rollback when application or migration fails.
 
-The module deliberately separates **fetching**, **preparing**, **applying**, and **finalizing** an update. This ordering protects the currently running tool from download failures and gives platform-specific implementations a consistent rollback boundary. It also coordinates installation migrations, such as changing a tool from one installation type to another.
+The module is implemented in the OpenFrame OSS Library and consumed at runtime by this repository's OpenFrame client through the `openframe_agent_lib` artifact. The repository pins the library's Maven dependencies at version `7.0.11`; the Rust client artifact is published as `openframe_client` version `0.1.0`.
 
-The implementation is provided by the [OpenFrame OSS Library](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/platform/tool_updater/mod.rs).
+## Source And Ownership
+
+- **Implementation:** `openframe-oss-lib/clients/openframe-client/src/platform/tool_updater/mod.rs`
+- **Library source:** [Platform Tool Updater Core source](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/platform/tool_updater/mod.rs)
+- **Runtime role:** OpenFrame client platform layer
+- **Primary boundary:** asynchronous tool update and installation-mode migration
 
 ## Responsibilities
 
-Platform Tool Updater Core is responsible for:
+Platform Tool Updater Core has five central responsibilities:
 
-- Selecting an updater implementation from an installed tool's `Installation` variant.
-- Downloading update bytes without stopping or modifying the running tool.
-- Preparing the host for replacement, including platform-specific process or service handling.
-- Applying a downloaded binary or bundle through a specialized updater.
-- Finalizing a successful update and cleaning temporary backup state.
-- Rolling back an update when application fails.
-- Orchestrating installation migrations through the migration subsystem.
-- Reporting phase boundaries, failures, rollback attempts, and surviving processes through structured tracing.
+1. Define the `ToolUpdater` asynchronous lifecycle contract.
+2. Supply shared dependencies for downloading, process control, filesystem paths, and command-parameter resolution.
+3. Select an updater implementation from the tool's `Installation` variant.
+4. Execute updates in a download-first, rollback-aware sequence.
+5. Execute installation-mode migrations through a separate migrator lifecycle.
 
-It does not define the concrete replacement mechanics for every platform. Those mechanics are delegated to `StandardToolUpdater`, `ServiceToolUpdater`, and, on macOS, `GuiAppToolUpdater`.
-
-## Position In The Client
-
-The module sits below client services that decide that a tool needs an update and above platform primitives that manipulate processes, files, directories, and downloaded assets.
-
-```mermaid
-flowchart TD
-    Decision["Client Update Decision"] --> Core["Platform Tool Updater Core"]
-    Core --> Factory["Updater Factory"]
-    Factory --> Standard["Standard Tool Updater"]
-    Factory --> Service["Service Tool Updater"]
-    Factory --> Gui["GUI App Tool Updater"]
-    Core --> Download["GitHub Download Service"]
-    Core --> Kill["Tool Kill Service"]
-    Core --> Directories["Directory Manager"]
-    Core --> Resolver["Tool Command Parameters Resolver"]
-    Standard --> Writer["Binary Writer"]
-    Service --> Writer
-    Gui --> Writer
-```
-
-The dependency implementations are assembled by the OpenFrame client. The core module receives them through `ToolUpdaterDeps` rather than constructing them internally, which keeps orchestration testable and allows platform-specific behavior to remain behind service boundaries.
+The module does not decide which tools should be updated or originate update commands. Higher-level client services provide an `InstalledTool`, a `DownloadConfiguration`, and the dependency bundle. This module owns the mechanics and safety boundaries after an update has been requested.
 
 ## Architecture Overview
 
-### Updater Abstraction
-
-`ToolUpdater` is an asynchronous, thread-safe trait with five lifecycle operations:
-
-1. `fetch` obtains the new artifact and must not touch the running tool.
-2. `prepare` stops or otherwise prepares the existing installation and returns an `UpdateContext`.
-3. `apply` writes or installs the fetched artifact and may return a new `Installation` description.
-4. `finalize` completes post-update work after the new installation is known.
-5. `rollback` restores the previous state when application fails.
-
-The trait is marked `Send + Sync` and uses `async_trait`, allowing the factory to return `Arc<dyn ToolUpdater>` and callers to execute the lifecycle asynchronously.
-
-### Dependency Bundle
-
-`ToolUpdaterDeps` contains the services shared by concrete updater implementations:
-
-| Dependency | Role |
-| --- | --- |
-| `GithubDownloadService` | Retrieves and extracts the configured update asset. |
-| `ToolKillService` | Stops tools and checks whether a process still survives. |
-| `DirectoryManager` | Resolves installation, asset, staging, and tool paths. |
-| `ToolCommandParamsResolver` | Resolves command parameters needed when operating on a tool. |
-
-The core module also uses the binary writer and filesystem APIs for shared backup, restore, cleanup, and stale-aside handling.
-
-### Update Context
-
-`UpdateContext` carries state from preparation into finalization and rollback:
-
-| Field | Meaning |
-| --- | --- |
-| `backup_path` | Optional path to a copied executable used for rollback. |
-| `needs_restart` | Whether the updated tool is expected to require a restart; defaults to `true`. |
-
-Concrete implementations can extend the meaning of the lifecycle through these fields without changing the public orchestration function signatures.
-
-## Updater Selection
-
-`create_updater` maps the installed tool's installation type to an implementation:
-
-| Installation Type | Selected Implementation | Platform Notes |
-| --- | --- | --- |
-| `Standard` | `StandardToolUpdater` | Used for ordinary executable replacement. |
-| `Service` | `ServiceToolUpdater` | Adds service-oriented stop, replace, and restart behavior. |
-| `GuiApp` | `GuiAppToolUpdater` on macOS | Handles the macOS application-bundle case. |
-| `GuiApp` | `StandardToolUpdater` on non-macOS targets | Current fallback for platforms without a dedicated GUI-app updater. |
-
-The non-macOS GUI-app branch is explicitly a fallback in the implementation. It is not a claim that a platform-native GUI-bundle migration exists on those targets.
-
-```mermaid
-flowchart TD
-    Installation["Installed Tool Installation"] --> Kind{"Installation Type?"}
-    Kind -->|"Standard"| Standard["Standard Tool Updater"]
-    Kind -->|"Service"| Service["Service Tool Updater"]
-    Kind -->|"GUI App"| Platform{"Target Platform?"}
-    Platform -->|"macOS"| MacGui["GUI App Tool Updater"]
-    Platform -->|"Other"| Fallback["Standard Tool Updater Fallback"]
-```
-
-## Update Lifecycle
-
-`run_update` is the public orchestration entry point. It creates an updater from the current installation and passes it to the internal lifecycle runner.
-
-```mermaid
-sequenceDiagram
-    participant Caller as Client Update Caller
-    participant Core as Platform Tool Updater Core
-    participant Updater as Selected Tool Updater
-    participant Download as Download Service
-    participant Host as Host Services
-    Caller->>Core: run_update(tool, config, deps)
-    Core->>Core: create_updater(installation, deps)
-    Core->>Updater: fetch(tool, config)
-    Updater->>Download: Download and extract asset
-    Download-->>Updater: Fetched bytes
-    Updater-->>Core: Bytes
-    Core->>Updater: prepare(tool)
-    Updater->>Host: Stop or prepare installation
-    Host-->>Updater: Update context
-    Updater-->>Core: Update context
-    Core->>Updater: apply(tool, config, bytes)
-    Updater->>Host: Write or install replacement
-    Host-->>Updater: Optional new installation
-    Updater-->>Core: Success or error
-    alt Application fails
-        Core->>Updater: rollback(tool, context)
-        Updater-->>Core: Rollback result
-    else Application succeeds
-        Core->>Updater: finalize(tool, context)
-        Updater-->>Core: Finalization result
-    end
-    Core-->>Caller: Optional installation or error
-```
-
-### Phase One: Fetch
-
-The core logs `Phase 1: Downloading update` and invokes `fetch`. If fetching fails, the error is enriched with the tool identifier and states that the running tool was not touched. Because preparation has not started, a failed download does not require rollback.
-
-### Phase Two: Prepare
-
-The core logs `Phase 2: Preparing update` and invokes `prepare`. This is where an updater can stop a running tool, create a backup, acquire platform-specific locks, or otherwise establish the conditions required for replacement. A preparation failure is returned directly with context identifying the tool.
-
-### Phase Three: Apply
-
-The core logs `Phase 3: Applying update` and passes the fetched bytes to `apply`. The updater may return `Some(Installation)` when the update changes the installation representation, or `None` when the existing installation metadata remains valid.
-
-If application fails, the core logs the failure and calls `rollback`. A rollback failure is logged separately so that the original application error remains the operation's returned error. This preserves the primary cause while making rollback damage visible in logs.
-
-### Phase Four: Finalize
-
-The core logs `Phase 4: Finalizing update`. If `apply` returned a new installation, the core clones the installed tool, replaces its installation metadata, and gives that updated view to `finalize`. If no new installation was returned, finalization receives the original tool.
-
-Finalization errors are returned with tool-specific context. The core does not automatically invoke rollback after a finalization failure because application has already completed and finalization may include cleanup or restart coordination that has its own recovery behavior.
-
-## Shared File And Process Safeguards
-
-The module supplies reusable helpers used by concrete updaters.
-
-### Binary Backup And Restore
-
-`backup_binary` copies an existing executable to a sibling path with a `backup` extension. It returns `None` when the source does not exist, allowing first-time or incomplete installations to proceed without inventing a backup.
-
-`restore_from_backup` treats a missing backup as a warning rather than a hard failure. When a backup exists, it copies the backup over the target and removes the backup after restoration. This makes rollback best effort when no prior executable was available while still surfacing filesystem failures.
-
-`cleanup_backup` removes a leftover backup after a successful operation. Cleanup failures are logged as warnings because they do not necessarily invalidate the newly installed tool.
-
-### Rename-Aside Cleanup
-
-`clear_aside_binary` removes the stale rename-aside path derived by `binary_writer::aside_path`. A missing aside is considered successful. If removal fails, the helper returns `false` and logs that a process from a previous update may still be executing the aside binary.
-
-### Post-Kill Visibility
-
-`log_update_survivors` checks whether the installed tool remains running after a stop request. An update may continue when a process survives, but the log explicitly records that the surviving process continues to run the old version until it exits. This distinguishes filesystem replacement success from process convergence.
-
-```mermaid
-flowchart TD
-    Prepare["Prepare Existing Tool"] --> Backup["Create Optional Backup"]
-    Backup --> Stop["Stop Tool"]
-    Stop --> Survivor{"Process Still Running?"}
-    Survivor -->|"Yes"| Warn["Log Old Process Visibility"]
-    Survivor -->|"No"| Apply["Apply New Artifact"]
-    Warn --> Apply
-    Apply --> Success{"Apply Successful?"}
-    Success -->|"Yes"| Cleanup["Finalize and Clean Backup"]
-    Success -->|"No"| Restore["Restore Backup When Available"]
-    Restore --> Failure["Return Update Error"]
-```
-
-## Migration Lifecycle
-
-`run_migration` handles a change in installation type rather than a simple version replacement. It asks `create_migrator` for a compatible migrator using the current installation and requested target type.
-
-If no migrator is returned, the function fails with a message stating that no migration is needed for the source and target types. When a migrator exists, the lifecycle is:
-
-1. Prepare the current installation.
-2. Migrate it using the download configuration and preparation context.
-3. Finalize the new installation.
-4. Roll back if migration fails.
-
-Migration rollback failures are logged independently of the migration error, matching the update lifecycle's error-preservation strategy.
+The core module is a coordinator around specialized implementations. Standard installations use `StandardToolUpdater`, service installations use `ServiceToolUpdater`, and GUI application installations use `GuiAppToolUpdater` on macOS. On non-macOS platforms, GUI application installations currently fall back to `StandardToolUpdater` as an interim implementation.
 
 ```mermaid
 flowchart LR
-    Current["Current Installation"] --> Select["Create Migrator"]
-    Select --> Prepare["Prepare"]
-    Prepare --> Migrate["Migrate to Target Type"]
-    Migrate -->|"Success"| Finalize["Finalize New Installation"]
-    Migrate -->|"Failure"| Rollback["Rollback Migration"]
-    Finalize --> Result["Return New Installation"]
-    Rollback --> Error["Return Migration Error"]
+    Requester["OpenFrame Client Service"] --> Core["Platform Tool Updater Core"]
+    Core --> Selector["create_updater"]
+    Selector --> Standard["Standard Tool Updater"]
+    Selector --> Service["Service Tool Updater"]
+    Selector --> Gui["GUI App Tool Updater"]
+    Core --> Dependencies["Tool Updater Dependencies"]
+    Dependencies --> Download["GitHub Download Service"]
+    Dependencies --> Kill["Tool Kill Service"]
+    Dependencies --> Directories["Directory Manager"]
+    Dependencies --> Params["Tool Command Parameters Resolver"]
+    Core --> Models["Installed Tool and Download Models"]
 ```
 
-The current source exposes migration types and factories from the same module boundary, while the concrete standard-to-GUI-app migration is implemented in a child implementation module of the OpenFrame OSS Library.
+### Implementation Selection
+
+`create_updater` matches the `Installation` value stored on the installed tool:
+
+| Installation type | Selected implementation | Platform behavior |
+| --- | --- | --- |
+| `Standard` | `StandardToolUpdater` | Cross-platform standard binary update |
+| `Service` | `ServiceToolUpdater` | Cross-platform service-aware update |
+| `GuiApp` | `GuiAppToolUpdater` | macOS-specific GUI application update |
+| `GuiApp` | `StandardToolUpdater` | Non-macOS fallback until a dedicated Windows GUI updater exists |
+
+The selection returns `Arc<dyn ToolUpdater>`, allowing the orchestration code to remain independent of platform-specific replacement details.
+
+## Core Types
+
+### `ToolUpdater`
+
+`ToolUpdater` is an asynchronous, thread-safe trait with five lifecycle operations:
+
+- **`fetch`** downloads the new binary or archive without modifying the running tool.
+- **`prepare`** makes the installation safe to change, commonly by stopping the tool and creating update context.
+- **`apply`** writes or installs the fetched bytes and may return a new `Installation` descriptor.
+- **`finalize`** completes post-update work such as cleanup, restart handling, or state reconciliation.
+- **`rollback`** restores the prior state after an application failure.
+
+The trait requires `Send + Sync`, which permits updater implementations to be shared across asynchronous client tasks.
+
+### `ToolUpdaterDeps`
+
+`ToolUpdaterDeps` is the dependency-injection boundary for updater implementations. It contains:
+
+- `GithubDownloadService` for retrieving and extracting update artifacts.
+- `ToolKillService` for stopping tools and checking whether a process survived a stop request.
+- `DirectoryManager` for installation and staging paths.
+- `ToolCommandParamsResolver` for resolving command parameters associated with tool operations.
+
+Keeping these services in one dependency structure makes implementation selection inexpensive and keeps platform-specific updaters testable without constructing the complete client runtime.
+
+### `UpdateContext`
+
+`UpdateContext` carries state from preparation into finalization and rollback:
+
+- `backup_path` optionally identifies a copied pre-update binary.
+- `needs_restart` indicates whether the updated tool requires a restart, defaulting to `true`.
+
+The context is created by `prepare` and is passed unchanged to `finalize` or `rollback`. Its optional backup path allows implementations to support installations for which a binary backup is unnecessary or unavailable.
+
+## Update Lifecycle
+
+`run_update` is the public orchestration entry point. It selects an implementation using the installed tool's current installation type and delegates to the common lifecycle runner.
+
+```mermaid
+sequenceDiagram
+    participant Caller as Update Requester
+    participant Core as Platform Tool Updater Core
+    participant Impl as Selected Tool Updater
+    participant Download as GitHub Download Service
+    participant Process as Tool Kill Service
+    participant Files as Installation Files
+
+    Caller->>Core: run_update(tool, config, dependencies)
+    Core->>Core: create_updater(tool.installation)
+    Core->>Impl: fetch(tool, config)
+    Impl->>Download: download artifact
+    Download-->>Impl: fetched bytes
+    Core->>Impl: prepare(tool)
+    Impl->>Process: stop running tool
+    Process-->>Impl: update context
+    Core->>Impl: apply(tool, config, bytes)
+    Impl->>Files: write or install new artifact
+    alt apply succeeds
+        Core->>Impl: finalize(updated tool, context)
+        Impl-->>Core: success
+        Core-->>Caller: optional new installation
+    else apply fails
+        Core->>Impl: rollback(tool, context)
+        Impl->>Files: restore prior state
+        Core-->>Caller: update error
+    end
+```
+
+### Phase 1: Fetch
+
+The updater downloads the artifact before touching the running installation. A download failure is wrapped with a message stating that the running tool was not touched. This ordering is the primary availability guarantee of the update pipeline.
+
+The fetched artifact is represented as `bytes::Bytes`, allowing the selected implementation to decide how those bytes are written or extracted.
+
+### Phase 2: Prepare
+
+The selected updater prepares the installation for replacement. Implementations may stop the tool, create a backup, establish an installation context, or perform platform-specific locking work. Failures in this phase stop the lifecycle before application begins.
+
+The returned `UpdateContext` is retained for finalization and rollback.
+
+### Phase 3: Apply
+
+The updater applies the fetched artifact. The result is `Option<Installation>`:
+
+- `Some(installation)` means the update changed or clarified the installation descriptor.
+- `None` means the existing descriptor remains authoritative.
+
+If application fails, the coordinator logs the failure, invokes `rollback`, logs a second failure if rollback also fails, and returns the original update error with tool identification context.
+
+### Phase 4: Finalize
+
+When the application returns a new installation descriptor, the coordinator clones the `InstalledTool` and substitutes the descriptor before calling `finalize`. When no descriptor is returned, finalization receives the original tool.
+
+Finalization is not treated as an application failure. A finalization error is returned to the caller with context, while the updater implementation remains responsible for making finalization idempotent and for leaving enough state for later recovery.
+
+## Update Safety Guarantees
+
+The lifecycle encodes several safety properties:
+
+- **Download-first behavior:** a failed download does not stop or modify the running tool.
+- **Explicit rollback:** application failures trigger a rollback attempt.
+- **Rollback observability:** rollback failures are logged independently rather than replacing the original error.
+- **Process-survivor detection:** implementations can check whether a process remains alive after a stop request.
+- **Backup support:** binary backups can be created and restored through shared helper functions.
+- **Stale aside handling:** leftover rename-aside binaries can be removed when no previous updater process still holds them.
+- **Structured diagnostics:** each phase logs the tool agent identifier and phase name.
+
+```mermaid
+flowchart TD
+    Start["Update requested"] --> Fetch["Fetch artifact"]
+    Fetch --> FetchCheck{{"Fetch succeeded?"}}
+    FetchCheck -->|"No"| SafeExit["Return error, running tool untouched"]
+    FetchCheck -->|"Yes"| Prepare["Prepare installation"]
+    Prepare --> Apply["Apply artifact"]
+    Apply --> ApplyCheck{{"Apply succeeded?"}}
+    ApplyCheck -->|"No"| Rollback["Attempt rollback"]
+    Rollback --> RollbackResult["Return update error"]
+    ApplyCheck -->|"Yes"| Finalize["Finalize installation"]
+    Finalize --> FinalizeCheck{{"Finalize succeeded?"}}
+    FinalizeCheck -->|"No"| FinalizeError["Return finalization error"]
+    FinalizeCheck -->|"Yes"| Complete["Return optional installation"]
+```
+
+## Shared Binary Helpers
+
+The module provides internal helpers used by updater implementations.
+
+### Aside Cleanup
+
+`clear_aside_binary` computes the rename-aside path through `binary_writer::aside_path`. If no aside exists, cleanup succeeds. If removal succeeds, the stale artifact is gone. A locked or otherwise unremovable file returns `false` and logs that a process from a previous update may still be executing it.
+
+This protects subsequent updates from treating a previous update's temporary executable as disposable while it may still be in use.
+
+### Post-Kill Visibility
+
+`log_update_survivors` asks `ToolKillService` whether the installed tool is still running after a stop attempt. A surviving process does not automatically abort the update; instead, the module records that the old version may continue running until that process exits.
+
+This behavior distinguishes filesystem replacement from process lifetime. A successful replacement does not necessarily mean every already-running process has loaded the new binary.
+
+### Binary Backup
+
+`backup_binary` copies an existing executable to the same path with a `.backup` extension. Missing source binaries are treated as a valid no-backup case and return `None`. Copy failures are returned with the source path in the error context.
+
+### Backup Cleanup
+
+`cleanup_backup` removes an existing backup when one is recorded. Missing files are ignored. Removal failures are logged as warnings instead of being promoted to an update failure, which allows a completed update to remain successful while preserving an actionable diagnostic.
+
+### Backup Restoration
+
+`restore_from_backup` restores a recorded backup to the target path and then removes the backup. Missing backup information or a missing backup file produces a warning and returns successfully because there is no source available to restore. Copy or cleanup failures are returned as rollback errors.
+
+### Windows Binary Download And Write
+
+On Windows, `download_and_write_binary` downloads and extracts the configured artifact through `GithubDownloadService`, then writes it as an executable using `binary_writer::write_executable`. Both download and write failures include the tool identifier in their context.
+
+## Migration Lifecycle
+
+Updates and installation-mode migrations are separate operations. `run_migration` receives a target `InstallationType`, asks `create_migrator` for a compatible migrator, and fails when no migration is required or supported.
+
+The migration phases are:
+
+1. **Prepare:** establish a `MigrationContext` and make the existing installation safe to migrate.
+2. **Migrate:** transform the installation using the target configuration.
+3. **Finalize:** persist or complete the new installation state.
+4. **Rollback on failure:** attempt to restore the pre-migration state when migration fails.
+
+```mermaid
+flowchart LR
+    Existing["Existing Installation"] --> Select["create_migrator"]
+    Select --> Prepare["Prepare Migration Context"]
+    Prepare --> Migrate["Migrate to Target Type"]
+    Migrate --> Decision{{"Migration succeeded?"}}
+    Decision -->|"Yes"| Finish["Finalize and return new installation"]
+    Decision -->|"No"| Restore["Attempt migration rollback"]
+    Restore --> Error["Return migration error"]
+```
+
+A request for which `create_migrator` returns no migrator is reported as “No migration needed” with the source and target installation types. This prevents a caller from mistaking an already-compatible installation for a successful migration operation.
+
+## Platform And Implementation Boundaries
+
+The module declares the standard and service implementations for all targets and conditionally exposes the GUI application implementation on macOS. The platform distinction is deliberately concentrated in implementation selection rather than in the common lifecycle.
+
+- **Standard updater:** appropriate for ordinary executable replacement.
+- **Service updater:** accounts for service lifecycle behavior around replacement.
+- **GUI application updater:** supports macOS application-bundle behavior.
+- **Migration implementations:** convert between supported installation representations, including standard-to-GUI-app migration where provided by the library.
+
+The non-macOS GUI fallback is explicitly provisional. It uses standard binary replacement rather than a dedicated GUI application strategy.
 
 ## Error Handling And Observability
 
-The module uses `anyhow::Result` and attaches operation-specific context to errors. The tool agent identifier is included in phase logs and error messages, which allows operators to correlate a failed update with the affected installation.
+The coordinator uses `anyhow::Result` and adds phase-specific context to errors. Log messages include the tool agent identifier and distinguish download, preparation, application, rollback, finalization, and migration phases.
 
-Important observability behaviors include:
+Operationally important events include:
 
-- Fetch failures explicitly state that the running tool was not touched.
-- Apply failures log before rollback begins.
-- Rollback failures are logged without replacing the original error.
-- Finalization failures identify the affected tool.
-- Stale aside binaries and surviving processes produce error-level diagnostics because they can leave old code executing.
-- Backup cleanup failures produce warning-level diagnostics because cleanup is secondary to a completed replacement.
+- download failures that leave the running tool untouched,
+- post-stop processes that continue running,
+- stale aside binaries that cannot be removed,
+- failed rollback attempts,
+- missing backups during rollback,
+- backup cleanup warnings, and
+- migration requests for which no migrator exists.
 
-## Contracts For Concrete Updaters
+These diagnostics help operators distinguish network failures, process-control failures, filesystem failures, and incomplete recovery.
 
-A concrete updater should preserve the following contract:
+## Integration Contract
 
-- `fetch` must be side-effect free with respect to the running installation.
-- `prepare` must establish enough state for both `apply` and `rollback`.
-- `apply` must either complete the replacement or return an error that can be handled by `rollback`.
-- `finalize` must be safe to call with either the original installation metadata or the installation returned by `apply`.
-- `rollback` should restore the prior executable or service state where the preparation phase created recoverable state.
-- Platform-specific process and service details should remain inside the concrete updater or its injected dependencies.
+Callers should provide:
 
-This contract allows the orchestration layer to remain stable while update strategies evolve for standard binaries, services, and GUI applications.
+1. A complete `InstalledTool`, including its current `Installation` variant and tool agent identifier.
+2. A `DownloadConfiguration` matching the target operating system and artifact format.
+3. A `ToolUpdaterDeps` bundle whose services are configured for the client installation.
+4. A target `InstallationType` only when performing a migration.
 
-## Runtime Dependencies And Artifact Context
+Callers should treat an update as asynchronous and should persist any returned installation descriptor through the client service that owns installed-tool state. They should also surface errors because the coordinator reports rollback attempts but cannot guarantee rollback success.
 
-The repository consumes the OpenFrame OSS Library's `openframe_agent_lib` Cargo artifact at version `v0.0.5` according to the repository ecosystem metadata. The documented source file is in that upstream library, while this repository runs the resulting client behavior through its OpenFrame client application.
+## Relationship To The OpenFrame Client
 
-At runtime, the updater relies on the configured download asset, the installed tool record, filesystem permissions, process state, and platform-specific installation paths. The core module itself does not define a network endpoint or a persistent update database; it coordinates the services that provide those capabilities.
+Platform Tool Updater Core is a library-backed platform component rather than an independently deployed service. In this repository it is part of the OpenFrame client runtime assembled from the OpenFrame OSS Library. Its immediate collaborators are the client models and services that represent installed tools, download configuration, process control, filesystem directories, and command parameters.
 
-## Maintenance Guidance
+The component does not publish an HTTP endpoint or a message subject. It is invoked by client-side update and tool-management workflows, performs local filesystem and process operations, and returns typed results or contextual errors to those workflows.
 
-When changing Platform Tool Updater Core:
+## Maintenance Considerations
 
-- Preserve the fetch-before-prepare ordering so download failures do not interrupt a healthy tool.
-- Keep rollback errors separate from the primary operation error.
-- Update the `Installation` dispatch when adding a new installation variant.
-- Revisit the non-macOS GUI-app fallback when a native implementation becomes available.
-- Keep backup and aside-file behavior consistent with the binary writer's path conventions.
-- Retain tool identifiers in structured logs and error context.
-- Ensure a new updater implementation satisfies the full `ToolUpdater` lifecycle rather than bypassing the shared orchestration path.
+When changing this module:
 
-## Source Reference
+- Preserve the fetch-before-prepare ordering unless the availability contract is intentionally revised.
+- Keep rollback best-effort but observable, and do not discard the original application error.
+- Update every `Installation` match when adding a new installation type.
+- Keep platform-specific behavior inside specialized implementations where possible.
+- Ensure backup, aside, and process-survivor paths remain safe under repeated or interrupted updates.
+- Maintain phase-specific logs because they are the primary way to diagnose failures in remote client installations.
+- Add tests for both successful lifecycle transitions and partial failures, especially apply-plus-rollback and finalization failures.
 
-- [Platform Tool Updater Core implementation](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/platform/tool_updater/mod.rs)
+## Summary
+
+Platform Tool Updater Core provides the update transaction boundary for managed tools. It selects the correct platform-aware implementation, downloads artifacts without disrupting the current process, prepares and applies changes, finalizes successful updates, and attempts recovery when application or migration fails. Its trait-based design keeps the lifecycle stable while allowing standard, service, GUI application, and migration implementations to evolve independently.

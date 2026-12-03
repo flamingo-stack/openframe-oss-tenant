@@ -1,7 +1,10 @@
 stateDiagram-v2
-    [*] --> Recovering
-    Recovering --> ReportingRestart: recovery complete
-    ReportingRestart --> Listening: startup reconciliation complete
-    Listening --> WaitingToReconnect: NATS listener ended
-    WaitingToReconnect --> Listening: delay elapsed
-    Listening --> [*]: process shutdown
+    [*] --> Listening
+    Listening --> Running: command accepted
+    Running --> AwaitingRestart: command requests restart
+    AwaitingRestart --> Restarted: process starts again
+    Restarted --> ResultReported: restart result reported
+    ResultReported --> Listening
+    Running --> Listening: outcome published
+    Listening --> Recovering: process starts with pending delivery
+    Recovering --> Listening: recovery complete

@@ -1,7 +1,7 @@
 flowchart LR
-    BrewSchedule["Homebrew scheduler"] --> BrewFetch["Fetch formulae, casks, and analytics"]
-    WingetSchedule["winget scheduler"] --> WingetFetch["Fetch MSIX index"]
-    BrewFetch --> Normalize["Normalize catalog entries"]
-    WingetFetch --> Normalize
-    Normalize --> Upsert["Upsert current snapshot"]
-    Upsert --> Prune["Prune stale entries"]
+    Brew["Homebrew Catalog Fetcher"] --> Writer["Package Catalog Writer"]
+    Winget["Winget Catalog Fetcher"] --> Writer
+    Writer --> Catalog["Package Catalog Repository"]
+    Scheduler["Package Catalog Scheduler"] --> Brew
+    Scheduler --> Winget
+    Scheduler --> Lock["Redis ShedLock"]

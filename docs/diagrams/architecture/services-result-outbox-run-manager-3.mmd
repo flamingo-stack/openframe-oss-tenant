@@ -1,0 +1,16 @@
+flowchart TD
+    Wake["Timer tick or notification"] --> Keys["Read pending keys"]
+    Keys -->|"Read failure"| RetryKeys["Log and retry on next wake-up"]
+    Keys -->|"Success"| Limit["Calculate payload limit"]
+    Limit --> Load["Load next payload"]
+    Load -->|"Missing"| RemoveMissing["Remove stale key"]
+    Load -->|"Read failure"| RetryLoad["Log and stop this batch"]
+    Load -->|"Loaded"| Size{{"Within payload limit?"}}
+    Size -->|"No"| Skip["Warn and skip entry"]
+    Size -->|"Yes"| Ack{{"Subject requires stream acknowledgement?"}}
+    Ack -->|"Yes"| AckPublish["Publish with acknowledgement"]
+    Ack -->|"No"| RawPublish["Publish raw"]
+    AckPublish --> Outcome{{"Published before timeout?"}}
+    RawPublish --> Outcome
+    Outcome -->|"Yes"| Remove["Remove delivered entry"]
+    Outcome -->|"No"| Retain["Retain for next wake-up"]

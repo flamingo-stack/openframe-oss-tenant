@@ -1,0 +1,8 @@
+flowchart LR
+    InstallConfig["Initial Configuration"] -->|"get pending mode"| ModeParser["Remote Access Mode Parser"]
+    ModeParser -->|"valid mode"| Service["Remote Access Mode Service"]
+    Service -->|"set device mode"| Client["Remote Access Client"]
+    Client -->|"access token"| AgentConfig["Agent Configuration Service"]
+    Client -->|"authenticated request"| Backend["Backend Device API"]
+    Service -->|"retry coordination"| Deactivation["Deactivation Service"]
+    Service -->|"clear pending value"| InstallConfig

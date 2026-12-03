@@ -1,0 +1,13 @@
+stateDiagram-v2
+    [*] --> Submitted
+    Submitted --> Waiting: countdown or gate
+    Waiting --> Installing: eligible
+    Installing --> Waiting: retryable failure
+    Installing --> Completed: success
+    Submitted --> Superseded: newer request
+    Waiting --> Superseded: newer request
+    Installing --> Abandoned: order removed
+    Completed --> Settled
+    Superseded --> Settled
+    Abandoned --> Settled
+    Settled --> [*]

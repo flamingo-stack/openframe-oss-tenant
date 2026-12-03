@@ -1,9 +1,9 @@
 flowchart TD
-    Schedule["UTC enrichment schedule"] --> Batch["Find stale OS updates"]
-    Batch --> Windows["Windows enricher"]
-    Windows --> Msrc["Read MSRC CVRF bulletin"]
-    Windows --> Kev["Read CISA KEV catalog"]
-    Msrc --> Merge["Merge KB, CVE, severity, and exploited state"]
-    Kev --> Merge
-    Merge --> Save["Save unless changed concurrently"]
-    Save --> Metrics["Record metrics"]
+    Scheduler["OS Update Enrichment Scheduler"] --> Service["OS Update Enrichment Service"]
+    Service --> Repository["OS Update Repository"]
+    Service --> Enricher["Windows OS Update Enricher"]
+    Enricher --> Msrc["MSRC CVRF Client"]
+    Enricher --> Kev["CISA KEV Client"]
+    Msrc --> Parser["CVRF Parsers"]
+    Service --> BuildRepository["OS Version Build Repository"]
+    Service --> Metrics["Micrometer Metrics"]

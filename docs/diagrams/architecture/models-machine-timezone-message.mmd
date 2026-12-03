@@ -1,0 +1,4 @@
+flowchart LR
+    Source["Machine Timezone Source"] --> Model["MachineTimezoneMessage"]
+    Model --> Serialize["Serde Serialization"]
+    Serialize --> Payload["Serialized Payload"]

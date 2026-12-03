@@ -1,0 +1,7 @@
+flowchart LR
+    UpdateService["OpenFrame Client Update Service"] --> InfoService["OpenFrame Client Info Service"]
+    InfoService --> ClientInfo["OpenFrame Client Info"]
+    ClientInfo --> Storage["Configuration or Local State"]
+    InfoService --> Binary["Client Binary"]
+    UpdateService --> Status["Client Update Status"]
+    Status --> ClientInfo

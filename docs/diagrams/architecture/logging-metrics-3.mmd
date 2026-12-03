@@ -1,13 +1,16 @@
-flowchart TD
-    Start["Tracing Event"] --> Visit["MetricVisitor Records Fields"]
-    Visit --> Counter{{"Field Is counter u64?"}}
-    Counter -->|"Yes"| CounterMetric["Create Counter Metric"]
-    Counter -->|"No"| Gauge{{"Field Is gauge f64?"}}
-    Gauge -->|"Yes"| GaugeMetric["Create Gauge Metric"]
-    Gauge -->|"No"| Histogram{{"Field Is histogram f64?"}}
-    Histogram -->|"Yes"| HistogramMetric["Create Histogram Metric"]
-    Histogram -->|"No"| Label["If Metric Exists, Add Debug Field As Label"]
-    CounterMetric --> Label
-    GaugeMetric --> Label
-    HistogramMetric --> Label
-    Label --> Finish["Layer Writes Metric"]
+sequenceDiagram
+    participant Producer as "Client Component"
+    participant Subscriber as "Tracing Subscriber"
+    participant Layer as "MetricsLayer"
+    participant Visitor as "MetricVisitor"
+    participant Store as "MetricsStore"
+    participant Reader as "Metrics Reader"
+    Producer->>Subscriber: Emit tracing event with metric field
+    Subscriber->>Layer: Invoke on_event
+    Layer->>Visitor: Record event fields
+    Visitor-->>Layer: Return metric value and labels
+    Layer->>Store: Acquire write lock
+    Layer->>Store: Record or append metric
+    Store-->>Layer: Release write lock
+    Reader->>Store: Acquire read lock
+    Store-->>Reader: Return metric references

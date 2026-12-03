@@ -1,13 +1,12 @@
-flowchart TD
-    Decision["Client Update Decision"] --> Core["Platform Tool Updater Core"]
-    Core --> Factory["Updater Factory"]
-    Factory --> Standard["Standard Tool Updater"]
-    Factory --> Service["Service Tool Updater"]
-    Factory --> Gui["GUI App Tool Updater"]
-    Core --> Download["GitHub Download Service"]
-    Core --> Kill["Tool Kill Service"]
-    Core --> Directories["Directory Manager"]
-    Core --> Resolver["Tool Command Parameters Resolver"]
-    Standard --> Writer["Binary Writer"]
-    Service --> Writer
-    Gui --> Writer
+flowchart LR
+    Requester["OpenFrame Client Service"] --> Core["Platform Tool Updater Core"]
+    Core --> Selector["create_updater"]
+    Selector --> Standard["Standard Tool Updater"]
+    Selector --> Service["Service Tool Updater"]
+    Selector --> Gui["GUI App Tool Updater"]
+    Core --> Dependencies["Tool Updater Dependencies"]
+    Dependencies --> Download["GitHub Download Service"]
+    Dependencies --> Kill["Tool Kill Service"]
+    Dependencies --> Directories["Directory Manager"]
+    Dependencies --> Params["Tool Command Parameters Resolver"]
+    Core --> Models["Installed Tool and Download Models"]

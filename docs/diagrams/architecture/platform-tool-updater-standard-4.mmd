@@ -1,0 +1,14 @@
+flowchart TD
+    Config["Download Configuration"] --> Fetch["Standard Fetch"]
+    Fetch --> Github["GitHub Download Service"]
+    Tool["Installed Tool"] --> Prepare["Standard Prepare"]
+    Prepare --> Kill["Tool Kill Service"]
+    Prepare --> Paths["Directory Manager"]
+    Paths --> Backup["Backup And Restore Helpers"]
+    Apply["Standard Apply"] --> Paths
+    Apply --> Writer["Binary Writer"]
+    Writer --> Permissions["File ACL And Executable Permissions"]
+    Context["Update Context"] --> Finalize["Finalize"]
+    Context --> Rollback["Rollback"]
+    Finalize --> Cleanup["Backup Cleanup"]
+    Rollback --> Restore["Backup Restore"]

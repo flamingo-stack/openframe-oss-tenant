@@ -1,9 +1,0 @@
-flowchart TD
-    App["Openframe Api Applications"] --> ApiCore["openframe-api-service-core 7.0.11"]
-    App --> ApiLib["openframe-api-lib 7.0.11"]
-    ApiCore --> Security["Security and OAuth support"]
-    ApiCore --> Data["MongoDB and Redis data modules"]
-    ApiLib --> Domain["API contracts and domain services"]
-    Data --> Mongo["MongoDB"]
-    Data --> Redis["Redis"]
-    Domain --> External["Fleet MDM and platform integrations"]

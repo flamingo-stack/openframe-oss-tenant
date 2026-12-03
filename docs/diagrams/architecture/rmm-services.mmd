@@ -1,14 +1,14 @@
 flowchart LR
-    Schedules["Persisted RMM Schedules"] --> Local["Device-Local Schedule Services"]
-    Bundles["Software Bundles"] --> Online["Online Dispatchers"]
-    Reports["Package-Manager Reports"] --> Bootstrap["Package-Manager Bootstrap"]
-    Devices["Machine State and Timezone"] --> Eligibility["Eligibility and Time Resolution"]
-    Eligibility --> Local
-    Local --> Fire["Schedule Fire Dispatchers"]
-    Online --> Fire
-    Bootstrap --> Records["Execution Records"]
-    Fire --> Records
-    Fire --> Retry["Retry State"]
-    Fire --> Router["Delivery Router"]
-    Bootstrap --> Nats["NATS Agent Messages"]
-    Router --> Nats
+    Trigger["RMM Trigger"] --> Eligibility["Device Eligibility"]
+    Trigger --> Scheduling["Device-Local Scheduling"]
+    Trigger --> Software["Software Dispatch"]
+    Trigger --> Bootstrap["Package Manager Bootstrap"]
+    Eligibility --> DeviceState["Machine State"]
+    Scheduling --> ScheduleData["Schedule Repositories"]
+    Scheduling --> ScheduleDelivery["Schedule Delivery"]
+    Software --> PackageManagers["Package Manager Services"]
+    Software --> SoftwareDelivery["Software NATS Delivery"]
+    Bootstrap --> BootstrapDelivery["Bootstrap NATS Delivery"]
+    ScheduleDelivery --> Agent["OpenFrame Client Agent"]
+    SoftwareDelivery --> Agent
+    BootstrapDelivery --> Agent

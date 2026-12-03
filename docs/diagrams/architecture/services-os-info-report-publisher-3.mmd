@@ -1,0 +1,23 @@
+sequenceDiagram
+    participant Runtime as Client Runtime
+    participant Publisher as OsInfoReportPublisher
+    participant OS as Platform OS Version
+    participant Config as Agent Configuration Service
+    participant NATS as NATS Message Publisher
+    participant Broker as NATS Broker
+
+    Runtime->>Publisher: publish()
+    Publisher->>OS: current()
+    OS-->>Publisher: OS version and optional build
+    alt OS version unavailable
+        Publisher-->>Runtime: warning, no report
+    else OS version available
+        Publisher->>Config: get_machine_id()
+        Config-->>Publisher: machine ID
+        Publisher->>Publisher: Build subject and message
+        Publisher->>NATS: publish(subject, message)
+        NATS->>Broker: Send serialized report
+        Broker-->>NATS: Publish result
+        NATS-->>Publisher: Success or error
+        Publisher-->>Runtime: Log result and return
+    end

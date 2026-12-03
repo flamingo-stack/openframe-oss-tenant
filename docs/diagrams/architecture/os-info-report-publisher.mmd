@@ -1,7 +1,0 @@
-flowchart LR
-    ClientRuntime["OpenFrame Client Runtime"] --> Publisher["Os Info Report Publisher"]
-    Publisher --> OS["Platform OS Version"]
-    Publisher --> Config["Agent Configuration Service"]
-    Publisher --> Nats["NATS Message Publisher"]
-    Nats --> Subject["machine.<machine-id>.os-info"]
-    Subject --> ControlPlane["OpenFrame Control Plane"]

@@ -1,0 +1,7 @@
+flowchart TD
+    Authorization["AuthorizationResponse"] -->|"returns code, state, redirect URI"| Client["Client Authentication Flow"]
+    Client -->|"submits authorization data"| Social["SocialAuthRequest"]
+    Client -->|"submits Google-specific data"| Google["GoogleTokenRequest"]
+    Social --> Exchange["API Token Exchange Layer"]
+    Google --> Exchange
+    Exchange -->|"returns token metadata"| Token["TokenResponse"]

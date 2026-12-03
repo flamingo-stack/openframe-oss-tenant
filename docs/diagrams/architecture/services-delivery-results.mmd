@@ -1,0 +1,9 @@
+flowchart LR
+    Producer["Delivery Producer"] --> Results["Services Delivery Results"]
+    Results --> Decision{{"Result Store Enabled?"}}
+    Decision -->|"Yes"| Store["Result Store"]
+    Store --> Flush["Result Outbox Runner"]
+    Flush --> Publisher["NATS Message Publisher"]
+    Decision -->|"No"| Publisher
+    Publisher --> Subject["Machine Delivery-Result Subject"]
+    Subject --> Backend["OpenFrame Backend"]

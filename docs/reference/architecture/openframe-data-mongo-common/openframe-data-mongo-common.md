@@ -1,136 +1,198 @@
 # Openframe Data Mongo Common
 
-## Overview
+## Purpose
 
-Openframe Data Mongo Common is the shared MongoDB domain-model and persistence-support module used by OpenFrame services. It is published by OpenFrame OSS Library as `com.openframe.oss:openframe-data-mongo-common:7.0.11` and consumed by OpenFrame OSS Tenant at runtime.
+Openframe Data Mongo Common is the shared domain-model and persistence-support module for OpenFrame's MongoDB-backed services. It is published by OpenFrame OSS Library as `com.openframe.oss:openframe-data-mongo-common` version `7.0.11` and consumed by the tenant services through the library dependency set.
 
-The module does not provide a complete MongoDB application by itself. Instead, it supplies reusable document value objects, enums, a tenant identifier provider, audit serialization, and the custom package-catalog repository contract and implementation. The synchronous and reactive MongoDB modules add database configuration and concrete repository families around these shared types.
+The module does not provide a complete MongoDB runtime configuration or a full repository catalog. Instead, it supplies stable types and focused persistence primitives that are reused by the synchronous and reactive Mongo modules and by API, management, stream, authorization, and client services.
 
-The source documented here comes from the pinned OpenFrame OSS Library revision [7a569d782b661df3a80986fb78063b66ec1c244b](https://github.com/flamingo-stack/openframe-oss-lib/tree/7a569d782b661df3a80986fb78063b66ec1c244b).
+The implementation source is maintained in [OpenFrame OSS Library](https://github.com/flamingo-stack/openframe-oss-lib/tree/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-common).
 
-## Responsibilities
+## Architectural Role
 
-- Define MongoDB-compatible domain documents and embedded value objects for devices, organizations, onboarding, tickets, and tool agents.
-- Provide stable enum values used in persisted state and cross-service contracts.
-- Convert audit maps to relaxed, human-readable JSON while preserving dates, decimal values, and object identifiers as readable values.
-- Provide the package-catalog extension point and its MongoTemplate-backed bulk upsert and ranked cursor-pagination behavior.
-- Supply a default tenant identifier when an application has not registered a more specific `TenantIdProvider`.
-- Share retention policy constants with notification persistence code.
-
-## Architecture Overview
+The module sits between application services and MongoDB-specific adapters. Its documents and value types define the shape of shared data, while its custom repository and tenant provider encode cross-service persistence behavior.
 
 ```mermaid
 flowchart LR
-    App["OpenFrame Tenant Services"] --> Common["Openframe Data Mongo Common"]
-    Common --> Documents["Shared Documents and Value Objects"]
-    Common --> Conversion["Audit JSON Conversion"]
-    Common --> Catalog["Package Catalog Repository"]
-    Common --> Tenant["Default Tenant Provider"]
-    Sync["Openframe Data Mongo Sync"] --> Common
-    Reactive["Openframe Data Mongo Reactive"] --> Common
-    Sync --> Mongo["MongoDB"]
-    Reactive --> Mongo
+    services["OpenFrame Services"] --> api["Shared Domain Documents"]
+    services --> repos["Custom Repository Contracts"]
+    api --> mongo["Mongo Sync and Reactive Modules"]
+    repos --> mongo
+    mongo --> database[("MongoDB")]
+    config["Tenant Configuration"] --> tenant["Tenant ID Provider"]
+    tenant --> repos
 ```
 
-The module is deliberately split from database infrastructure. [Openframe Data Mongo Sync](https://github.com/flamingo-stack/openframe-oss-lib/tree/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync) supplies synchronous Mongo configuration, indexes, tenant isolation, and repositories. [Openframe Data Mongo Reactive](https://github.com/flamingo-stack/openframe-oss-lib/tree/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-reactive) supplies reactive configuration and repositories.
+### Responsibilities
 
-## Submodules
+- Define MongoDB document and embedded-value types for devices, organizations, onboarding, tickets, notifications, tools, and operating-system update workflows.
+- Provide enums that constrain persisted state and workflow transitions.
+- Convert audit maps to predictable relaxed JSON text while preserving useful date, decimal, and object identifier representations.
+- Define notification retention policy constants used by TTL-index configuration elsewhere.
+- Provide a cursor-based package-catalog repository extension with bulk upsert support.
+- Provide a default tenant identifier when an application has not supplied a more specialized `TenantIdProvider`.
 
-| Submodule | Purpose |
-| --- | --- |
-| [Audit Conversion](audit-conversion.md) | Converts Mongo values and audit maps to relaxed JSON text. |
-| [Device Documents](device-documents.md) | Models device identity, health, configuration, compliance, and security state. |
-| [Organization and Onboarding](organization-onboarding.md) | Models embedded organization contact data and tenant or user onboarding steps. |
-| [Ticket and Tool Agent](ticket-toolagent.md) | Defines ticket ownership and activity values plus tool-agent installation and session metadata. |
-| [Package Search and Tenancy](package-search-tenancy.md) | Implements package-catalog writes and cursor-based search, and supplies the default tenant ID. |
+### Non-Responsibilities
+
+- Mongo client creation, connection pooling, retry policies, index creation, and tenant-isolation wiring belong to Openframe Data Mongo Sync or Openframe Data Mongo Reactive.
+- HTTP, GraphQL, event-stream, and controller behavior belongs to the service modules that consume these types.
+- Device lifecycle orchestration and package-catalog synchronization are implemented by higher-level service modules.
+
+## Module Organization
+
+The detailed component documentation generated for this module is split into four verified files:
+
+- [Device Documents](device-documents.md) — device identity, health, configuration, compliance, and security value objects.
+- [Organization and Onboarding](organization-and-onboarding.md) — embedded organization contact data and tenant or user onboarding steps.
+- [Shared Domain Types](shared-domain-types.md) — audit conversion, retention, installation, ticket, tool-agent, and operating-system update types.
+- [Package Catalog and Tenancy](package-catalog-and-tenancy.md) — package search persistence and the default tenant provider.
 
 ## Document Model
 
-The central persisted aggregate is `Device`. It is mapped to the MongoDB `devices` collection, has a string identifier, and is tenant-scoped through an indexed `tenantId`. Its nested configuration and health objects keep operational state close to the device record.
+### Device Aggregate
+
+`Device` is the only explicitly shown Mongo collection document in this module. It maps to the `devices` collection, uses `id` as its Mongo identifier, and indexes `tenantId` for tenant-scoped access. Its nested configuration and health objects remain embedded in the device document.
+
+The aggregate combines:
+
+- Identity: `machineId`, `serialNumber`, `model`, and `type`.
+- Operational state: `status` and `lastCheckin`.
+- Configuration: arbitrary settings, installed software, network configuration, and security settings.
+- Health: resource utilization, active processes, and alerts.
+- Tenant boundary: `tenantId`, through the `TenantScoped` contract.
 
 ```mermaid
-flowchart TD
-    Device["Device document"] --> Identity["id, tenantId, machineId"]
-    Device --> Inventory["serialNumber, model, osVersion, type"]
-    Device --> Status["status, lastCheckin"]
-    Device --> Configuration["DeviceConfiguration"]
-    Configuration --> Settings["settings and networkConfig"]
-    Configuration --> Software["installedSoftware"]
-    Configuration --> Security["SecuritySettings"]
-    Device --> Health["DeviceHealth"]
-    Health --> Usage["CPU, memory, and disk usage"]
-    Health --> Processes["activeProcesses"]
-    Health --> Alerts["Alert list"]
+classDiagram
+    class Device {
+        String id
+        String tenantId
+        String machineId
+        String status
+        Instant lastCheckin
+        DeviceConfiguration configuration
+        DeviceHealth health
+    }
+    class DeviceConfiguration {
+        Map settings
+        List installedSoftware
+        Map networkConfig
+        SecuritySettings security
+    }
+    class DeviceHealth {
+        double cpuUsage
+        double memoryUsage
+        double diskUsage
+        List activeProcesses
+        List alerts
+    }
+    class SecuritySettings {
+        boolean firewallEnabled
+        boolean antivirusEnabled
+        String encryptionStatus
+        String lastSecurityScan
+        Map securityPolicies
+    }
+    class Alert {
+        String id
+        String severity
+        String message
+        Instant timestamp
+        boolean resolved
+    }
+    Device *-- DeviceConfiguration
+    Device *-- DeviceHealth
+    DeviceConfiguration *-- SecuritySettings
+    DeviceHealth *-- Alert
 ```
 
-`Device` uses Lombok builders and accessors, Spring Data MongoDB mapping annotations, and an index on `tenantId`. `DeviceConfiguration`, `DeviceHealth`, `SecuritySettings`, `Alert`, `SecurityAlert`, and `ComplianceRequirement` are embedded Java objects rather than independent collection mappings in the provided source.
+### Embedded Organization Data
 
-## Persistence And Tenant Isolation
+`Address`, `ContactPerson`, and `ContactInformation` are explicitly modeled as embedded documents rather than independent collections. `ContactInformation` initializes its contacts list to an empty list through Lombok's builder defaults and records whether the mailing address is the physical address.
 
-`DefaultTenantIdProvider` is a Spring service conditional on the absence of another `TenantIdProvider`. It reads `TENANT_ID`, defaulting to `oss`. This makes standalone or OSS deployments usable without a tenant-specific integration while allowing the surrounding application to replace the provider.
+### Workflow State Types
 
-Tenant-aware persistence is completed by the sync module, whose tenant-isolation configuration and repositories consume the common model. The common `Device` document itself marks `tenantId` as indexed, supporting tenant-filtered access patterns; application-level isolation must still be enforced by the configured repositories and services.
+The enums in this module are persisted vocabulary rather than service logic. Their values represent installation modes, compliance and security state, onboarding progress, ticket activity, tool-agent processing, and OS-update incident severity. Renaming an enum value can therefore require data migration and compatibility handling.
 
-## Serialization And Compatibility
+`EmailTicketOwner` has an additional persistence constraint: its class name is stored in Mongo type metadata through `owner._class`. Moving or renaming it must be treated as a data migration, not as a source-only refactor.
 
-`AuditJsonTextConverter` implements Spring Data MongoDB's `MongoValueConverter<Map<String, ?>, String>`. On write, it delegates nested value conversion to the Mongo conversion context and serializes the resulting BSON document in relaxed JSON mode. Dates become ISO-8601 strings, decimal values become plain decimal numbers, and object IDs become hexadecimal strings. On read, it parses JSON text into a BSON `Document`, which is returned as a map-compatible value.
+## Audit JSON Conversion
 
-`EmailTicketOwner` is persisted polymorphically through its class metadata. Its source explicitly warns that the class name is stored in `owner._class`; renaming or moving the class requires a data migration. The public enum values in this module should likewise be treated as persisted compatibility values.
+`AuditJsonTextConverter` implements Spring Data MongoDB's `MongoValueConverter<Map<String, ?>, String>` contract.
+
+- On write, it delegates nested value conversion to the supplied `MongoConversionContext`, then serializes the resulting BSON `Document` using relaxed JSON.
+- Dates are emitted as ISO-8601 strings based on `Instant`.
+- Decimal128 values are emitted as plain decimal numbers.
+- ObjectIds are emitted as hexadecimal strings.
+- On read, it parses the stored JSON text back into a BSON `Document`, which is returned as a map-compatible value.
+
+This gives audit payloads a stable, human-readable representation while avoiding extended-JSON wrappers for common scalar values.
 
 ## Package Catalog Search
 
-The package-catalog extension uses two operations:
+The custom package-catalog repository supports two operations:
 
 1. `upsertAll` performs unordered bulk replacement with upsert semantics, keyed by each catalog entry's identifier.
-2. `searchByName` builds a Mongo aggregation that filters by package manager, scores exact matches above prefixes and contains matches, applies either popularity or name ordering, and returns a cursor-based page with total count and `hasMore`.
+2. `searchByName` builds a Mongo aggregation for manager filtering, case-insensitive name scoring, deterministic ordering, cursor pagination, and total-count reporting.
 
-The search cursor encodes `score|packageId|secondary`. The secondary key is popularity for most-popular ordering and name for name ordering. Invalid cursors are logged and treated as a first-page request. The implementation requests one extra hit beyond the caller's limit so it can determine `hasMore` without an additional query.
+Name scoring is ordered as exact match, prefix match, contains match, and no match. Only positive matches are returned. Results can be ordered by popularity or by name. The cursor contains the score, package identifier, and secondary ordering key, allowing the next page to resume without offset pagination.
 
 ```mermaid
 sequenceDiagram
-    participant Caller as "Catalog Service"
-    participant Repo as "PackageCatalogRepositoryImpl"
-    participant Mongo as "MongoDB"
-    Caller->>Repo: searchByName(manager, query, order, cursor, limit)
-    Repo->>Mongo: Match manager and compute score
-    Mongo-->>Repo: Ranked candidates
-    Repo->>Mongo: Apply cursor and fetch limit plus one
-    Repo->>Mongo: Count all matching entries
-    Mongo-->>Repo: Hits, total, and extra-row signal
-    Repo-->>Caller: PackageCatalogPage with cursor and hasMore
+    participant caller as "Catalog Service"
+    participant repository as "Package Catalog Repository"
+    participant mongo as "MongoDB"
+    caller->>repository: searchByName(manager, query, order, cursor, limit)
+    repository->>mongo: Match manager and calculate score
+    mongo-->>repository: Ranked candidates
+    repository->>mongo: Apply cursor and request limit plus one
+    mongo-->>repository: Page, total, and hasMore candidate
+    repository-->>caller: PackageCatalogPage
 ```
 
-## Retention Policy
+Invalid cursors are logged and treated as requests for the first page. The implementation deliberately limits the hit branch to one more item than requested so `hasMore` can be computed without a second page query, while the total branch counts all matching entries.
 
-`NotificationRetention.HISTORY_TTL_SECONDS` is `2,592,000` seconds, or 30 days. It is intended for the `expireAfterSeconds` value of the notification history and read-state TTL index on `createdAt`. The constant is shared here so notification repository configuration can use one domain-level retention value.
+## Tenant Resolution
 
-## Integration With OpenFrame OSS Tenant
-
-OpenFrame OSS Tenant publishes service applications such as the API, client, authorization server, management, stream, gateway, and external API services. Those applications consume the OpenFrame OSS Library artifacts, while MongoDB connectivity and repository behavior are supplied by the sync or reactive data modules. The common module sits below service APIs and above raw MongoDB representation concerns.
-
-A typical dependency path is:
+`DefaultTenantIdProvider` is a Spring service that reads `TENANT_ID` and defaults to `oss`. It is conditional on the absence of another `TenantIdProvider`, so applications can replace it with request-aware or deployment-aware tenant resolution without changing the shared module.
 
 ```mermaid
 flowchart TD
-    Service["OpenFrame service application"] --> ServiceCore["Service core library"]
-    ServiceCore --> Sync["Mongo sync infrastructure"]
-    ServiceCore --> Reactive["Mongo reactive infrastructure"]
-    Sync --> Common["Openframe Data Mongo Common"]
-    Reactive --> Common
-    Common --> Models["Documents, enums, converters, and repository extensions"]
+    start["Resolve tenant"] --> custom{"Custom provider available?"}
+    custom -->|"yes"| usecustom["Use application provider"]
+    custom -->|"no"| env["Read TENANT_ID"]
+    env --> fallback{"Value configured?"}
+    fallback -->|"yes"| configured["Use configured tenant"]
+    fallback -->|"no"| default["Use oss"]
 ```
 
-## Operational Considerations
+Tenant resolution should be aligned with the tenant-isolation configuration in the Mongo sync or reactive module. The default is suitable for the OSS deployment profile, but multi-tenant deployments should provide an explicit provider where tenant identity comes from authenticated request or execution context.
 
-- Keep `tenantId` populated for tenant-scoped documents and preserve the index when changing the `Device` mapping.
-- Treat enum names and polymorphic Mongo class metadata as persisted schema. Renames require compatibility handling or migration.
-- Preserve the three-part package cursor format when changing sort fields. A cursor must contain enough ordering state to avoid duplicate or skipped entries.
-- Use the common retention constant rather than duplicating notification TTL values in repository configuration.
-- Override `TenantIdProvider` when deployment identity cannot be represented by `TENANT_ID` or when tenant context is request-scoped.
+## Retention Policy
 
-## Source References
+`NotificationRetention.HISTORY_TTL_SECONDS` is `2,592,000` seconds, or 30 days. It is intended for the `expireAfterSeconds` value of a Mongo TTL index on notification `createdAt`. The constant centralizes the policy, while the repository or configuration module that owns notification indexes applies it.
 
-- [AuditJsonTextConverter](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-common/src/main/java/com/openframe/data/document/audit/AuditJsonTextConverter.java)
-- [Device](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-common/src/main/java/com/openframe/data/document/device/Device.java)
-- [PackageCatalogRepositoryImpl](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-common/src/main/java/com/openframe/data/repository/packagesearch/PackageCatalogRepositoryImpl.java)
-- [DefaultTenantIdProvider](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-common/src/main/java/com/openframe/data/service/DefaultTenantIdProvider.java)
+## Integration With Neighboring Modules
+
+- **Openframe Data Mongo Sync** supplies synchronous Mongo configuration, conversions, indexes, retry behavior, tenant isolation, and concrete repositories that use these shared documents.
+- **Openframe Data Mongo Reactive** supplies reactive Mongo configuration and reactive repositories for selected OAuth and onboarding records.
+- **Openframe Data Redis** complements Mongo persistence with cache configuration and Redis key conventions.
+- **Openframe API Service Core** and **Openframe External API Service Core** expose application operations that read or write the shared document model.
+- **Openframe Management Service Core** maintains operational data such as package catalogs and OS-update enrichment records.
+- **Openframe Stream Service Core** consumes events that update device, software, ticket, and operational projections.
+
+These relationships describe the supplied module tree and dependency artifacts; this module itself does not define the service endpoints.
+
+## Compatibility And Migration Notes
+
+- Treat Mongo field names, collection names, discriminator metadata, and enum values as persisted contracts.
+- Preserve `Device.tenantId` indexing when changing the device document because tenant-scoped queries depend on it.
+- Do not rename or move `EmailTicketOwner` without a migration for stored `_class` values.
+- Preserve the three-part package cursor format: `score|packageId|secondary`.
+- Keep audit JSON conversion rules stable if downstream audit queries or exports depend on scalar types.
+- Apply notification TTL changes deliberately because reducing the retention period deletes historical records automatically.
+
+## Published Artifact And Version
+
+Openframe Data Mongo Common is consumed from OpenFrame OSS Library at version `7.0.11` by Openframe OSS Tenant. The tenant repository publishes service artifacts, but this module is an upstream library artifact rather than a tenant-local source module.
+
+For source-level details, consult the verified [OpenFrame OSS Library module](https://github.com/flamingo-stack/openframe-oss-lib/tree/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-common) and the component-specific links in the generated child documentation.

@@ -1,10 +1,9 @@
-flowchart LR
-    ToolUpdater["Tool Updater"] --> MigrationRunner["run_migration"]
-    MigrationRunner --> Factory["create_migrator"]
-    Factory --> Decision{{"Installation Types Differ?"}}
-    Decision -->|"No"| NoMigration["No Migrator"]
-    Decision -->|"Yes"| Strategy["Concrete ToolMigrator"]
-    Strategy --> Prepare["prepare"]
-    Prepare --> Migrate["migrate"]
-    Migrate --> Finalize["finalize"]
-    Migrate -->|"Failure"| Rollback["rollback"]
+flowchart TD
+    ToolUpdater["Tool Updater"] --> Decision["Compare Current and Target Installation Types"]
+    Decision -->|"Same type"| NormalUpdate["Normal Tool Update"]
+    Decision -->|"Different type"| Migration["Platform Tool Updater Migration"]
+    Migration --> Factory["create_migrator"]
+    Factory --> Migrator["ToolMigrator"]
+    Migrator --> Preparation["prepare"]
+    Migrator --> Conversion["migrate"]
+    Migrator --> Completion["finalize"]

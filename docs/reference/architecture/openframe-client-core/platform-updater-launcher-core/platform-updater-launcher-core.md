@@ -1,247 +1,236 @@
 # Platform Updater Launcher Core
 
-## Overview
+## Introduction
 
-The Platform Updater Launcher Core module defines the cross-platform contract for starting the OpenFrame client updater. It is implemented in the Rust `openframe_agent_lib` artifact supplied by OpenFrame OSS Library and consumed by the OpenFrame client.
+The Platform Updater Launcher Core module defines the platform-neutral contract for starting an OpenFrame client updater. It supplies the parameter object consumed by platform-specific launchers and the handle returned to the caller after an updater process has been started.
 
-The module is intentionally small: it owns the platform-neutral launch inputs and the result handle used by the caller to observe a launched updater. Operating-system-specific process creation is delegated to the Linux, macOS, and Windows launcher modules selected at compile time.
+The implementation is part of the `openframe_agent_lib` artifact supplied by OpenFrame OSS Library and is used by the OpenFrame client. The module itself does not contain operating-system process-launching logic. Instead, conditional compilation selects the Linux, macOS, or Windows implementation of `launch_updater`.
 
-Source implementation: [Platform Updater Launcher Core in OpenFrame OSS Library](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/platform/updater_launcher/mod.rs).
+Source file: [OpenFrame OSS Library `updater_launcher/mod.rs`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/platform/updater_launcher/mod.rs)
 
-## Responsibilities
+## Purpose and Scope
 
-Platform Updater Launcher Core has four primary responsibilities:
+Platform Updater Launcher Core coordinates the boundary between the client update service and a detached or separately managed updater process. Its responsibilities are to:
 
-- Define `UpdaterParams`, the complete set of inputs required by an updater process.
-- Define `LaunchedUpdater`, the platform-independent return value from a launch operation.
-- Select and re-export the correct `launch_updater` implementation for the target operating system.
-- Provide an optional asynchronous exit watcher without forcing every platform to support process observation.
+- Describe all paths, identifiers, and update metadata needed by an updater.
+- Represent whether an update should run normally or only perform rollback behavior.
+- Expose a common `launch_updater` function while selecting the implementation for the target operating system.
+- Return an optional asynchronous exit watcher when the launched process can be observed by the current client process.
 
-The module does not itself implement update downloading, binary replacement, rollback policy, service control, or update-state persistence. Those concerns are represented by paths and flags in `UpdaterParams` and are performed by the updater process or by neighboring update services.
+The module does not define update downloading, binary replacement, rollback policy, boot validation, or cleanup behavior. Those concerns are supplied by adjacent client modules such as the client-update service, update-state service, last-known-good service, binary writer, and platform-specific launcher implementations.
 
-## Position in the Client Architecture
+## Architectural Position
 
-The module sits at the boundary between the running client and a separately launched updater. The client prepares update context, invokes the platform-specific `launch_updater` function through the common module interface, and then continues or transitions toward shutdown while the updater performs the privileged or disruptive work.
+The launcher is a narrow adapter between update orchestration and platform process management. The client prepares an `UpdaterParams` value, invokes the platform-selected launcher, and receives a `LaunchedUpdater` value. The updater then uses the supplied paths and metadata to perform the update outside the main client process.
 
 ```mermaid
 flowchart LR
-    Client["OpenFrame Client"] --> UpdateService["Client Update Orchestration"]
-    UpdateService --> Launcher["Platform Updater Launcher Core"]
+    ClientUpdate["Client Update Service"] --> Params["UpdaterParams"]
+    Params --> Launcher["Platform Updater Launcher"]
     Launcher --> Linux["Linux Launcher"]
     Launcher --> MacOS["macOS Launcher"]
     Launcher --> Windows["Windows Launcher"]
-    Linux --> Updater["Updater Process"]
-    MacOS --> Updater
-    Windows --> Updater
-    Updater --> Target["Target Client Binary"]
-    Updater --> State["Update State and Recovery Files"]
+    Linux --> Process["Updater Process"]
+    MacOS --> Process
+    Windows --> Process
+    Process --> Watch["Optional Exit Watcher"]
 ```
 
-The platform launcher modules are selected through conditional compilation. Only the implementation matching the build target is compiled and re-exported as `launch_updater`.
+The concrete launcher implementation is selected at compile time:
 
-## Public Data Structures
+- `target_os = "linux"` selects the Linux implementation.
+- `target_os = "macos"` selects the macOS implementation.
+- `windows` selects the Windows implementation.
+
+Because the platform modules are conditionally compiled, only the implementation appropriate to the target build is included and re-exported.
+
+## Core Data Structures
 
 ### `UpdaterParams`
 
-`UpdaterParams` is a public Rust struct containing the launch context. Its fields describe both the process to update and the files needed to coordinate safe completion and recovery.
+`UpdaterParams` is the launch contract. It contains the executable, service, state, and recovery information required by the updater.
 
 | Field | Type | Role |
 | --- | --- | --- |
-| `binary_path` | `PathBuf` | Identifies the currently running client binary or its installation location for updater coordination. |
-| `target_exe` | `PathBuf` | Identifies the executable that the update operation targets. |
-| `service_name` | `String` | Supplies the platform service identity when service coordination is required. |
-| `update_state_path` | `String` | Points to persisted update state shared between the client and updater. |
-| `target_version` | `String` | Carries the version the updater is expected to install. |
-| `boot_marker_path` | `PathBuf` | Identifies the boot marker used to record or validate a post-update startup. |
-| `lkg_path` | `PathBuf` | Identifies the last-known-good information used by recovery or rollback logic. |
-| `transcript_path` | `PathBuf` | Identifies the updater transcript or diagnostic output location. |
-| `rollback_only` | `bool` | Requests rollback-only behavior instead of a normal update path. |
+| `binary_path` | `PathBuf` | Path associated with the currently running client binary or the binary involved in the update operation. |
+| `target_exe` | `PathBuf` | Target executable that the updater is expected to install, replace, or otherwise process. |
+| `service_name` | `String` | Service identifier used when coordinating the client process with the operating-system service manager. |
+| `update_state_path` | `String` | Location of persisted update state used to communicate progress or recovery status. |
+| `target_version` | `String` | Version the update operation is attempting to install. |
+| `boot_marker_path` | `PathBuf` | Location of the boot marker used to record or validate startup after an update. |
+| `lkg_path` | `PathBuf` | Last-known-good state or artifact location used by recovery and rollback logic. |
+| `transcript_path` | `PathBuf` | Location for update execution or recovery transcript data. |
+| `rollback_only` | `bool` | Indicates that the launcher should request rollback-only behavior rather than a normal update. |
 
-The struct contains paths rather than open file handles or platform-specific objects. This keeps the launch contract serializable at the conceptual level and lets each platform implementation interpret installation, service, and process details according to its operating-system conventions.
+The structure has public fields and no constructor in the supplied core file. Callers therefore assemble it directly and must provide internally consistent paths and metadata.
 
 ### `LaunchedUpdater`
 
-`LaunchedUpdater` is the launch result returned to the caller. It contains one field:
+`LaunchedUpdater` describes the result of launching the updater:
 
-- `exit_watch`: an optional Tokio `JoinHandle` whose output is `Option<ExitStatus>`.
-
-When present, the handle can be awaited to observe the updater's exit status while the client process remains alive. The nested `Option` distinguishes a completed process from a failure to obtain its exit status. The outer `Option` represents platforms or launch paths where the child cannot be watched by the current process.
-
-```mermaid
-classDiagram
-    class UpdaterParams {
-        +PathBuf binary_path
-        +PathBuf target_exe
-        +String service_name
-        +String update_state_path
-        +String target_version
-        +PathBuf boot_marker_path
-        +PathBuf lkg_path
-        +PathBuf transcript_path
-        +bool rollback_only
-    }
-
-    class LaunchedUpdater {
-        +Option~JoinHandle~Option~ExitStatus~~~ exit_watch
-    }
-
-    class PlatformLauncher {
-        +launch_updater(UpdaterParams) LaunchedUpdater
-    }
-
-    PlatformLauncher ..> UpdaterParams : consumes
-    PlatformLauncher ..> LaunchedUpdater : returns
+```rust
+pub struct LaunchedUpdater {
+    pub exit_watch: Option<JoinHandle<Option<ExitStatus>>>,
+}
 ```
+
+The `exit_watch` field has three layers of meaning:
+
+1. `Some(handle)` means the launcher created an asynchronous task that can observe the updater while the current client process remains alive.
+2. `Some(handle)` resolving to `Some(status)` means the updater exited and supplied an operating-system exit status.
+3. `Some(handle)` resolving to `None` means the wait operation itself failed.
+4. `None` means the updater cannot be watched from the current process, or the platform launcher intentionally does not provide a watcher.
+
+The outer `Option` therefore distinguishes watchability from the inner result of waiting for a process exit.
 
 ## Launch Contract
 
-The module exposes `launch_updater` by re-exporting one implementation according to the compilation target:
+The module re-exports one platform-specific function:
 
 ```rust
+pub use <platform>::launch_updater;
+```
+
+The exact function signature is defined by the selected platform module, which is not included in the supplied core component. The shared contract is nevertheless visible through `UpdaterParams` and `LaunchedUpdater`: callers provide update context and receive a launch result that may include an asynchronous exit watcher.
+
+A typical call sequence is:
+
+```mermaid
+sequenceDiagram
+    participant Client as Client Update Service
+    participant Core as Platform Updater Launcher Core
+    participant OS as Operating System Launcher
+    participant Updater as Updater Process
+    Client->>Core: Build UpdaterParams
+    Core->>OS: Call launch_updater
+    OS->>Updater: Start updater with update context
+    OS-->>Core: Return LaunchedUpdater
+    Core-->>Client: Return optional exit watcher
+    Updater-->>OS: Exit with status
+    OS-->>Client: Watch task resolves when observable
+```
+
+The sequence is intentionally asynchronous: launching returns control to the client while the updater can continue independently. The client may observe completion when a watcher is available, but it must also support the absence of a watcher.
+
+## Update and Recovery Data Flow
+
+The parameters connect update execution with persistence and recovery services. The launcher does not interpret these values; it transports them to the platform-specific updater boundary.
+
+```mermaid
+flowchart TD
+    State["Update State Service"] --> Context["UpdaterParams"]
+    Version["Target Version"] --> Context
+    Paths["Binary and Recovery Paths"] --> Context
+    Service["Service Identity"] --> Context
+    Mode{{"Rollback Only?"}} --> Context
+    Context --> Launch["launch_updater"]
+    Launch --> Update["Updater Process"]
+    Update --> StateFile["Persisted Update State"]
+    Update --> Marker["Boot Marker"]
+    Update --> Lkg["Last-Known-Good Data"]
+    Update --> Transcript["Update Transcript"]
+```
+
+The recovery-related fields indicate that the updater participates in a broader recovery protocol:
+
+- Update state can communicate incomplete, active, or completed work across process boundaries.
+- The boot marker can be used to distinguish a successful post-update start from an attempted start.
+- Last-known-good data provides a recovery target when the new executable cannot start correctly.
+- The transcript path provides durable diagnostic context for update and rollback operations.
+- `rollback_only` allows a recovery invocation without requesting another forward update.
+
+The supplied core file does not specify file formats, state values, retry intervals, or rollback decision rules. Those details belong to the update-state, last-known-good, and platform updater implementations.
+
+## Platform Selection
+
+The module uses Rust conditional compilation rather than runtime platform detection:
+
+```rust
+#[cfg(windows)]
+mod windows;
 #[cfg(windows)]
 pub use windows::launch_updater;
 
 #[cfg(target_os = "macos")]
+mod macos;
+#[cfg(target_os = "macos")]
 pub use macos::launch_updater;
 
+#[cfg(target_os = "linux")]
+mod linux;
 #[cfg(target_os = "linux")]
 pub use linux::launch_updater;
 ```
 
-This gives callers one logical API while preserving platform-specific process-launch behavior. Callers do not need to import a platform module directly or branch on the operating system at the call site.
+This design provides a stable import location for callers while allowing each operating system to implement its own process and service-management requirements. Platform-specific behavior may differ in how it starts the updater, detaches it, handles service shutdown, and determines whether an exit watcher is possible.
 
-The available target mappings are:
+## Lifecycle and Ownership
 
-| Build target | Selected implementation | Public entry point |
-| --- | --- | --- |
-| Windows | `platform-updater-launcher-windows` | `launch_updater` |
-| macOS | `platform-updater-launcher-macos` | `launch_updater` |
-| Linux | `platform-updater-launcher-linux` | `launch_updater` |
+`UpdaterParams` owns its path and string values. This makes the launch context self-contained and suitable for transfer into an asynchronous task or a child-process setup routine.
 
-The source file does not provide a fallback implementation for other targets. Builds for unsupported targets therefore cannot obtain a launcher from this module unless another supported configuration is added.
+`LaunchedUpdater` owns an optional Tokio `JoinHandle`. The handle represents the client-side task that waits for process termination when observation is supported. Consumers should treat the watcher as optional and should handle both of these cases:
 
-## End-to-End Process Flow
+- A watcher is available and eventually resolves with an exit status or a wait failure.
+- No watcher is available, so completion must be inferred through other update-state or startup mechanisms.
 
-The following flow describes the contract visible from this module. The details of process creation and updater behavior belong to the selected platform implementation and the updater executable.
+The core module does not prescribe whether the caller must await, abort, or detach the returned task. That policy is owned by the caller and the selected platform implementation.
 
-```mermaid
-sequenceDiagram
-    participant Client as OpenFrame Client
-    participant Core as Launcher Core
-    participant Platform as Platform Launcher
-    participant Updater as Updater Process
-    participant Watcher as Exit Watcher
+## Error and Failure Semantics
 
-    Client->>Client: Prepare update paths and version
-    Client->>Core: Build UpdaterParams
-    Core->>Platform: Dispatch launch_updater
-    Platform->>Updater: Start updater with launch context
-    Platform-->>Core: Return LaunchedUpdater
-    Core-->>Client: Return optional exit_watch
-    Client->>Watcher: Await watcher when available
-    Updater->>Updater: Apply update or rollback
-    Updater-->>Watcher: Publish process exit status
-```
+The core types expose failure possibilities without defining a single error enum:
 
-## Update and Recovery Context
+- The launch function may fail before returning a `LaunchedUpdater`; the concrete error type is defined by the platform module.
+- A returned watcher may resolve to `None` when waiting for process termination fails.
+- No watcher may be returned when the updater cannot be observed by the current process.
+- The updater itself may exit with a non-success `ExitStatus`; interpreting that status is outside this core module.
+- Invalid paths, unavailable services, locked executables, insufficient permissions, or platform process restrictions are handled by the platform-specific launcher and the surrounding update services.
 
-The parameter set shows that the launcher participates in a coordinated update lifecycle rather than a simple executable spawn:
+Operationally, durable update state and boot markers are important because process exit observation is not guaranteed on every platform or launch mode.
 
-1. The client identifies the target executable and target version.
-2. The client supplies an update-state location so the updater and subsequent client boot can share progress information.
-3. Boot-marker and last-known-good paths support post-update validation and recovery.
-4. The transcript path provides a durable place for updater diagnostics.
-5. `rollback_only` allows the same launch contract to initiate recovery without introducing a second launcher API.
-6. The optional exit watcher lets a still-running client react to updater completion when the operating system permits observation.
+## Relationship to Adjacent Client Modules
 
-The launcher itself should be treated as an orchestration boundary. It passes context to the updater; it does not establish the semantic meaning of each state file or execute the update algorithm in the module shown here.
+The module tree places Platform Updater Launcher Core alongside several components that normally participate in a client update:
 
-## Failure and Observation Semantics
+- **Platform Updater Launcher Linux**, **Platform Updater Launcher macOS**, and **Platform Updater Launcher Windows** provide the target-specific `launch_updater` implementations.
+- **Client Update Service** prepares and applies client updates and is the likely orchestration boundary for launching an updater.
+- **Update State Service** persists state needed across process restarts.
+- **Last-Known-Good Service** supplies recovery markers and transcript paths.
+- **Binary Writer** performs executable replacement operations.
+- **Update Cleanup Service** removes temporary update artifacts after completion.
+- **Tool Run Manager** coordinates running tools and client-update-pending state.
+- **System Service** and **Service Adapter** support service lifecycle operations around installation and restart.
 
-`LaunchedUpdater::exit_watch` has deliberately conservative semantics:
+These names are module-tree relationships rather than additional source claims from the supplied file. The launcher core remains deliberately small: it defines the data exchanged with those concerns and selects the platform implementation.
 
-- `Some(handle)` means the launch path provides an asynchronous observation task.
-- The task resolving to `Some(exit_status)` means the updater process exit status was obtained.
-- The task resolving to `None` means waiting or status retrieval failed.
-- `None` for `exit_watch` means the process cannot be watched through this interface, even if launch succeeded.
+## Design Characteristics
 
-Consumers should not assume that an absent watcher means the updater failed. They should use the update-state, boot-marker, last-known-good, and transcript mechanisms supplied in `UpdaterParams` for durable recovery decisions.
+### Stable Caller API
 
-## Concurrency Model
+Callers use the same module-level launcher name regardless of target operating system. Platform selection is hidden behind conditional compilation.
 
-The exit watcher uses Tokio's `JoinHandle`, so observation is asynchronous and integrated with the client's Tokio runtime. The launcher contract separates process lifetime from the caller's immediate control flow:
+### Explicit Recovery Context
 
-- Launch returns without requiring the caller to block until the updater finishes.
-- The watcher can be awaited, cancelled, or managed according to the caller's lifecycle policy.
-- The updater may outlive the client when the platform launcher detaches or otherwise transfers process ownership.
+Recovery paths and rollback mode are explicit fields rather than implicit global state. This makes the updater invocation auditable and allows a separate process to continue the operation after the client exits.
 
-The module does not define cancellation, retry, timeout, or shutdown policy. Those policies belong to the caller and the selected platform implementation.
+### Optional Observability
 
-## Dependency Relationships
+The optional exit watcher accurately models platform differences. A caller cannot assume that the parent process can always wait for the updater.
 
-Platform Updater Launcher Core has a narrow direct dependency surface:
+### Minimal Core Responsibilities
 
-- Rust standard library types for paths and process exit statuses.
-- Tokio's `JoinHandle` for asynchronous exit observation.
-- One compile-time-selected platform launcher module.
+The core module does not duplicate platform logic or update policy. It serves as a typed boundary between update orchestration and operating-system-specific process launching.
 
-At the client level, the module is related to the broader update subsystem, including the client update orchestration, update-state handling, binary writing, service management, cleanup, and last-known-good recovery components. Those components provide the context represented by the launch parameters, while this module provides the common handoff point.
+## Maintenance Guidance
 
-```mermaid
-flowchart TD
-    Params["UpdaterParams"] --> Binary["Binary and Installation Context"]
-    Params --> Service["Service Identity"]
-    Params --> StateFiles["State, Boot Marker, LKG, Transcript"]
-    Params --> Mode["Normal Update or Rollback Only"]
-    Binary --> Launcher["Selected Platform Launcher"]
-    Service --> Launcher
-    StateFiles --> Launcher
-    Mode --> Launcher
-    Launcher --> Result["LaunchedUpdater"]
-    Result --> Watch["Optional Async Exit Watch"]
-```
+When changing this module:
 
-## Platform Selection Behavior
-
-Conditional compilation is the module's primary portability mechanism. The same public names are available to supported callers, but the implementation is chosen before runtime:
-
-```mermaid
-flowchart TD
-    Target["Rust Build Target"] --> Decision{{"Supported Platform?"}}
-    Decision -->|"Linux"| Linux["Compile Linux Launcher"]
-    Decision -->|"macOS"| MacOS["Compile macOS Launcher"]
-    Decision -->|"Windows"| Windows["Compile Windows Launcher"]
-    Decision -->|"Other"| Unsupported["No Launcher Re-export"]
-    Linux --> Api["Expose launch_updater"]
-    MacOS --> Api
-    Windows --> Api
-```
-
-This design avoids runtime platform detection for the launch operation and ensures that platform-specific APIs remain isolated from the shared client-facing contract.
-
-## Operational Considerations
-
-When integrating this module, maintainers should account for the following:
-
-- All paths must be valid for the selected platform and accessible to the updater process.
-- The service name must match the service identity used by the platform-specific service integration.
-- Update-state and recovery files should be placed where both the current client and updater can access them under their respective privilege contexts.
-- Transcript handling should be retained long enough to diagnose failed updates.
-- A caller should handle both the presence and absence of `exit_watch`.
-- A successful process launch is not equivalent to a successful update; final status must be determined from updater results and recovery state.
-- Unsupported compilation targets need an explicit implementation before this module can expose `launch_updater` for them.
-
-## Testing Considerations
-
-Tests around this module should focus on contract and selection behavior rather than duplicating platform updater internals:
-
-- Construct `UpdaterParams` with representative paths, versions, service names, and rollback modes.
-- Verify that supported build targets expose the expected `launch_updater` symbol.
-- Exercise handling of an available exit watcher and a launch result without one.
-- Verify that callers do not treat a missing watcher as an update failure.
-- Test recovery-oriented inputs, especially `boot_marker_path`, `lkg_path`, `update_state_path`, and `rollback_only`.
-- Keep platform-specific process and permission tests in their respective launcher modules.
+1. Preserve field meaning and update all platform launchers if `UpdaterParams` changes.
+2. Keep the distinction between an unavailable watcher and a failed wait operation.
+3. Review callers that construct `UpdaterParams` whenever fields are added, removed, or renamed.
+4. Verify Linux, macOS, and Windows builds because conditional compilation can hide platform-specific breakage.
+5. Keep persistence and recovery semantics documented in the modules that own update state, boot markers, and last-known-good data.
+6. Treat paths and service identifiers as security-sensitive inputs and preserve the validation performed by platform-specific launchers.
 
 ## Summary
 
-Platform Updater Launcher Core is the stable, platform-neutral handoff between the OpenFrame client and its updater process. `UpdaterParams` carries executable, service, version, state, recovery, and diagnostic context. `LaunchedUpdater` returns an optional asynchronous process-exit watcher. Conditional compilation maps the shared `launch_updater` API to Linux, macOS, or Windows implementations, allowing update orchestration to remain consistent while process-launch details stay platform-specific.
+Platform Updater Launcher Core is the cross-platform contract for starting OpenFrame client updater processes. `UpdaterParams` carries executable, service, version, persistence, recovery, and rollback context. `LaunchedUpdater` reports whether asynchronous process-exit observation is available. Conditional compilation then re-exports the Linux, macOS, or Windows launcher behind a common client-facing boundary.

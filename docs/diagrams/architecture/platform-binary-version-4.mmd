@@ -1,0 +1,7 @@
+flowchart TD
+    Candidate["Installed or Staged Binary"] --> Probe["reported_version"]
+    Probe --> Result{{"Version Available?"}}
+    Result -->|"No"| Recovery["Treat Candidate as Unverified"]
+    Result -->|"Yes"| Compare["Compare With Client or Update State"]
+    Compare --> Current["Record or Publish Confirmed Version"]
+    Compare --> Mismatch["Continue Update or Reconciliation Handling"]

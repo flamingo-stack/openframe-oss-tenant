@@ -2,247 +2,170 @@
 
 ## Overview
 
-The User Repositories module provides MongoDB persistence operations for users and invitations in OpenFrame. It is implemented by the `openframe-data-mongo-sync` artifact from the OpenFrame OSS Library and is consumed at runtime by services that need tenant-aware user management, invitation administration, search, counting, and cursor-based pagination.
+The User Repositories module provides MongoDB persistence operations for users and invitations. It is part of the `com.openframe.oss:openframe-data-mongo-sync` library consumed by OpenFrame OSS Tenant at version `7.0.11`.
 
-The module contains five core components:
+The module is implemented with Spring Data MongoDB's `MongoTemplate`. It adds application-specific filtering, counting, sorting, and cursor-based pagination on top of the user and invitation document types. The repository methods are designed to run within the surrounding tenant-aware data configuration; user list queries deliberately produce an unkeyed `$and` so tenant criteria can be added by the tenant-aware template layer.
 
-- `CustomUserRepository`: the user query contract.
-- `CustomUserRepositoryImpl`: MongoDB query construction and execution for user reads.
-- `CustomInvitationRepository`: the invitation query contract.
-- `CustomInvitationRepositoryImpl`: MongoDB query construction and execution for open invitations.
-- `UserSortKey`: the continuation key used by one user search flow.
+The implementation is supplied by the OpenFrame OSS Library:
 
-The dependency is pinned to version `7.0.11` in this service's ecosystem. The source implementation is maintained in the [OpenFrame OSS Library](https://github.com/flamingo-stack/openframe-oss-lib/tree/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync).
-
-## Responsibilities
-
-The User Repositories module is responsible for:
-
-1. Querying users with status, role, identifier, name, and email filters.
-2. Searching users with bounded result sizes and deterministic ordering.
-3. Returning user pages using a caller-provided cursor and supporting forward and backward traversal.
-4. Counting users and open invitations using the same filter semantics as their list operations.
-5. Querying pending invitations by expiration state, role, and email search.
-6. Handling records with missing creation timestamps without losing pagination continuity.
-7. Preserving tenant isolation by allowing the tenant-aware MongoDB template to contribute its tenant criteria.
-
-It does not define user or invitation domain documents, authentication policy, API endpoints, or tenant selection. Those concerns belong to the surrounding data, security, and service layers.
+- [CustomInvitationRepository.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/user/CustomInvitationRepository.java)
+- [CustomInvitationRepositoryImpl.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/user/CustomInvitationRepositoryImpl.java)
+- [CustomUserRepository.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/user/CustomUserRepository.java)
+- [CustomUserRepositoryImpl.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/user/CustomUserRepositoryImpl.java)
+- [UserSortKey.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/user/UserSortKey.java)
 
 ## Architecture Overview
 
-The module follows a small repository adapter pattern. Interfaces expose operations to application services, while implementations translate filters and continuation keys into Spring Data MongoDB queries.
+The module has two repository contracts and two MongoDB implementations. `UserSortKey` supplies the stable continuation key for one user-search path. The implementations translate domain filters into MongoDB criteria and return document objects rather than transport DTOs.
 
 ```mermaid
 flowchart LR
-    Services["Application Services"] --> Contracts["Repository Contracts"]
-    Contracts --> UserRepo["Custom User Repository"]
-    Contracts --> InvitationRepo["Custom Invitation Repository"]
-    UserRepo --> UserImpl["Custom User Repository Implementation"]
-    InvitationRepo --> InvitationImpl["Custom Invitation Repository Implementation"]
-    UserImpl --> Template["Tenant-Aware Mongo Template"]
-    InvitationImpl --> Template
-    Template --> Mongo["MongoDB User and Invitation Documents"]
-    SortKey["User Sort Key"] --> UserImpl
+    Caller["Application Service"] --> UserContract["Custom User Repository"]
+    Caller --> InvitationContract["Custom Invitation Repository"]
+    UserContract --> UserImpl["Custom User Repository Implementation"]
+    InvitationContract --> InvitationImpl["Custom Invitation Repository Implementation"]
+    UserImpl --> MongoTemplate["Mongo Template"]
+    InvitationImpl --> MongoTemplate
+    UserImpl --> UserDocument["User Document"]
+    InvitationImpl --> InvitationDocument["Invitation Document"]
+    UserImpl --> UserSortKey["User Sort Key"]
+    MongoTemplate --> MongoDB["MongoDB"]
 ```
 
-The implementations use `MongoTemplate`, `Query`, `Criteria`, and `Sort`. The tenant-aware data layer can add its own tenant constraint alongside the module's filter criteria, so repository callers do not need to duplicate tenant predicates.
+## Responsibilities
 
-## Component Reference
+### User Persistence
 
-### Custom User Repository
+`CustomUserRepository` defines four read operations:
 
-`CustomUserRepository` defines four user-read operations:
+- `findUsersBySearch` performs a bounded search using a `UserQueryFilter`.
+- `findUsersPage` returns a page ordered by `(email, id)` and supports forward or backward cursor navigation.
+- `countUsers` counts users matching a `UserListFilter`.
+- `findUserPageAfter` performs a bounded search ordered by `(createdAt descending, id descending)` after a `UserSortKey`.
 
-- `findUsersBySearch(UserQueryFilter filter, int limit)` returns a bounded search result using status, email, and name criteria.
-- `findUsersPage(UserListFilter filter, String cursor, boolean backward, int limit)` returns a page ordered by email and identifier, with optional reverse traversal.
-- `countUsers(UserListFilter filter)` counts users matching list filters.
-- `findUserPageAfter(UserQueryFilter filter, UserSortKey after, int limit)` returns the next portion of a result set ordered by creation time and identifier.
+`CustomUserRepositoryImpl` owns the MongoDB query construction. It supports status, role, excluded-ID, email, first-name, and last-name filtering, depending on the operation. Search terms are escaped with `Pattern.quote` and matched case-insensitively, so user-provided text is treated as literal search text rather than a raw regular expression.
 
-The interface keeps query concerns available to higher layers without exposing MongoDB query objects.
+### Invitation Persistence
 
-Source: [CustomUserRepository.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/user/CustomUserRepository.java)
+`CustomInvitationRepository` defines operations for pending invitation administration:
 
-### Custom User Repository Implementation
+- `findOpenInvitationsPage` returns a bounded page of invitations with cursor navigation.
+- `countOpenInvitations` counts invitations matching the same filter and time basis.
 
-`CustomUserRepositoryImpl` builds and executes user queries through `MongoTemplate`.
+`CustomInvitationRepositoryImpl` restricts results to `PENDING` invitations, then optionally filters by expiry state, role, and email. Expiry is evaluated against the `Instant now` supplied by the caller, which keeps the query's time reference explicit and makes the list and count operations consistent when they use the same instant.
 
-#### Bounded Search
+### Stable Ordering
 
-`findUsersBySearch` uses a reusable query builder and applies a maximum result size. Its optional filters are:
+The repository implementations use a unique secondary key to make pagination deterministic:
 
-- Exact user status.
-- Case-insensitive email matching.
-- Case-insensitive first-name or last-name matching.
+- User list pagination sorts by `email` and `_id`.
+- Invitation pagination sorts by `createdAt` and `_id`.
+- Search-after user queries sort by `createdAt` and `id`, with the ID breaking ties.
 
-Search values are passed through `Pattern.quote`, which treats the supplied value as a literal search string rather than as an arbitrary regular expression.
+Missing invitation or user creation timestamps receive explicit handling. For descending searches, undated rows are treated as the final group. Once a cursor is inside that group, only the remaining IDs in the group are selected.
 
-#### Filtered User Lists
+## User Query Behavior
 
-`findUsersPage` supports:
+### Filtered User Search
 
-- A set of user statuses.
-- A set of roles.
-- An exclusion set of user identifiers.
-- Tokenized free-text search across first name, last name, and email.
+`findUsersBySearch` builds a `Query` from `UserQueryFilter` and applies a maximum result limit. The filter can constrain:
 
-Every non-empty search token becomes a required predicate group. Within a group, the token may match first name, last name, or email. Email matching excludes users whose status is `SELF_DELETED`, preventing a synthetic self-deleted email from appearing as a normal search match.
+- A single user status.
+- Email text.
+- First-name or last-name text.
 
-#### Cursor Pagination
+The email and name values are matched with case-insensitive regular expressions whose input is escaped. The query is ordered by creation time descending and then ID descending.
 
-The list operation orders rows by `(email, id)`. A parsed `UserPageCursor` is converted into a lexicographic continuation predicate:
+### User List Pagination
 
-- Forward traversal selects emails greater than the cursor email.
-- Backward traversal selects emails less than the cursor email.
-- Rows with the same email are disambiguated by identifier.
-- Backward results are fetched in reverse order so the caller can reverse them for display.
+`findUsersPage` builds criteria from `UserListFilter` and supports:
 
-This makes pagination stable when multiple users share the same email value.
+- A set of allowed statuses.
+- A set of allowed roles.
+- A set of IDs to exclude.
+- A whitespace-tokenized search across first name, last name, and email.
 
-#### Creation-Time Continuation
+Every search token must match at least one of the name fields or a non-`SELF_DELETED` user's email. This prevents the synthetic email associated with a self-deleted user from making that user appear in email searches.
 
-`findUserPageAfter` uses the shared order `(createdAt desc, id desc)`, represented by `UserSortKey`. Because `createdAt` is not unique, the identifier breaks ties. Records without a creation timestamp are treated as the final group.
+The cursor position is interpreted using the `(email, id)` ordering. Forward reads use ascending order after the cursor, while backward reads use descending order before the cursor. The caller is responsible for reversing a backward result set when it needs display order.
 
-When the continuation key is dated, the query includes:
+The query helper returns an empty `Query` when no list criteria exist. This is intentional: the surrounding tenant-aware data layer can add its own tenant criterion without having to unwrap or replace a keyed query.
 
-- Older dated records.
-- Records with the same creation time and a lower identifier.
-- Undated records.
+### Search After a User Sort Key
 
-When the continuation key is undated, the query stays within the undated group and advances by identifier. This prevents missing or repeatedly returning records when legacy documents lack `createdAt`.
+`findUserPageAfter` uses `UserSortKey(createdAt, id)` as a continuation point and applies the same descending `(createdAt, id)` order as the initial search. For dated rows, it selects older timestamps, IDs after the same timestamp, or undated rows. For an undated cursor, it selects only later IDs within the undated group according to the repository's descending traversal rule.
 
-#### Tenant-Aware Query Composition
+## Invitation Query Behavior
 
-The implementation's `toQuery` method creates either an empty query or one keyless `$and` containing the module's criteria. This shape allows the tenant-aware MongoDB infrastructure to add its own keyed `tenantId` criterion without conflicting with the repository's filter composition.
+### Open Invitation Criteria
 
-Source: [CustomUserRepositoryImpl.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/user/CustomUserRepositoryImpl.java)
+The invitation implementation always starts with `status = PENDING`. Optional criteria are added as follows:
 
-### Custom Invitation Repository
+- `expired = true` selects `expiresAt` values before `now`.
+- `expired = false` selects `expiresAt` values at or after `now`.
+- A non-empty role collection selects invitations whose roles contain one of the requested roles.
+- A non-blank search value performs a case-insensitive literal match against `email`.
 
-`CustomInvitationRepository` defines operations for open invitation administration:
+The same criteria builder is used by both page retrieval and counting, avoiding differences between the displayed result set and its total.
 
-- `findOpenInvitationsPage(InvitationListFilter filter, Instant now, String cursor, boolean backward, int limit)` returns a page of pending invitations.
-- `countOpenInvitations(InvitationListFilter filter, Instant now)` counts invitations using the same current-time and filter semantics.
+### Invitation Cursor Pagination
 
-The `now` argument is explicit, which makes expiration behavior consistent across list and count operations and allows callers or tests to control the time boundary.
+Invitation pages are ordered by `(createdAt descending, _id descending)` by default. A cursor identifies a position in that ordering. Forward pagination selects older rows and uses descending sort order. Backward pagination selects rows before the cursor, fetches them in ascending order, and leaves result reversal to the caller.
 
-Source: [CustomInvitationRepository.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/user/CustomInvitationRepository.java)
+The cursor logic handles three cases:
 
-### Custom Invitation Repository Implementation
+1. A row with a dated `createdAt` value, where timestamp and ID determine the range.
+2. Multiple rows sharing the same timestamp, where `_id` breaks the tie.
+3. Rows without `createdAt`, which form a final group for descending traversal.
 
-`CustomInvitationRepositoryImpl` uses `MongoTemplate` to query `Invitation` documents.
-
-#### Open Invitation Criteria
-
-All invitation list and count queries require `status = PENDING`. Optional criteria include:
-
-- `expired = true`: `expiresAt` is earlier than the supplied current time.
-- `expired = false`: `expiresAt` is greater than or equal to the supplied current time.
-- A non-empty role collection: the invitation roles contain one of the requested roles.
-- A non-blank search value: the email contains the trimmed search text using a case-insensitive literal regular expression.
-
-The implementation centralizes these predicates in `listCriteria`, ensuring that counts and pages describe the same population.
-
-#### Invitation Ordering and Cursors
-
-Invitations are ordered by `(createdAt desc, _id desc)`. The MongoDB identifier breaks ties between invitations created at the same instant. Forward pages use descending order; backward pages use ascending fetch order and are intended to be reversed by the caller for presentation.
-
-The continuation predicate handles three cases:
-
-1. A dated cursor advances to older or newer dates depending on direction, while retaining same-date rows with a matching identifier range.
-2. A dated forward cursor includes undated records after all dated records.
-3. An undated cursor remains within the undated group when moving forward and can include all dated rows when moving backward.
-
-The explicit handling of missing `createdAt` values keeps pagination deterministic for older invitation documents.
-
-Source: [CustomInvitationRepositoryImpl.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/user/CustomInvitationRepositoryImpl.java)
-
-### User Sort Key
-
-`UserSortKey` is a Java record containing:
-
-- `createdAt`: the primary descending sort value.
-- `id`: the tie-breaker and continuation value.
-
-The record documents the ordering contract used by `findUserPageAfter`: creation time is not unique, and records without creation time sort last.
-
-Source: [UserSortKey.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/user/UserSortKey.java)
-
-## Query Flows
-
-### User Search Flow
+## Component Relationships
 
 ```mermaid
 flowchart TD
-    Start["User Search Request"] --> Filter["Build User Query Filter"]
-    Filter --> Criteria["Add Status, Name, and Email Criteria"]
-    Criteria --> Exclude["Apply Self-Deleted Email Rule"]
-    Exclude --> Sort["Sort by Created Time and Identifier"]
-    Sort --> Limit["Apply Result Limit"]
-    Limit --> Execute["Execute MongoDB Query"]
-    Execute --> Results["Return User Results"]
+    UserFilter["User Query Filter"] --> UserQuery["User Query Builder"]
+    UserList["User List Filter"] --> UserListQuery["User List Criteria"]
+    InvitationFilter["Invitation List Filter"] --> InvitationQuery["Invitation Criteria"]
+    UserSort["User Sort Key"] --> SearchAfter["Search After Criteria"]
+    UserQuery --> UserMongo["User Mongo Query"]
+    UserListQuery --> UserMongo
+    SearchAfter --> UserMongo
+    InvitationQuery --> InvitationMongo["Invitation Mongo Query"]
+    UserMongo --> UserTemplate["Mongo Template Find or Count"]
+    InvitationMongo --> InvitationTemplate["Mongo Template Find or Count"]
+    UserTemplate --> UserCollection["User Collection"]
+    InvitationTemplate --> InvitationCollection["Invitation Collection"]
 ```
 
-### User List Pagination Flow
+## Pagination Flow
 
 ```mermaid
-flowchart TD
-    Request["User Page Request"] --> Parse["Parse User Cursor"]
-    Parse --> Filters["Apply Status, Role, Exclusion, and Search Filters"]
-    Filters --> Position["Add Email and Identifier Position Predicate"]
-    Position --> Direction["Select Forward or Backward Sort Direction"]
-    Direction --> Query["Execute Limited MongoDB Query"]
-    Query --> Reverse["Reverse Backward Results for Display"]
-    Reverse --> Response["Return Page and Next Cursor"]
+sequenceDiagram
+    participant Caller as "Calling Service"
+    participant Repository as "Repository Implementation"
+    participant Mongo as "Mongo Template"
+    participant Store as "MongoDB"
+
+    Caller->>Repository: Request page with filter, cursor, and limit
+    Repository->>Repository: Build filter criteria
+    Repository->>Repository: Add cursor range and stable sort
+    Repository->>Mongo: Execute bounded query
+    Mongo->>Store: Read matching documents
+    Store-->>Mongo: Return ordered documents
+    Mongo-->>Repository: Return page
+    Repository-->>Caller: Return documents
 ```
 
-### Invitation Page Flow
+## Data Integrity and Operational Notes
 
-```mermaid
-flowchart TD
-    InvitationRequest["Invitation Page Request"] --> Open["Require Pending Status"]
-    Open --> Expiry["Apply Expiration Filter at Supplied Time"]
-    Expiry --> Roles["Apply Role Filter"]
-    Roles --> Email["Apply Case-Insensitive Email Search"]
-    Email --> Cursor["Apply Created Time and Identifier Cursor"]
-    Cursor --> InvitationQuery["Execute Limited MongoDB Query"]
-    InvitationQuery --> InvitationResponse["Return Invitation Page"]
-```
+- Query values are bounded by caller-provided limits; the repository does not define a default page size in the shown contracts.
+- User search input and invitation email search input are escaped before being used in MongoDB regular expressions.
+- User list queries do not add a tenant ID themselves. Tenant isolation is expected from the tenant-aware data configuration that surrounds the repository.
+- Invitation expiration is not computed from server time inside the repository; callers provide `now`.
+- Debug logging records the generated MongoDB query. Production logging configuration should be considered when filters may contain sensitive user or invitation data.
+- The repository contracts reference filter and cursor types that are outside the provided component set. Their parsing and validation rules should be treated as part of the surrounding data access contract.
 
-## Data And Consistency Rules
+## Dependency and Delivery Context
 
-### Deterministic Ordering
+OpenFrame OSS Tenant consumes this module through the OpenFrame OSS Library artifact `com.openframe.oss:openframe-data-mongo-sync`, pinned to `7.0.11`. The repository itself publishes the tenant service's Maven artifacts and container images, but this module is a library-provided data-access capability rather than a tenant-local implementation.
 
-All paginated queries include a unique or effectively unique tie-breaker:
-
-- User list pages use `email` followed by `id`.
-- User search continuation uses `createdAt` followed by `id`.
-- Invitation pages use `createdAt` followed by MongoDB `_id`.
-
-Without the second key, records sharing the primary sort value could move between pages or be duplicated.
-
-### Missing Creation Timestamps
-
-Both user and invitation implementations explicitly account for documents with a missing `createdAt`. Dated rows are traversed first in descending order, while undated rows form a final group. Cursor predicates name that group directly rather than relying on MongoDB range behavior for missing fields.
-
-### Time-Bound Invitation State
-
-Invitation expiration is evaluated against the `Instant now` supplied by the caller. The repository does not derive the current time internally, so list and count calls can share the same boundary and produce compatible totals.
-
-### Tenant Isolation
-
-The repository builds business predicates without embedding a tenant identifier. The surrounding tenant-aware MongoDB configuration is expected to add tenant scoping. This separation keeps repository methods reusable while preserving isolation at the data-access boundary.
-
-## Operational Considerations
-
-- Always pass a positive, bounded `limit` from the calling service.
-- Reuse the cursor produced for the same filter and sort mode; changing filters invalidates the cursor's position semantics.
-- Use the same `now` value for an invitation page and its corresponding count when a consistent result set is required.
-- Preserve the documented backward-page reversal behavior in callers.
-- Monitor debug query logging carefully in production because query objects may contain user-supplied search values.
-- Ensure MongoDB indexes support the principal filter and sort fields used by the surrounding deployment, especially status, email, roles, `createdAt`, and identifiers.
-
-## Dependency And Scope
-
-The User Repositories module is part of `com.openframe.oss:openframe-data-mongo-sync` from the OpenFrame OSS Library, consumed at version `7.0.11`. It supplies persistence primitives to the OpenFrame service layer; it does not publish HTTP routes or define a standalone process.
-
-Related user event projections, aggregate specifications, and ticket-oriented user views belong to the separate user publishing repositories area and are not part of this module's five core components.
+For deployment, database, and service wiring details, refer to the platform configuration that integrates the OpenFrame OSS Library. No additional local routes or endpoints are defined by the repository classes documented here.

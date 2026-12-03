@@ -1,17 +1,9 @@
-sequenceDiagram
-    participant Service as "Client Chat Service"
-    participant Listener as "Listener"
-    participant Pipe as "Named Pipe Instance"
-    participant Chat as "Interactive Chat"
-
-    Service->>Listener: bind(endpoint)
-    Listener->>Pipe: create first instance
-    Chat->>Pipe: connect
-    Listener->>Pipe: await connect
-    Listener->>Pipe: create replacement instance
-    Listener-->>Service: return Connection
-    Service->>Listener: caller()
-    Service->>Service: validate session and binary
-    Service->>Pipe: answer(payload)
-    Pipe-->>Chat: read complete payload
-    Service->>Pipe: close connection
+flowchart TD
+    Bind["Bind Named Pipe"] --> Descriptor["Apply SYSTEM-Owned Security Descriptor"]
+    Descriptor --> Options["Configure Pipe Options"]
+    Options --> LocalOnly["Reject Remote Clients"]
+    Options --> FirstOnly["Claim First Pipe Instance"]
+    Options --> Direction["Inbound Connection and Outbound Response"]
+    LocalOnly --> Ready["Listener Ready"]
+    FirstOnly --> Ready
+    Direction --> Ready

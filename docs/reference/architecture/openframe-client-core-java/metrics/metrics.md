@@ -1,175 +1,200 @@
 # Metrics
 
-The Metrics module provides Micrometer gauges for the device-online dispatch pipeline in the OpenFrame client service. It is implemented by the `DeviceOnlineDispatchMetrics` Spring component from the OpenFrame OSS Library and runs as part of the `openframe-client` service in OpenFrame OSS Tenant.
+The Metrics module provides operational telemetry for the client-side `DEVICE_ONLINE` dispatch queue. It is implemented by `DeviceOnlineDispatchMetrics`, a Spring-managed component in the OpenFrame Client runtime. The component exposes Micrometer gauges for the number of new dispatch sentinels waiting to be processed and for the configured dispatch batch size.
 
-The module exposes two gauges:
+The implementation belongs to the OpenFrame OSS Library and is consumed by this repository's OpenFrame Client service. The source is [DeviceOnlineDispatchMetrics.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/metrics/DeviceOnlineDispatchMetrics.java).
 
-- The number of device-online dispatch records that are waiting to be processed.
-- The configured maximum number of records drained by one dispatch batch.
+## Purpose and Scope
 
-The first gauge is refreshed on a fixed-delay schedule by querying the dispatch repository. The second gauge reports the configured batch size and is registered once when the component is created.
+Metrics has one focused responsibility: make the current `DEVICE_ONLINE` dispatch backlog and its configured drain capacity visible to the application's Micrometer monitoring pipeline.
 
-## Ownership And Runtime Context
+It does this by:
 
-The implementation is supplied by the `com.openframe.oss:openframe-client-core` library at version `7.0.11`, which this repository consumes from the OpenFrame OSS Library. The tenant service assembles that library into the `openframe-client` runtime.
+- Registering a gauge named `openframe.rmm.device_online.pending`.
+- Registering a gauge named `openframe.rmm.device_online.batch_size`.
+- Refreshing the pending count on a fixed-delay schedule.
+- Reading the pending count from `DeviceOnlineDispatchRepository` for records whose status is `NEW`.
+- Keeping the last successfully collected pending value when a repository query fails, while logging a warning.
 
-Implementation source: [DeviceOnlineDispatchMetrics.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/metrics/DeviceOnlineDispatchMetrics.java).
+The module does not dispatch devices, mutate dispatch records, expose an HTTP endpoint, or define an exporter. It supplies measurements to the configured `MeterRegistry`; an application-level monitoring or metrics backend is responsible for scraping or exporting those measurements.
 
-The module has no HTTP endpoint of its own. Its output is made available through the application's Micrometer and metrics-export configuration.
+## Runtime Architecture
 
-## Architecture Overview
+`DeviceOnlineDispatchMetrics` is created by Spring because it is annotated as a component. Its constructor receives three runtime dependencies:
 
-`DeviceOnlineDispatchMetrics` is a small adapter between the RMM dispatch persistence layer and the application's `MeterRegistry`:
+- `DeviceOnlineDispatchRepository`, used to count pending dispatch records.
+- `MeterRegistry`, used to register Micrometer gauges.
+- `openframe.rmm.device-online.dispatch.batch-size`, injected as a `long` configuration value.
+
+The refresh method is scheduled using `openframe.rmm.device-online.dispatch.interval`. Both scheduling and configuration resolution are provided by the surrounding Spring application.
 
 ```mermaid
 flowchart LR
-    Config["Application Configuration"] --> Metrics["Device Online Dispatch Metrics"]
-    Repository["Device Online Dispatch Repository"] --> Metrics
-    Metrics --> Registry["Micrometer Meter Registry"]
-    Registry --> Exporter["Configured Metrics Exporter"]
-    Scheduler["Spring Scheduled Task"] --> Metrics
+    Config["Spring configuration"] -->|"batch-size and interval"| Metrics["DeviceOnlineDispatchMetrics"]
+    Repository["DeviceOnlineDispatchRepository"] -->|"countByStatus(NEW)"| Metrics
+    Metrics -->|"register gauges"| Registry["Micrometer MeterRegistry"]
+    Registry --> Exporter["Configured metrics exporter"]
+    Exporter --> Monitor["Monitoring system"]
 ```
 
-The component is managed by Spring because it is annotated as a component. Spring injects the repository, the Micrometer registry, and the configured dispatch batch size. During construction, the component registers both gauges. During scheduled execution, it refreshes the pending-record gauge.
+The repository and registry are injected at construction time. Gauge registration also occurs during construction, so the metric names become available as part of application startup rather than only after the first scheduled refresh.
 
-## Core Component
+## Component Design
 
-### Device Online Dispatch Metrics
+### DeviceOnlineDispatchMetrics
 
-The `DeviceOnlineDispatchMetrics` component has four important responsibilities:
+`DeviceOnlineDispatchMetrics` is the only component in this module. It is a Spring `@Component` and uses Lombok logging through `@Slf4j`.
 
-1. Define stable metric names for device-online dispatch monitoring.
-2. Register gauges with the application's `MeterRegistry`.
-3. Periodically count dispatch records whose status is `NEW`.
-4. Publish the configured dispatch batch size as a gauge for backlog alerting and operational comparison.
+Its state consists of:
 
-The component stores the pending count in an `AtomicLong`. The gauge observes that value, allowing scheduled refreshes to update the value without replacing the registered meter.
+| Field | Role |
+| --- | --- |
+| `dispatchRepository` | Reads the number of `NEW` dispatch records. |
+| `pending` | Thread-safe holder for the latest successfully collected pending count. |
+| `batchSize` | Immutable configured batch size exposed by the second gauge. |
 
-## Metric Definitions
+The pending value is stored in an `AtomicLong`. This allows the scheduled refresh to update the value while Micrometer reads it through the gauge without requiring a separate synchronization mechanism.
+
+## Exposed Gauges
 
 | Metric | Type | Value source | Description |
 | --- | --- | --- | --- |
-| `openframe.rmm.device_online.pending` | Gauge | `DeviceOnlineDispatchRepository.countByStatus(NEW)` | Number of device-online dispatch sentinels awaiting processing. |
-| `openframe.rmm.device_online.batch_size` | Gauge | `openframe.rmm.device-online.dispatch.batch-size` | Configured number of records intended for one device-online dispatch drain batch. |
+| `openframe.rmm.device_online.pending` | Gauge | `pending.get()` | Number of `DEVICE_ONLINE` dispatch sentinels awaiting processing with status `NEW`. |
+| `openframe.rmm.device_online.batch_size` | Gauge | Configured `batchSize` | Configured `DEVICE_ONLINE` drain batch size and a reference threshold for the pending backlog. |
 
-The pending gauge uses the `NEW` value of `DeviceOnlineDispatchStatus`, so it represents records that are waiting for processing rather than records in every lifecycle state. The batch-size gauge is not a runtime count; it exposes configuration as an observable value so operators can compare queue depth with the normal drain capacity.
+The metric names are stable string constants in the implementation. No tags are added by this module, so consumers should treat each name as a single application-level measurement unless the surrounding registry applies common tags.
 
-## Data Flow
+### Pending Gauge Semantics
 
-```mermaid
-flowchart TD
-    Start["Scheduled Refresh"] --> Query["Count NEW Dispatch Records"]
-    Query --> Repository["Device Online Dispatch Repository"]
-    Repository --> Count["Pending Record Count"]
-    Count --> AtomicValue["Atomic Pending Value"]
-    AtomicValue --> PendingGauge["openframe.rmm.device_online.pending"]
-    PendingGauge --> Registry["Micrometer Meter Registry"]
-    Registry --> Monitoring["Monitoring Backend"]
+The pending gauge is not incremented or decremented locally. Each refresh replaces its value with the result of:
+
+```java
+countByStatus(DeviceOnlineDispatchStatus.NEW)
 ```
 
-The refresh operation calls `countByStatus` with `DeviceOnlineDispatchStatus.NEW`. The returned count replaces the current `AtomicLong` value. Because the registered gauge reads from that atomic value, subsequent metric scrapes observe the refreshed count.
+Consequently, it represents a repository snapshot at the time of the most recent successful refresh. It measures records still marked `NEW`, not necessarily all records that are in flight or that have ever been scheduled.
 
-## Initialization Flow
+### Batch Size Gauge Semantics
 
-```mermaid
-sequenceDiagram
-    participant Spring as Spring Container
-    participant Metrics as Device Online Dispatch Metrics
-    participant Registry as Meter Registry
-    participant Config as Application Configuration
-
-    Spring->>Config: Resolve batch size and refresh interval
-    Spring->>Metrics: Construct component with dependencies
-    Metrics->>Registry: Register pending gauge
-    Metrics->>Registry: Register batch size gauge
-    Spring-->>Metrics: Schedule fixed-delay refreshes
-```
-
-The implementation reads these configuration properties:
-
-- `openframe.rmm.device-online.dispatch.batch-size`: injected as the batch-size gauge value.
-- `openframe.rmm.device-online.dispatch.interval`: used as the fixed delay between refresh attempts.
-
-The code shown for this module does not define default values for either property. Their effective values therefore come from the service's active configuration and deployment environment.
+The batch-size gauge exposes the value injected when the component is constructed. It is a configuration measurement rather than a repository measurement. It does not change during the component's lifetime, and it does not indicate how many records were processed by a particular dispatch cycle.
 
 ## Refresh Process
 
+The `refreshPending` method is package-private and scheduled with a fixed delay. The delay is resolved from `openframe.rmm.device-online.dispatch.interval`.
+
 ```mermaid
-flowchart TD
-    Trigger["Fixed Delay Elapses"] --> Refresh["refreshPending()"]
-    Refresh --> Count["Count Records With Status NEW"]
-    Count --> Success{{"Query Succeeds?"}}
-    Success -->|"Yes"| Update["Set Atomic Pending Value"]
-    Update --> Expose["Expose Updated Gauge Value"]
-    Success -->|"No"| Warn["Write Warning Log"]
-    Warn --> Retain["Retain Previously Published Value"]
+sequenceDiagram
+    participant Scheduler as Spring scheduler
+    participant Metrics as DeviceOnlineDispatchMetrics
+    participant Repository as Dispatch repository
+    participant Gauge as Pending gauge
+    participant Log as Application log
+    Scheduler->>Metrics: Invoke refreshPending after fixed delay
+    Metrics->>Repository: Count records with status NEW
+    alt Repository query succeeds
+        Repository-->>Metrics: Pending count
+        Metrics->>Gauge: Replace AtomicLong value
+    else Repository query fails
+        Repository-->>Metrics: Exception
+        Metrics->>Log: Warn that pending gauge refresh failed
+        Note over Gauge: Retain the last successful value
+    end
 ```
 
-`refreshPending` catches any exception thrown while querying the repository and writes a warning containing the exception message. The method does not rethrow the exception and does not reset the atomic value. Consequently, a failed refresh leaves the last successfully collected pending value in place until a later refresh succeeds. Monitoring should account for this behavior when interpreting stale values.
+The schedule is fixed-delay rather than a loop owned by the module. The next invocation is controlled by Spring after the prior invocation completes. The method catches `Exception`, logs only the exception message at warning level, and prevents a collection failure from escaping the scheduled task.
 
-## Component Interactions
+## Startup and Registration Flow
 
-| Component | Interaction | Role in Metrics |
-| --- | --- | --- |
-| `DeviceOnlineDispatchMetrics` | Calls `countByStatus(DeviceOnlineDispatchStatus.NEW)` | Obtains the current pending backlog. |
-| `DeviceOnlineDispatchRepository` | Persistence query | Supplies the count of unprocessed device-online dispatch records. |
-| `DeviceOnlineDispatchStatus` | Status filter | Defines `NEW` as the status represented by the pending gauge. |
-| `MeterRegistry` | Gauge registration | Owns the Micrometer meters exposed by the application. |
-| Spring scheduling infrastructure | Invokes `refreshPending` | Controls periodic refresh using the configured interval. |
-| Application configuration | Supplies batch size and interval | Controls the reported drain capacity and refresh cadence. |
+Gauge registration occurs in the constructor. The initial pending value is `0`, so the pending gauge reports zero until the first successful scheduled refresh. The batch-size gauge is available immediately with the configured value.
 
-## Operational Interpretation
-
-The two gauges should be interpreted together:
-
-- A pending value below the batch-size value indicates that the current backlog fits within one configured drain batch.
-- A pending value at or above the batch-size value indicates that the backlog is at least one batch deep and may require continued draining or investigation.
-- A pending value that remains unchanged across multiple refresh intervals can represent a stable backlog, a stalled dispatcher, or a failed refresh. The warning log should be checked to distinguish these cases.
-- The batch-size gauge reflects configuration, not observed throughput or the number of records processed successfully.
-
-The metrics contain no tenant, device, or dispatch identifiers. They are aggregate gauges intended for service-level monitoring and alerting.
-
-## Failure Handling And Observability
-
-Repository failures are handled locally inside `refreshPending`:
-
-1. The repository query throws an exception.
-2. The component logs a warning with the exception message.
-3. The previous pending value remains registered.
-4. The next scheduled execution can retry the query.
-
-There is no separate failure counter or health indicator in this component. Consumers that need to detect refresh failures should correlate the pending gauge with application logs and with the behavior of the device-online dispatch pipeline.
+```mermaid
+flowchart TD
+    Start["Spring creates component"] --> Inject["Inject repository, registry, and batch size"]
+    Inject --> RegisterPending["Register pending gauge backed by AtomicLong"]
+    RegisterPending --> RegisterBatch["Register batch-size gauge backed by configuration"]
+    RegisterBatch --> Ready["Component ready"]
+    Ready --> Scheduled["Spring invokes fixed-delay refresh"]
+    Scheduled --> Query["Count NEW dispatch records"]
+    Query --> Decision{{"Query succeeds?"}}
+    Decision -->|"Yes"| Update["Store latest count"]
+    Decision -->|"No"| Retain["Retain previous count and log warning"]
+    Update --> Scheduled
+    Retain --> Scheduled
+```
 
 ## Configuration Contract
 
-| Property | Required by implementation | Used by | Effect |
-| --- | --- | --- | --- |
-| `openframe.rmm.device-online.dispatch.batch-size` | Yes, as an injected `long` | Batch-size gauge | Sets `openframe.rmm.device_online.batch_size`. |
-| `openframe.rmm.device-online.dispatch.interval` | Yes, as a scheduled fixed-delay expression | Scheduled refresh | Controls the delay between pending-count refreshes. |
+The module reads these properties from the host application's configuration:
 
-The exact property values and environment-specific overrides belong to the service configuration rather than to this module. This module only consumes them.
+| Property | Used by | Effect |
+| --- | --- | --- |
+| `openframe.rmm.device-online.dispatch.batch-size` | Constructor | Sets the batch-size gauge value. |
+| `openframe.rmm.device-online.dispatch.interval` | `@Scheduled` | Sets the fixed delay between refresh attempts. |
 
-## Design Characteristics
+The implementation does not provide defaults in the annotation expressions. Therefore, the host application's configuration must resolve both properties for the component to start and schedule correctly. The exact duration syntax accepted for the interval is determined by the Spring scheduling configuration used by the host application.
 
-- **Low-cardinality metrics:** Both gauges are untagged, avoiding a time series for every device or dispatch record.
-- **Non-invasive collection:** Collection uses a count query and does not modify dispatch records.
-- **Stable meter identity:** Gauges are registered once during construction and read current values afterward.
-- **Thread-safe value updates:** `AtomicLong` supports scheduled writes while the metrics system reads the value.
-- **Best-effort refresh:** A repository exception is logged and retried on a later scheduled execution.
-- **Configuration visibility:** The batch-size gauge makes an important dispatch tuning parameter visible to monitoring systems.
+## Failure Behavior and Operational Interpretation
 
-## Scope Boundaries
+A repository failure does not reset the pending gauge and does not stop the scheduled component. Instead:
 
-The Metrics module does not:
+1. The repository call throws an exception.
+2. The method logs a warning containing the exception message.
+3. The `AtomicLong` is left unchanged.
+4. A later scheduled invocation can replace the stale value if the repository becomes available again.
 
-- Dispatch device-online work.
-- Change dispatch status values.
-- Persist metrics independently of the application's configured Micrometer backend.
-- Define an HTTP metrics endpoint.
-- Track processing latency, success rate, failure count, or per-device details.
+This behavior avoids presenting a transient data-source failure as an empty backlog. However, consumers cannot distinguish a current value from a stale value using the gauge alone. Monitoring should therefore correlate the gauge with application logs and, where available, general application health or data-source telemetry.
 
-Those concerns belong to the dispatch pipeline, persistence implementation, and application-level metrics export configuration.
+A pending value greater than the batch-size value indicates that more than one drain batch may be required to clear the currently observed `NEW` backlog. The batch size is described in the implementation as an alert threshold reference; it is not itself an alert rule.
+
+## Data Flow and Dependencies
+
+```mermaid
+flowchart LR
+    Dispatch["DEVICE_ONLINE dispatch records"] --> Repository["DeviceOnlineDispatchRepository"]
+    Repository --> Filter["Filter status NEW"]
+    Filter --> Count["Count matching records"]
+    Count --> Pending["AtomicLong pending value"]
+    Pending --> PendingMetric["openframe.rmm.device_online.pending"]
+    Config["dispatch.batch-size"] --> BatchMetric["openframe.rmm.device_online.batch_size"]
+    PendingMetric --> Registry["MeterRegistry"]
+    BatchMetric --> Registry
+```
+
+The repository is the source of truth for pending dispatch records. The Metrics module only reads that state; it does not claim, process, or transition records. Dispatch execution and record lifecycle behavior remain outside this module.
+
+## Integration Boundaries
+
+### Repository Boundary
+
+The module depends on the `DeviceOnlineDispatchRepository` contract, specifically its ability to count records by `DeviceOnlineDispatchStatus`. The implementation is intentionally decoupled from the persistence technology: Metrics does not access a database directly.
+
+### Micrometer Boundary
+
+The module uses `Gauge.builder` with two different value suppliers:
+
+- The pending gauge reads `AtomicLong::get`.
+- The batch-size gauge reads `m.batchSize` from the component instance.
+
+The host application decides which registry implementation and exporter are active. This module only registers the measurements.
+
+### Scheduling Boundary
+
+Spring invokes `refreshPending` according to the configured fixed delay. The method is not a public API and should not be called by external clients as an endpoint or service operation.
+
+## Testing and Verification Considerations
+
+Tests for this module should verify behavior at the component boundary rather than relying on a live monitoring backend. Useful scenarios include:
+
+- Construction registers both expected gauge names.
+- The pending gauge initially reports `0`.
+- A successful refresh stores the repository count for `NEW` records.
+- The batch-size gauge reports the constructor-injected value.
+- A repository exception is caught and does not replace the last pending value.
+- A later successful refresh can recover the gauge after a failed refresh.
+- The configured scheduling interval is bound to the scheduled method by the host Spring context.
+
+When validating an environment, compare the pending gauge with the batch-size gauge and confirm that warning logs are present if the pending value appears unchanged across expected refresh intervals.
 
 ## Summary
 
-Metrics gives the OpenFrame client service a focused view of device-online dispatch pressure. It registers a backlog gauge backed by the repository's count of `NEW` records and a configuration gauge backed by the dispatch batch size. Spring scheduling periodically refreshes the backlog, while Micrometer makes both values available to the application's configured monitoring path. Because refresh failures preserve the last successful value, operational dashboards should use the warning log and surrounding dispatch signals when assessing freshness.
+Metrics is a small, read-only observability component for the OpenFrame Client's `DEVICE_ONLINE` dispatch workflow. It registers two Micrometer gauges, periodically counts `NEW` dispatch records, and preserves the last known value when collection fails. Its operational value comes from making backlog pressure visible without coupling monitoring code to persistence, dispatch execution, or a particular metrics exporter.

@@ -1,0 +1,7 @@
+flowchart TD
+    Save["Save settings for user"] --> Upsert["Tenant-scoped upsert"]
+    Upsert --> Inserted["New row created or existing row updated"]
+    Upsert --> Race["DuplicateKeyException from insert race"]
+    Race --> Update["Update existing row"]
+    Update --> Settled["Settings settled"]
+    Inserted --> Settled

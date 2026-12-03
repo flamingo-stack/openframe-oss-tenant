@@ -1,12 +1,9 @@
 flowchart LR
-    Services["RMM Services"] --> Repositories["RMM Policy Repositories"]
-    Repositories --> Policy["Package Policy State"]
-    Repositories --> Scripts["Scripts and Schedules"]
-    Repositories --> Executions["Execution History"]
-    Repositories --> Actions["Software Action Summaries"]
-    Policy --> Mongo["MongoDB"]
-    Scripts --> Mongo
-    Executions --> Mongo
-    Actions --> Mongo
-    Executions --> DeviceLeaves["script_executions"]
-    Actions --> DeviceLeaves
+    Service["RMM Services"] --> Contracts["Repository Contracts"]
+    Contracts --> Implementations["MongoTemplate Implementations"]
+    Implementations --> MongoDB[("MongoDB")]
+    Implementations --> Aggregations["RMM Aggregation Pipelines"]
+    Aggregations --> MongoDB
+    Implementations --> BulkWrites["Bulk and Conditional Writes"]
+    BulkWrites --> MongoDB
+    OSS["OpenFrame OSS Library 7.0.11"] --> Contracts

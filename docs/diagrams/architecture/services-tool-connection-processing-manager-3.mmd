@@ -1,0 +1,15 @@
+sequenceDiagram
+    participant Proc as "Processing loop"
+    participant Config as "Agent configuration"
+    participant Publisher as "Connection publisher"
+    participant Nats as "NATS publisher"
+    participant Store as "Connection service"
+    Proc->>Config: Get machine ID
+    Config-->>Proc: Machine ID or error
+    Proc->>Publisher: Publish machine ID, agent tool ID, tool type
+    Publisher->>Nats: Send connection message
+    Nats-->>Publisher: Publish result
+    Publisher-->>Proc: Success or failure
+    Proc->>Store: Save published connection mapping
+    Store-->>Proc: Save result
+    Proc->>Proc: Wait one hour or immediate wake signal

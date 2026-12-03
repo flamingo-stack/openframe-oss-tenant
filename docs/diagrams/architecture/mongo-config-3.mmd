@@ -1,0 +1,15 @@
+flowchart LR
+    Refresh["Application Context Refresh"] --> Infra["Enable Mongo Infrastructure"]
+    Infra --> Conversion["Build Shared Conversions"]
+    Infra --> Mapping["Build Mapping Converter"]
+    Refresh --> RepositoryMode["Select Repository Mode"]
+    RepositoryMode --> Standard["Standard Repositories"]
+    RepositoryMode --> Isolated["Tenant-Aware Repositories"]
+    Refresh --> Lifecycle["Mongo Index Lifecycle Starts"]
+    Lifecycle --> Ensure["Ensure and Migrate Indexes"]
+    Ensure --> Ready["Service Ready"]
+    Standard --> Ready
+    Isolated --> Ready
+    Ready --> Request["Repository Request"]
+    Request --> Convert["Map Domain Values"]
+    Convert --> Store[("MongoDB")]

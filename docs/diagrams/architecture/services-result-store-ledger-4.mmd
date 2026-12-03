@@ -1,0 +1,14 @@
+sequenceDiagram
+    participant Worker as Client Worker
+    participant Ledger as Services Result Store Ledger
+    participant DB as redb Database
+    participant Runner as Result Outbox Run Manager
+    participant Backend as Backend
+    Worker->>Ledger: delivery_accept
+    Ledger->>DB: Store InFlight record
+    Worker->>Ledger: delivery_settle
+    Ledger->>DB: Write outbox entry and Settled record
+    DB-->>Ledger: Commit succeeds
+    Runner->>DB: Read pending outbox entry
+    Runner->>Backend: Publish DeliveryResultMessage
+    Backend-->>Runner: Publish outcome

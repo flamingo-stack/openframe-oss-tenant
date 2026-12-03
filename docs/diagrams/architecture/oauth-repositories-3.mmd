@@ -1,11 +1,11 @@
 sequenceDiagram
-    participant Caller as OAuth-Aware Service
+    participant Service as Application Service
     participant Repo as OAuthTokenRepository
     participant Spring as Spring Data MongoDB
-    participant DB as MongoDB
-    Caller->>Repo: findByAccessToken or findByRefreshToken
+    participant Store as MongoDB
+    Service->>Repo: Invoke token lookup
     Repo->>Spring: Execute derived repository query
-    Spring->>DB: Query OAuthToken document
-    DB-->>Spring: Matching document or no result
-    Spring-->>Repo: Optional OAuthToken
-    Repo-->>Caller: Optional result
+    Spring->>Store: Query OAuthToken document
+    Store-->>Spring: Matching document or no result
+    Spring-->>Repo: Optional<OAuthToken>
+    Repo-->>Service: Return lookup result

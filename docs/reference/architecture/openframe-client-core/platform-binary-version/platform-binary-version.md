@@ -1,182 +1,192 @@
 # Platform Binary Version
 
-The Platform Binary Version module provides the OpenFrame client with a bounded, defensive way to discover the version reported by an installed client binary. Its public operation, `reported_version`, prepares the executable, invokes it with `--version`, validates the process result, and converts the first non-empty output line into a semantic version.
+## Overview
 
-The implementation runs in the upstream OpenFrame OSS Library's Rust client code and is assembled into this repository's OpenFrame client runtime through the `openframe_agent_lib` Cargo dependency. The source for the implementation is [binary_version.rs in OpenFrame OSS Library](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/platform/binary_version.rs).
+The Platform Binary Version module reports the semantic version of an OpenFrame client executable by launching the binary with the `--version` argument and validating its first non-empty output line. It is a small, asynchronous platform utility used by the OpenFrame client to verify or reconcile the version of a binary before it is treated as a runnable client artifact.
 
-## Module Role
+The implementation is supplied by the `openframe_agent_lib` client library in the OpenFrame OSS Library. In this repository, that library is consumed at version `v0.0.5` for the Rust client artifact. The source implementation is available in [binary_version.rs](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/platform/binary_version.rs).
 
-Platform Binary Version is a small infrastructure boundary between the OpenFrame client and a locally installed executable. It does not infer a version from a filename, configuration file, or package manager. Instead, it treats the binary's own `--version` response as the authoritative runtime report and returns a parsed `semver::Version` only when the complete probe succeeds.
+## Responsibilities
 
-The module is designed for update and reconciliation paths that need to identify the version of a binary on disk. Its failure contract is intentionally simple: every inability to establish a valid client version produces `None`, while warnings retain diagnostic context in the client logs.
+The module has one public operation:
 
-## Architecture Overview
+- `reported_version(binary: &Path, limit: Duration) -> Option<Version>` runs the executable, applies the applicable permission and locking safeguards, enforces a caller-provided timeout, and returns a parsed `semver::Version` when the executable reports a valid OpenFrame client version.
+
+The module deliberately returns `None` for operational and validation failures rather than exposing process, decoding, or parser errors to callers. Each failure path emits a warning containing enough context to diagnose the binary path and failure category.
+
+## Position in the Client Architecture
+
+Platform Binary Version belongs to the platform layer of `openframe-client-core`. It sits below higher-level client services that need to inspect an installed or newly staged executable, including client information reconciliation and update handling. The module does not persist version data, publish a message, or modify the binary contents.
 
 ```mermaid
 flowchart LR
-    Caller["Client version consumer"] -->|"reported_version(binary, limit)"| Probe["Platform Binary Version"]
-    Probe --> Permissions["Executable permissions"]
-    Probe -->|"Windows only"| Unlock["Executable unlock wait"]
-    Probe --> Process["Child process: --version"]
-    Process --> Output["Standard output"]
-    Output --> Parser["Client name and semantic version parser"]
-    Parser --> Result["Option<Version>"]
-    Probe --> Logs["Tracing warnings"]
+    UpdateService["Client Update Orchestration"] --> VersionService["Client Information Reconciliation"]
+    VersionService --> BinaryVersion["Platform Binary Version"]
+    BinaryVersion --> BinaryWriter["Binary Permission and Lock Helpers"]
+    BinaryVersion --> Executable["OpenFrame Client Executable"]
+    BinaryVersion --> Comparator["Version Comparator"]
+    BinaryVersion --> Tokio["Tokio Process and Timeout Runtime"]
 ```
 
-The module has one public entry point and one private parsing helper:
+The surrounding update or reconciliation service supplies the executable path and time limit. Platform Binary Version owns only the observation step: it asks the executable to identify itself and converts the response into a semantic version.
 
-- `reported_version` coordinates preparation, process execution, timeout enforcement, exit-status validation, output parsing, and warning emission.
-- `parse_reported_version` recognizes the output format emitted by the client command-line framework: `openframe-client <version>`.
+## Component Structure
 
-The implementation depends on adjacent platform and utility capabilities supplied by the same upstream client library:
+### Public Entry Point
 
-- `set_executable_permissions` makes the target executable before invocation.
-- On Windows, `wait_until_executable_unlocked` avoids starting a freshly written executable while another process still holds it.
-- `version_comparator::parse_version` converts the version token into a semantic version.
-- Tokio supplies asynchronous process execution and timeout handling.
-- `tracing::warn` records non-fatal probe failures.
+`reported_version` is asynchronous and accepts two inputs:
 
-## Public API
-
-### `reported_version`
-
-```rust
-pub async fn reported_version(binary: &Path, limit: Duration) -> Option<Version>
-```
-
-| Input | Meaning |
+| Input | Role |
 | --- | --- |
-| `binary` | Path to the executable whose version should be queried. |
-| `limit` | Maximum duration allowed for the `--version` process operation. |
+| `binary: &Path` | Filesystem path to the executable whose version should be reported. |
+| `limit: Duration` | Maximum time allowed for the `--version` process invocation. |
 
-The function returns:
+The result is `Some(Version)` only when all preconditions and validation checks succeed. Otherwise, the result is `None`.
 
-- `Some(Version)` when the executable can be prepared and run, exits successfully, writes a recognizable client version, and that version parses successfully.
-- `None` when preparation fails, the process cannot be started, the process exceeds the supplied limit, exits unsuccessfully, produces invalid UTF-8-free-but-unrecognized output, prints a different program name, or reports an invalid semantic version.
+### Internal Parsing Helper
 
-The output bytes are decoded with `String::from_utf8_lossy`, so malformed UTF-8 does not panic the probe. It can still prevent successful recognition if the resulting text does not contain the expected client version line.
-
-## Version Probe Flow
-
-```mermaid
-flowchart TD
-    Start["Receive binary path and time limit"] --> Permissions["Set executable permissions"]
-    Permissions --> PermissionCheck{{"Permissions succeeded?"}}
-    PermissionCheck -->|"No"| NonePermission["Warn and return None"]
-    PermissionCheck -->|"Yes"| PlatformCheck{{"Running on Windows?"}}
-    PlatformCheck -->|"Yes"| Unlock["Wait for executable unlock"]
-    PlatformCheck -->|"No"| Build["Build child command"]
-    Unlock --> Build
-    Build --> Run["Run binary with --version"]
-    Run --> TimeoutCheck{{"Completed within limit?"}}
-    TimeoutCheck -->|"No"| NoneTimeout["Warn and return None"]
-    TimeoutCheck -->|"Process error"| NoneStart["Warn and return None"]
-    TimeoutCheck -->|"Yes"| StatusCheck{{"Exit status succeeded?"}}
-    StatusCheck -->|"No"| NoneStatus["Warn and return None"]
-    StatusCheck -->|"Yes"| Parse["Parse first non-empty output line"]
-    Parse --> FormatCheck{{"Name is openframe-client and version parses?"}}
-    FormatCheck -->|"No"| NoneFormat["Warn and return None"]
-    FormatCheck -->|"Yes"| Success["Return Some(Version)"]
-```
-
-### Preparation
-
-Before constructing the child process, `reported_version` calls `set_executable_permissions`. This makes permission repair part of the version probe rather than assuming that an update or installation path has already configured the file correctly. A preparation error is logged with the binary path and returned as `None`.
-
-On Windows, the function then waits for the executable to become available. The wait uses `EXEC_UNLOCK_WAIT_SECS` from the client configuration's service-stop support. This protects the probe from racing with antivirus scanning or another process that still holds a newly written executable.
-
-### Process Construction
-
-The child process is created from the supplied path and receives one argument, `--version`. Standard input is disconnected with `Stdio::null`, and `kill_on_drop(true)` ensures that the child is not left running if the asynchronous command future is dropped.
-
-On Windows, the process receives the `CREATE_NO_WINDOW` creation flag. Version discovery therefore does not open a visible console window when the client runs in a graphical or service context.
-
-### Timeout And Exit Handling
-
-The command's `output` future is wrapped in Tokio's `timeout` using the caller-provided `limit`.
-
-- A successful command execution yields the process status and captured standard output.
-- A process creation or collection error is logged and returns `None`.
-- A timeout is logged with the configured duration and returns `None`.
-- A non-success exit status is logged with the status and trimmed output and returns `None`.
-
-The timeout is an operational safeguard: an unresponsive executable cannot block the caller indefinitely. Because the command is configured with `kill_on_drop(true)`, dropping the timed-out process future also requests cleanup of the child process.
-
-## Output Parsing Contract
-
-The private parser reads only standard output. It trims each line, selects the first non-empty line, and splits that line at the first whitespace boundary. The expected shape is:
+The file contains a private `parse_reported_version` helper. It parses the first non-empty, trimmed output line and expects the line to have this shape:
 
 ```text
 openframe-client <semantic-version>
 ```
 
-The executable name must be exactly `openframe-client`. This exact-name check prevents a related binary from being accepted accidentally. In particular, the implementation rejects the historical `openframe-agent-lib` name, which could otherwise look like a valid version report but does not identify the client binary.
+The helper rejects output from other names, including the legacy `openframe-agent-lib` name, and delegates semantic-version parsing to `crate::utils::version_comparator::parse_version`.
 
-The version token is passed to `version_comparator::parse_version`. Consequently, the parser does not return a version merely because the token is present; it must also satisfy the shared semantic-version parsing rules.
+### External Helpers and Runtime Facilities
 
-Only the first non-empty line is considered. Additional lines, diagnostic text, or version-like values later in the output do not change the result. If there is no non-empty line, the executable name is not `openframe-client`, or semantic-version parsing fails, the function logs a warning and returns `None`.
-
-## Failure Semantics
-
-| Failure condition | Behavior |
+| Dependency | Use |
 | --- | --- |
-| Target permissions cannot be set | Warn, return `None`, do not start the process. |
-| Windows executable remains temporarily locked | Wait using the configured unlock interval, then continue with the probe. |
-| Process cannot be spawned or output cannot be collected | Warn, return `None`. |
-| Process does not finish before `limit` | Warn, return `None`. |
-| Process exits unsuccessfully | Warn with status and trimmed output, return `None`. |
-| Standard output has no non-empty line | Warn, return `None`. |
-| First line names another binary | Warn, return `None`. |
-| Version token is not accepted by the shared parser | Warn, return `None`. |
+| `set_executable_permissions` | Ensures the target can be executed before spawning it. |
+| `wait_until_executable_unlocked` | On Windows, waits for a freshly written executable to become available after scanner or file-lock contention. |
+| `version_comparator::parse_version` | Converts the reported version text into `semver::Version`. |
+| `tokio::process::Command` | Spawns the executable asynchronously. |
+| `tokio::time::timeout` | Bounds the process-output operation by the supplied duration. |
+| `tracing::warn` | Records permission, process, timeout, exit-status, and parsing failures. |
 
-This uniform failure result lets callers treat an unavailable or untrustworthy version as an unknown version. Callers should not interpret `None` as proof that the binary is absent: the file may exist but be non-executable, locked, unresponsive, incorrectly named, or incompatible with the expected output contract.
+## Execution Flow
 
-## Platform Behavior
+The operation performs preparation, execution, status validation, and output parsing in that order.
 
-### Unix-Like Systems
+```mermaid
+flowchart TD
+    Start["Caller Provides Binary and Time Limit"] --> Permissions["Set Executable Permissions"]
+    Permissions --> PermissionCheck{{"Permissions Ready?"}}
+    PermissionCheck -->|"No"| PermissionFailure["Warn and Return None"]
+    PermissionCheck -->|"Yes"| WindowsGate["Windows Unlock Wait, When Applicable"]
+    WindowsGate --> Spawn["Spawn Binary with --version"]
+    Spawn --> TimedRun["Capture Process Output Within Limit"]
+    TimedRun --> RunCheck{{"Process Completed?"}}
+    RunCheck -->|"No, Error or Timeout"| RunFailure["Warn and Return None"]
+    RunCheck -->|"Yes"| StatusCheck{{"Exit Status Successful?"}}
+    StatusCheck -->|"No"| StatusFailure["Warn and Return None"]
+    StatusCheck -->|"Yes"| Parse["Parse First Non-Empty Output Line"]
+    Parse --> VersionCheck{{"OpenFrame Client Version?"}}
+    VersionCheck -->|"No"| ParseFailure["Warn and Return None"]
+    VersionCheck -->|"Yes"| Success["Return Some Version"]
+```
 
-The common path sets executable permissions, constructs the command, disables standard input, and runs the binary without a platform-specific creation flag. Output is captured asynchronously and evaluated against the common parsing contract.
+## Process Invocation Semantics
 
-### Windows
+Before launching the executable, the module:
 
-The Windows path adds two safeguards:
+1. Calls `set_executable_permissions` asynchronously.
+2. Returns `None` if permissions cannot be applied.
+3. On Windows, waits for the executable to be unlocked for the configured service-stop interval. This protects the start attempt after an update has written a replacement executable while security scanning may still hold the file.
+4. Constructs a Tokio command for the supplied path and adds `--version`.
+5. Disconnects standard input with `Stdio::null()` so the version probe cannot wait for interactive input.
+6. Enables `kill_on_drop(true)`, ensuring the child is terminated if the command future is dropped.
+7. On Windows, sets `CREATE_NO_WINDOW` so a version probe does not open a console window.
 
-1. It waits for the executable to be unlocked after permission preparation, reducing races with freshly written update binaries and file scanners.
-2. It sets `CREATE_NO_WINDOW`, avoiding a console window for the short-lived version process.
+The process is run through `timeout(limit, cmd.output())`. The timeout covers the asynchronous command-output future. A timeout, spawn or collection error, or unsuccessful exit status produces `None`.
 
-The result type and parsing rules remain the same across platforms, which keeps version reconciliation independent of the host operating system.
+## Output Contract
 
-## Integration With Client Lifecycle
+Only standard output is used for version parsing. The implementation converts stdout with lossy UTF-8 decoding, so invalid UTF-8 does not itself cause a decoding error. It then:
 
-Platform Binary Version belongs to the OpenFrame OSS Library's `openframe-client` platform layer. In this repository, that library is consumed as the `openframe_agent_lib` Cargo artifact, pinned by the repository ecosystem metadata at version `v0.0.5`.
+1. Trims each line.
+2. Selects the first non-empty line.
+3. Splits that line at the first whitespace boundary.
+4. Requires the command name to be exactly `openframe-client`.
+5. Parses the remaining text using the shared version comparator.
+6. Returns the resulting `semver::Version` only if parsing succeeds.
 
-The module is especially relevant at boundaries where a binary may have just been installed, replaced, or restarted. A caller can use the returned version to reconcile persisted client information or validate an update result, while the module itself remains narrowly focused on probing the executable. File replacement, update staging, service orchestration, and persisted client metadata are separate concerns and are not performed by `reported_version`.
+The parser does not search later lines for a valid client version. If the first non-empty line is absent, has another program name, or contains an invalid version, the result is `None`.
 
 ```mermaid
 sequenceDiagram
-    participant Consumer as Client lifecycle consumer
+    participant Caller
     participant Probe as Platform Binary Version
-    participant File as Local executable
-    participant Child as Version process
-    Consumer->>Probe: Request version with path and limit
-    Probe->>File: Ensure executable permissions
-    Probe->>File: Wait for unlock on Windows
-    Probe->>Child: Start path with --version
-    Child-->>Probe: Exit status and stdout
-    Probe->>Probe: Validate status and parse first line
-    Probe-->>Consumer: Some(Version) or None
+    participant Binary as OpenFrame Client Binary
+    participant Parser as Version Comparator
+    Caller->>Probe: reported_version(path, limit)
+    Probe->>Binary: Execute --version
+    Binary-->>Probe: Exit status and stdout
+    Probe->>Parser: Parse first non-empty version token
+    Parser-->>Probe: Semantic version or parse failure
+    Probe-->>Caller: Some(Version) or None
 ```
 
-## Operational Considerations
+## Failure Handling
 
-- **Use a finite limit.** The API requires a `Duration`; callers should choose a limit appropriate for a local executable while preserving responsiveness.
-- **Treat `None` as unknown.** The function intentionally collapses several failure modes into one return value and emits warnings for diagnosis.
-- **Keep the output contract stable.** Changing the binary's displayed name or moving the version to a later output line makes the probe fail, even if the executable itself runs correctly.
-- **Prefer standard output for the version line.** The implementation does not parse standard error.
-- **Avoid side effects in the version command.** The child receives no input and is expected to terminate promptly after reporting its version.
-- **Account for replacement races.** Update code should allow the platform probe's permission and unlock preparation to complement, rather than duplicate, executable replacement safeguards.
+| Failure condition | Behavior |
+| --- | --- |
+| Permissions cannot be applied | Logs the path and error, then returns `None`. |
+| Binary cannot be spawned or output cannot be collected | Logs the process error, then returns `None`. |
+| Binary exceeds `limit` | Logs the path and duration, then returns `None`. The timeout also prevents an indefinitely running probe. |
+| Binary exits unsuccessfully | Logs the exit status and trimmed stdout, then returns `None`. |
+| stdout is empty or contains no non-empty line | Logs that no client version was printed, then returns `None`. |
+| First line is not prefixed by `openframe-client` | Rejects the output, including legacy `openframe-agent-lib` output, and returns `None`. |
+| Version text is not accepted by the shared parser | Logs that no client version was printed, then returns `None`. |
 
-## Source And Ownership
+This behavior makes the function safe for update and startup decision points: an untrusted, unavailable, stale, or malformed executable cannot be reported as a valid client version.
 
-Platform Binary Version is implemented by the upstream OpenFrame OSS Library rather than by a local application module in this repository. The source file, including its tests referenced by the Rust module, is available at [binary_version.rs](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/platform/binary_version.rs). Changes to parsing, timeout behavior, or platform process configuration should therefore be reviewed as changes to the shared client library contract consumed by OpenFrame OSS Tenant.
+## Platform Considerations
+
+### Windows
+
+Windows has two additional safeguards:
+
+- A file-unlock wait addresses the transition from a freshly written update executable to a runnable executable.
+- The `CREATE_NO_WINDOW` creation flag prevents the short-lived probe from displaying a console window.
+
+### Unix-Like Platforms
+
+On Unix-like systems, the common permission preparation still runs, but the Windows-specific unlock wait and process creation flag are not compiled into the binary. The same command, timeout, exit-status, and output parsing rules apply.
+
+## Integration With Version-Aware Services
+
+The module is most useful when a caller needs to compare the version actually exposed by an executable with a version stored in client state or an update record. The probe itself does not perform that comparison. A typical integration is:
+
+```mermaid
+flowchart TD
+    Candidate["Installed or Staged Binary"] --> Probe["reported_version"]
+    Probe --> Result{{"Version Available?"}}
+    Result -->|"No"| Recovery["Treat Candidate as Unverified"]
+    Result -->|"Yes"| Compare["Compare With Client or Update State"]
+    Compare --> Current["Record or Publish Confirmed Version"]
+    Compare --> Mismatch["Continue Update or Reconciliation Handling"]
+```
+
+Consequently, callers should preserve the distinction between:
+
+- `Some(version)`: the executable ran successfully and identified itself as `openframe-client` with a parseable semantic version.
+- `None`: the executable could not be verified, regardless of whether the cause was permissions, locking, process execution, timeout, exit status, or output format.
+
+## Operational Observability
+
+All diagnostics use warning-level tracing. The messages identify the binary path and the relevant failure category. Successful probes do not emit a log entry from this module. Consumers that need success or failure metrics should record them at the service boundary, where the result can be correlated with update state and the reason for invoking the probe.
+
+The function does not expose stderr in its return value. When a process exits unsuccessfully, the warning includes trimmed stdout, which may be empty even when the executable wrote a useful diagnostic to stderr.
+
+## Maintenance Notes
+
+- Keep the expected executable name aligned with the name emitted by the client CLI. Changing the CLI banner or `--version` format requires updating this parser.
+- Preserve the timeout when adding process behavior; version probing occurs in lifecycle and update paths where a hung child could block progress.
+- Keep permission preparation before process creation, especially for downloaded or atomically replaced binaries.
+- Treat `None` as an unverified version rather than as a default version. Fabricating a fallback would make update reconciliation unsafe.
+- Changes to the shared version comparator may affect which client outputs are accepted, even though the platform module itself remains unchanged.
+
+## Summary
+
+Platform Binary Version is the executable identity boundary for the OpenFrame client. It converts a bounded, platform-aware `--version` process invocation into an optional semantic version, while rejecting binaries that cannot be safely executed, complete, exit successfully, or identify themselves as `openframe-client`. Higher-level client services can use this result to make update and reconciliation decisions without duplicating process management or output validation logic.

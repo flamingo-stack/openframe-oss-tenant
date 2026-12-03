@@ -1,0 +1,5 @@
+flowchart LR
+    Caller["OpenFrame Client Caller"] --> Session["session_id()"]
+    Session --> Cache["Process-local OnceLock<String>"]
+    Cache --> Uuid["UUID v4 generator"]
+    Cache --> Result["Stable session identifier"]

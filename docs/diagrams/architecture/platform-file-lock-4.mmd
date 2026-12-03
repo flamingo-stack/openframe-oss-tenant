@@ -1,11 +1,12 @@
 flowchart TD
-    IoError["File Operation Returns I/O Error"] --> SharingCheck["Check Raw OS Error Code"]
-    SharingCheck -->|"Not 32"| NotHandled["Return false"]
-    SharingCheck -->|"32: sharing violation"| FileQuery["Query Restart Manager for File"]
-    FileQuery -->|"Processes found"| Format["Format Process Names and PIDs"]
-    FileQuery -->|"No processes"| UnknownHolder["Report Unknown Lock Holder"]
-    FileQuery -->|"Query failed"| QueryFailure["Report Query Failure"]
-    Format --> Log["Log Error Diagnostic"]
-    UnknownHolder --> Log
-    QueryFailure --> Log
-    Log --> Handled["Return true"]
+    Error["File Operation Error"] --> Check["Check Raw OS Error Code"]
+    Check --> Other{{"Is Code 32?"}}
+    Other -->|"No"| False["Return false"]
+    Other -->|"Yes"| Query["Query Locking Processes"]
+    Query --> Found{{"Processes Found?"}}
+    Found -->|"Yes"| Detail["Log Names And PIDs"]
+    Found -->|"No"| Unknown["Log Unidentified Lock"]
+    Query --> Failure["Log Query Failure"]
+    Detail --> True["Return true"]
+    Unknown --> True
+    Failure --> True

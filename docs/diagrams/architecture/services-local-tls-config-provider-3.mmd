@@ -1,0 +1,15 @@
+sequenceDiagram
+    participant Service as "Client Service"
+    participant Provider as "Local Tls Config Provider"
+    participant Initial as "Initial Configuration Service"
+    participant File as "Local CA File"
+    participant Rustls as "Rustls"
+    Service->>Provider: Construct with InitialConfigurationService
+    Service->>Provider: create_tls_config()
+    Provider->>Initial: get_local_ca_cert_path()
+    Initial-->>Provider: local_ca_cert_path
+    Provider->>File: Read PEM certificate bytes
+    File-->>Provider: Certificate data
+    Provider->>Rustls: Populate RootCertStore
+    Rustls-->>Provider: ClientConfig without client auth
+    Provider-->>Service: Return ClientConfig or error

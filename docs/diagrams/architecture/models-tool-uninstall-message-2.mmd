@@ -1,0 +1,14 @@
+sequenceDiagram
+    participant Gateway as Command source
+    participant Listener as Command listener
+    participant Model as ToolUninstallMessage
+    participant Handler as Uninstall handler
+    participant Service as Tool uninstall service
+    participant Store as Installed-tool state
+    Gateway->>Listener: Uninstall command payload
+    Listener->>Model: Deserialize toolAgentId
+    Model-->>Handler: Typed uninstall request
+    Handler->>Service: Request removal for tool agent
+    Service->>Store: Update or delete installed-tool state
+    Service-->>Handler: Uninstall outcome
+    Handler-->>Listener: Processing result

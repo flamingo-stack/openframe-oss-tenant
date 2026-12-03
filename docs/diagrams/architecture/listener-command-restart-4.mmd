@@ -1,15 +1,17 @@
 sequenceDiagram
-    participant Requester as Restart Requester
-    participant Gate as Restart Gate
-    participant Commands as Admitted Commands
-    participant Activity as Activity Trackers
-    participant Consumer as Restart Consumer
-    Requester->>Gate: drain_and_request()
-    Gate->>Gate: Set closing latch
-    Gate->>Commands: Request write lock until deadline
-    Commands-->>Gate: Release read guards
-    Gate->>Activity: Poll busy state
-    Activity-->>Gate: Tool, script, package, update status
-    Gate->>Gate: Apply deadline and client-update rules
-    Gate-->>Consumer: Notify restart requested
-    Consumer->>Consumer: Perform lifecycle-specific restart
+    participant Listener as "Command Listener"
+    participant Gate as "Restart Gate"
+    participant Work as "Command Task"
+    participant Activity as "Activity Trackers"
+    participant Coordinator as "Restart Coordinator"
+
+    Listener->>Gate: "admit()"
+    Gate-->>Listener: "read guard or rejection"
+    Listener->>Work: "run admitted command"
+    Coordinator->>Gate: "drain_and_request()"
+    Gate->>Gate: "set closing latch"
+    Gate->>Work: "wait for write lock"
+    Work-->>Gate: "release read guard"
+    Gate->>Activity: "poll tools, scripts, packages, and update"
+    Gate-->>Coordinator: "notify requested()"
+    Coordinator->>Coordinator: "perform service restart"

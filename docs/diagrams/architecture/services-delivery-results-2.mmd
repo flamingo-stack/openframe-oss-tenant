@@ -1,0 +1,7 @@
+flowchart TD
+    Create["DeliveryResults::new"] --> Outbox["Create Outbox"]
+    Outbox --> Publisher["Store NATS Publisher"]
+    Outbox --> Store["Store Result Store"]
+    Outbox --> Notify["Store Flush Notifier"]
+    Test["Test Setup"] --> Memory["Create In-Memory Sink"]
+    Memory --> Messages["Collect Delivery Results"]

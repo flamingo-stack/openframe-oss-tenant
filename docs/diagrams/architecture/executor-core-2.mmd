@@ -1,10 +1,8 @@
 flowchart TD
-    Contract["Executor Core Contract"] --> Privilege["Privilege"]
-    Contract --> Params["Script Params"]
-    Contract --> Result["Execution Result"]
-    Contract --> Selector["Platform Selector"]
-    Selector --> Unix["Unix Implementation"]
-    Selector --> Windows["Windows Implementation"]
-    Selector --> Env["Environment Support"]
-    Selector --> Output["Output Support"]
-    Selector --> Temp["Temporary File Support"]
+    Build["Compile OpenFrame Client"] --> Platform{{"Target Platform?"}}
+    Platform -->|"Unix"| UnixModule["Compile Unix Executor"]
+    Platform -->|"Windows"| WindowsModule["Compile Windows Executor"]
+    UnixModule --> UnixEntry["Export execute_script"]
+    WindowsModule --> WindowsEntry["Export execute_script"]
+    UnixEntry --> SharedCaller["Shared Execution Service"]
+    WindowsEntry --> SharedCaller

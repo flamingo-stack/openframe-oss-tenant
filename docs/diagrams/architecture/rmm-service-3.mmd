@@ -1,9 +1,8 @@
 flowchart TD
-    Start["Schedule criteria request"] --> Scope["Calculate effective platform scope"]
+    Start["Schedule criteria"] --> Scope["Calculate platform scope"]
     Scope --> Empty{{"Scope empty?"}}
-    Empty -->|"Yes"| None["Return no IDs or zero"]
-    Empty -->|"No"| Filter["Build managed-device query filter"]
-    Filter --> Tenant["Apply tenant and criteria constraints"]
-    Tenant --> Package["Apply package-manager constraint when provided"]
-    Package --> Query["Query machine repository"]
+    Empty -->|"yes"| None["Return no devices"]
+    Empty -->|"no"| Filter["Build managed-device filter"]
+    Filter --> Optional["Apply organizations, device types, and package managers"]
+    Optional --> Query["Query machine repository"]
     Query --> Result["Return IDs or count"]

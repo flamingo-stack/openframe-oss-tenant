@@ -1,0 +1,9 @@
+flowchart LR
+    ClientRuntime["OpenFrame Client Runtime"] --> InfoService["OpenFrame Client Info Service"]
+    InfoService --> ClientModel["OpenFrame Client Info Model"]
+    InfoService --> DirectoryManager["Directory Manager"]
+    InfoService --> JsonReader["Recovery-Aware JSON Reader"]
+    InfoService --> AtomicWriter["Atomic File Writer"]
+    DirectoryManager --> SecuredDirectory["Secured Client Directory"]
+    JsonReader --> InfoFile["openframe_client_info.json"]
+    AtomicWriter --> InfoFile

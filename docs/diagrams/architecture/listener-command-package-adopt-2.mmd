@@ -1,16 +1,20 @@
 sequenceDiagram
-    participant Bus as Command Bus
+    participant Backend as OpenFrame Backend
     participant Listener as Command Listener
     participant Handler as PackageAdoptHandler
     participant Runner as PackageAdoptRunner
-    participant Manager as Package Manager
+    participant Worker as Adoption Worker
+    participant Status as Status Publisher
 
-    Bus->>Listener: Deliver PackageAdoptMessage
+    Backend->>Listener: Deliver PackageAdoptMessage and DeliveryRef
     Listener->>Handler: begin(command)
-    Handler-->>Listener: Accepted
-    Listener->>Handler: run(machine_id, delivery, command, guard)
+    Handler-->>Listener: Begin::Accepted(())
+    Listener->>Handler: owed_deliveries(machine_id) during recovery
+    Listener->>Handler: run(machine_id, delivery, command, ())
     Handler->>Runner: submit(machine_id, delivery, command)
-    Handler-->>Listener: Deferred
-    Runner->>Manager: Execute adoption workflow
-    Manager-->>Runner: Adoption progress or completion
-    Runner-->>Bus: Publish deferred result
+    Runner-->>Handler: Queue notification
+    Handler-->>Listener: Outcome::Deferred
+    Listener-->>Backend: Deferred delivery remains outstanding
+    Worker->>Runner: Consume queued adoption job
+    Worker->>Status: Publish adoption result
+    Status-->>Backend: PackageAdoptStatusMessage

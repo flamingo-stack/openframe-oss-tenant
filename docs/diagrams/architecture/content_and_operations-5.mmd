@@ -1,0 +1,7 @@
+flowchart TD
+    Client["Client"] --> Endpoint["GET /release-version"]
+    Endpoint --> Controller["Release Version Controller"]
+    Controller --> Query["Release Version Query Service"]
+    Query --> Decision{{"Release found?"}}
+    Decision -->|"Yes"| Response["200 OK with release metadata"]
+    Decision -->|"No"| Missing["404 Not Found"]

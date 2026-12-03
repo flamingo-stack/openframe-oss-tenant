@@ -1,0 +1,18 @@
+sequenceDiagram
+    participant Chat as Installed Chat Tool
+    participant Service as ChatChannelService
+    participant Config as Agent Configuration Service
+    participant Initial as Initial Configuration Service
+    participant Connection as Local Connection
+
+    Chat->>Service: Open local endpoint connection
+    Service->>Service: Validate session and caller binary
+    Service->>Config: Read access token
+    Config-->>Service: Token
+    Service->>Config: Read machine ID
+    Config-->>Service: Machine ID
+    Service->>Initial: Read server host
+    Initial-->>Service: Server host
+    Service->>Service: Build and serialize ChatSettings
+    Service->>Connection: Send JSON response
+    Connection-->>Chat: Token, HTTPS server URL, machine ID

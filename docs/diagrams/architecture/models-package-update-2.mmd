@@ -1,0 +1,17 @@
+sequenceDiagram
+    participant Backend as Backend
+    participant Envelope as Delivery Envelope
+    participant Handler as Package Update Handler
+    participant Model as PackageUpdateMessage
+    participant Manager as Update Run Manager
+    participant Store as Order Store
+    participant Status as Status Reporter
+
+    Backend->>Envelope: Send package-update order
+    Envelope->>Handler: Deliver command and delivery reference
+    Handler->>Model: Deserialize payload
+    Model-->>Handler: requestId, source, package, mode, countdown
+    Handler->>Manager: Submit update order
+    Manager->>Store: Persist or supersede order
+    Store-->>Manager: Order state
+    Manager->>Status: Report accepted, waiting, progress, or completion state

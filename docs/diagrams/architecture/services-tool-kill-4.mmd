@@ -1,0 +1,8 @@
+flowchart TD
+    Begin["Begin service shutdown"] --> Suspend["Suspend service restart"]
+    Suspend --> StopService["Request service-manager stop"]
+    StopService --> PathKnown{{"Executable path recorded?"}}
+    PathKnown -->|"Yes"| KillPath["Stop processes by executable path"]
+    PathKnown -->|"No"| Restore["Restore restart behavior"]
+    KillPath --> Restore
+    Restore --> Result["Return cleanup result"]

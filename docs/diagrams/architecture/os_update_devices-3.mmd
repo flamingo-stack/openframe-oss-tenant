@@ -1,0 +1,7 @@
+flowchart TD
+    Request["Device Page Request"] --> Tenant["Match Tenant"]
+    Tenant --> Platform["Match Platform"]
+    Platform --> Update["Match Update Identifier"]
+    Update --> Optional["Apply Optional Status or Organization Filter"]
+    Optional --> Sort["Apply Sort and Cursor"]
+    Sort --> Result["Return Device Page"]

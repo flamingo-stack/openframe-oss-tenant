@@ -1,12 +1,14 @@
 sequenceDiagram
-    participant Policy as "Registration Policy"
-    participant Source as "Address Source"
-    participant Repository as "Address Repository"
+    participant Registration as "Registration Policy"
+    participant AddressSource as "Address Policy Source"
+    participant DomainSource as "Domain Policy Source"
     participant Mongo as "MongoDB"
 
-    Policy->>Source: Check canonical email address
-    Source->>Repository: existsById(canonical address)
-    Repository->>Mongo: Query address document
-    Mongo-->>Repository: Existence result
-    Repository-->>Source: true or false
-    Source-->>Policy: Block decision
+    Registration->>AddressSource: Check canonical email address
+    AddressSource->>Mongo: existsById(address)
+    Mongo-->>AddressSource: Match or no match
+    AddressSource-->>Registration: Blocked or allowed
+    Registration->>DomainSource: Check normalized domain
+    DomainSource->>Mongo: existsById(domain)
+    Mongo-->>DomainSource: Match or no match
+    DomainSource-->>Registration: Blocked or allowed

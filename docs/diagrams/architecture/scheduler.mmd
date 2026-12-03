@@ -1,11 +1,8 @@
 flowchart LR
-    Spring["Spring Scheduler"] --> Components["Scheduler Components"]
-    Components --> Lock["ShedLock Coordination"]
-    Components --> Dispatch["Online Dispatch Services"]
-    Components --> Execution["Schedule Execution Services"]
-    Components --> Watchdogs["Watchdog and Retry Services"]
-    Components --> Maintenance["Backfill and Support Sweeps"]
-    Dispatch --> Rmm["RMM and Software Work"]
-    Execution --> Rmm
-    Watchdogs --> Rmm
-    Maintenance --> Rmm
+    App["OpenFrame client service"] --> Spring["Spring scheduling"]
+    Spring --> Gates["Property feature gates"]
+    Gates --> Jobs["Scheduler components"]
+    Jobs --> Services["RMM and Fleet application services"]
+    Services --> State["Persistent state and delivery records"]
+    Services --> Devices["Connected devices and tool agents"]
+    Jobs -.-> Lock["ShedLock coordination"]

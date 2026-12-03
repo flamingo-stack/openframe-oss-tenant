@@ -1,8 +1,18 @@
-flowchart TD
-    Input["MeshCentral Agent ID"] --> Blank{{"Identifier blank?"}}
-    Blank -->|"yes"| ReturnBlank["Log warning and return unchanged"]
-    Blank -->|"no"| Scoped{{"Tenant-scoped mode enabled?"}}
-    Scoped -->|"yes"| Tenant["Build node/{nodeId}/{agentId}"]
-    Scoped -->|"no"| Legacy["Build node//{agentId}"]
-    Tenant --> Output["Return transformed node ID"]
-    Legacy --> Output
+sequenceDiagram
+    participant Client as "OpenFrame Client"
+    participant Processor as "Registration Processor"
+    participant Transformer as "ID Transformer"
+    participant Tool as "Fleet MDM or MeshCentral"
+    participant Writer as "Registration Writer"
+
+    Client->>Processor: Report machine and tool agent ID
+    Processor->>Transformer: transform(machineId, agentToolId, lastAttempt)
+    alt Fleet MDM
+        Transformer->>Tool: Resolve UUID or osquery host ID
+        Tool-->>Transformer: Host with numeric ID
+        Transformer->>Writer: Best-effort host facts update
+    else MeshCentral
+        Transformer->>Transformer: Apply configured node format
+    end
+    Transformer-->>Processor: Normalized agent ID
+    Processor->>Writer: Persist registration result

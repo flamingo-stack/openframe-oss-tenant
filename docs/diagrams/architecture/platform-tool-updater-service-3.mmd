@@ -1,9 +1,23 @@
-flowchart TD
-    Start["Resolve service executable path"] --> HasPath{"Service has explicit path?"}
-    HasPath -->|"No"| Agent["Use agent path"]
-    HasPath -->|"Yes"| Absolute{"Starts with slash or contains colon?"}
-    Absolute -->|"Yes"| Direct["Use configured path directly"]
-    Absolute -->|"No"| Relative["Join path to agent parent"]
-    Agent --> Result["Resolved executable path"]
-    Direct --> Result
-    Relative --> Result
+sequenceDiagram
+    participant Orchestrator as Updater Orchestrator
+    participant Service as Service Tool Updater
+    participant Download as Download Service
+    participant Kill as Tool Kill Service
+    participant Writer as Binary Writer
+    participant SCM as System Service Control
+
+    Orchestrator->>Service: fetch(tool, config)
+    Service->>Download: download asset
+    Download-->>Service: fetched bytes
+    Orchestrator->>Service: prepare(tool)
+    Service->>Kill: stop installed service
+    Service->>Kill: stop remaining tool processes
+    Service->>Service: clear stale aside binary and create backup
+    Service-->>Orchestrator: UpdateContext
+    Orchestrator->>Service: apply(tool, config, bytes)
+    Service->>Writer: write executable or extract bundle
+    Service-->>Orchestrator: updated installation
+    Orchestrator->>Service: finalize(tool, context)
+    Service->>SCM: verify lock and start service
+    Service->>Service: remove backup
+    Service-->>Orchestrator: success

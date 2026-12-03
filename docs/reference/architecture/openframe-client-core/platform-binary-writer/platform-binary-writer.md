@@ -1,227 +1,281 @@
 # Platform Binary Writer
 
-## Overview
+The Platform Binary Writer module provides the platform-aware file replacement primitive used by the OpenFrame client when an executable must be installed or updated. It accepts binary bytes and a target path, creates the destination directory when necessary, writes and flushes the file, attempts to synchronize it to durable storage, closes its own handle, and applies executable permissions on Unix-like systems.
 
-The Platform Binary Writer module provides the filesystem primitives used to install and update the OpenFrame client executable safely across supported operating systems. It writes binary bytes to a target path, creates missing parent directories, recovers from common permission and locking failures, persists data before releasing the file handle, applies executable permissions on Unix-like systems, and coordinates platform-specific replacement and startup behavior.
+The implementation is part of the `openframe_agent_lib` client library consumed by the OpenFrame client. The source file is maintained in the [OpenFrame OSS Library binary writer implementation](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/platform/binary_writer.rs).
 
-The module is implemented in the OpenFrame OSS Library and is assembled into the `openframe_agent_lib` Cargo artifact. In this tenant repository, the client runtime consumes that artifact at version `0.0.5`. The implementation source is [binary_writer.rs](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/platform/binary_writer.rs).
+## Purpose And Scope
 
-## Responsibilities
+Platform Binary Writer isolates the operating-system differences involved in replacing a running client executable:
 
-Platform Binary Writer has five focused responsibilities:
+- It writes an in-memory byte slice to a filesystem path asynchronously.
+- It creates missing parent directories before opening the destination.
+- It retries a failed create after attempting writable-permission recovery.
+- On Windows, it can move a locked destination to an `.old` aside path before retrying.
+- It flushes and attempts `sync_all` with a bounded timeout.
+- It closes its own file handle before another process can execute the result.
+- It sets mode `0755` on Unix-family systems.
+- On macOS, it stages the new executable and atomically renames it into place.
+- On Windows, it can poll until an exclusive open succeeds, allowing the writer or antivirus software to release the file.
 
-- Derive the rename-aside path used when a Windows executable cannot be overwritten in place.
-- Write and flush executable bytes while ensuring the file handle is closed before later execution.
-- Replace an existing executable using a staged rename on macOS and direct writing elsewhere.
-- Apply executable permissions on Unix-like systems.
-- Wait for Windows sharing locks to clear before startup, while allowing startup to proceed after a bounded timeout.
+The module is deliberately narrow. It does not download binaries, decide whether an update is available, launch an updater, stop a service, or clean up old update artifacts. Those responsibilities belong to the surrounding update and platform services in the OpenFrame client.
 
-It does not download binaries, decide whether an update is applicable, launch the updater, or manage update state. Those concerns belong to higher-level update and service components in the OpenFrame client runtime.
+## Position In The Client Architecture
 
-## Position in the Client Runtime
-
-The module sits at the boundary between binary update orchestration and operating-system filesystem behavior. A typical update path supplies downloaded bytes and a destination path to `replace_executable`. The writer performs the durable filesystem operation, and Windows-specific startup coordination may then call `wait_until_executable_unlocked` before launching the new binary.
+Platform Binary Writer sits at the filesystem boundary of the client update path. Higher-level update code supplies the bytes and target path. The writer coordinates with filesystem permission and file-lock helpers, while configuration supplies the synchronization and Windows polling timing values.
 
 ```mermaid
 flowchart LR
-    UpdateService["Client Update Orchestration"] -->|"binary bytes and target path"| Replace["replace_executable"]
+    UpdateService["Client Update Service"] --> Replace["replace_executable"]
     Replace --> Write["write_executable"]
-    Write --> Recovery["ACL and lock recovery"]
-    Write --> Durable["flush, sync, close"]
-    Durable --> Permissions["set_executable_permissions"]
-    Permissions --> Executable["Updated executable"]
-    Executable --> Unlock["wait_until_executable_unlocked on Windows"]
-    Unlock --> Startup["Client or updater startup"]
+    Write --> Filesystem["Operating System Filesystem"]
+    Write --> Permissions["File ACL And Permission Recovery"]
+    Write --> Timing["Binary Sync Timeout"]
+    Replace --> Stage["macOS Staged Rename"]
+    Stage --> Filesystem
+    Wait["wait_until_executable_unlocked"] --> LockProbe["Windows Exclusive-Open Probe"]
+    LockProbe --> Filesystem
+    LockProbe --> LockInfo["Windows Lock Diagnostics"]
 ```
 
-The module is part of the `openframe-client-core` client area supplied by the OpenFrame OSS Library. Its immediate platform neighbors include directory management, file ACL handling, file-lock inspection, updater launchers, and update cleanup. This page documents only the binary write boundary; those neighboring responsibilities are intentionally not duplicated here.
+The module is supplied by the `openframe_agent_lib` artifact from OpenFrame OSS Library at the version consumed by this repository. The repository's client runtime assembles it with the broader client platform modules, including directory management, file ACL handling, file-lock diagnostics, update launching, and update cleanup.
 
-## Public API
+## Core Components
 
-| Component | Availability | Purpose |
-| --- | --- | --- |
-| `aside_path` | All targets | Appends `.old` to a target path to produce the rename-aside path. |
-| `write_executable` | All targets | Creates or overwrites a file, writes bytes, flushes and syncs it, closes the handle, and applies permissions. |
-| `replace_executable` | All targets | Selects the replacement strategy: staged rename on macOS, direct writing on other targets. |
-| `set_executable_permissions` | All targets | Sets mode `0755` on Unix-like targets; performs no operation on non-Unix targets. |
-| `wait_until_executable_unlocked` | Windows only | Polls for an exclusive open until the executable is available or a maximum wait expires. |
+### Aside Path
 
-The Windows-only helper functions `exclusive_open_probe` and `locking_processes_label` are private implementation details. They support the public unlock wait and are compiled only for Windows.
+`aside_path` derives the Windows recovery path by appending `.old` to the complete operating-system path representation. For example, a target named `agent.exe` produces an aside path named `agent.exe.old` in the same directory.
 
-## Write Lifecycle
+The function does not inspect the filesystem or create the aside file. It is a deterministic path-construction helper used by the Windows recovery branch of `write_executable`.
 
-### Directory Preparation
+### Write Executable
 
-`write_executable` first examines the destination's parent directory. When a parent exists in the path, it calls asynchronous directory creation with recursive support. Failure is returned with the destination directory in the error context.
+`write_executable` is the common write path for all supported platforms.
 
-### Initial Create And Recovery
+Its behavior is ordered as follows:
 
-The function first attempts to create the target file. If creation fails, it logs a warning and attempts recovery:
+1. If the target has a parent directory, create that directory and its missing ancestors.
+2. Attempt to create or truncate the target file.
+3. If creation fails, log the first error and invoke the platform file ACL helper to make the target writable when possible.
+4. On Windows, remove any stale `.old` file, rename the locked target to the aside path, and retry creation.
+5. Write all supplied bytes.
+6. Flush buffered data.
+7. Attempt `sync_all` under the configured binary synchronization timeout.
+8. Log synchronization errors or timeouts, but continue because the file handle can still close afterward.
+9. Drop the file handle before permission changes or subsequent execution.
+10. Apply executable permissions through `set_executable_permissions`.
+11. Log the final path and byte count.
 
-1. It asks the file ACL layer to make the target writable.
-2. On Windows, it removes any stale `.old` aside file.
-3. On Windows, it attempts to rename the existing target to the aside path. This allows a locked or in-use executable to be moved out of the way when the operating system permits the rename.
-4. It retries file creation.
+The function returns an error for failures that prevent the binary from being written, flushed, or permissioned. A failed disk synchronization is intentionally non-fatal: the implementation records the condition and proceeds rather than blocking indefinitely during an update.
 
-The ACL recovery and aside-file cleanup are best-effort. A failed recovery operation is logged or ignored so that the final file-creation attempt remains the authoritative result. If the retry fails, the function returns an error identifying the target path.
+### Replace Executable
+
+`replace_executable` is the public replacement abstraction and has platform-specific implementations.
+
+On macOS, it:
+
+1. Validates that the destination has a file name.
+2. Builds a hidden sibling staging path using the pattern `.<file-name>.new`.
+3. Writes and prepares the new bytes at the staging path.
+4. Renames the staged file over the destination.
+5. Removes the staging file if the operation fails.
+6. Logs successful replacement.
+
+This staging strategy keeps the destination untouched until the new file has been fully written and prepared. The final rename is performed within the same directory, which is the appropriate filesystem boundary for a replacement rename.
+
+On non-macOS platforms, `replace_executable` delegates directly to `write_executable`. Windows-specific locked-file recovery therefore occurs inside the common write path rather than in a separate replacement algorithm.
+
+### Set Executable Permissions
+
+`set_executable_permissions` applies mode `0755` on Unix-family targets after the writer has closed its handle. This grants the owner read, write, and execute permissions, while granting read and execute permissions to group and other users.
+
+On non-Unix targets, the function is a no-op. Windows executable access is governed by the Windows filesystem and process model rather than Unix mode bits.
+
+### Wait Until Executable Unlocked
+
+`wait_until_executable_unlocked` is compiled only for Windows. It polls an exclusive-open probe until one of three conditions occurs:
+
+- The target opens with no sharing, which indicates that the writer and other known file users have released it.
+- The maximum wait duration expires, in which case the function logs the elapsed time and the available Restart Manager process information, then returns `false`.
+- The probe fails for a reason other than a recognized file-in-use error, in which case it logs the unexpected error and returns `true` so startup can proceed.
+
+The function sleeps between probes using the configured executable-unlock polling interval. It runs the blocking operating-system open operation on Tokio's blocking task pool rather than blocking the asynchronous runtime.
+
+### Windows Lock Diagnostics
+
+The Windows-only `locking_processes_label` helper queries the file-lock module through a blocking task. If Restart Manager reports no processes, the log distinguishes a likely filter-driver or antivirus hold from an ordinary process lock. This diagnostic is informational and does not change the decision to proceed after the timeout.
+
+The Windows-only `exclusive_open_probe` uses a native open operation with `share_mode(0)`. A recognized Windows sharing violation means the file remains held. Other operating-system errors are treated as inconclusive, and the caller proceeds rather than treating them as a lock indefinitely.
+
+## Write And Replacement Flow
 
 ```mermaid
 flowchart TD
-    Start["Start write"] --> Parent["Create parent directories"]
-    Parent --> Create["Create target file"]
-    Create -->|"success"| Emit["Write bytes"]
-    Create -->|"failure"| ACL["Attempt writable ACL recovery"]
-    ACL --> Platform{{"Windows target?"}}
-    Platform -->|"yes"| Aside["Remove stale .old and rename target aside"]
-    Platform -->|"no"| Retry["Retry file creation"]
+    Start["Receive Binary Bytes And Target Path"] --> Parent["Create Parent Directory"]
+    Parent --> Create["Create Target File"]
+    Create -->|"Success"| Content["Write All Bytes"]
+    Create -->|"Failure"| Recover["Attempt ACL Recovery"]
+    Recover --> WindowsCheck{{"Windows Target?"}}
+    WindowsCheck -->|"Yes"| Aside["Remove Stale Aside And Rename Target"]
+    WindowsCheck -->|"No"| Retry["Retry File Creation"]
     Aside --> Retry
-    Retry -->|"success"| Emit
-    Retry -->|"failure"| Error["Return contextual error"]
+    Retry --> Content
+    Content --> Flush["Flush File"]
+    Flush --> Sync["Timed Disk Synchronization"]
+    Sync --> Close["Close Writer Handle"]
+    Close --> Permissions["Apply Executable Permissions"]
+    Permissions --> Done["Return Success"]
 ```
 
-### Write, Flush, And Synchronize
-
-After obtaining a file handle, the function performs the following operations in order:
-
-1. `write_all` writes the complete byte slice.
-2. `flush` pushes buffered data through the asynchronous file interface.
-3. `sync_all` requests synchronization to the storage device.
-4. The synchronization is bounded by `BINARY_SYNC_TIMEOUT_SECS`.
-5. The file handle is explicitly dropped before any caller can open or execute the path.
-6. Executable permissions are applied.
-
-Write and flush failures are fatal and return contextual errors. A synchronization error is logged and the operation continues. A synchronization timeout is also logged and the operation continues; the asynchronous handle is allowed to close later. This policy prevents a slow storage device from indefinitely blocking an update while still making durability problems visible in logs.
+The diagram shows the common path. On macOS, `replace_executable` inserts a staging write before the final rename, so the destination replacement has an additional boundary:
 
 ```mermaid
 sequenceDiagram
-    participant Caller
-    participant Writer
-    participant Filesystem
-    participant Storage
-    Caller->>Writer: replace_executable(bytes, path)
-    Writer->>Filesystem: create or recover target
-    Filesystem-->>Writer: file handle
-    Writer->>Filesystem: write_all(bytes)
-    Writer->>Filesystem: flush()
-    Writer->>Storage: sync_all() with bounded timeout
-    Storage-->>Writer: success, error, or timeout
-    Writer->>Filesystem: close writer handle
-    Writer->>Filesystem: apply executable permissions
-    Writer-->>Caller: success or contextual error
+    participant Caller as Update Caller
+    participant Writer as Binary Writer
+    participant Stage as Staging File
+    participant Target as Destination
+    Caller->>Writer: replace executable bytes
+    Writer->>Stage: write, flush, sync, close
+    Writer->>Target: rename staged file over destination
+    Writer-->>Caller: replacement result
 ```
 
-## Replacement Strategies
+## Windows Startup Coordination
 
-### macOS
-
-On macOS, `replace_executable` constructs a hidden staging filename in the same directory. For a target named `client`, the staging filename is `.client.new`. It writes the new bytes to that staging path and then renames the staging path over the destination.
-
-Writing before the rename keeps the destination path unchanged while the new contents are being prepared. If writing or renaming fails, the function attempts to remove the staging file and returns the original failure. On success, it logs that the binary was replaced.
-
-### Other Targets
-
-On non-macOS targets, `replace_executable` delegates directly to `write_executable`. Windows-specific locked-file handling therefore occurs inside the writer, while Unix-like systems receive the normal write, sync, close, and permission sequence.
+A successful write does not necessarily mean that Windows can immediately start the executable. Antivirus software, filesystem filter drivers, or another process may retain a handle for a short period after the write completes. The optional unlock wait addresses that race.
 
 ```mermaid
-flowchart TD
-    ReplaceStart["replace_executable"] --> Mac{{"macOS target?"}}
-    Mac -->|"yes"| Stage["Write .name.new in target directory"]
-    Stage --> Rename["Rename staged file over target"]
-    Rename -->|"success"| MacDone["Replacement complete"]
-    Rename -->|"failure"| Cleanup["Remove staged file"]
-    Cleanup --> MacError["Return replacement error"]
-    Mac -->|"no"| Direct["write_executable at target"]
-    Direct --> OtherDone["Replacement complete"]
+stateDiagram-v2
+    [*] --> Probe
+    Probe --> Ready: exclusive open succeeds
+    Probe --> Held: sharing violation
+    Held --> Probe: poll interval elapsed
+    Held --> Proceeding: maximum wait elapsed
+    Probe --> Proceeding: unexpected probe error
+    Ready --> [*]
+    Proceeding --> [*]
 ```
 
-## Executable Permissions
+A timeout is a controlled degradation, not a write failure. The caller receives `false` and can decide whether to start anyway. The function logs the lock duration and diagnostic holder information to support post-update troubleshooting.
 
-`set_executable_permissions` is compiled for every target but has platform-specific behavior:
+## Inputs, Outputs, And Side Effects
 
-- On Unix-like targets, it reads metadata, changes the permission mode to `0755`, and writes the updated permissions. Metadata and permission-setting failures are returned with the target path in the error context.
-- On non-Unix targets, it intentionally does nothing. Windows executable behavior is controlled by the file type and operating-system rules rather than Unix mode bits.
+| Component | Inputs | Result | Important Side Effects |
+| --- | --- | --- | --- |
+| `aside_path` | Target `Path` | Sibling path ending in `.old` | None |
+| `write_executable` | Bytes and target `Path` | Asynchronous success or error | Creates directories, writes or replaces a file, logs recovery and sync conditions, applies permissions |
+| `replace_executable` | Bytes and target `Path` | Asynchronous success or error | Uses macOS staging and rename, or delegates to the common writer |
+| `set_executable_permissions` | Target `Path` | Asynchronous success or error | Sets Unix mode `0755`; no-op on non-Unix platforms |
+| `wait_until_executable_unlocked` | Target `Path` and maximum wait | Boolean readiness result | Polls Windows exclusive access and logs lock diagnostics |
 
-The permission operation occurs after the writer handle is closed. This ordering avoids changing permissions while the module still owns the write handle and gives subsequent startup code a completed executable file.
+The byte slice is borrowed for the duration of the asynchronous operation. The module does not return the written bytes, a checksum, or a newly allocated path. Callers retain responsibility for validating the source artifact before passing it to the writer.
 
-## Windows Unlock Coordination
+## Error And Recovery Semantics
 
-`wait_until_executable_unlocked` is compiled only on Windows. It protects the transition from writing an executable to starting it in environments where Windows sharing rules or antivirus software may briefly retain a handle.
+The implementation distinguishes errors that prevent a usable file from conditions that should be logged while allowing the update to continue:
 
-The function repeatedly performs an exclusive, read-only open with sharing disabled. The potentially blocking standard-library open runs inside `spawn_blocking`, keeping the asynchronous runtime responsive.
+- Parent-directory creation errors are returned with the affected directory in context.
+- Initial file-creation errors trigger a recovery attempt and are replaced by a contextual error if the retry also fails.
+- Write and flush errors are returned with the target path in context.
+- A failed `sync_all` is logged and is non-fatal.
+- A synchronization timeout is logged and is non-fatal; the runtime continues while the handle completes its close behavior.
+- Unix metadata or permission-setting errors are returned.
+- macOS staging replacement errors remove the staging file and are returned.
+- Windows lock timeouts return `false`, allowing the caller to choose the next action.
+- Unexpected Windows probe errors return `true` after logging, avoiding an indefinite wait for a condition that may not be a lock.
 
-Its decision behavior is:
+This policy favors a bounded update operation while preserving enough context in logs to diagnose durability, permissions, and locking problems.
 
-- Return `true` immediately when the exclusive probe succeeds.
-- If the error indicates that the file is in use, sleep for `EXEC_UNLOCK_POLL_INTERVAL_MS` and retry until `max_wait` is reached.
-- When the maximum wait expires, log the elapsed time and the processes reported by Restart Manager, then return `false` so the caller can start anyway.
-- For an error unrelated to sharing, log the problem and return `true`, treating the file as sufficiently available to proceed.
+## Safety And Consistency Invariants
 
-Restart Manager may report no process when a filter driver or antivirus scanner owns the handle. The diagnostic label explicitly distinguishes that case from a known process holder.
+Several details are intentional safeguards rather than incidental implementation choices:
 
-```mermaid
-flowchart TD
-    WaitStart["Begin unlock wait"] --> Probe["Exclusive open probe"]
-    Probe -->|"opens"| Ready["Return true"]
-    Probe -->|"file in use"| Limit{{"Maximum wait reached?"}}
-    Limit -->|"no"| Sleep["Sleep for poll interval"]
-    Sleep --> Probe
-    Limit -->|"yes"| Diagnose["Log locking processes or AV hold"]
-    Diagnose --> Proceed["Return false and allow startup"]
-    Probe -->|"other error"| Other["Log probe error and return true"]
-```
+- The writer handle is dropped before the function reports success, so the client does not leave its own handle open when a service restart or process launch follows.
+- macOS writes to a hidden sibling and renames only after the staged write has completed, avoiding a partially written destination during normal replacement.
+- The synchronization timeout prevents a slow or unhealthy storage device from holding the update path indefinitely.
+- Windows aside-file handling preserves a locked previous target under a predictable name when direct replacement is unavailable.
+- Permission changes occur after the content write and handle close, keeping the final preparation step separate from content transfer.
+- The Windows unlock probe treats antivirus and filter-driver holds as possible even when process enumeration returns no owning process.
 
-## Error And Logging Semantics
+These invariants make the module suitable for self-updating client binaries, where the target may be the executable used by the currently running service or by a process that is about to start.
 
-The module uses `anyhow::Result` and adds path-specific context to filesystem failures. This gives callers a useful operation boundary without exposing platform-specific error types as part of the public API.
+## Integration With Adjacent Client Responsibilities
 
-Expected operational messages include:
+Platform Binary Writer is one part of a larger update lifecycle:
 
-- Failure to create a parent directory.
-- Initial target creation failure and attempted recovery.
-- Failure to move a locked Windows target aside.
-- Failure to write or flush the binary.
-- Failure or timeout during storage synchronization.
+1. An update service obtains or stages a new binary.
+2. Platform directory and installation helpers determine the target location.
+3. The binary writer persists and prepares the executable.
+4. A platform updater launcher or service manager starts the new version after the old process exits.
+5. Update-state and last-known-good services record the boot result.
+6. Update cleanup removes staging, aside, or obsolete artifacts when safe.
+
+The writer itself does not perform these orchestration steps. Keeping those responsibilities separate allows the same write primitive to be used by service, GUI, and platform-specific update flows without embedding lifecycle policy in filesystem code.
+
+## Configuration And Operational Observability
+
+The writer reads timing constants from the client configuration service-stop area:
+
+- `BINARY_SYNC_TIMEOUT_SECS` bounds the disk synchronization attempt.
+- `EXEC_UNLOCK_POLL_INTERVAL_MS` controls the delay between Windows exclusive-open probes.
+
+The module emits structured tracing messages for:
+
+- Initial create failures and recovery attempts.
+- Successful moves to a Windows `.old` path.
+- Failed ACL recovery, aside renames, and synchronization.
+- Synchronization timeouts.
 - Successful binary writes and replacements.
-- Delayed Windows unlocks, timeout conditions, and lock-holder diagnostics.
+- Windows lock duration, timeout, and holder diagnostics.
+- Unexpected exclusive-open failures.
 
-A synchronization failure is deliberately non-fatal, whereas inability to create, write, flush, or set Unix permissions is fatal. Consumers should treat a successful return as completion of the module's workflow, while using logs to investigate degraded synchronization or lock recovery.
+Operators should correlate these messages with update-state and service lifecycle logs when investigating an update that writes successfully but does not start immediately.
 
-## Concurrency And Safety Properties
+## Platform Behavior Matrix
 
-Several implementation choices define the module's safety boundary:
+| Behavior | Unix | macOS | Windows | Other Non-Unix Targets |
+| --- | --- | --- | --- | --- |
+| Parent directory creation | Yes | Yes | Yes | Yes |
+| Common byte write | Yes | Used for staging | Yes | Yes |
+| Unix mode `0755` | Yes | Yes | No-op | No-op |
+| Staged replacement rename | No | Yes | No | No |
+| Locked-target `.old` recovery | No | No | Yes | No |
+| Exclusive unlock polling | No | No | Yes | No |
+| Disk synchronization timeout | Yes | Yes | Yes | Yes |
 
-- Parent directories are created before opening the destination.
-- On macOS, the replacement is prepared under a separate staging name before the destination is renamed.
-- The writer handle is dropped before permissions are changed or the caller starts the executable.
-- Windows lock probing is moved off the asynchronous runtime through `spawn_blocking`.
-- Lock waiting is bounded by a caller-supplied duration.
-- Staging cleanup is attempted after macOS replacement failure.
-- The Windows `.old` path is deterministic and stale aside files are removed before a new aside attempt.
+The compile-time configuration keeps platform-specific system calls out of unsupported builds while preserving one stable public interface for higher-level client code.
 
-The module does not provide a cross-process update lock, verify a cryptographic signature, validate binary contents, or roll back a successfully renamed executable. Those guarantees must be supplied by the update orchestration and artifact-verification layers.
+## Testing Considerations
 
-## Configuration Inputs
+The source declares a colocated test module in `binary_writer_tests.rs`. Tests for this module should cover behavior rather than implementation details, including:
 
-The implementation reads two timing values from the client configuration service:
+- Deterministic `.old` path construction.
+- Creation of missing parent directories.
+- Exact byte persistence and successful flush behavior.
+- Unix executable permissions after a write.
+- macOS staging-name construction and cleanup after a failed rename.
+- Windows recovery when the destination cannot initially be created.
+- Windows polling success, timeout, and unexpected probe-error behavior.
+- Preservation of useful path context in returned errors.
+- The non-fatal treatment of synchronization errors and timeouts.
 
-| Input | Used by | Effect |
-| --- | --- | --- |
-| `BINARY_SYNC_TIMEOUT_SECS` | `write_executable` | Maximum time allowed for `sync_all` before continuing with a warning. |
-| `EXEC_UNLOCK_POLL_INTERVAL_MS` | `wait_until_executable_unlocked` on Windows | Delay between exclusive-open probes while a sharing lock remains. |
+Platform-specific tests should avoid assuming that Windows lock-holder enumeration always identifies a process, because filter drivers and antivirus products may hold a file without appearing in Restart Manager results.
 
-The maximum unlock wait is supplied by the caller as `max_wait`; it is not fixed by this module.
+## Maintenance Guidance
 
-## Operational Guidance
+When changing this module, preserve the following contracts:
 
-When diagnosing an update failure, inspect the log message and classify the failure before changing deployment behavior:
+- Keep all filesystem errors contextualized with the path or directory involved.
+- Do not remove the explicit handle close before execution or replacement.
+- Keep synchronization bounded and avoid turning a slow disk into an unbounded update stall.
+- Preserve macOS same-directory staging before rename.
+- Keep Windows blocking filesystem probes on the blocking task pool.
+- Treat lock diagnostics as advisory because process enumeration is not complete for filter-driver holds.
+- Update platform-specific tests whenever recovery order, naming, or timeout semantics change.
 
-1. A parent-directory error usually indicates an invalid path or insufficient directory permissions.
-2. A create error followed by recovery messages indicates ACL, sharing, or an existing executable problem.
-3. A write or flush error indicates a filesystem or storage failure and prevents completion.
-4. A sync warning indicates that the operation continued without a confirmed sync within the configured bound.
-5. A Windows unlock timeout indicates that the executable remained held, commonly by another process, a filter driver, or antivirus software. The caller is explicitly allowed to proceed.
-6. A Unix permission error indicates that the resulting file may not be executable and should be treated as an installation failure.
+## Source Reference
 
-## Source And Artifact Context
+The implementation documented here is the `binary_writer` module in OpenFrame OSS Library, consumed by the OpenFrame client runtime:
 
-Platform Binary Writer is not implemented in this tenant repository. It is supplied by the OpenFrame OSS Library and consumed at runtime through the `openframe_agent_lib` Cargo dependency. The source file and its exact revision are available at the upstream link in the overview. The tenant's broader client deployment also publishes OpenFrame client images, but image publication and Kubernetes delivery are outside this module's filesystem responsibility.
+- [Binary writer source](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/platform/binary_writer.rs)

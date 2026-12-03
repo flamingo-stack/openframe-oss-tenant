@@ -1,26 +1,12 @@
-sequenceDiagram
-    participant Timer as Batch Timer
-    participant Registry as Source Registry
-    participant Parser as Log Parser
-    participant Connection as NATS Connection
-    participant Server as Logs Endpoint
-    participant Rotation as Rotation Manager
-
-    Timer->>Registry: Read up to 50 pending entries
-    Registry->>Parser: Parse source data
-    Parser-->>Registry: Log entries
-    alt No entries
-        Registry->>Rotation: Evaluate rotation
-    else Entries available
-        Registry-->>Connection: LogBatchMessage
-        Connection->>Server: Publish agents.logs
-        Server-->>Connection: Publish acknowledgment
-        alt Acknowledgment succeeds
-            Connection-->>Registry: Delivery accepted
-            Registry->>Registry: Commit offsets
-            Registry->>Rotation: Reload offset and evaluate rotation
-        else Publish or acknowledgment fails
-            Connection-->>Registry: Delivery failed
-            Registry->>Registry: Roll back offsets
-        end
-    end
+flowchart TD
+    Start["Discovery Tick"] --> MeshCheck["Check Installed Tools"]
+    MeshCheck --> MeshFound{{"MeshCentral Available?"}}
+    MeshFound -->|"yes"| RegisterMesh["Register MeshCentral Source"]
+    MeshFound -->|"no"| Homes["Enumerate User Homes"]
+    RegisterMesh --> Homes
+    Homes --> ChatCheck["Check Chat Log Per Home"]
+    ChatCheck --> ChatFound{{"New Existing Chat Log?"}}
+    ChatFound -->|"yes"| RegisterChat["Register From File End"]
+    ChatFound -->|"no"| Next["Wait 30 Seconds"]
+    RegisterChat --> Next
+    Next --> Start

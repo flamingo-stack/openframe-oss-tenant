@@ -1,14 +1,9 @@
 flowchart TD
-    Start["Status event arrives"] --> Machine["Resolve machine and tenant"]
-    Machine --> Load["Load or create device state"]
-    Load --> Duplicate{"Duplicate event?"}
-    Duplicate -->|"Yes"| Rollup["Recheck request roll-up"]
-    Duplicate -->|"No"| Stale{"Older than last event?"}
-    Stale -->|"Yes"| Ignore["Ignore event"]
-    Stale -->|"No"| Completed{"Waiting after completion?"}
-    Completed -->|"Yes"| Ignore
-    Completed -->|"No"| Reduce["Reduce device state"]
-    Reduce --> Schedule["Schedule prompt or deadline force"]
-    Schedule --> Close["Close delivered order when acknowledged"]
-    Close --> Record["Record execution and save state"]
-    Record --> RequestStatus["Roll up request status"]
+    Start["NATS Message"] --> Decode["Decode UTF-8 Payload"]
+    Decode --> Extract["Extract Machine ID"]
+    Extract --> Validate{{"Complete Event?"}}
+    Validate -->|"No"| AckBad["Log and Acknowledge"]
+    Validate -->|"Yes"| Process["Call Status Processor"]
+    Process --> AckGood["Acknowledge"]
+    Process --> Unexpected["Unexpected Failure"]
+    Unexpected --> Redeliver["Leave Unacknowledged for Redelivery"]

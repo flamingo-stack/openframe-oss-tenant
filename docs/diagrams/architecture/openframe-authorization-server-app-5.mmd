@@ -1,5 +1,0 @@
-flowchart LR
-    Gateway["OpenFrame gateway"] --> Authorization["Authorization server"]
-    Authorization --> Discovery["Service-discovery client"]
-    Discovery --> Registry["Configured service registry"]
-    Registry --> Gateway

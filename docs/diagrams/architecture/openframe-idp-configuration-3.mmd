@@ -1,26 +1,12 @@
-sequenceDiagram
-    participant Mgmt as Management Service
-    participant Repo as Registered Client Repository
-    participant Mongo as MongoDB
-    participant Gateway as OpenFrame Gateway
-    participant Auth as Authorization Server
-
-    Mgmt->>Repo: Find configured gateway client ID
-    Repo->>Mongo: Query registered client
-    Mongo-->>Repo: Existing client or no result
-    alt No registered client
-        Mgmt->>Mgmt: Build complete client policy
-        Mgmt->>Mgmt: Encode configured client secret
-        Mgmt->>Repo: Save new registered client
-        Repo->>Mongo: Insert client record
-    else Existing registered client
-        Mgmt->>Mgmt: Add missing custom grants
-        Mgmt->>Mgmt: Set client_secret_basic when needed
-        Mgmt->>Mgmt: Replace secret hash when needed
-        Mgmt->>Repo: Save only when a change exists
-        Repo->>Mongo: Update client record
-    end
-    Gateway->>Auth: OAuth request with configured client credentials
-    Auth->>Mongo: Read registered client policy
-    Mongo-->>Auth: Client configuration
-    Auth-->>Gateway: Authenticate or reject request
+flowchart TD
+    Config["Gateway OAuth Configuration"] --> ClientId["Client ID"]
+    Config --> Secret["Client Secret"]
+    ClientId --> Lookup["Lookup Registered Client"]
+    Secret --> Compare["Compare With Stored Hash"]
+    Lookup --> Decision{{"Client exists?"}}
+    Decision -->|"No"| Create["Create Confidential Client"]
+    Decision -->|"Yes"| Reconcile["Reconcile Grants, Auth Method, and Secret"]
+    Compare --> Reconcile
+    Create --> Store["Store Client With Encoded Secret"]
+    Reconcile --> Store
+    Store --> Auth["Authorization Server Uses Client"]

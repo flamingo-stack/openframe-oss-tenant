@@ -1,17 +1,8 @@
-sequenceDiagram
-    participant Source as "Event Source"
-    participant Kafka as "Kafka"
-    participant Processor as "Generic Message Processor"
-    participant Decoder as "Deserializer"
-    participant Context as "Enrichment"
-    participant Handler as "Destination Handler"
-    participant Store as "Event or State Store"
-
-    Source->>Kafka: Publish event and message type header
-    Kafka->>Processor: Deliver CommonDebeziumMessage
-    Processor->>Decoder: Select deserializer by MessageType
-    Decoder-->>Processor: Build normalized event
-    Processor->>Context: Resolve tenant, machine, organization, and user context
-    Context-->>Processor: Return enrichment data
-    Processor->>Handler: Dispatch valid event
-    Handler->>Store: Publish or persist normalized result
+flowchart TD
+    activities["Fleet Activities"] --> keyActivity["Key By Activity ID"]
+    hostActivities["Fleet Host Activities"] --> keyHost["Key By Activity ID"]
+    keyActivity --> join["Five-Second Left Join"]
+    keyHost --> join
+    join --> hostId["Attach Host ID and Agent ID"]
+    hostId --> headers["Add Message-Type Headers"]
+    headers --> enriched["Fleet Events Topic"]

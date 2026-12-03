@@ -1,9 +1,0 @@
-flowchart TD
-    Start["Update Requested"] --> Resolve["Resolve Secured Token Path"]
-    Resolve --> Encrypt["Encrypt Token"]
-    Encrypt --> Encrypted{{"Encryption Succeeds?"}}
-    Encrypted -->|"No"| CryptoError["Return Encryption Error"]
-    Encrypted -->|"Yes"| Write["Atomically Write Encrypted Bytes"]
-    Write --> Written{{"Write Succeeds?"}}
-    Written -->|"No"| WriteError["Return Write Error"]
-    Written -->|"Yes"| Success["Return Ok"]

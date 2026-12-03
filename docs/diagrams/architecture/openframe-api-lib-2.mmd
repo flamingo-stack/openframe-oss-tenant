@@ -1,14 +1,6 @@
-sequenceDiagram
-    participant Caller as "API Caller"
-    participant Adapter as "API Adapter"
-    participant Library as "Openframe Api Lib"
-    participant Repository as "Tenant-Aware Repository"
-    participant Bus as "NATS or Execution Bus"
-
-    Caller->>Adapter: Submit query or operation
-    Adapter->>Library: Validate and translate request
-    Library->>Repository: Read or persist tenant-scoped state
-    Repository-->>Library: Domain documents or results
-    Library->>Bus: Publish execution when dispatch is required
-    Library-->>Adapter: DTO, page, outcome, or validation error
-    Adapter-->>Caller: API response
+flowchart TD
+    Input["Device Log Arguments"] --> Validate["Validate IDs, Terms, Range, and Cursor"]
+    Validate -->|"invalid"| Reject["Reject with Constraint Message"]
+    Validate -->|"valid"| Normalize["Normalize Distinct Usable IDs"]
+    Normalize --> Defaults["Apply Time Defaults"]
+    Defaults --> Prepared["Prepared Query with Nanosecond Bounds"]

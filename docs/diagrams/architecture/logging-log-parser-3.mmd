@@ -1,0 +1,11 @@
+sequenceDiagram
+    participant File as Chat Log File
+    participant Parser as Logging Log Parser
+    participant Clock as Local Time Zone
+    participant Entry as Log Entry
+    File->>Parser: Chat-formatted line
+    Parser->>Parser: Parse date, time, level, target, and message
+    Parser->>Clock: Resolve local timestamp
+    Clock-->>Parser: Earliest valid local time
+    Parser->>Parser: Convert time to UTC and format RFC 3339
+    Parser-->>Entry: Return normalized chat entry

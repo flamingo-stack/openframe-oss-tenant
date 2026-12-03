@@ -1,0 +1,10 @@
+sequenceDiagram
+    participant Client as Client
+    participant Api as OpenFrame API
+    participant Provider as Social Provider
+    Client->>Api: Authorization operation
+    Api-->>Client: AuthorizationResponse with code and state
+    Client->>Api: SocialAuthRequest or GoogleTokenRequest
+    Api->>Provider: Provider token exchange
+    Provider-->>Api: Provider credentials
+    Api-->>Client: TokenResponse

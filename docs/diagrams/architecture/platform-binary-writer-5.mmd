@@ -1,9 +1,0 @@
-flowchart TD
-    WaitStart["Begin unlock wait"] --> Probe["Exclusive open probe"]
-    Probe -->|"opens"| Ready["Return true"]
-    Probe -->|"file in use"| Limit{{"Maximum wait reached?"}}
-    Limit -->|"no"| Sleep["Sleep for poll interval"]
-    Sleep --> Probe
-    Limit -->|"yes"| Diagnose["Log locking processes or AV hold"]
-    Diagnose --> Proceed["Return false and allow startup"]
-    Probe -->|"other error"| Other["Log probe error and return true"]

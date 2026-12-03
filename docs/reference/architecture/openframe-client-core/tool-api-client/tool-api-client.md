@@ -1,207 +1,228 @@
 # Tool Api Client
 
-The Tool Api Client module is the authenticated HTTP adapter used by the OpenFrame client to retrieve tool assets from the Tool API. It combines a reusable Reqwest HTTP client, a configured Tool API base URL, and the agent's persisted access-token service. Its public operation returns the asset as raw bytes so callers can decide how to validate, stage, extract, or install the downloaded content.
+The Tool Api Client module is the authenticated HTTP adapter used by the OpenFrame client to retrieve tool assets from the Tool API. It combines a shared `reqwest` HTTP client, a configured API base URL, and the agent configuration service that supplies the current access token.
 
-The implementation is supplied by the OpenFrame OSS Library's `openframe_agent_lib` artifact and runs as part of this repository's OpenFrame client. The source is maintained in [the Tool Api Client implementation](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/clients/tool_api_client.rs).
+The module is implemented in the upstream OpenFrame OSS Library and is consumed by the client runtime in this repository. Its source is available in [`tool_api_client.rs`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/clients/tool_api_client.rs).
 
-## Purpose And Scope
+## Purpose and Scope
 
-Tool Api Client has a deliberately narrow responsibility:
+Tool Api Client has one focused responsibility: download the binary or textual contents of an asset belonging to a tool agent. It does not install, validate, persist, or execute the returned asset. Those concerns remain with the surrounding client services that request the asset and process the returned bytes.
 
-- Construct a Tool API asset URL from a base URL, tool identifier, and asset path.
-- Obtain the current access token from `AgentConfigurationService` immediately before the request.
-- Send an authenticated HTTP `GET` request with a Bearer token.
-- Convert successful responses to `bytes::Bytes` without interpreting the payload.
-- Convert token, transport, response-body, and non-success HTTP outcomes into contextual `anyhow::Result` errors.
+The client provides:
 
-It does not install tools, write files, extract archives, select an operating-system-specific asset, refresh tokens, or publish client status. Those concerns remain with the surrounding client services and models in the OpenFrame client module tree.
+- `ToolApiClient`, a cloneable request adapter.
+- `new`, which injects the HTTP client, API base URL, and agent configuration service.
+- `get_tool_asset`, which obtains an access token, sends an authenticated `GET` request, validates the HTTP response, and returns the response body as `bytes::Bytes`.
 
-## Module Position
+## Position in the Client Architecture
 
-Tool Api Client is a child of the OpenFrame client core. It is one of several focused clients under the client's `src/clients` area. Its closest runtime collaborators are:
-
-- `AgentConfigurationService`, which supplies the access token.
-- The injected Reqwest `Client`, which owns HTTP execution and its configured transport behavior.
-- Tool installation and update services, which can consume the returned bytes as part of broader tool lifecycle workflows.
-
-The last relationship is a consumer concern rather than a direct dependency visible in the supplied implementation. Tool Api Client itself only depends directly on the configuration service and Reqwest.
-
-## Architecture Overview
-
-The module follows dependency injection: construction receives all runtime infrastructure instead of creating an HTTP client or configuration service internally. This keeps connection policy and credential storage outside the asset-fetching operation.
+Tool Api Client sits between higher-level tool-management workflows and the remote Tool API. The caller supplies a tool identifier and an asset path. Authentication is delegated to the agent configuration service, while transport is delegated to the injected HTTP client.
 
 ```mermaid
 flowchart LR
-    Caller["OpenFrame Client Caller"] -->|"get_tool_asset"| ToolApiClient["Tool Api Client"]
-    ToolApiClient -->|"get_access_token"| ConfigService["Agent Configuration Service"]
-    ToolApiClient -->|"HTTP GET with Bearer token"| ToolApi["Tool API"]
-    ToolApi -->|"Asset response bytes"| ToolApiClient
-    ToolApiClient -->|"bytes::Bytes or error"| Caller
+    Workflow["Tool workflow"] --> Client["Tool Api Client"]
+    Client --> Config["Agent configuration service"]
+    Config --> Token["Access token"]
+    Client --> Http["Reqwest HTTP client"]
+    Http --> Api["Tool API"]
+    Api --> Asset["Tool asset bytes"]
+    Asset --> Workflow
 ```
 
-The implementation is part of the external OpenFrame OSS Library source tree, while the service configuration and deployment context are supplied by this repository's OpenFrame client application. The library source link above is the authoritative implementation reference.
+The module is part of the Rust client library artifact `openframe_agent_lib`, which this repository consumes at version `v0.0.5`. The implementation source belongs to the OpenFrame OSS Library rather than this repository, but the client runtime assembles and uses it as part of the OpenFrame client application.
 
-## Core Components
+## Components
 
 ### Tool Api Client
 
-`ToolApiClient` is a cloneable client object with three private fields:
+`ToolApiClient` stores three dependencies:
 
-- `http_client: reqwest::Client` — the reusable HTTP transport.
-- `base_url: String` — the configured root of the Tool API.
-- `config_service: AgentConfigurationService` — the source of the current agent access token.
+| Field | Type | Responsibility |
+| --- | --- | --- |
+| `http_client` | `reqwest::Client` | Creates and sends HTTP requests. |
+| `base_url` | `String` | Identifies the Tool API origin or configured service base. |
+| `config_service` | `AgentConfigurationService` | Provides the current agent access token. |
 
-The type does not expose these fields directly. Callers interact through its constructor and asset-fetching method.
+The struct derives `Clone`, allowing the adapter to be copied into asynchronous tasks or other client components when the underlying dependencies support cloning.
 
-### New
+### Constructor
 
-`ToolApiClient::new(http_client, base_url, config_service) -> ToolApiClient` stores the supplied dependencies and returns a ready-to-use client. It performs no network request, token lookup, URL validation, or health check.
+```rust
+pub fn new(
+    http_client: Client,
+    base_url: String,
+    config_service: AgentConfigurationService,
+) -> Self
+```
 
-Because the HTTP client is supplied by the caller, settings such as timeouts, proxy behavior, TLS configuration, connection pooling, and other Reqwest policies are determined outside this module.
+`new` performs dependency injection only. It does not make a network request, retrieve a token, or validate the base URL. Configuration and URL validity are therefore observed when `get_tool_asset` is called.
 
-### Get Tool Asset
+### Asset Retrieval
 
-`ToolApiClient::get_tool_asset(tool_id, asset_path) -> Result<bytes::Bytes>` performs one authenticated asset request. The URL is assembled as follows:
+```rust
+pub async fn get_tool_asset(
+    &self,
+    tool_id: String,
+    asset_path: String,
+) -> Result<bytes::Bytes>
+```
+
+The method constructs the request URL using the following shape:
 
 ```text
 {base_url}/tools/agent/{tool_id}{asset_path}
 ```
 
-The method passes `tool_id` and `asset_path` as provided. The implementation does not encode either value, insert a separator before `asset_path`, or normalize duplicate slashes. Callers should therefore supply values in the form expected by the Tool API, including any required leading slash in the asset path.
+It then retrieves an access token from `AgentConfigurationService`, adds it as a bearer token, performs an HTTP `GET`, and returns the successful response body without decoding or transforming it.
 
-## Request Lifecycle
+## Request Flow
 
-The operation retrieves credentials before constructing and sending the request. A fresh token lookup on every call means the method does not cache an access token in `ToolApiClient`; token freshness and persistence are delegated to `AgentConfigurationService`.
+The request path is deliberately small and sequential. Token acquisition completes before the HTTP request is sent, so a missing or unavailable token prevents an unauthenticated request from being attempted.
 
 ```mermaid
 sequenceDiagram
-    participant Caller as OpenFrame Client Caller
+    participant Caller as Tool workflow
     participant Client as Tool Api Client
-    participant Config as Agent Configuration Service
-    participant Api as Tool API
+    participant Config as Agent configuration service
+    participant API as Tool API
+
     Caller->>Client: get_tool_asset(tool_id, asset_path)
+    Client->>Client: Build asset URL
     Client->>Config: get_access_token()
-    Config-->>Client: access token or error
-    Client->>Api: GET /tools/agent/{tool_id}{asset_path}
-    Note over Client,Api: Authorization uses the Bearer access token
-    Api-->>Client: HTTP response
+    Config-->>Client: Access token or error
+    Client->>API: GET asset with Bearer authorization
+    API-->>Client: HTTP response
     alt Successful status
-        Client->>Api: Read response bytes
-        Api-->>Client: Asset payload
+        Client->>Client: Read response bytes
         Client-->>Caller: bytes::Bytes
-    else Non-success status
-        Client->>Api: Read response text
-        Api-->>Client: Error body text
-        Client-->>Caller: Contextual error with status and body
+    else Unsuccessful status
+        Client->>Client: Read response text
+        Client-->>Caller: Error with status and body
     end
 ```
 
-## URL Construction And Authentication
+## URL Construction
 
-The request URL is created with string formatting and uses the path pattern `tools/agent/{tool_id}{asset_path}` beneath `base_url`. The method then adds this header:
+The implementation uses direct string formatting:
+
+```rust
+let url = format!("{}/tools/agent/{}{}", self.base_url, tool_id, asset_path);
+```
+
+This has several operational implications:
+
+- `base_url` should be configured without an unintended trailing slash, otherwise the generated URL may contain a double slash before `tools`.
+- `asset_path` is expected to contain the path suffix required by the Tool API. Callers should provide the slash placement expected by the endpoint because the method concatenates it directly after `tool_id`.
+- `tool_id` and `asset_path` are not URL-encoded by this method. Inputs containing reserved URL characters must be normalized or encoded by the caller or by the layer that obtains them.
+- The endpoint path is fixed to `/tools/agent/` followed by the tool identifier and asset path.
+
+## Authentication and Security
+
+Authentication is applied per request:
 
 ```text
 Authorization: Bearer {access_token}
 ```
 
-No query parameters, request body, custom content type, or additional headers are added by the supplied implementation. The request is sent using HTTP `GET`.
+The access token comes from `AgentConfigurationService::get_access_token`. Tool Api Client does not create, refresh, cache, redact, or persist tokens. Token lifecycle behavior belongs to the configuration and authentication services surrounding this module.
 
-The access token is acquired through `AgentConfigurationService::get_access_token()`. If that lookup fails, the method returns an error with the context `Failed to get access token from configuration service` and does not send an HTTP request.
+Because the request URL and authorization header are assembled at runtime, implementations embedding this client should ensure that:
+
+- the configured base URL uses the intended HTTPS endpoint in production;
+- access tokens are not written to request logs or error messages;
+- tool identifiers and asset paths originate from trusted, validated inputs;
+- response bodies are treated according to the asset type and trust boundary of the consuming workflow.
 
 ## Response Handling
 
-The method separates status handling from body handling:
+The method distinguishes responses by HTTP status:
 
-1. It sends the request and records the response status.
-2. For any non-success status, it reads the response as text and returns an error containing the status and response body.
-3. For a success status, it reads the response using `response.bytes()` and returns the payload unchanged.
+1. A successful status causes the response body to be read with `response.bytes()`.
+2. The resulting `bytes::Bytes` value is returned unchanged.
+3. A non-success status causes the response body to be read as text.
+4. The method returns an error containing the status and response text.
 
-A success is determined by Reqwest's `is_success()` status classification, which represents the HTTP 2xx range. Redirect behavior, TLS validation, timeouts, proxy behavior, and connection failures are governed by the injected Reqwest client.
-
-The asset is returned as `bytes::Bytes`, not as JSON, text, or a filesystem path. This preserves binary content and leaves interpretation to the caller.
-
-## Error Behavior
-
-The method adds explicit context at the boundaries where an operational failure is most useful to diagnose:
-
-| Failure point | Observable behavior |
-| --- | --- |
-| Access-token lookup | Returns an error stating that the token could not be obtained from the configuration service. |
-| HTTP request construction or transport | Returns an error stating that the Tool API asset request failed. |
-| Non-success HTTP status | Reads the response body as text and returns an error containing the status and body. |
-| Failure reading a non-success body | Returns an error stating that the response text could not be read. |
-| Failure reading a successful body | Propagates the bytes-reading error. |
-
-The implementation does not retry, refresh the token, map status codes to domain-specific variants, or redact the response body in its error message. Callers that need retries or policy-specific handling should apply that behavior at a higher layer.
-
-## Process Flow
+The method does not inspect content type, content length, filename, checksum, or asset format. It also does not stream incrementally; the complete response body is materialized before the caller receives it.
 
 ```mermaid
 flowchart TD
-    Start["Asset request begins"] --> Token["Request access token"]
-    Token -->|"Lookup fails"| TokenError["Return token lookup error"]
-    Token -->|"Token available"| Build["Build Tool API asset URL"]
-    Build --> Send["Send authenticated GET request"]
-    Send -->|"Transport fails"| TransportError["Return request error"]
-    Send --> Response["Inspect HTTP status"]
-    Response -->|"Non-success"| ReadText["Read response as text"]
-    ReadText -->|"Read fails"| TextError["Return response text error"]
-    ReadText -->|"Read succeeds"| StatusError["Return status and body error"]
-    Response -->|"Success"| ReadBytes["Read response bytes"]
-    ReadBytes -->|"Read fails"| BytesError["Return bytes error"]
-    ReadBytes -->|"Read succeeds"| Done["Return bytes::Bytes"]
+    Start["Start asset request"] --> Token["Retrieve access token"]
+    Token -->|"Token available"| Build["Build asset URL"]
+    Token -->|"Token unavailable"| TokenError["Return contextual error"]
+    Build --> Send["Send authenticated GET"]
+    Send --> Status{""HTTP success?""}
+    Status -->|"Yes"| ReadBytes["Read response bytes"]
+    ReadBytes --> ReturnBytes["Return bytes::Bytes"]
+    Status -->|"No"| ReadText["Read response text"]
+    ReadText --> ReturnHttpError["Return status and body error"]
 ```
 
-## Integration Responsibilities
+## Error Semantics
 
-### Responsibilities Of Callers
+Errors use `anyhow::Result`, allowing the client to attach context while preserving failures from the underlying asynchronous operations.
 
-Callers are responsible for:
+| Failure point | Behavior |
+| --- | --- |
+| Access-token retrieval fails | Returns `Failed to get access token from configuration service` with the underlying cause. |
+| HTTP request fails before a response is received | Returns `Failed to get tool asset from tool API` with the underlying cause. |
+| Tool API returns a non-success status | Reads the body and returns an error containing the status and body. |
+| Successful response body cannot be read | Propagates the body-reading error. |
 
-- Supplying a base URL that points to the intended Tool API.
-- Providing a tool identifier accepted by the API.
-- Providing an asset path with the expected slash and path semantics.
-- Deciding where and how returned bytes are stored.
-- Validating file type, checksum, size, signature, or archive contents when required.
-- Applying retries, backoff, cancellation, or user-facing error translation when needed.
+A non-success HTTP response is not returned as an empty byte sequence and is not converted into a domain-specific asset error. Callers should handle the `Result` explicitly before attempting to install or consume the asset.
 
-### Responsibilities Of The Configuration Service
+## Integration Boundaries
 
-`AgentConfigurationService` owns access-token retrieval. Tool Api Client treats that service as an asynchronous credential provider and does not inspect token expiry or persistence details. Changes to token refresh and credential storage should therefore be made in the configuration or authentication services rather than in this module.
+Tool Api Client depends directly on two injected collaborators:
 
-### Responsibilities Of The HTTP Client
+- **Agent configuration service:** supplies the access token used for the request. It is the authentication boundary.
+- **Reqwest client:** owns HTTP transport behavior such as connection management, TLS configuration, proxy behavior, and request execution.
 
-The injected Reqwest client determines network-level behavior. This includes connection reuse, TLS, proxy settings, timeout policy, redirect handling, and lower-level transport errors. Tool Api Client adds only the request-specific URL and Authorization header.
+The module does not directly depend on a repository, database, message broker, filesystem, package manager, or operating-system adapter. This separation lets higher-level tool installation and update workflows decide what to do with the returned bytes.
 
-## Security Considerations
+```mermaid
+flowchart TD
+    Caller["Tool installation or update workflow"] -->|"tool_id and asset_path"| ToolClient["Tool Api Client"]
+    ToolClient -->|"get_access_token"| AgentConfig["Agent configuration service"]
+    AgentConfig -->|"Bearer token"| ToolClient
+    ToolClient -->|"Authenticated GET"| ToolApi["Tool API endpoint"]
+    ToolApi -->|"Raw response body"| ToolClient
+    ToolClient -->|"bytes::Bytes or error"| Caller
+    Caller --> Consumer["Asset validation, storage, or execution layer"]
+```
 
-The access token is placed in the HTTP Authorization header and is not included in the URL. The implementation does, however, include a non-success response body in the returned error. Higher-level logging should treat these errors as potentially sensitive because an upstream service could return diagnostic data containing implementation or tenant details.
+## Operational Considerations
 
-Asset bytes are returned without verification. Consumers should not execute, install, or unpack the payload solely because the HTTP status was successful. Where the surrounding tool lifecycle requires trust validation, that validation belongs between download completion and installation.
+### Memory Use
 
-## Operational Characteristics
+Because successful responses are read using `response.bytes()`, the full asset is held in memory. Large tool assets should be bounded or otherwise managed by the caller and the surrounding download workflow. Tool Api Client itself does not impose an explicit size limit.
 
-- **Asynchronous:** Token retrieval, request sending, and response-body reads are asynchronous.
-- **Stateless per request:** The client stores configuration references but does not retain response bytes or token state in the supplied code.
-- **Binary-safe:** Successful payloads are returned as bytes.
-- **Single request:** One method call performs one token lookup and one HTTP `GET`; no retry loop is present.
-- **Cloneable:** `ToolApiClient` derives `Clone`, allowing the client handle to be shared according to the ownership and concurrency rules of its dependencies.
+### Retry Behavior
 
-## Testing And Verification Guidance
+No retry loop, backoff, or status-specific retry policy is implemented in this module. If retries are required, they must be supplied by the injected HTTP client configuration or by a higher-level service that invokes `get_tool_asset`.
 
-Tests around Tool Api Client should verify behavior at the HTTP boundary without relying on a live Tool API. Useful cases include:
+### Observability
 
-1. A successful response returns the exact binary payload.
-2. The request method is `GET` and the URL follows the documented concatenation rule.
-3. The Authorization header contains the token returned by the configuration service.
-4. Token lookup failure prevents an HTTP request and preserves the contextual error.
-5. Transport failure preserves the request context.
-6. A non-success status includes both status and response text in the error.
-7. A response-body read failure is surfaced rather than treated as an empty asset.
-8. Asset paths with and without a leading slash behave according to the caller's supplied URL contract.
+The module does not emit logs or metrics in the shown implementation. Callers that need request timing, asset-size metrics, or failure counters should instrument the surrounding workflow or configure the HTTP client accordingly. Care must be taken not to record bearer tokens or sensitive response content.
 
-These tests should also make clear which behavior belongs to the injected Reqwest client, such as redirect and timeout policy, versus which behavior belongs to Tool Api Client.
+### Cancellation
+
+The method is asynchronous and awaits both token retrieval and the HTTP request. Normal Rust future cancellation can stop the operation while it is waiting, subject to the behavior of the underlying configuration service and HTTP client.
+
+## Usage Pattern
+
+A higher-level workflow should treat the result as an opaque asset payload until it has performed the checks appropriate for that tool:
+
+```rust
+let client = ToolApiClient::new(http_client, tool_api_base_url, config_service);
+let asset = client
+    .get_tool_asset(tool_id, asset_path)
+    .await?;
+
+// Validate and persist or process `asset` in the owning workflow.
+```
+
+The example intentionally leaves validation and persistence outside Tool Api Client. Keeping those actions in the owning workflow prevents this transport adapter from making assumptions about asset formats, installation targets, or platform-specific behavior.
 
 ## Summary
 
-Tool Api Client is the focused download boundary between the OpenFrame client and the Tool API. Its constructor receives transport and configuration dependencies, while `get_tool_asset` obtains an access token, builds the `/tools/agent/{tool_id}{asset_path}` endpoint, performs an authenticated `GET`, and returns successful content as binary bytes. Authentication lifecycle, network policy, asset validation, persistence, and installation remain outside this module by design.
+Tool Api Client is a narrow, authenticated asset-download boundary for the OpenFrame client. It receives its transport and configuration dependencies through `new`, obtains a bearer token for each request, targets `/tools/agent/{tool_id}{asset_path}`, returns successful bodies as `bytes::Bytes`, and exposes contextual errors for authentication, transport, response-status, and body-reading failures. Installation, validation, retries, persistence, and execution remain responsibilities of the surrounding client services.

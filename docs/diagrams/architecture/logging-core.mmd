@@ -1,19 +1,11 @@
-flowchart TD
-    Startup["OpenFrame Client Startup"] --> Init["init or init_file_only"]
-    Init --> Once["Process-wide Once Guard"]
-    Once --> Directories["DirectoryManager"]
-    Directories --> Health["Directory Health Check"]
-    Health --> Path["openframe.log Path"]
-    Path --> Format{{"JSON Format?"}}
-    Format -->|"Yes"| Json["JsonLayer"]
-    Format -->|"No"| Text["Compact Text Layers"]
-    Json --> Subscriber["Global Tracing Subscriber"]
-    Text --> Subscriber
-    Subscriber --> Metrics["MetricsLayer and MetricsStore"]
-    Subscriber --> File["Log File"]
-    Subscriber --> Console["Stdout or Stderr"]
-    Init --> Shipping{{"Endpoint and Agent ID?"}}
-    Shipping -->|"Yes"| Shipper["Background LogShipper"]
-    Shipping -->|"No"| Ready["Logging Ready"]
-    Shipper --> Ready
-    File --> Consumers["Client Services and Diagnostics"]
+flowchart LR
+    Runtime["OpenFrame Client Runtime"] --> Init["Logging Core init"]
+    Init --> Directories["Directory Manager"]
+    Init --> Filter["Environment Filter"]
+    Init --> Output["Text or JSON Output"]
+    Init --> Metrics["Metrics Layer"]
+    Output --> LogFile["openframe.log"]
+    Output --> ProcessOutput["Stdout or Stderr"]
+    Metrics --> MetricsStore["Metrics Store"]
+    Init --> Shipping["Optional Log Shipping"]
+    Shipping --> Endpoint["Configured Log Endpoint"]

@@ -1,0 +1,8 @@
+flowchart TD
+    Scheduler["OS Update Report Run Manager"] --> Report["OS Update Report Service"]
+    Report --> Platform["Platform OS Update Reader"]
+    Platform --> Windows["Platform Os Updates Windows Read"]
+    Windows --> Inventory["WindowsInventory"]
+    Inventory --> Message["OS Updates Message"]
+    Message --> Publisher["OS Updates Report Publisher"]
+    Publisher --> Backend["OpenFrame Backend"]

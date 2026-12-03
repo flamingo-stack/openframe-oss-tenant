@@ -1,0 +1,9 @@
+flowchart LR
+    ToolWorkflows["Tool Management Workflows"] --> InstalledService["InstalledToolsService"]
+    InstalledService --> ToolModel["InstalledTool Records"]
+    InstalledService --> DirectoryManager["DirectoryManager"]
+    InstalledService --> JsonReader["read_json"]
+    InstalledService --> AtomicWriter["atomic_write"]
+    DirectoryManager --> RegistryFile["secured_dir/installed_tools.json"]
+    AtomicWriter --> RegistryFile
+    JsonReader --> RegistryFile

@@ -1,12 +1,12 @@
 sequenceDiagram
-    participant Request as "WebFlux Request"
-    participant Service as "Reactive Service"
-    participant Repo as "Repository Proxy"
-    participant DB as "MongoDB"
+    participant Service as "WebFlux Service"
+    participant Spring as "Spring Data Proxy"
+    participant Mongo as "Reactive MongoDB Driver"
+    participant Database as "MongoDB"
 
-    Request->>Service: Request onboarding or OAuth data
-    Service->>Repo: Invoke derived repository method
-    Repo->>DB: Execute non-blocking MongoDB operation
-    DB-->>Repo: Return document or no result
-    Repo-->>Service: Mono value or empty Mono
-    Service-->>Request: Continue reactive response pipeline
+    Service->>Spring: Call repository method
+    Spring->>Mongo: Execute derived query asynchronously
+    Mongo->>Database: Query document collection
+    Database-->>Mongo: Return matching document or no result
+    Mongo-->>Spring: Emit document through Mono
+    Spring-->>Service: Complete reactive pipeline

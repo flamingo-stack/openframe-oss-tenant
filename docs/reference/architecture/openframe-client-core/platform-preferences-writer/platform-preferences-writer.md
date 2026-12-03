@@ -1,208 +1,237 @@
 # Platform Preferences Writer
 
-The Platform Preferences Writer module provides a small, platform-aware boundary for translating command-line-style options into preference key-value pairs and persisting those preferences on macOS. It is implemented in the OpenFrame client library and runs as part of the client packaged by OpenFrame OSS Tenant.
+The Platform Preferences Writer module translates command-line-style options into preference key-value pairs and, on macOS, writes those preferences for the active console user through the native `defaults` command. On non-macOS targets, the writer is intentionally a successful no-op so callers can use one cross-platform interface without adding platform checks.
 
-The module has two responsibilities:
+The module is implemented in the OpenFrame client library and runs as part of the client delivered by OpenFrame OSS Tenant. Its source is maintained in [OpenFrame OSS Library](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/platform/preferences_writer.rs).
 
-- `args_to_pairs` parses `--key value` and flag-style `--key` arguments.
-- `write` applies the resulting pairs to a macOS application preference domain identified by a bundle ID.
+## Purpose and Scope
 
-On non-macOS targets, `write` intentionally performs no operation and succeeds. The implementation source is in [OpenFrame OSS Library `preferences_writer.rs`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/platform/preferences_writer.rs).
+Platform Preferences Writer has two focused responsibilities:
 
-## Module Role
+- Parse CLI arguments into preference pairs with `args_to_pairs`.
+- Persist those pairs for a macOS application bundle with `write`.
 
-Platform Preferences Writer is a leaf-style platform utility within the OpenFrame client core. It does not own preference discovery, application lifecycle management, or user-session detection. Instead, it delegates console-user lookup to the client’s platform user-session functionality and delegates persistence to the operating system’s `defaults` command on macOS.
+It does not define preference schemas, validate application-specific keys, discover a bundle identifier, or manage preferences on Windows or Linux. Those concerns remain with the caller and the platform-specific application configuration.
+
+## Module Location and Ownership
+
+| Item | Value |
+| --- | --- |
+| Library source | `openframe-oss-lib/clients/openframe-client/src/platform/preferences_writer.rs` |
+| Rust module | `openframe-oss-lib.clients.openframe-client.src.platform.preferences_writer` |
+| Artifact consumed at runtime | `openframe_agent_lib` |
+| Primary functions | `args_to_pairs`, `write` |
+| Current repository role | Runs as part of the OpenFrame client service |
+| macOS preference backend | `launchctl`, `sudo`, and `defaults` |
+
+The repository consumes the OpenFrame OSS Library `openframe_agent_lib` at version `v0.0.5`. The module therefore belongs to the upstream client library, while its behavior is exercised by the client packaged and deployed by OpenFrame OSS Tenant.
+
+## Architecture Overview
+
+The module is a small adapter at the boundary between generic client configuration and operating-system preference storage. Argument normalization is platform-neutral; persistence is compiled conditionally for macOS.
 
 ```mermaid
 flowchart LR
-    ClientConfig["Client Configuration or CLI Input"] --> Args["args_to_pairs"]
-    Args --> Pairs["Preference Pairs"]
-    Pairs --> Writer["write"]
-    Writer --> Session["Console User Lookup"]
-    Writer --> Defaults["macOS defaults Command"]
-    Defaults --> Domain["Application Preference Domain"]
-    Writer --> NoOp["Non-macOS No-Op"]
+    Args["CLI argument list"] --> Parse["args_to_pairs"]
+    Parse --> Pairs["Preference pairs"]
+    Pairs --> Write["write"]
+    Write --> Platform{"Target platform?"}
+    Platform -->|"macOS"| User["Console user"]
+    User --> Launch["launchctl asuser"]
+    Launch --> Defaults["defaults write"]
+    Launch -->|"failure"| Sudo["sudo -u fallback"]
+    Sudo --> Defaults
+    Platform -->|"non-macOS"| Noop["Successful no-op"]
 ```
 
-## Public Components
+### Component Responsibilities
 
-### `args_to_pairs`
+| Component | Responsibility | Platform behavior |
+| --- | --- | --- |
+| `args_to_pairs` | Converts `--key value` and `--flag` forms into pairs | All targets |
+| `write` | Applies pairs to an application preference domain | macOS |
+| `write` | Preserves a portable call contract without side effects | Non-macOS |
+| `get_console_user` | Identifies the logged-in user and UID used for the macOS command | macOS dependency |
+| `launchctl` | Runs the preference operation in the console user’s launch context | macOS primary path |
+| `defaults` | Writes a key and value for the specified bundle identifier | macOS command |
+| `sudo` | Provides the fallback user-context execution path | macOS fallback |
 
-`args_to_pairs` accepts a slice of `String` values and returns borrowed key-value pairs as `Vec<(&str, &str)>`.
+## Argument Normalization
 
-Its parsing rules are:
+`args_to_pairs` accepts a slice of `String` values and returns borrowed `(&str, &str)` pairs. It scans from left to right and only interprets arguments beginning with `--` as preference keys.
 
-1. An argument beginning with `--` is treated as a preference key after removing the leading two hyphens.
-2. If the next argument exists and does not begin with `--`, it becomes the key’s value.
-3. If the key has no following value, it becomes a flag with the string value `"1"`.
-4. Arguments that do not begin with `--` and are not consumed as values are ignored.
-5. Parsing proceeds from left to right and consumes a value together with its key.
+### Supported Forms
 
-For example:
+| Input form | Result |
+| --- | --- |
+| `--serverUrl https://example.invalid` | `("serverUrl", "https://example.invalid")` |
+| `--devMode` | `("devMode", "1")` |
+| `--name value --enabled` | `("name", "value")`, then `("enabled", "1")` |
+| `positional --key value` | Ignores `positional`, then emits `("key", "value")` |
 
-```text
-Input:  ["--serverUrl", "https://example.invalid", "--devMode"]
-Output: [("serverUrl", "https://example.invalid"), ("devMode", "1")]
-```
+A value is consumed only when the next argument exists and does not begin with `--`. Otherwise, the key is treated as a boolean-style flag and receives the string value `"1"`.
 
-The function does not validate key names, normalize values, reject duplicates, or interpret quoting. Those concerns remain with the caller and with the receiving preference system.
-
-### `write`
-
-`write` accepts a bundle ID and an iterable of string key-value pairs. Its behavior is conditional at compile time:
-
-- On macOS, it finds the active console user and writes each pair to the application’s preference domain.
-- On other operating systems, it ignores both arguments and returns success without changing system state.
-
-On macOS, an empty preference collection returns immediately. This avoids console-user lookup and avoids spawning any operating-system commands when there is nothing to write.
-
-## Architecture And Dependencies
-
-The module sits between client-level configuration and macOS user-scoped preferences. Its only direct dependency visible in the implementation is the platform user-session lookup used to obtain the console user’s numeric UID and username. The command execution path uses standard process invocation rather than a shell pipeline.
+### Parsing Flow
 
 ```mermaid
 flowchart TD
-    Input["Preference Key-Value Pairs"] --> Empty{"Any Pairs?"}
-    Empty -->|"No"| Success["Return Success"]
-    Empty -->|"Yes"| Platform{"macOS Build?"}
-    Platform -->|"No"| Success
-    Platform -->|"Yes"| User["get_console_user"]
-    User --> Identity["UID And Username"]
-    Identity --> Launchctl["launchctl asuser"]
-    Launchctl --> Defaults["defaults write"]
-    Defaults --> Result{"Command Succeeded?"}
-    Result -->|"Yes"| Next["Process Next Pair"]
-    Result -->|"No"| Fallback["sudo defaults write"]
-    Fallback --> FallbackResult{"Fallback Succeeded?"}
-    FallbackResult -->|"Yes"| Next
-    FallbackResult -->|"No"| Error["Return Error"]
-    Next --> More{"More Pairs?"}
-    More -->|"Yes"| Launchctl
-    More -->|"No"| Success
+    Start["Read next argument"] --> Prefix{"Starts with --?"}
+    Prefix -->|"no"| Skip["Ignore argument"]
+    Skip --> More{"More arguments?"}
+    Prefix -->|"yes"| Next{"Next argument is a value?"}
+    Next -->|"yes"| EmitValue["Emit key and supplied value"]
+    EmitValue --> AdvanceTwo["Advance by two"]
+    Next -->|"no"| EmitFlag["Emit key with value 1"]
+    EmitFlag --> AdvanceOne["Advance by one"]
+    AdvanceTwo --> More
+    AdvanceOne --> More
+    More -->|"yes"| Start
+    More -->|"no"| Done["Return pairs"]
 ```
 
-### Dependency Boundaries
+### Parsing Characteristics
 
-| Boundary | Responsibility | Platform Preferences Writer’s Use |
-|---|---|---|
-| Client argument handling | Supplies raw command-line-style arguments | May provide input to `args_to_pairs` |
-| Platform user session | Identifies the active desktop user | Supplies the UID and username on macOS |
-| `launchctl` | Runs a command in a user launch context | Primary macOS execution path |
-| `sudo` | Runs the fallback command as the console user | Secondary execution path |
-| `defaults` | Writes application preference values | Persists each key-value pair |
-| Non-macOS target | Provides compile-time portability | Receives a successful no-op from `write` |
+- The leading `--` is removed from each emitted key.
+- Non-option arguments are ignored rather than returned as errors.
+- A token beginning with `--` always starts a new key, so it cannot be used as a value in the immediately following position.
+- The function does not validate duplicate keys, empty keys, URL syntax, or value types.
+- Returned references borrow from the input slice and are valid for the lifetime of the input strings.
+- An empty argument list produces an empty vector.
 
-## Preference Write Flow
+## macOS Preference Writing
 
-The macOS implementation first resolves the console user. If no console user is available, the operation fails before any preference is written. This is important for service or headless contexts where no interactive user session exists.
+On macOS, `write` first resolves the active console user through `get_console_user`. If no console user is available, it returns an error with the context `No console user found`.
 
-For each preference pair, the primary command is equivalent to:
+The function then collects the incoming iterator. This gives it an opportunity to detect an empty preference set before looking up or invoking the external command path for individual entries. An empty set returns successfully without changing the preference domain.
+
+For each `(key, value)` pair, the primary command is equivalent to:
 
 ```bash
-launchctl asuser USER_UID sudo -u USERNAME defaults write BUNDLE_ID KEY VALUE
+launchctl asuser CONSOLE_UID sudo -u CONSOLE_USERNAME defaults write BUNDLE_ID KEY VALUE
 ```
 
-The implementation passes each argument separately to `Command`; it does not construct a shell command string. If the primary command cannot be started, the error is annotated with the affected preference key. If the command starts but exits unsuccessfully, the implementation tries a fallback equivalent to:
+The command is executed without a shell, so the bundle ID, key, and value are passed as discrete process arguments. If the primary command cannot be started, the function returns an error identifying the preference key. If the command starts but exits unsuccessfully, the writer retries with a simpler command:
 
 ```bash
-sudo -u USERNAME defaults write BUNDLE_ID KEY VALUE
+sudo -u CONSOLE_USERNAME defaults write BUNDLE_ID KEY VALUE
 ```
 
-If the fallback also exits unsuccessfully, `write` returns an error identifying the key and fallback status. Earlier successful writes are not rolled back, so a failure partway through a multi-pair operation can leave a partially updated preference domain.
+If the fallback also fails, the function returns an error containing the key and fallback process status. Successful writes continue until every pair has been processed.
+
+### macOS Write Sequence
 
 ```mermaid
 sequenceDiagram
     participant Caller
     participant Writer as Platform Preferences Writer
-    participant Session as Console User
+    participant Session as Console User Resolver
     participant Launch as launchctl
     participant Defaults as defaults
+    participant Fallback as sudo
 
-    Caller->>Writer: write(bundle_id, preferences)
+    Caller->>Writer: write(bundle_id, preference pairs)
     Writer->>Session: get_console_user()
     Session-->>Writer: UID and username
-    loop For each preference pair
-        Writer->>Launch: asuser, sudo, defaults write
-        alt Primary command succeeds
-            Launch-->>Writer: Success
-        else Primary command fails
-            Launch-->>Writer: Non-success status
-            Writer->>Defaults: sudo defaults write
-            alt Fallback succeeds
-                Defaults-->>Writer: Success
-            else Fallback fails
-                Defaults-->>Writer: Failure
-                Writer-->>Caller: Error for preference key
-            end
-        end
+    Writer->>Launch: asuser UID sudo -u username defaults write
+    Launch->>Defaults: Write one key and value
+    alt Primary command succeeds
+        Defaults-->>Launch: Success
+        Launch-->>Writer: Success
+    else Primary command exits unsuccessfully
+        Launch-->>Writer: Failure status
+        Writer->>Fallback: sudo -u username defaults write
+        Fallback->>Defaults: Retry one key and value
+        Defaults-->>Fallback: Status
+        Fallback-->>Writer: Success or failure
     end
-    Writer-->>Caller: Success
+    Writer-->>Caller: Success or contextual error
 ```
 
-## Argument Conversion Semantics
+### Ordering and Failure Semantics
 
-The parser is intentionally permissive and is best understood as a small adapter rather than a complete command-line parser.
+- Preferences are written sequentially in iterator order.
+- A successful write does not prevent later pairs from being processed.
+- A failed primary command is retried once through the fallback path.
+- A failed fallback terminates the operation immediately; later pairs are not attempted.
+- There is no rollback. If a later pair fails, earlier successful writes remain applied.
+- The function returns success only after every pair has succeeded or when there are no pairs.
 
-| Input Pattern | Result | Explanation |
-|---|---|---|
-| `--serverUrl https://example.invalid` | `("serverUrl", "https://example.invalid")` | The next non-option is consumed as the value. |
-| `--devMode` | `("devMode", "1")` | A missing value becomes a flag value. |
-| `--first one --second two` | Two pairs | Each option consumes its adjacent value. |
-| `plain-text` | No pair | Non-option input is skipped. |
-| `--first --second` | `("first", "1")`, `("second", "1")` | An option immediately followed by another option is treated as flag-only. |
-| `--key` followed by an empty string | `("key", "")` | An empty string does not start with `--`, so it is consumed as a value. |
+## Non-macOS Behavior
 
-Because returned slices reference the input strings, the input argument vector must remain alive while the returned pairs are used. The function allocates the result vector but does not allocate new key or value strings.
+For targets other than macOS, `write` accepts the same bundle ID and preference iterator but ignores both arguments and returns `Ok(())`. This design keeps the public call shape portable while avoiding an attempt to invoke macOS-specific tools on other operating systems.
 
-## Error Handling And Operational Behavior
+The non-macOS implementation does not persist preferences elsewhere. Callers that require Windows or Linux persistence must use a separate platform adapter rather than relying on this function to store values.
 
-### Successful Paths
+## Integration Boundaries
 
-- Empty preferences return success without looking up a user.
-- Non-macOS builds return success without performing any write.
-- A macOS write succeeds when every pair is accepted by either the primary command or its fallback.
+Platform Preferences Writer is most naturally used by client startup, installation, or GUI-related code that receives configuration in CLI form and needs to apply it to a platform application. The module itself has no direct dependency on the broader service, listener, update, or telemetry flows listed in the client module tree.
 
-### Failure Paths
+Its effective integration contract is:
 
-- No console user is available: the user lookup error is wrapped with `No console user found`.
-- The primary process cannot be started: the error identifies the preference key and indicates that the preference write failed to start.
-- Both primary and fallback commands fail: the function returns an error containing the affected key and fallback status.
+1. The caller owns the argument strings and bundle identifier.
+2. `args_to_pairs` produces borrowed key-value pairs.
+3. The caller passes those pairs to `write`.
+4. On macOS, the active console user must be discoverable and able to run `defaults`.
+5. The caller handles any returned error according to its startup or configuration policy.
 
-The module does not provide retries beyond its one fallback attempt, does not report which earlier pairs were already written, and does not expose command output. Callers that need transactional behavior or detailed diagnostics must add that behavior outside this module.
+```mermaid
+flowchart TD
+    Config["Client or installer configuration"] --> Cli["CLI-style strings"]
+    Cli --> Normalize["args_to_pairs"]
+    Normalize --> Domain["Application bundle preference domain"]
+    Domain --> Persist["write"]
+    Persist --> Applied["Preferences applied"]
+    Persist --> Error["Contextual error"]
+```
 
-## Platform And Security Considerations
+## Error Handling and Diagnostics
 
-The macOS path deliberately targets the active console user rather than the account running the OpenFrame client process. This allows a service-oriented client to write preferences for the interactive application user.
+The implementation uses contextual errors for operational failures:
 
-The implementation invokes `launchctl`, `sudo`, and `defaults` with discrete argument arrays. Values are therefore passed to the process API as arguments rather than interpolated into a shell command. Nevertheless, callers should treat bundle IDs, keys, and values as external input and apply their own validation policy where appropriate.
+- Missing console user: the active user cannot be resolved.
+- Primary command startup failure: `launchctl` could not be started for a specific key.
+- Fallback command startup failure: the fallback `sudo` command could not be started for a specific key.
+- Fallback command exit failure: both write paths failed, and the returned error includes the key and process status.
 
-The operation may require elevated privileges depending on the execution context and the selected user. A missing or unusable console session is an expected failure condition for headless installations, not evidence that the preference key itself is invalid.
+Because `args_to_pairs` intentionally ignores malformed or positional tokens, parsing itself does not report errors. Validation of required options belongs at a higher layer, such as the caller’s configuration or doctor checks.
 
-## Relationship To The OpenFrame Client
+## Security Considerations
 
-Platform Preferences Writer supports client platform behavior such as applying launch-time or application-specific settings. It is complementary to, rather than a replacement for, the client’s broader configuration, directory, user-session, and service modules:
+The module crosses a privilege boundary by invoking `sudo` and by selecting a console user. Maintainers should account for the following properties:
 
-- Configuration services determine which settings should be applied.
-- Argument conversion turns option-shaped input into preference pairs.
-- Platform user-session support identifies the interactive account on macOS.
-- Platform Preferences Writer persists the pairs in the application preference domain.
-- Application startup or update flows observe those preferences later.
+- Commands are launched directly with argument arrays rather than through shell interpolation, reducing shell metacharacter interpretation.
+- Preference keys and values still reach an external process and should be treated as untrusted configuration at the caller boundary.
+- The selected username and UID come from the console-user resolver rather than from CLI input.
+- Preference values may contain sensitive data; callers should avoid logging raw pairs.
+- The fallback path can alter behavior when the `launchctl asuser` context is unavailable, so failures should remain visible to the caller.
 
-The module is part of the `openframe-client-core` library supplied by OpenFrame OSS Library at version `v0.0.5` under the `openframe_agent_lib` artifact, as consumed by OpenFrame OSS Tenant. The repository’s client image packages the resulting client runtime; this utility itself does not define an HTTP endpoint, message subject, database schema, or Kubernetes resource.
+## Operational Constraints
 
-## Maintenance Guidance
+The writer depends on the macOS environment being able to provide:
 
-When changing this module, preserve the following contracts unless the callers are updated together:
+- A detectable console user.
+- The `launchctl` executable for the primary path.
+- The `sudo` executable and suitable authorization for both paths.
+- The `defaults` executable.
+- A valid application bundle identifier.
 
-- Keep `args_to_pairs`’s borrowed return values valid for the lifetime of the input arguments.
-- Preserve the distinction between an option with a value and a flag represented by `"1"`.
-- Keep non-macOS compilation behavior successful and side-effect free.
-- Avoid changing the console-user targeting behavior without reviewing service and GUI execution contexts.
-- Retain per-key error context so failures can be diagnosed when multiple preferences are written.
-- Consider partial-write behavior when adding validation, retries, or batching.
+The module does not check whether the bundle identifier exists before writing. macOS preference-domain behavior and command exit status determine the result.
 
-## Source Reference
+## Testing Guidance
 
-The authoritative implementation is maintained in OpenFrame OSS Library:
+Tests for this module should cover the pure argument conversion behavior independently from process execution:
 
-- [Platform Preferences Writer source](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/platform/preferences_writer.rs)
+- Key-value pairs with one or more values.
+- Boolean-style flags receiving `"1"`.
+- Positional arguments being ignored.
+- Consecutive options, where the next option is not consumed as a value.
+- Empty input.
+- Duplicate keys and ordering preservation.
+
+Platform-specific tests should verify the observable command policy through an abstraction or controlled test environment rather than modifying a developer’s real preference domain. Important cases include an empty preference iterator, successful primary execution, primary failure followed by successful fallback, and failure of both commands.
+
+## Maintenance Notes
+
+When changing this module, preserve the distinction between parsing and persistence. Changes to CLI syntax should be made in `args_to_pairs`; changes to user-context execution or macOS command fallback should be made in `write`. Any new platform implementation should retain the existing portable function signature and explicitly document whether it persists values or remains a no-op.
+
+The module is part of the OpenFrame OSS Library dependency consumed by OpenFrame OSS Tenant, so changes to the upstream source or artifact version can alter client behavior without requiring a corresponding change in this repository’s service modules.

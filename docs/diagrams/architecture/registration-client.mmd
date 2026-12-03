@@ -1,7 +1,9 @@
 flowchart LR
-    Processor["Registration Processor"] --> Client["Registration Client"]
-    Config["Initial Configuration"] --> Client
-    Machine["Persisted Machine Info"] --> Client
-    Models["Registration Request And Response Models"] --> Client
-    Client --> Platform["Platform Agent Endpoints"]
-    Client --> Errors["Typed Outcomes And Errors"]
+    Service["Registration Orchestration"] --> Client["Registration Client"]
+    Service --> Request["Agent Registration Request"]
+    Service --> Persisted["Persisted Machine Information"]
+    Client --> Http["HTTP Client"]
+    Http --> Platform["Platform Agent Endpoints"]
+    Platform --> Response["Agent Registration Response"]
+    Response --> Client
+    Client --> Service

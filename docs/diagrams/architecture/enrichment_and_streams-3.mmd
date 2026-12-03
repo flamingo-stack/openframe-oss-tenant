@@ -1,0 +1,9 @@
+flowchart TD
+    Record["Common Debezium message"] --> Listener["JsonKafkaListener"]
+    Listener --> Processor["Generic JSON message processor"]
+    Processor --> TypeDecision{{"Enrichment type"}}
+    TypeDecision -->|"Pre-enriched"| PreService["PreEnrichedDataEnrichmentService"]
+    TypeDecision -->|"RMM results"| RmmService["RmmEnrichmentService"]
+    PreService --> EnrichedData["IntegratedToolEnrichedData"]
+    RmmService --> EnrichedData
+    EnrichedData --> EventPipeline["Downstream event pipeline"]

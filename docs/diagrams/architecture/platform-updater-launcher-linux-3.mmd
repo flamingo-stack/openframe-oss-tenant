@@ -1,7 +1,10 @@
 flowchart TD
-    Start["Receive UpdaterParams"] --> LogStep["Emit Informational Log"]
-    LogStep --> Decision{{"Linux Launcher Implemented?"}}
-    Decision -->|"No"| ErrorStep["Construct anyhow Error"]
-    ErrorStep --> ReturnError["Return Err"]
-    Decision -->|"Future"| LaunchStep["Start Linux Updater"]
-    LaunchStep --> ReturnSuccess["Return LaunchedUpdater"]
+    Request["Client Update Request"] --> Validate["Validate Target Version"]
+    Validate --> Guard["Apply Version And Recovery Guards"]
+    Guard --> State["Record Updating State"]
+    State --> Launch["Invoke Linux Launcher"]
+    Launch --> Decision{{"Launcher Implemented?"}}
+    Decision -->|"No"| Failure["Return Launch Error"]
+    Decision -->|"Yes"| Watch["Return LaunchedUpdater"]
+    Failure --> Cleanup["Mark Failure And Clear Stale State"]
+    Watch --> Monitor["Monitor Update Or Service Restart"]

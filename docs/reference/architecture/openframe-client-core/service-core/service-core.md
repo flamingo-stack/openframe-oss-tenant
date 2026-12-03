@@ -1,270 +1,312 @@
 # Service Core
 
-The Service Core module is the lifecycle boundary for the OpenFrame Client daemon. It turns the client binary into a managed operating-system service, controls installation and removal, selects platform-specific service behavior, and starts the asynchronous client runtime only after local configuration is valid.
+Service Core is the lifecycle boundary for the OpenFrame client daemon. It turns the client binary into a platform-managed service, installs and removes that service, chooses platform-specific paths, coordinates first-run configuration, and starts the asynchronous client runtime.
 
-The implementation is provided by the `openframe_agent_lib` artifact in OpenFrame OSS Library. This repository consumes that library as part of the OpenFrame Client packaging flow. The source analyzed for this documentation is [service.rs in OpenFrame OSS Library](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/service.rs).
+The implementation is provided by the OpenFrame OSS Library artifact `openframe_agent_lib` and consumed by this repository's OpenFrame client. The source is [`clients/openframe-client/src/service.rs`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/service.rs).
 
-## Responsibilities
+## Purpose And Responsibilities
 
-Service Core has five primary responsibilities:
+Service Core owns the outer lifecycle of the client process rather than the business workflows executed after the client starts. Its responsibilities are:
 
-- Detect whether the client service is already installed.
-- Install or upgrade the client binary and register a persistent operating-system service.
-- Start the client with the correct platform entry point and runtime behavior.
-- Uninstall the service and coordinate deregistration and cleanup.
+- Detect whether the client service is already registered.
+- Install the client executable into a standard, system-wide location.
+- Persist initial configuration before registering the operating-system service.
+- Register a service with restart, logging, identity, and resource-limit settings.
+- Start the client directly or through the operating-system service dispatcher.
+- Wait safely when a parameterless installation has not been authenticated yet.
+- Stop and uninstall the service with administrator or root privileges.
+- Preserve machine identity during upgrades and avoid deregistration during reinstall.
 - Restart an installed service after authentication configuration changes.
 
-It deliberately delegates detailed concerns to neighboring library components: directory management, permissions, initial configuration, registration, deregistration, platform service adapters, and the client runtime itself. Service Core coordinates those components rather than duplicating their implementation.
+Service Core delegates platform-specific service registration to `CrossPlatformServiceManager` and delegates the long-running client behavior to `Client::new` and `Client::start`. It therefore acts as an orchestration layer between installation, platform integration, configuration, and the client runtime.
+
+## Module Context
+
+The module is part of the Rust `openframe-client-core` tree. It works with adjacent capabilities supplied by the same client library:
+
+- **Service Adapter** supplies `ServiceConfig`, `RecoveryConfig`, and `CrossPlatformServiceManager`.
+- **Directory management** supplies installation, application-support, log, and secured-directory locations.
+- **Initial configuration** determines whether the client can start and provides the awaiting-authentication gate.
+- **Agent configuration and registration services** preserve machine credentials across replacement installs.
+- **Platform service helpers** stop and start registered services and perform platform-specific uninstall work.
+- **Permission handling** checks service-management and system-directory capabilities.
+- **Client runtime** performs the actual OpenFrame agent work after Service Core has completed startup checks.
+
+The broader client library also supplies authentication, NATS messaging, execution, tool management, health checks, logging, update handling, and reporting. Those workflows run after `Service::run` creates and starts the client; Service Core does not duplicate their implementation.
 
 ## Architecture Overview
 
-The `Service` type is intentionally stateless. Its associated functions provide lifecycle operations, while `Client` owns the actual long-running application behavior after the service has passed its environment and configuration gates.
+```mermaid
+flowchart LR
+    Installer["Installer Or CLI"] --> Service["Service Core"]
+    Service --> Config["Initial Configuration"]
+    Service --> Directories["Directory Manager"]
+    Service --> Adapter["Cross-Platform Service Manager"]
+    Adapter --> Windows["Windows Service"]
+    Adapter --> MacOS["macOS LaunchDaemon"]
+    Adapter --> Linux["Linux systemd"]
+    Service --> Client["OpenFrame Client Runtime"]
+    Client --> Messaging["Messaging And Management Workflows"]
+```
+
+### Main Types And Constants
+
+`Service` is a stateless orchestration type. Its methods are associated functions, so a caller does not need to retain a service object between lifecycle operations. `Default` creates the same zero-sized value as `Service::new`.
+
+The service identity is centralized in the following constants:
+
+- `SERVICE_NAME`: the short service name, `client`.
+- `FULL_SERVICE_NAME`: the cross-platform identifier, `com.openframe.client`.
+- `DISPLAY_NAME`: the human-readable Windows display name, `OpenFrame Client Service`.
+- `DESCRIPTION`: the service description used during registration.
+- `REINSTALL_ENV`: the environment marker used to distinguish reinstall cleanup from a real uninstall.
+
+Windows recovery delays are also centralized: 10 seconds after the first failure, 60 seconds after the second, and 300 seconds for subsequent failures. The failure counter is reset after one day of clean operation.
+
+## Lifecycle Operations
+
+### Detecting Installation
+
+`Service::is_installed` checks the service registration using the native convention for each supported operating system:
+
+| Platform | Detection strategy |
+| --- | --- |
+| Windows | Queries the service manager for `com.openframe.client`. |
+| macOS | Checks `/Library/LaunchDaemons/com.openframe.client.plist`. |
+| Linux | Checks `/etc/systemd/system/com.openframe.client.service`. |
+
+This method is intentionally independent of the binary path. A registration can exist even when the expected executable has been removed, so installation and repair logic can report and recover from that condition separately.
+
+### Installation
+
+`Service::install` performs an upgrade-safe installation in several phases.
+
+1. **Handle an existing installation.** If the service is already installed, the method attempts to preserve registration credentials. It first reads persisted machine information. For older clients that did not create that store, it falls back to the agent configuration and writes a `PersistedMachineInfo` record when valid machine and client-secret values are available.
+2. **Preserve machine identity.** `MachineIdService::keep_with_machine_info` ensures the machine identity survives replacement of the installed client.
+3. **Uninstall the previous copy.** The existing binary is asked to run `uninstall` with `OPENFRAME_REINSTALL=1`. The marker prevents normal platform deregistration during a replacement install. Installation continues after a non-zero uninstall result so that a partially broken older installation does not permanently block repair.
+4. **Check directories.** A `DirectoryManager` health check verifies that required application-support and logging locations are usable.
+5. **Build initial configuration.** For a parameterized install, `InstallationInitialConfigService::build_and_save` persists the tenant and installation parameters before the service is registered. For a parameterless install, configuration is intentionally deferred to the `auth` command.
+6. **Copy the executable.** The current executable is copied to the platform-specific installation location. If the target is locked, Service Core finds and terminates other processes running from that path, retries the copy, and may move the old binary aside before retrying again.
+7. **Apply executable and shell integration.** Unix installations receive executable permissions. Windows installations add the binary directory to the machine PATH while preserving the existing registry value type and broadcasting an environment change notification.
+8. **Construct service configuration.** Service Core creates a `ServiceConfig` with the executable path, working directory, log files, service identity, restart behavior, file limit, exit timeout, and recovery policy.
+9. **Register the service.** `CrossPlatformServiceManager::with_config` installs the service using the operating-system adapter. Windows also refreshes the Apps & Features registration.
+
+The service is configured to start at load, remain alive, restart after crashes, write standard output and error to the client log directory, and use the application-support directory as its working directory.
 
 ```mermaid
 flowchart TD
-    Operator["Operator or Installer"] --> Service["Service Core"]
-    Service --> Install["Install and Upgrade"]
-    Service --> Run["Run and Start"]
-    Service --> Uninstall["Uninstall"]
-    Service --> Restart["Nudge Restart"]
-    Install --> Adapter["Cross-Platform Service Manager"]
-    Run --> Config["Initial Configuration"]
-    Run --> Client["Client Runtime"]
-    Uninstall --> Deregistration["Deregistration Service"]
-    Service --> Directories["Directory Manager"]
-    Service --> Permissions["Permission Utilities"]
-    Adapter --> Windows["Windows SCM"]
-    Adapter --> MacOS["macOS LaunchDaemon"]
-    Adapter --> Linux["Linux systemd"]
+    Start["Install Requested"] --> Existing{{"Already Installed?"}}
+    Existing -->|"Yes"| Preserve["Preserve Machine Information"]
+    Preserve --> OldUninstall["Uninstall Previous Copy With Reinstall Marker"]
+    Existing -->|"No"| Health["Check Directory Health"]
+    OldUninstall --> Health
+    Health --> InitialConfig{{"Parameterized Install?"}}
+    InitialConfig -->|"Yes"| SaveConfig["Build And Save Initial Configuration"]
+    InitialConfig -->|"No"| Copy["Copy Client Binary"]
+    SaveConfig --> Copy
+    Copy --> Register["Register Platform Service"]
+    Register --> Complete["Installation Complete"]
 ```
 
-## Public Surface
+### Installation Location
 
-| Component | Role |
+`Service::get_install_location` returns the standard executable path:
+
+| Platform | Location |
 | --- | --- |
-| `Service::new` | Creates the stateless service façade. |
-| `Service::is_installed` | Checks for the platform-specific service registration. |
-| `Service::install` | Validates directories, persists configuration, installs the binary, and registers the service. |
-| `Service::uninstall` | Requires administrator privileges and removes the service through platform-specific cleanup. |
-| `Service::run` | Executes common startup checks, waits for authentication when necessary, and starts `Client`. |
-| `Service::run_as_service` | Enters Windows service dispatch or runs the asynchronous service directly on Unix-like systems. |
-| `Service::nudge_restart` | Restarts an installed service so newly saved configuration is loaded immediately. |
-| `Service::get_install_location` | Returns the standard executable path for the current operating system. |
+| macOS | `/usr/local/bin/openframe-client` |
+| Linux | `/usr/local/bin/openframe-client` |
+| Windows | The platform installation directory followed by `bin/openframe-client.exe`. |
 
-The module also exposes `FULL_SERVICE_NAME`, whose value is `com.openframe.client`, and `REINSTALL_ENV`, whose value is `OPENFRAME_REINSTALL`. The latter prevents an upgrade-driven uninstall from deregistering the machine before the replacement installation is ready.
+The same location is used for service registration and for later update, uninstall, and legacy-alias cleanup operations.
 
-## Lifecycle States
+### Running The Service
 
-The service can be understood as a small state machine. Installation and startup are separate: a parameterless installation may register the service before authentication has been completed.
+`Service::run_as_service` is the process entry point used when the client is launched by the operating system.
 
-```mermaid
-stateDiagram-v2
-    [*] --> NotInstalled
-    NotInstalled --> Installing: install
-    Installing --> Installed: service registration succeeds
-    Installing --> NotInstalled: installation fails
-    Installed --> AwaitingAuth: run without initial configuration
-    AwaitingAuth --> Starting: configuration appears
-    Installed --> Starting: run with configuration
-    Starting --> Running: Client starts
-    Running --> Stopping: stop or shutdown
-    Stopping --> Installed: service stops
-    Installed --> Uninstalling: uninstall
-    Uninstalling --> NotInstalled: cleanup succeeds
-    Running --> Recovering: process failure
-    Recovering --> Starting: service manager restarts process
-```
+- It checks for service-management or system-directory capabilities and logs a warning if neither is available. The warning does not prevent startup because a specialized service account may still be valid.
+- It identifies the current mode as Windows Service, macOS LaunchDaemon, or Linux systemd.
+- On Windows, it starts the Windows service dispatcher with `FULL_SERVICE_NAME` and uses the registered service entry point.
+- On macOS and Linux, it creates a Tokio runtime and directly blocks on `Service::run`.
 
-## Installation Flow
-
-`Service::install` is asynchronous because it may invoke the existing binary, wait for cleanup, and perform process-management operations.
-
-### Existing Installation Handling
-
-When `is_installed` reports an existing service, installation performs an upgrade-oriented preparation sequence:
-
-1. Read persisted machine information.
-2. If it is missing, attempt to recover the machine ID and client secret from the existing agent configuration.
-3. Persist recovered credentials when both values are non-empty.
-4. Ask `MachineIdService` to preserve the machine identity.
-5. Launch the installed binary with the `uninstall` command and set `OPENFRAME_REINSTALL=1`.
-6. Continue even if the old uninstall returns a non-zero status, while logging the condition.
-7. Wait three seconds for asynchronous cleanup before proceeding.
-
-The reinstall environment marker is important. A normal uninstall should deregister the agent, but an upgrade must preserve its identity and registration data.
-
-### Configuration Preparation
-
-Before registering the operating-system service, the implementation:
-
-- Creates a `DirectoryManager`.
-- Runs its directory health check.
-- Creates an `InstallationInitialConfigService`.
-- Saves installation parameters unless the operation is parameterless.
-
-For a parameterless installation, configuration is intentionally deferred to the `openframe-client auth` command. This allows deployment of the service before tenant credentials are available.
-
-### Binary Installation
-
-The current executable is copied to the standard installation location. If the target is already in use, the implementation:
-
-1. Finds and terminates other processes running from the target path.
-2. Retries the copy.
-3. If necessary, moves the old binary aside as an `.exe.old` file and retries again.
-4. Restores the old binary if the final copy fails and restoration is possible.
-
-On Unix-like systems, the installed binary receives executable permissions equivalent to `rwxr-xr-x`. On Windows, the containing directory is added to the system `PATH`, preserving the original registry value type and broadcasting an environment-change notification.
-
-### Service Registration Configuration
-
-The service is registered with the following shared settings:
-
-| Setting | Value or behavior |
-| --- | --- |
-| Service name | `client` |
-| Full service identifier | `com.openframe.client` |
-| Display name | `OpenFrame Client Service` |
-| Startup | Load at boot and keep alive |
-| Crash handling | Restart on crash with a ten-second throttle |
-| Working directory | Application support directory |
-| Standard output | `logs/daemon_output.log` |
-| Standard error | `logs/daemon_error.log` |
-| Open file limit | 4096 |
-| Exit timeout | 10 seconds |
-| Interactive mode | Enabled in the service configuration |
-| Windows recovery | First restart after 10 seconds, second after 60 seconds, subsequent restarts after 300 seconds |
-| Recovery reset | One day of clean operation |
-
-The configured service account is platform-dependent: `LocalSystem` on Windows, `root:wheel` on macOS, and `root:root` on Linux.
-
-## Platform Integration
-
-Service Core uses compile-time platform selection for the service entry point and installation path, while `CrossPlatformServiceManager` abstracts service registration details.
-
-```mermaid
-flowchart LR
-    ServiceCore["Service Core"] --> Manager["Cross-Platform Service Manager"]
-    Manager --> Win["Windows Service Control Manager"]
-    Manager --> Mac["macOS LaunchDaemon"]
-    Manager --> Sys["Linux systemd"]
-    ServiceCore --> WinEntry["Windows Service Dispatcher"]
-    WinEntry --> WinMain["Windows Service Main"]
-    WinMain --> Tokio["Tokio Runtime"]
-    Mac --> Direct["Direct Async Runtime"]
-    Sys --> Direct
-```
-
-### Windows
-
-`run_as_service` calls the Windows service dispatcher with `com.openframe.client`. The dispatcher invokes the service main function, which:
-
-- Registers a control handler for stop and shutdown events.
-- Reports a running status to the Service Control Manager.
-- Creates a Tokio runtime.
-- Runs `Service::run` in a task.
-- Waits for either service completion or a stop signal.
-- Reports a clean or failed stopped status.
-
-The recovery policy is configured during installation. Windows `PATH` updates use raw registry values so expandable values such as `%SystemRoot%` retain their registry type.
-
-### macOS and Linux
-
-On non-Windows platforms, `run_as_service` creates a Tokio runtime and directly blocks on `Service::run`. The service manager supplies the operating-system registration and restart behavior. The standard executable location is `/usr/local/bin/openframe-client` on both macOS and Linux.
-
-## Startup and Authentication Gate
-
-`Service::run` is the common runtime entry point. It first chooses normal or development directories based on the presence of `OPENFRAME_DEV_MODE`, checks logging capabilities, and performs a directory health check.
-
-If initial configuration is absent, the service does not construct `Client` and crash-loop. Instead, it polls at the configured awaiting-auth interval until configuration is written. Corrupt configuration is reported with an instruction to rerun `openframe-client auth`.
-
-Once configuration exists, the service constructs `Client` and awaits `Client::start`.
+On Windows, the service entry point registers a control handler, reports the service as running, creates a Tokio runtime, and races the client task against the SCM shutdown signal. Stop and shutdown controls cause graceful termination and a stopped status. Runtime creation failures, task failures, and panics are reported to the SCM with a service-specific failure code.
 
 ```mermaid
 sequenceDiagram
-    participant SCM as Service Manager
+    participant SCM as Operating System Service Manager
+    participant Entry as Service Entry Point
     participant Core as Service Core
-    participant Dirs as Directory Manager
-    participant Config as Initial Configuration
     participant Client as Client Runtime
-    SCM->>Core: Start service
-    Core->>Dirs: Select directories and run health check
-    Core->>Config: Check configuration
-    alt configuration is absent
-        Core->>Core: Poll until auth writes configuration
-        Config-->>Core: Configuration detected
-    else configuration is present
-        Config-->>Core: Configuration available
-    end
-    Core->>Client: Construct client
-    Core->>Client: Start asynchronous runtime
-    Client-->>Core: Completion or failure
-    Core-->>SCM: Stop status
+    SCM->>Entry: Start com.openframe.client
+    Entry->>SCM: Report running
+    Entry->>Core: Run asynchronous service core
+    Core->>Core: Check directories and configuration
+    Core->>Client: Construct and start client
+    SCM->>Entry: Stop or shutdown
+    Entry->>Core: Send shutdown signal
+    Core-->>Entry: Finish service task
+    Entry->>SCM: Report stopped
 ```
 
-This gate also explains `nudge_restart`. Configuration is read when `Client` is constructed; restarting the service forces a new construction and applies credentials written by a later authentication command.
+### Starting The Client Core
 
-## Uninstallation Flow
+`Service::run` executes common startup logic on every platform:
 
-`Service::uninstall` first verifies administrative privileges through `PermissionUtils::is_admin`. It refuses to proceed without administrator or root access.
+1. Selects normal system directories or development-mode user directories when `OPENFRAME_DEV_MODE` is present.
+2. Checks permissions related to system-log access and warns when log writing is unavailable.
+3. Performs a directory health check before constructing the client.
+4. On Windows, repairs a potentially corrupted PATH registry type and refreshes the Apps & Features entry.
+5. Removes a legacy installation alias.
+6. Creates `InitialConfigurationService` and checks whether tenant configuration exists.
+7. If configuration is missing, waits by polling at `AWAITING_AUTH_POLL_SECS` rather than constructing a client that would fail and enter a crash loop.
+8. Constructs `Client` and awaits `Client::start`.
 
-For a normal uninstall, it initializes `DeregistrationService` and passes it to the platform cleanup implementation so the agent can be deregistered after the service has stopped reporting. When `OPENFRAME_REINSTALL=1`, deregistration is skipped because the operation is part of an upgrade.
+The awaiting-authentication behavior is important for parameterless installation. The service can be installed first, then remain idle until `openframe-client auth` writes valid configuration. A corrupt configuration is reported with an explicit instruction to replace it through authentication.
 
-The method also removes a legacy executable alias before dispatching to the platform-specific uninstall path. The provided implementation contains explicit Windows and macOS cleanup calls; the service adapter and platform modules own the details of stopping the service, removing registration, and deleting installed artifacts.
+```mermaid
+stateDiagram-v2
+    [*] --> StartupChecks
+    StartupChecks --> AwaitingAuth: Configuration missing
+    StartupChecks --> ClientStarting: Configuration available
+    AwaitingAuth --> AwaitingAuth: Poll for configuration
+    AwaitingAuth --> ClientStarting: Configuration detected
+    ClientStarting --> Running: Client starts successfully
+    ClientStarting --> Failed: Construction or startup fails
+    Running --> Stopped: Shutdown requested
+    Failed --> [*]
+    Stopped --> [*]
+```
 
-## Restart Semantics
+### Restart Nudge
 
-`Service::nudge_restart` is deliberately conservative:
+`Service::nudge_restart` applies newly saved configuration without requiring an operator to manually restart the service.
 
-1. Return successfully when the service is not installed.
-2. Attempt to stop the service.
-3. If stopping fails, leave the service running and return successfully because the awaiting-auth poll can still observe the configuration.
-4. Start the service again only when this method successfully stopped it.
-5. Return an error only if the stopped service cannot be started.
+- If the service is not installed, it returns successfully without doing anything.
+- It stops the service only when it can confirm that the stop operation succeeded.
+- If stopping fails, it leaves the service running and relies on the awaiting-authentication poll to observe the newly written configuration.
+- If stopping succeeds, it starts the service again and reports an error only if the restart fails.
 
-This avoids starting a service that an operator intentionally stopped and avoids converting a harmless stop failure into an unnecessary outage.
+This avoids accidentally starting a service that an operator explicitly stopped and ensures that configuration is reread because the client loads configuration during construction.
 
-## Dependencies and Collaborators
+### Uninstallation
 
-The module coordinates the following components from OpenFrame Client Core:
+`Service::uninstall` requires administrator or root privileges. It then:
 
-- **Directory management:** resolves application support, log, installation, and secured directories and performs health checks.
-- **Permission utilities:** checks administrative status and capabilities such as service management and system-directory writes.
-- **Initial configuration:** builds installation configuration, detects whether authentication has completed, and identifies corrupt configuration data.
-- **Agent configuration and registration:** preserves machine credentials during upgrades and performs registration-related persistence.
-- **Machine identity:** keeps the machine ID stable across replacement installations.
-- **Deregistration:** performs best-effort removal from the tenant during normal uninstall.
-- **Platform service management:** installs, starts, stops, and removes Windows, macOS, or Linux service registrations.
-- **Client runtime:** owns the long-running management, monitoring, messaging, update, and tool operations after startup.
+1. Creates the directory manager and determines the installed binary path.
+2. Creates a deregistration service unless `OPENFRAME_REINSTALL=1` is present.
+3. Removes the legacy alias.
+4. Delegates platform-specific cleanup to the Windows or macOS uninstall implementation.
 
-These collaborators are not reimplemented by Service Core. Their contracts are consumed through the Rust APIs imported in `service.rs`.
+Deregistration is intentionally performed as part of the normal uninstall flow, after the service is stopped and can no longer heartbeat. Reinstall cleanup skips deregistration so the replacement installation retains the machine's server-side identity.
 
-## Error and Recovery Behavior
+## Platform Service Configuration
 
-Errors are returned with context using `anyhow`, allowing callers and logs to identify the failed lifecycle stage. Important failure conditions include:
+The service configuration assembled by Service Core has the following operational properties:
 
-- Directory health-check failure.
-- Invalid or unavailable initial configuration.
-- Failure to copy or replace the installed binary.
-- Failure to register the operating-system service.
-- Missing administrator privileges during uninstall.
-- Failure to stop and restart the service after configuration changes.
-- Failure to create the Windows service runtime or dispatcher.
+| Property | Value or behavior |
+| --- | --- |
+| Service name | `client`, with full identifier `com.openframe.client` |
+| Display name | `OpenFrame Client Service` |
+| Start behavior | Starts at load and remains alive |
+| Crash handling | Restarts on crash with throttling |
+| Working directory | Application-support directory |
+| Standard output | `logs/daemon_output.log` under the managed log directory |
+| Standard error | `logs/daemon_error.log` under the managed log directory |
+| File descriptor limit | 4096 |
+| Exit timeout | 10 seconds |
+| Windows account | `LocalSystem` |
+| macOS account | `root` in group `wheel` |
+| Linux account | `root` in group `root` |
+| Interactive flag | Enabled in the shared service configuration |
 
-The service manager provides automatic process recovery for crashes. The Windows entry point separately reports service exit codes, and the common startup path logs capability deficiencies without necessarily refusing to run. This distinction supports restricted service accounts while still surfacing missing permissions.
+The cross-platform adapter translates these values to launchd, systemd, or the Windows Service Control Manager. Service Core does not embed those platform-specific registration formats; it supplies the normalized configuration and delegates installation, start, stop, and removal.
+
+## Data And Control Flow
+
+The following flow shows the important boundaries during a normal installation followed by startup.
+
+```mermaid
+flowchart TD
+    Parameters["Install Parameters"] --> Initial["Initial Configuration Service"]
+    Initial --> Disk["Managed Configuration Files"]
+    Binary["Current Client Binary"] --> Installed["Standard Installation Location"]
+    Installed --> ServiceManager["Operating System Service Manager"]
+    Disk --> Startup["Service Core Startup Gate"]
+    ServiceManager --> Startup
+    Startup --> ClientFactory["Client Constructor"]
+    ClientFactory --> Runtime["Client Runtime"]
+    Runtime --> AgentServices["Authentication, Registration, Messaging, And Management"]
+    Runtime --> Logs["Managed Logs And Metrics"]
+```
+
+## Error Handling And Recovery
+
+Service Core favors safe continuation where an operation is recoverable and fails explicitly where proceeding would be unsafe.
+
+- A failed machine-info read during upgrade is logged and does not prevent installation.
+- A failed old uninstall is logged, then installation continues to support repair of damaged installations.
+- A failed directory health check stops installation or startup.
+- A missing configuration does not fail the service; it enters the awaiting-authentication state.
+- A corrupt configuration is logged and remains blocked until authentication replaces it.
+- A locked target binary triggers process cleanup and copy retries before returning an error.
+- Missing administrator privileges stop uninstallation immediately.
+- A failed service stop during `nudge_restart` is non-fatal because the running process can observe configuration later.
+- A failed service start after a successful stop is returned to the caller because the service is no longer running.
+- Windows service task failures are reflected in the SCM status and logged with the underlying error.
+
+## Security And Privilege Boundaries
+
+Installation and service execution require access to system directories and service-management APIs. Service Core uses `PermissionUtils` to inspect capabilities rather than assuming that every invocation has full administrator privileges. Uninstallation explicitly requires administrator or root access because it removes system service registration and installed files.
+
+The service identity is platform-dependent and intentionally elevated for system management. Configuration and machine credentials are handled by the client configuration and registration services; Service Core only coordinates their use during installation and replacement. The `OPENFRAME_REINSTALL` marker is narrowly scoped to replacement cleanup so that a normal uninstall still deregisters the device.
 
 ## Operational Considerations
 
-- Run installation and uninstallation with the privileges required to write system directories and register services.
-- Use `openframe-client auth` after a parameterless installation to write tenant configuration.
-- Treat `OPENFRAME_DEV_MODE` as a development-only switch because it changes directory selection from system locations to user-oriented locations.
-- Inspect the configured daemon output and error logs when startup or service registration fails.
-- Preserve the machine-information store during upgrades; deleting it can force loss of the existing machine identity.
-- Do not manually start a second copy from the installed path while an upgrade is replacing the binary, because file locks can trigger the process-termination and binary-sidecar path.
+### Parameterless Installation
+
+A parameterless installation is valid but does not start client workflows immediately. The service remains installed and waits for configuration. Operators must run the client authentication flow with tenant parameters. Once configuration is detected, the service constructs the client and continues normally.
+
+### Development Mode
+
+Setting `OPENFRAME_DEV_MODE` changes directory selection to user-oriented development directories. This allows the service core to run without using the normal system installation and support locations, while preserving the same configuration gate and client startup sequence.
+
+### Upgrade Safety
+
+The installation sequence protects continuity in three ways:
+
+1. It backfills persisted machine information for older installations when possible.
+2. It keeps the machine ID associated with that persisted information.
+3. It marks the old uninstall as a reinstall so the server does not observe a replacement as a deliberate device deregistration.
+
+### Windows Binary Replacement
+
+Windows may keep the installed executable open. Service Core identifies processes whose executable path matches the target, excludes its own process, attempts termination, waits briefly, and retries the copy. If the file remains locked, it moves the existing binary to an `.exe.old` aside path, copies the new binary, and removes the aside file after success. If the final copy fails, it attempts to restore the original path.
+
+## Public API Summary
+
+| API | Role |
+| --- | --- |
+| `Service::new` | Creates the stateless service orchestrator. |
+| `Service::is_installed` | Detects platform service registration. |
+| `Service::install` | Performs upgrade-safe installation and service registration. |
+| `Service::uninstall` | Performs privileged service and installation removal. |
+| `Service::run` | Runs startup checks, configuration gating, and the client runtime. |
+| `Service::run_as_service` | Bridges the process to the native service mechanism. |
+| `Service::nudge_restart` | Restarts an installed service after configuration changes. |
+| `Service::get_install_location` | Returns the standard binary path for the current platform. |
+
+## Relationship To The Rest Of The Client
+
+Service Core should remain focused on lifecycle orchestration. Changes to the following concerns belong in their specialized components:
+
+- Authentication and registration belong in the agent authentication, configuration, and registration services.
+- NATS connectivity and message publication belong in the NATS connection and publisher services.
+- Tool installation, execution, updates, and package management belong in their respective client services.
+- Log parsing, rotation, shipping, and metrics belong in the logging modules.
+- Platform-specific filesystem, process, permission, and service details belong in platform modules and the Service Adapter.
+
+This separation lets the same service lifecycle operate across Windows, macOS, and Linux while the client runtime supplies the platform-independent OpenFrame management behavior.
 
 ## Source Reference
 
-The implementation documented here is maintained in OpenFrame OSS Library:
-
-- [Service Core implementation](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/service.rs)
-
-The source library is consumed by OpenFrame OSS Tenant through the OpenFrame Client packaging and service deployment flow.
+The implementation documented here is maintained in the OpenFrame OSS Library at [`clients/openframe-client/src/service.rs`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/service.rs), versioned in the dependency used by OpenFrame OSS Tenant.

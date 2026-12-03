@@ -1,6 +1,0 @@
-flowchart TD
-    ToolIdentity["Tool Identity"] --> OverrideLookup["Model Tool Version Overrides"]
-    OverrideLookup -->|"Some version"| VersionSelection["Use Explicit Tool Version"]
-    OverrideLookup -->|"None"| NormalResolution["Continue Normal Resolution"]
-    VersionSelection --> ToolOperation["Installation Or Update Operation"]
-    NormalResolution --> ToolOperation

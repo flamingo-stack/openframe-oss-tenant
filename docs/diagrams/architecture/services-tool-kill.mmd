@@ -1,0 +1,9 @@
+flowchart LR
+    Caller["Tool installation, update, restart, or uninstall workflow"] --> Kill["ToolKillService"]
+    Kill --> Discovery["Process discovery"]
+    Kill --> ServiceManager["System service manager"]
+    Kill --> ProcessKill["Platform process termination"]
+    Discovery --> Verification["Process exit verification"]
+    ProcessKill --> Verification
+    ServiceManager --> Verification
+    Verification --> Outcome["Result or retry error"]

@@ -1,0 +1,11 @@
+sequenceDiagram
+    participant A as Client Task A
+    participant B as Client Task B
+    participant S as session_id()
+    participant L as OnceLock
+    A->>S: Request session identifier
+    B->>S: Request session identifier
+    S->>L: get_or_init
+    L-->>S: Initialize once or wait for initialization
+    S-->>A: Same UUID string
+    S-->>B: Same UUID string

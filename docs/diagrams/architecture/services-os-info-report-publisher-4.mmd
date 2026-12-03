@@ -1,0 +1,13 @@
+stateDiagram-v2
+    [*] --> ResolvingOs
+    ResolvingOs --> Skipped: Version missing
+    ResolvingOs --> ReadingMachineId: Version available
+    ReadingMachineId --> BuildingReport: Machine ID read
+    ReadingMachineId --> Failed: Configuration error
+    BuildingReport --> Publishing: Subject and message built
+    Publishing --> Reported: NATS publish succeeds
+    Publishing --> Failed: NATS publish fails
+    Skipped --> [*]
+    Reported --> [*]
+    Failed --> Warned
+    Warned --> [*]

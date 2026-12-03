@@ -1,7 +1,6 @@
 flowchart TD
-    CveEvent["CVE Inventory Change"] --> Rollup["Roll Up CVE by Tenant"]
-    Rollup --> Exists{{"Rollup Exists?"}}
-    Exists -->|"No"| Delete["Delete Vulnerability Projection"]
-    Exists -->|"Yes"| Convert["Convert Affected Software Titles"]
-    Convert --> Preserve["Preserve Discovery Timestamp"]
-    Preserve --> Save["Save Device Count and Updated Timestamp"]
+    CveEvent["CVE or Software Change"] --> CveProjector["Vulnerability Projector"]
+    CveProjector --> CveRollup["Roll Up Tenant and CVE"]
+    CveRollup -->|"Exists"| Affected["Build Affected Software Entries"]
+    Affected --> Vulnerability["Save Vulnerability Read Model"]
+    CveRollup -->|"Missing"| Delete["Delete Vulnerability Read Model"]

@@ -1,6 +1,9 @@
-flowchart LR
-    Programs["Installed Programs"] --> Keys["Normalized Program Keys"]
-    Manager["Package Manager Type"] --> Query["Catalog Query"]
-    Keys --> Query
-    Query --> Candidates["Candidate Evaluation"]
-    Candidates --> Results["Ordered Package Matches"]
+flowchart TD
+    TenantRuntime["Tenant Client Runtime"] --> ProgramCorrelation["Program Correlation"]
+    ProgramCorrelation --> HttpFactory["HTTP Client Factory"]
+    ProgramCorrelation --> AuthClient["Authentication Client"]
+    ProgramCorrelation --> RegistrationClient["Registration Client"]
+    HttpFactory --> Reqwest["reqwest HTTP Client"]
+    AuthClient --> PlatformGateway["Platform Gateway"]
+    RegistrationClient --> PlatformGateway
+    AuthClient --> Deactivation["Deactivation Service"]

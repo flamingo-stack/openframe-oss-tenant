@@ -1,7 +1,13 @@
-flowchart TD
-    Call["Call execute_script"] --> Target{{"Supported Target?"}}
-    Target -->|"Unix"| Unix["unix::execute_script"]
-    Target -->|"Windows"| Windows["windows::execute_script"]
-    Unix --> Normalize["Return ExecResult"]
-    Windows --> Normalize
-    Target -->|"Other Target"| Unsupported["Higher Layer Reports Unsupported Execution"]
+sequenceDiagram
+    participant Service as Execution Service
+    participant Executor as Executor Core
+    participant Platform as Platform Executor
+    participant Process as Child Process
+    Service->>Service: Resolve timeout and privilege
+    Service->>Executor: Build ScriptParams
+    Executor->>Platform: execute_script
+    Platform->>Process: Launch with shell and environment
+    Process-->>Platform: stdout, stderr, exit status
+    Platform-->>Executor: ExecResult
+    Executor-->>Service: ExecResult
+    Service->>Service: Map result to RMM result

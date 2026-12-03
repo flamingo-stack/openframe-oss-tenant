@@ -1,15 +1,5 @@
-sequenceDiagram
-    participant Runner as Migration Runner
-    participant Strategy as Standard To GUI App Strategy
-    participant Tool as Installed Tool
-    participant Services as Platform Services
-    Runner->>Strategy: prepare(tool)
-    Strategy->>Services: Inspect and prepare installation
-    Services-->>Strategy: MigrationContext
-    Runner->>Strategy: migrate(tool, config, context)
-    Strategy->>Tool: Stop or detach old installation as required
-    Strategy->>Services: Obtain and place GUI-app artifacts
-    Services-->>Strategy: New Installation
-    Runner->>Strategy: finalize(tool, new installation, context)
-    Strategy->>Services: Complete cleanup and activation
-    Services-->>Runner: Success or error
+flowchart TD
+    Standard["Standard"] -->|"macOS or Windows"| GuiApp["GuiApp"]
+    Standard -->|"Other paths"| Unsupported["Unsupported Migration Error"]
+    GuiApp --> Unsupported
+    Service["Service"] --> Unsupported

@@ -1,6 +1,6 @@
-flowchart LR
-    Consumer["Knowledge-Base Consumer"] --> Contract["CustomKnowledgeBaseItemRepository"]
-    Contract --> Implementation["MongoDB Repository Implementation"]
-    Implementation --> Items["KnowledgeBaseItem Documents"]
-    Contract --> Filters["Parent Filter, Search, IDs, Statuses"]
-    Contract --> Cursor["KnowledgeBaseItemCursor"]
+flowchart TD
+    Caller["Knowledge-base application caller"] --> Contract["CustomKnowledgeBaseItemRepository"]
+    Contract --> Query["Knowledge-base query implementation"]
+    Query --> Documents["KnowledgeBaseItem documents"]
+    Documents --> Mongo["MongoDB persistence"]
+    Contract --> Types["Filters, cursors, and article statuses"]

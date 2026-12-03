@@ -1,0 +1,11 @@
+flowchart TD
+    Start["Construct Service"] --> ReadConfig["Read Agent Registration Credentials"]
+    ReadConfig --> Valid{{"Machine ID and Secret Valid?"}}
+    Valid -->|"Yes"| Keep["Keep Credentials In Memory"]
+    Valid -->|"No"| ReadPersisted["Read Persisted Machine Info"]
+    ReadConfig -->|"Read Error"| ReadPersisted
+    ReadPersisted --> Found{{"Persisted Info Available?"}}
+    Found -->|"Yes"| Keep
+    Found -->|"No"| None["No Credentials"]
+    Keep --> Ready["Service Ready"]
+    None --> Ready

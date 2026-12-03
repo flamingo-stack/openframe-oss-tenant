@@ -1,0 +1,5 @@
+flowchart TD
+    Start["Finalize Device State"] --> Match["Match Tenant, Request, Machine, And IN_PROGRESS"]
+    Match -->|"No matching document"| NoChange["Return false"]
+    Match -->|"Matching document"| Update["Set Status, Failure Message, And Updated Time"]
+    Update --> Changed["Return true"]

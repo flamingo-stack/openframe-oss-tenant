@@ -1,16 +1,18 @@
-flowchart TD
-    Contract["PackageMatcher contract"] --> WingetInstalled["Winget installed package matcher"]
-    Contract --> BrewPackage["Brew package matcher"]
-    Contract --> BrewCaskPackage["Brew cask package matcher"]
-    Contract --> WingetAdoption["Winget program adoption matcher"]
-    Contract --> ChocoAdoption["Chocolatey adoption matcher"]
-    WingetAdoption --> Correlator["Program package correlator"]
-    ChocoAdoption --> Correlator
-    Correlator --> CatalogRepository["Package catalog repository"]
-    WingetInstalled --> CatalogRepository
-    BrewPackage --> CatalogRepository
-    BrewCaskPackage --> BrewPackage
-    BrewPackage --> FormulaOrCask["Formula or cask catalog entries"]
-    BrewApp["Brew app matcher"] --> CaskCache["Brew cask index cache"]
-    CaskCache --> CaskIndex["Brew cask index"]
-    BrewApp --> CaskIndex
+sequenceDiagram
+    participant Device as "Managed Device"
+    participant Matcher as "Matcher Strategy"
+    participant Repo as "Package Catalog Repository"
+    participant Index as "Tenant Cask Index Cache"
+    participant Consumer as "RMM Software Consumer"
+
+    Device->>Matcher: Report installed program rows
+    alt Homebrew application adoption
+        Matcher->>Index: Get tenant cask index
+        Index->>Repo: Load Brew cask entries on cache miss
+        Repo-->>Index: Return catalog entries
+        Index-->>Matcher: Return indexed cask metadata
+    else Token or key correlation
+        Matcher->>Repo: Query manager and matching keys
+        Repo-->>Matcher: Return catalog candidates
+    end
+    Matcher-->>Consumer: Ordered package matches

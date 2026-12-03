@@ -1,0 +1,7 @@
+flowchart TD
+    Device["Device state finalized"] --> Load["Load all device states for request"]
+    Load --> Reduce["PackageUpdateDeviceStateReducer.rollUpStatus"]
+    Reduce --> Changed{{"Aggregate status changed?"}}
+    Changed -->|"No"| NoOp["No request update"]
+    Changed -->|"Yes"| Update["Set status and updatedAt"]
+    Update --> Save["Save PackageUpdateRequest"]

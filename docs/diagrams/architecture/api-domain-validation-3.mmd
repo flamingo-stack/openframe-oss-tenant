@@ -1,5 +1,9 @@
-flowchart TD
-    Library["openframe-api-service-core"] --> Module["Api Domain Validation"]
-    Module --> Service["openframe-api Service"]
-    Service --> Override["Optional Application Validator"]
-    Module --> Fallback["Permissive Default"]
+sequenceDiagram
+    participant Caller as "API Consumer"
+    participant Validator as "DomainExistenceValidator"
+    participant Store as "Domain Data Store"
+
+    Caller->>Validator: anyExists(domains)
+    Validator->>Store: Query normalized domains
+    Store-->>Validator: Matching domain or no match
+    Validator-->>Caller: true or false

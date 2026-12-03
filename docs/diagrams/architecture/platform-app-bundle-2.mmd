@@ -1,11 +1,11 @@
-flowchart TD
-    Caller["Platform Caller"] --> BundleId["bundle_id(bundle)"]
-    Caller --> ShortVersion["short_version(bundle)"]
-    Caller --> OwnerUid["owner_uid(bundle)"]
-    BundleId --> InfoString["info_string(bundle, CFBundleIdentifier)"]
-    ShortVersion --> InfoStringVersion["info_string(bundle, CFBundleShortVersionString)"]
-    InfoString --> InfoPlist["Read Contents/Info.plist"]
-    InfoStringVersion --> InfoPlist
-    OwnerUid --> FsMetadata["Read Bundle Filesystem Metadata"]
-    InfoPlist --> StringResult["Result<String>"]
-    FsMetadata --> UidResult["Result<u32>"]
+sequenceDiagram
+    participant Caller as "Client Caller"
+    participant Module as "Platform App Bundle"
+    participant File as "Info.plist"
+    participant Parser as "Plist Parser"
+    Caller->>Module: Request bundle identity or short version
+    Module->>Module: Build Contents/Info.plist path
+    Module->>File: Read plist
+    File-->>Parser: File contents
+    Parser-->>Module: Dictionary value
+    Module-->>Caller: String result or contextual error

@@ -1,11 +1,10 @@
 flowchart LR
-    Config["ClientConfiguration"] --> Client["Client"]
-    Client --> Local["Local State and Directories"]
-    Client --> Network["HTTP and NATS Connectivity"]
-    Client --> Auth["Registration and Authentication"]
-    Client --> Runtime["Listeners and Run Managers"]
-    Client --> Reporting["Reports, Logs, and Metrics"]
-    Client --> Recovery["Update and Result Recovery"]
-    Network --> Runtime
-    Auth --> Runtime
-    Local --> Recovery
+    Config["ClientConfiguration"] --> Root["Client"]
+    Root --> Storage["Directory and Persistent Stores"]
+    Root --> Transport["HTTP and NATS Transport"]
+    Root --> Identity["Registration and Authentication"]
+    Root --> Commands["Command Listeners"]
+    Root --> Execution["Execution Listeners"]
+    Root --> Operations["Tool, Package, and Update Managers"]
+    Root --> Reports["Heartbeat and Inventory Reports"]
+    Root --> Recovery["Result Outbox and Last-Known-Good Recovery"]

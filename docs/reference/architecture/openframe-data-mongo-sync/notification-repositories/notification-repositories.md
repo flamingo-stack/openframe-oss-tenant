@@ -1,153 +1,200 @@
 # Notification Repositories
 
-## Overview
+## Introduction
 
-The Notification Repositories module is the tenant-aware MongoDB persistence layer for notification data. It is supplied by the `com.openframe.oss:openframe-data-mongo-sync` library and is consumed by the OpenFrame services that read notification feeds, persist notification read state, and manage per-user notification preferences.
+The Notification Repositories module defines the MongoDB projection type used to represent notification counts grouped by category. Its only indexed component is the `CategoryCount` Java record, which pairs a `NotificationCategory` value with the number of matching notifications.
 
-The module contains four documented components:
+The module belongs to the `openframe-data-mongo-sync` artifact supplied by OpenFrame OSS Library. In this repository, that artifact is consumed at version `7.0.11`. The component is infrastructure-facing: it describes the shape of an aggregation result rather than implementing notification business rules, persistence operations, or transport endpoints.
 
-- `CategoryCount`, a projection record for a notification category and its aggregate count.
-- `CustomNotificationRepositoryImpl`, which filters, counts, pages, and reassembles recipient notifications with read status.
-- `CustomNotificationReadStateRepositoryImpl`, which bulk-inserts recipient read-state rows while tolerating duplicate-key races.
-- `CustomNotificationSettingsRepositoryImpl`, which atomically upserts user notification preferences.
+## Module Scope
 
-All three repository implementations are enabled only when `openframe.tenant-isolation.enabled=true`. They extend the library's tenant-aware repository support and use a `TenantAwareMongoTemplate`, so notification queries and writes are scoped to the active tenant.
+Notification Repositories has a deliberately narrow responsibility:
 
-## Module Position
+- Define a strongly typed result for category-based notification counts.
+- Map the MongoDB aggregation identifier field, `_id`, to a notification category.
+- Preserve the count as a primitive `long` value.
+- Provide an immutable, structural value object through a Java record.
 
-The module belongs to the MongoDB synchronous data layer of the OpenFrame OSS Library. Its implementation classes are not application controllers or message consumers; they provide persistence operations behind repository contracts in the notification repository package.
+The module does not, based on the supplied component, expose repository interfaces, custom repository implementations, controllers, schedulers, or notification delivery logic. Those responsibilities belong to surrounding notification data and service modules.
+
+## Architecture Overview
+
+`CategoryCount` sits at the boundary between MongoDB aggregation output and application-level notification reporting. MongoDB commonly returns the grouping key in `_id`; the `@Field("_id")` annotation makes that storage name explicit while allowing application code to use the domain-oriented name `category`.
 
 ```mermaid
 flowchart LR
-    Service["OpenFrame Service"] --> Contract["Notification Repository Contract"]
-    Contract --> Read["Notification Read Repository"]
-    Contract --> State["Read State Repository"]
-    Contract --> Settings["Settings Repository"]
-    Read --> Mongo["TenantAwareMongoTemplate"]
-    State --> Mongo
-    Settings --> Mongo
-    Mongo --> Database["Tenant-scoped MongoDB"]
-    Projection["CategoryCount Projection"] -.-> Read
+    Mongo["MongoDB aggregation"] -->|"group key and count"| Mapping["Spring Data MongoDB mapping"]
+    Mapping -->|"_id to category"| CategoryCount["CategoryCount record"]
+    CategoryCount --> Consumer["Notification query or service consumer"]
+    NotificationCategory["NotificationCategory enum"] -->|"category type"| CategoryCount
 ```
 
-## Responsibilities
+### Component Inventory
 
-### Notification Retrieval
+| Component | Kind | Responsibility |
+| --- | --- | --- |
+| `CategoryCount` | Java record | Carries a notification category and its aggregated count. |
+| `category` | Record component | Holds the `NotificationCategory` grouping key. |
+| `count` | Record component | Holds the number of notifications in the category. |
+| `@Field("_id")` | Spring Data mapping annotation | Maps the `category` component to MongoDB's aggregation identifier field. |
+| `NotificationCategory` | External domain type | Supplies the category enum used by the projection. |
 
-`CustomNotificationRepositoryImpl` retrieves a recipient's notification feed in two stages:
+## Data Model
 
-1. It queries `NotificationReadState` rows using recipient identity, recipient type, tenant scope, status, category, type, severity, entity, title search, and cursor criteria.
-2. It converts the selected notification identifiers to MongoDB `ObjectId` values, loads the corresponding `Notification` documents, and reconstructs the result in the same order as the read-state query.
+The record is declared as follows:
 
-The returned rows are represented as `NotificationWithStatus` values, preserving both notification content and the recipient-specific `ReadStatus`.
+```java
+public record CategoryCount(
+        @Field("_id") NotificationCategory category,
+        long count) {
+}
+```
 
-### Read-State Ingestion
+### Fields
 
-`CustomNotificationReadStateRepositoryImpl` accepts a list of `NotificationReadState` rows and inserts them using unordered MongoDB bulk operations. Empty or null input is a no-op. If MongoDB reports only duplicate-key errors with code `11000`, the implementation treats them as expected idempotency conflicts and logs them at debug level. Any other bulk failure is rethrown.
+#### `category`
 
-### Notification Preferences
+`category` is typed as `NotificationCategory`, which prevents callers from handling the aggregation key as an unvalidated string. During MongoDB mapping, the component corresponds to the `_id` field generated by a grouping operation.
 
-`CustomNotificationSettingsRepositoryImpl` stores a user's enabled flag and optional muted notification groups. It uses an upsert keyed by the user identifier, sets `updatedAt` on every write, and sets `createdAt` only when a document is inserted. A null muted-group set means that the caller did not send that field, so an existing muted-group value is preserved.
+The supplied code does not define the members or serialization policy of `NotificationCategory`. Those details are therefore owned by the notification domain model and should be treated as an external contract of this module.
 
-If two writers race to insert the same settings document and the unique index produces a `DuplicateKeyException`, the implementation follows up with an update so the requested values are eventually applied.
+#### `count`
 
-### Category Aggregation
+`count` is a primitive `long`. It represents the number of records in the corresponding category and avoids nullable-count handling inside consumers. The record does not impose a minimum, maximum, or overflow policy beyond the Java `long` representation.
 
-`CategoryCount` maps MongoDB's `_id` aggregation field to a `NotificationCategory` and carries the aggregate `count`. It is a small result projection intended for category-level notification statistics rather than document persistence.
+## MongoDB Mapping Behavior
 
-## Notification Retrieval Flow
+The `@Field("_id")` annotation is the key persistence detail in this module. It tells Spring Data MongoDB that the `category` property is associated with the aggregation result's `_id` field.
+
+A conceptual aggregation result has this shape:
+
+```json
+{
+  "_id": "<notification category>",
+  "count": 12
+}
+```
+
+After Spring Data mapping, the application receives an immutable `CategoryCount` value whose logical fields are `category` and `count`.
+
+```mermaid
+flowchart TD
+    Input["Notification documents"] --> Group["MongoDB group by category"]
+    Group --> Result["Aggregation result with _id and count"]
+    Result --> Map["Spring Data field mapping"]
+    Map --> Output["CategoryCount(category, count)"]
+```
+
+The diagram describes the role of the record as a mapping target. The supplied component does not contain the aggregation pipeline itself, so the exact collection, filtering criteria, sorting, and query execution path are outside this module's documented scope.
+
+## Object Construction and Immutability
+
+Because `CategoryCount` is a Java record:
+
+- Its components are final and exposed through generated accessors, `category()` and `count()`.
+- The compiler supplies value-oriented `equals`, `hashCode`, and `toString` implementations.
+- The canonical constructor accepts the category and count in declaration order.
+- The type has no mutable state or custom behavior in the supplied source.
+
+This makes the type suitable for passing aggregation results across repository, service, and API boundaries without exposing persistence entities for mutation.
+
+## Processing Flow
+
+The normal conceptual flow is:
+
+1. A notification query or aggregation groups notification documents by category.
+2. MongoDB emits the grouping key as `_id` and calculates a count.
+3. Spring Data MongoDB maps `_id` to `CategoryCount.category` through `@Field("_id")`.
+4. The count is mapped to `CategoryCount.count`.
+5. A higher-level notification component consumes the immutable result for reporting, filtering, or response construction.
 
 ```mermaid
 sequenceDiagram
-    participant Caller as "Notification Service"
-    participant Repo as "CustomNotificationRepositoryImpl"
-    participant State as "NotificationReadState Collection"
-    participant Notes as "Notification Collection"
-
-    Caller->>Repo: Request recipient page and filters
-    Repo->>State: Query tenant, recipient, filters, cursor, and sort
-    State-->>Repo: Ordered notification IDs and read statuses
-    Repo->>Notes: Load notifications by ObjectId
-    Notes-->>Repo: Notification documents
-    Repo->>Repo: Restore read-state order
-    Repo-->>Caller: NotificationPage with NotificationWithStatus rows
+    participant Query as Notification query
+    participant Mongo as MongoDB
+    participant Mapper as Spring Data mapper
+    participant Consumer as Notification consumer
+    Query->>Mongo: Execute category aggregation
+    Mongo-->>Mapper: Return _id and count
+    Mapper->>Mapper: Map _id to category
+    Mapper-->>Consumer: Provide CategoryCount
+    Consumer->>Consumer: Use category and count
 ```
 
-## Query Semantics
+## Integration Boundaries
 
-### Recipient Scope
+### Upstream Dependencies
 
-Every notification-feed query starts with tenant criteria and matches both `recipientId` and `recipientType`. This prevents a user or other recipient classification from receiving rows belonging to another recipient type or tenant.
+The component depends directly on:
 
-### Read Status
+- `NotificationCategory`, from the notification domain model.
+- `Field`, from Spring Data MongoDB.
+- Java record support from the Java language and runtime.
 
-The `read` filter has three behaviors:
+At the repository level, the containing `openframe-data-mongo-sync` artifact is supplied by OpenFrame OSS Library and is pinned to version `7.0.11` by OpenFrame OSS Tenant.
 
-| Filter value | Effective criteria |
-| --- | --- |
-| `null` | Excludes `DELETED` rows |
-| `true` | Includes `READ` and `ARCHIVED` rows |
-| `false` | Includes only `UNREAD` rows |
+### Downstream Role
 
-### Optional Filters
+The record is intended to be consumed by notification repository queries or services that need grouped notification totals. The supplied component list does not identify concrete callers, query declarations, or API response types, so this documentation does not assign it to a specific endpoint or workflow.
 
-Empty category, type, and severity collections do not add criteria. A non-empty collection is translated into a MongoDB `in` condition. Title search is case-insensitive and uses a quoted regular expression, which treats user-provided search text as literal text rather than as a regular-expression expression.
+The module tree separately identifies notification repository implementation components, including custom notification, notification read-state, and notification settings repository implementations. Those implementations should be treated as the execution layer, while `CategoryCount` is the result-shaping layer.
 
-Entity filtering is applied only when both an entity type and a non-blank entity identifier are supplied. Supplying only one half intentionally leaves the entity filter unapplied instead of broadening the query to every row for that type.
+## Design Characteristics
 
-### Cursor Pagination
+### Explicit Storage Mapping
 
-The repository sorts by `notificationId`. A missing sort direction defaults to descending. Forward pagination uses the requested direction; backward pagination reverses it. For descending pages, the cursor selects identifiers less than the cursor. For ascending pages, it selects identifiers greater than the cursor.
+Mapping the category component to `_id` documents the expected MongoDB aggregation shape and prevents the logical field name from being coupled to MongoDB's conventional grouping-key name in application code.
 
-A non-blank cursor must be a valid MongoDB `ObjectId` string. Invalid cursors raise `InvalidCursorException` before the database query is executed.
+### Type-Safe Grouping Key
 
-The first query projects only `notificationId` and `status`, limiting the amount of read-state data transferred. The second query loads notification documents and uses a map plus the ordered identifier list to preserve the first query's ordering, because an `$in` query does not itself guarantee that order.
+Using `NotificationCategory` rather than an untyped string keeps category handling aligned with the domain model. Conversion and persistence behavior for the enum are not defined in this record and must be maintained by the surrounding MongoDB configuration and domain model.
 
-## Write Semantics
+### Immutable Result Contract
 
-### Unordered Read-State Bulk Insert
+The record communicates that a category count is a completed result, not a mutable persistence object. Consumers should create a new value rather than modify an existing result.
 
-The read-state repository uses unordered bulk insertion so independent rows can be processed without stopping at the first failure. Duplicate-key errors are expected when an event is replayed or when concurrent writers create the same state. They are swallowed only when every reported bulk error is a duplicate-key error. Mixed or unrelated errors remain visible to callers.
+### Minimal Persistence Surface
 
-### Settings Upsert
+There are no annotations or methods in the supplied source for collection selection, indexes, writes, updates, or deletes. The type should therefore remain focused on read-side aggregation results.
 
-The settings repository updates `enabled`, `updatedAt`, and, when supplied, `mutedGroups`. `createdAt` is protected with `setOnInsert`, making repeated updates preserve the original creation timestamp. The duplicate-key recovery path handles a lost insert race without retrying the entire operation.
+## Testing Considerations
 
-## Tenant Isolation and Activation
+Tests for code that uses this module should verify the mapping contract at the integration boundary:
 
-Each implementation is annotated with `@ConditionalOnProperty` for `openframe.tenant-isolation.enabled=true`. When the property is disabled or absent, these custom implementations are not registered by Spring Boot. When enabled, the repositories inherit tenant criteria and MongoDB access behavior from `TenantAwareRepositorySupport` and `TenantAwareMongoTemplate`.
+- A grouped MongoDB result with `_id` maps to the `category` component.
+- The aggregation count maps without truncation to the `long` component.
+- Each supported `NotificationCategory` value can be materialized according to the domain model's conversion rules.
+- Multiple `CategoryCount` values remain distinguishable by category.
+- Record equality behaves as expected for identical category and count pairs.
 
-This activation condition is important operationally: enabling the application-level notification features without enabling the tenant-isolation property does not activate these custom implementations.
+A focused unit test can construct the record directly:
 
-## Error and Edge-Case Behavior
+```java
+CategoryCount result = new CategoryCount(NotificationCategory.EXAMPLE, 12L);
+assertEquals(NotificationCategory.EXAMPLE, result.category());
+assertEquals(12L, result.count());
+```
 
-- Null or empty read-state bulk input returns without issuing a MongoDB operation.
-- Duplicate read-state inserts are idempotent when all bulk errors are duplicate-key errors.
-- A non-duplicate bulk error is propagated.
-- An invalid pagination cursor raises `InvalidCursorException`.
-- Invalid notification identifier strings in read-state rows are skipped during the notification-document lookup.
-- If a read-state row points to a notification that no longer exists, that row is omitted from the assembled result.
-- A null `mutedGroups` argument preserves the stored muted-group set.
-- A settings insert race is resolved with a follow-up update after `DuplicateKeyException`.
+The enum constant `EXAMPLE` is illustrative only; the actual `NotificationCategory` members must be used by repository tests.
 
-## Component Reference
+## Operational and Maintenance Guidance
 
-| Component | Role | Persistence operation |
-| --- | --- | --- |
-| `CategoryCount` | Aggregation result projection | Represents category and count values |
-| `CustomNotificationRepositoryImpl` | Recipient feed query implementation | Filtered count and cursor-based page retrieval |
-| `CustomNotificationReadStateRepositoryImpl` | Read-state ingestion implementation | Unordered bulk insert with duplicate tolerance |
-| `CustomNotificationSettingsRepositoryImpl` | Preference persistence implementation | Tenant-scoped user settings upsert |
+When changing this module:
 
-## Source Files
+- Keep the MongoDB field mapping synchronized with the aggregation pipeline that produces the result.
+- Preserve the category type unless the notification domain contract changes intentionally.
+- Consider the effect of changing `long` to another numeric type on projections, serializers, and API consumers.
+- Avoid adding write behavior or business rules to this result type.
+- Add or update integration coverage when MongoDB conversion rules for `NotificationCategory` change.
 
-The implementation is provided by the OpenFrame OSS Library. The following links are the verified source files for this module:
+A change to the `_id` mapping is especially significant because it can cause otherwise valid aggregation results to produce incomplete or unmapped values.
 
-- [`CategoryCount`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/notification/CategoryCount.java)
-- [`CustomNotificationReadStateRepositoryImpl`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/notification/impl/CustomNotificationReadStateRepositoryImpl.java)
-- [`CustomNotificationRepositoryImpl`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/notification/impl/CustomNotificationRepositoryImpl.java)
-- [`CustomNotificationSettingsRepositoryImpl`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/notification/impl/CustomNotificationSettingsRepositoryImpl.java)
+## Source Reference
 
-## Operational Considerations
+The source component is maintained in OpenFrame OSS Library:
 
-For reliable notification behavior, deployments should verify that tenant isolation is enabled, notification and read-state collections have the uniqueness constraints expected by the repository contracts, and pagination callers retain the last notification identifier as the next cursor. Consumers should also treat a page as an ordered result returned by the repository rather than relying on MongoDB's ordering for the document lookup stage.
+- [`CategoryCount.java`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/notification/CategoryCount.java)
+
+## Summary
+
+Notification Repositories provides one focused persistence projection: `CategoryCount`. It translates MongoDB's grouped `_id` field into a typed `NotificationCategory` and carries the associated total as a `long`. The record is immutable, intentionally free of query logic, and serves as a stable boundary between MongoDB aggregation results and higher-level notification functionality.

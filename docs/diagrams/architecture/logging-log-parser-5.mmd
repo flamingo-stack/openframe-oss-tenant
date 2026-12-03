@@ -1,0 +1,13 @@
+flowchart LR
+    Raw["Raw Lines"] --> Select["Select Parser"]
+    Select --> Client["Tracing Entry"]
+    Select --> Tool["Tool Entry"]
+    Chat["Chat File Lines"] --> ChatParser["Chat Parser"]
+    ChatParser --> ChatEntry["Chat Entry"]
+    Client --> Normalize["Normalized Entries"]
+    Tool --> Normalize
+    ChatEntry --> Normalize
+    Normalize --> Collapse["Deduplicate Tool Messages"]
+    Collapse --> Envelope["Log Batch Message"]
+    Envelope --> Serialize["Serialize"]
+    Serialize --> Deliver["Deliver Through Logging Pipeline"]

@@ -1,0 +1,7 @@
+flowchart LR
+    Caller["OpenFrame Notification Caller"] --> Contract["EmailService Contract"]
+    Contract --> Provider["SmtpEmailService"]
+    Provider --> Sender["JavaMailSender"]
+    Sender --> Server["Configured SMTP Server"]
+    Provider --> Config["Spring Mail Configuration"]
+    Config --> Provider

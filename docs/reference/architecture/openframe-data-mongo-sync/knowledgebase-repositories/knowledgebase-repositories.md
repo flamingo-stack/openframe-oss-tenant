@@ -1,228 +1,208 @@
 # Knowledgebase Repositories
 
-The Knowledgebase Repositories module defines the custom persistence contract for querying knowledge-base folders and articles. It is supplied by the OpenFrame OSS Library's `openframe-data-mongo-sync` artifact and is consumed by the tenant services that need ordered, filtered, and cursor-based knowledge-base access.
+## Overview
 
-The module contains one documented core component:
+The Knowledgebase Repositories module defines the persistence contract for browsing and retrieving knowledge-base items. It is provided by the `openframe-data-mongo-sync` library in OpenFrame OSS Library and is consumed at runtime by this tenant through the pinned `com.openframe.oss:openframe-data-mongo-sync` artifact, version `7.0.11`.
 
-- `CustomKnowledgeBaseItemRepository` — a repository interface for folder and article retrieval, counts, folder-tree resolution, archived-article access, and cursor-item lookup.
+The module exposes one repository interface, `CustomKnowledgeBaseItemRepository`. Its operations support folder navigation, article listing, archived-article retrieval, subtree resolution, counting, cursor lookup, and full-article retrieval. The contract is deliberately focused on query behavior and ordering; database configuration and document implementation are supplied by the library.
 
-The available source is maintained in the OpenFrame OSS Library: [CustomKnowledgeBaseItemRepository.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/knowledgebase/CustomKnowledgeBaseItemRepository.java).
+## Module Scope
 
-## Module Role
+The module contains one core component:
 
-Knowledge-base items are queried through two primary views:
+| Component | Responsibility |
+| --- | --- |
+| `CustomKnowledgeBaseItemRepository` | Defines read operations for folders and articles, including filtering, cursor pagination, deterministic ordering, and count queries. |
 
-- **Folders**, ordered for navigation and scoped by a parent filter.
-- **Articles**, ordered for recency and optionally filtered by article status.
+The interface is declared in the upstream library at [`CustomKnowledgeBaseItemRepository.java`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/knowledgebase/CustomKnowledgeBaseItemRepository.java).
 
-Both views support search, optional item-ID restriction, cursor-based pagination, direction control, and a caller-provided result limit. Separate count operations let an application report totals without reusing the page query. Additional operations support archived-article views, complete article retrieval, folder-tree reconstruction, and locating the item represented by a pagination cursor.
+## Architectural Context
 
-The interface does not define the MongoDB document schema, query implementation, indexes, controller endpoints, or service-layer policies. Those concerns belong to the implementation and the consumers of this contract.
+The repository sits below knowledge-base application services and above the MongoDB-backed data layer. The tenant assembles the implementation through its dependency on OpenFrame OSS Library rather than defining a tenant-local repository implementation in the supplied component set.
 
-## Architecture Overview
+```mermaid
+flowchart TD
+    Caller["Knowledge-base application caller"] --> Contract["CustomKnowledgeBaseItemRepository"]
+    Contract --> Query["Knowledge-base query implementation"]
+    Query --> Documents["KnowledgeBaseItem documents"]
+    Documents --> Mongo["MongoDB persistence"]
+    Contract --> Types["Filters, cursors, and article statuses"]
+```
 
-The module sits at the persistence boundary of the knowledge-base feature. Domain-level services provide filters and pagination inputs, the repository implementation translates them into MongoDB queries, and the data layer returns `KnowledgeBaseItem` values.
+### Dependency and Ownership
+
+| Concern | Owner | Role in this module |
+| --- | --- | --- |
+| Repository contract | OpenFrame OSS Library | Defines the method signatures and query semantics. |
+| Knowledge-base item model | OpenFrame OSS Library | Supplies `KnowledgeBaseItem` and related document types. |
+| Article lifecycle filtering | OpenFrame OSS Library | Supplies `KnowledgeBaseArticleStatus`. |
+| Parent and pagination constraints | OpenFrame OSS Library | Supplies `KnowledgeBaseParentFilter` and `KnowledgeBaseItemCursor`. |
+| Runtime assembly | OpenFrame OSS Tenant | Consumes the library artifact at version `7.0.11`. |
+| Persistence backend | Tenant deployment configuration and library data layer | Stores and queries knowledge-base documents. |
+
+## Repository Contract
+
+The interface returns `KnowledgeBaseItem` documents, counts matching records, resolves folder relationships, and retrieves a single cursor item. The methods can be grouped into four capabilities.
+
+### Folder Navigation
+
+`findFolders` returns folders under a requested parent. Its behavior includes:
+
+- Parent filtering through `KnowledgeBaseParentFilter`.
+- Optional text search through `search`.
+- Optional restriction to specific identifiers through `itemIds`.
+- Cursor-based pagination through `KnowledgeBaseItemCursor`.
+- Forward or backward traversal through `backward`.
+- Caller-selected page size through `limit`.
+- Forward ordering by name ascending and `_id` descending.
+- Case-insensitive name comparison with numeric digit-aware ordering.
+- Reverse ordering when traversing backward.
+
+`countFolders` applies the same parent, search, and identifier constraints without pagination and returns the matching folder count.
+
+### Article Browsing
+
+`findArticles` returns non-archived articles by default. Callers can optionally provide `statuses` to select specific article states. It supports the same parent, search, identifier, cursor, direction, and limit controls as folder retrieval.
+
+Forward article ordering is:
+
+1. `updatedAt` descending, so recently changed articles appear first.
+2. `_id` descending as a deterministic tie-breaker.
+
+Backward retrieval uses the reverse of that ordering. When `statuses` is absent, archived articles are excluded by contract.
+
+`countArticles` counts articles using the parent, search, identifier, and optional status constraints. It does not accept a cursor or limit because it represents the full matching result set.
+
+### Archived Article Retrieval
+
+`findArchivedArticles` provides a dedicated archived-article query. It accepts search and identifier filters, cursor pagination, direction, and a page limit. Unlike `findArticles`, it does not accept a parent filter or status list in the exposed signature.
+
+`countArchivedArticles` returns the total number of archived articles matching the supplied search and identifier filters.
+
+### Tree Resolution and Cursor Support
+
+`findFolderLinks` returns every folder with only its identifier and parent identifier loaded. This reduced projection is intended for resolving a folder subtree without loading complete folder documents.
+
+`findAllArticles` returns all articles without pagination parameters. It is suitable for workflows that need the complete article set, but the supplied contract does not specify an ordering guarantee for this method.
+
+`findCursorItem` resolves a single `KnowledgeBaseItem` by identifier and returns `Optional.empty()` when no matching item exists. Cursor-aware callers can use this operation to validate or recover the item represented by a cursor.
+
+## Method Matrix
+
+| Method | Result | Filters and controls | Ordering or projection |
+| --- | --- | --- | --- |
+| `findFolders` | `List<KnowledgeBaseItem>` | Parent, search, IDs, cursor, direction, limit | Name ascending and `_id` descending forward; reversed backward. |
+| `countFolders` | `long` | Parent, search, IDs | Count only. |
+| `findArticles` | `List<KnowledgeBaseItem>` | Parent, search, IDs, statuses, cursor, direction, limit | `updatedAt` descending and `_id` descending forward; reversed backward; archived articles excluded when statuses are absent. |
+| `countArticles` | `long` | Parent, search, IDs, statuses | Count only. |
+| `findFolderLinks` | `List<KnowledgeBaseItem>` | None | Only folder ID and parent ID are loaded. |
+| `findArchivedArticles` | `List<KnowledgeBaseItem>` | Search, IDs, cursor, direction, limit | Cursor-based archived-article retrieval; exact ordering follows the implementation contract. |
+| `countArchivedArticles` | `long` | Search, IDs | Count only. |
+| `findAllArticles` | `List<KnowledgeBaseItem>` | None | Complete article set; no ordering guarantee is stated in the interface. |
+| `findCursorItem` | `Optional<KnowledgeBaseItem>` | Item ID | Single-item lookup. |
+
+## Query and Pagination Flow
+
+The repository uses cursor-based pagination rather than offset-based pagination for the paged folder and article operations. A caller supplies a cursor, a direction, and a limit. A null cursor means traversal begins at the corresponding end of the ordered result set.
 
 ```mermaid
 flowchart LR
-    Consumer["Knowledge-Base Consumer"] --> Contract["CustomKnowledgeBaseItemRepository"]
-    Contract --> Implementation["MongoDB Repository Implementation"]
-    Implementation --> Items["KnowledgeBaseItem Documents"]
-    Contract --> Filters["Parent Filter, Search, IDs, Statuses"]
-    Contract --> Cursor["KnowledgeBaseItemCursor"]
+    Request["Knowledge-base list request"] --> Filter["Parent, search, ID, and status filters"]
+    Filter --> Cursor["Cursor and direction"]
+    Cursor --> Query["Repository query"]
+    Query --> Page["Ordered page of KnowledgeBaseItem"]
+    Page --> Next["Next cursor or end of results"]
+    Query --> Count["Optional count query"]
 ```
 
-The contract is part of the `com.openframe.data.repository.knowledgebase` package and imports the knowledge-base model types `KnowledgeBaseItem` and `KnowledgeBaseArticleStatus`. The parent-filter and cursor types are used as method parameters but are not defined in the supplied component, so their internal fields and serialization rules are outside this module's documented surface.
+### Cursor Semantics
 
-## Component Inventory
+For `findFolders` and `findArticles`:
 
-### Custom Knowledgebase Item Repository
+- A null cursor starts at the beginning or end implied by the requested direction.
+- The cursor identifies the position after which the next page is selected.
+- The `backward` flag reverses the fetch direction and ordering.
+- Stable secondary ordering by `_id` prevents ambiguous positioning when primary sort values match.
+- `limit` controls the maximum number of returned items.
 
-`CustomKnowledgeBaseItemRepository` is a Java interface. It supplies specialized operations that are more specific than a basic repository abstraction:
+The interface does not define cursor serialization, validation, or token transport. Those concerns belong to the caller and the associated library types.
 
-- Folder and article queries have distinct ordering rules.
-- Forward and backward traversal are explicit through the `backward` parameter.
-- Counts use the same logical filters as their corresponding page queries.
-- Folder links provide the minimum data needed to resolve a hierarchy.
-- Archived articles have a dedicated query family.
-- A cursor item can be resolved by identifier.
+## Folder Tree Resolution
 
-The interface returns `List<KnowledgeBaseItem>` for collection queries, `long` for counts, and `Optional<KnowledgeBaseItem>` when a cursor identifier may not resolve to an item.
-
-## Query Contract
-
-### Folder Queries
-
-`findFolders` returns folders after the supplied cursor in the requested fetch direction. A `null` cursor starts at the relevant end of the ordered result set.
-
-The documented forward ordering is:
-
-1. Folder name ascending.
-2. Item identifier descending as the tie-breaker.
-
-Name comparison is case-insensitive, and digits are compared by value. Backward traversal uses the reverse ordering. The query accepts:
-
-- `KnowledgeBaseParentFilter parent` to scope folders by location in the hierarchy.
-- `String search` for a search constraint.
-- `List<String> itemIds` for optional identifier restriction.
-- `KnowledgeBaseItemCursor cursor` for continuation.
-- `boolean backward` for traversal direction.
-- `int limit` for the maximum page size.
-
-`countFolders` accepts the parent, search, and item-ID filters and returns the matching folder count. It does not accept a cursor, direction, or limit because it reports the total matching set rather than a page.
-
-### Article Queries
-
-`findArticles` returns articles after the supplied cursor in the requested fetch direction. The documented forward ordering is:
-
-1. `updatedAt` descending.
-2. Item identifier descending as the tie-breaker.
-
-Backward traversal reverses that ordering. The optional status list controls article-state filtering. When statuses are not supplied, the contract specifies that archived articles are excluded.
-
-The method accepts the same parent, search, item-ID, cursor, direction, and limit inputs as `findFolders`, plus `List<KnowledgeBaseArticleStatus> statuses`.
-
-`countArticles` applies the parent, search, item-ID, and status filters and returns the number of matching articles. Like `countFolders`, it is not a paginated operation.
-
-### Archived Articles
-
-`findArchivedArticles` provides a dedicated paginated query for archived articles. It supports search, item-ID restriction, cursor traversal, direction, and a page limit. `countArchivedArticles` returns the matching archived-article count for the search and item-ID filters.
-
-The separate archived operations make the default article behavior explicit: ordinary article queries omit archived articles unless a caller uses the archived-specific operations or supplies a status selection that includes them.
-
-### Hierarchy and Cursor Support
-
-`findFolderLinks` returns every folder with only its identifier and parent identifier loaded. This is an intentionally narrow projection intended for resolving a folder subtree without loading complete folder records.
-
-`findAllArticles` returns all articles without pagination parameters. It is suitable for workflows that explicitly need the complete article set, but callers should consider the potential cost of an unbounded result before using it in request paths.
-
-`findCursorItem` resolves a cursor item by its string identifier and returns an `Optional`. An empty result represents an identifier that does not resolve to a knowledge-base item; the interface does not specify whether that is caused by deletion, visibility rules, or an invalid identifier.
-
-## Query Flow
-
-The typical paginated flow is a continuation-token style interaction: a consumer supplies filters and an optional cursor, receives a page of items, and uses a subsequent cursor to request the next or previous page.
+Folder navigation can be implemented as a two-stage process. First, a caller obtains the lightweight folder links. Next, it uses parent identifiers to determine descendants and requests detailed folder pages through `findFolders`.
 
 ```mermaid
 sequenceDiagram
-    participant Consumer as Knowledge-Base Consumer
-    participant Repository as Repository Contract
-    participant Store as MongoDB Store
-    Consumer->>Repository: Request folders or articles with filters
-    Repository->>Store: Execute ordered cursor query
-    Store-->>Repository: Matching item page
-    Repository-->>Consumer: List of KnowledgeBaseItem values
-    Consumer->>Repository: Request count with the same logical filters
-    Repository->>Store: Execute count query
-    Store-->>Repository: Matching item count
-    Repository-->>Consumer: long count
+    participant Caller as Knowledge-base caller
+    participant Repo as Repository contract
+    participant Store as MongoDB data layer
+    Caller->>Repo: findFolderLinks()
+    Repo->>Store: Load folder IDs and parent IDs
+    Store-->>Repo: Folder links
+    Repo-->>Caller: Folder relationship graph
+    Caller->>Repo: findFolders(parent, search, IDs, cursor, direction, limit)
+    Repo->>Store: Query detailed folder page
+    Store-->>Repo: Ordered folders
+    Repo-->>Caller: Folder page
 ```
 
-A `null` cursor begins traversal from the end implied by the requested direction. A non-null cursor identifies the continuation position. The stable identifier tie-breaker in both primary ordering schemes makes records with equal names or timestamps deterministically traversable.
+The reduced folder projection limits data transfer for subtree discovery. Full item retrieval remains available through the paged folder query when the caller needs display or editing data.
 
-## Data and Filtering Model
+## Article Lifecycle Retrieval
 
-The repository contract combines several independent filtering dimensions:
-
-| Dimension | Used by | Purpose |
-| --- | --- | --- |
-| Parent filter | Folder and article page/count queries | Restricts items to a knowledge-base location or parent scope. |
-| Search text | Folder and article page/count queries, archived-article queries | Narrows matching items by caller-provided search criteria. |
-| Item IDs | Folder and article page/count queries, archived-article queries | Restricts results to a supplied identifier set. |
-| Article statuses | Article page/count queries | Selects article lifecycle states. |
-| Cursor | Paginated queries | Selects the continuation position. |
-| Direction | Paginated queries | Chooses forward or backward traversal. |
-| Limit | Paginated queries | Bounds the returned page. |
-
-The interface deliberately keeps filtering inputs separate from pagination inputs. This allows count methods to share the logical scope of a page query without inheriting page-specific cursor and limit semantics.
-
-## Ordering and Pagination Guarantees
-
-The documented ordering rules are central to correct pagination:
-
-- **Folders:** forward order is name ascending, then item identifier descending.
-- **Articles:** forward order is update time descending, then item identifier descending.
-- **Backward traversal:** reverses the corresponding forward order.
-- **Starting position:** a `null` cursor starts at the direction's relevant boundary.
-- **Deterministic ties:** the identifier tie-breaker prevents ambiguous ordering when primary sort values match.
-
-Consumers should preserve the cursor and direction semantics supplied by the repository layer. Replacing the ordering with client-side sorting can produce duplicate or missing items between pages.
-
-## Process Flows
-
-### Browse Folders
+The article methods separate active browsing from archive browsing. The normal article query excludes archived articles when no explicit status list is supplied. Archived articles have dedicated retrieval and count methods, allowing archive views to remain separate from the default knowledge-base experience.
 
 ```mermaid
 flowchart TD
-    Start["Start folder browse"] --> Build["Build parent, search, and ID filters"]
-    Build --> Page["Call findFolders"]
-    Page --> Results["Receive ordered folder page"]
-    Results --> More{{"More pages?"}}
-    More -->|"Yes"| Cursor["Create or reuse next cursor"]
-    Cursor --> Page
-    More -->|"No"| Complete["Complete folder browse"]
+    Start["Article query"] --> StatusCheck{"Status filter supplied?"}
+    StatusCheck -->|"No"| Active["Find non-archived articles"]
+    StatusCheck -->|"Yes"| Statuses["Find articles matching statuses"]
+    Start --> Archive["Dedicated archived-article query"]
+    Active --> Sort["Sort by updatedAt and _id"]
+    Statuses --> Sort
+    Archive --> ArchivePage["Return archived page"]
+    Sort --> Result["Return article page"]
 ```
 
-### Browse Articles
+## Search, Filtering, and Determinism
 
-```mermaid
-flowchart TD
-    Start["Start article browse"] --> Scope["Build parent, search, IDs, and statuses"]
-    Scope --> Archived{{"Archived view?"}}
-    Archived -->|"No"| Active["Call findArticles"]
-    Archived -->|"Yes"| ArchivedPage["Call findArchivedArticles"]
-    Active --> Page["Receive ordered article page"]
-    ArchivedPage --> Page
-    Page --> Count["Optionally call matching count method"]
-    Count --> Complete["Return page and total"]
-```
+The contract exposes several independent filtering dimensions:
 
-### Resolve a Folder Subtree
+- `KnowledgeBaseParentFilter` scopes folders and articles to a location in the knowledge-base hierarchy.
+- `search` narrows folder or article results by the implementation's knowledge-base search behavior.
+- `itemIds` restricts results to a supplied set of item identifiers.
+- `KnowledgeBaseArticleStatus` selects article lifecycle states when status filtering is needed.
 
-`findFolderLinks` supports a lightweight hierarchy workflow:
+The interface documents deterministic ordering for paged folders and articles. Folder names are compared case-insensitively and with digit-aware value comparison. Article pages use update time followed by descending identifier. These tie-breakers are important for repeatable cursor traversal.
 
-1. Load folder identifiers and parent identifiers.
-2. Build the parent-child relationship in the consuming service.
-3. Select the subtree relevant to the requested parent.
-4. Fetch detailed folder or article pages using the resulting scope.
+## Integration Considerations
 
-The repository contract only guarantees the projection needed for this workflow; it does not prescribe the in-memory tree algorithm.
+### Runtime Dependency
 
-## Integration Boundaries
+The tenant consumes the repository through the OpenFrame OSS Library's `openframe-data-mongo-sync` artifact, pinned at version `7.0.11`. The implementation, MongoDB mapping, and supporting knowledge-base document types therefore evolve with the library version selected by the tenant.
 
-### Upstream Library
+### Data Access Expectations
 
-This module is supplied by the `com.openframe.oss:openframe-data-mongo-sync` library at version `7.0.11`, according to the repository's dependency facts. The source file belongs to the OpenFrame OSS Library rather than the tenant repository. The tenant packages the library as part of its service ecosystem; this module's behavior therefore follows the library contract and the concrete repository configuration present at runtime.
+Callers should:
 
-### Persistence Layer
+- Use the count methods when a total is needed instead of counting a retrieved page.
+- Preserve the requested ordering and cursor direction between page requests.
+- Treat `Optional.empty()` from `findCursorItem` as a missing or stale cursor target.
+- Use `findFolderLinks` for hierarchy discovery when complete folder documents are unnecessary.
+- Use the dedicated archived methods for archive views rather than relying on an implicit status convention.
 
-The interface is designed for a MongoDB-backed synchronous data layer, as indicated by its containing artifact. It exposes repository-level operations but does not specify connection settings, collection names, indexes, transaction boundaries, retry behavior, or tenant-isolation configuration. Those settings must be obtained from the surrounding data configuration and concrete implementation.
+### Boundary of This Module
 
-### Consumer Layer
+The supplied component defines no HTTP endpoint, message consumer, command handler, write operation, or business workflow. It is a read-oriented persistence contract. API controllers, data fetchers, services, and other application modules are responsible for translating external requests into repository filters and shaping repository results for clients.
 
-Consumers should provide validated filter and pagination values, use the matching count method when a total is required, and handle an empty `Optional` from `findCursorItem`. They should also distinguish ordinary article browsing from archived-article browsing rather than assuming that an unqualified article query includes archived content.
+## Operational Notes
 
-## Operational Considerations
-
-- **Page bounds:** Use a reasonable `limit`, especially for user-facing requests.
-- **Stable cursors:** Keep the cursor tied to the ordering and direction used to create it.
-- **Count cost:** Counts may scan a large logical result set; invoke them only when the response requires a total.
-- **Unbounded retrieval:** Treat `findAllArticles` as a batch-oriented operation unless the surrounding implementation provides a safe bound.
-- **Archived content:** Use the archived-specific methods when presenting or managing archived articles.
-- **Hierarchy loading:** Prefer `findFolderLinks` when only parent-child relationships are needed.
-- **Missing cursor items:** Treat an empty `Optional` as a normal resolution outcome and define the consumer's stale-cursor behavior explicitly.
-
-## Extension and Maintenance Guidance
-
-Changes to this contract can affect pagination correctness and every consumer that depends on the library artifact. In particular:
-
-- Changing a primary sort field or tie-breaker can invalidate existing cursors.
-- Changing the default article status behavior can alter the visible knowledge-base population.
-- Adding a filter to a page query without adding it to the corresponding count query can make totals inconsistent.
-- Expanding `findFolderLinks` beyond its minimal projection can increase hierarchy-resolution cost.
-- Replacing `Optional` with a mandatory result would change stale-cursor handling for consumers.
-
-When modifying the interface, update the concrete MongoDB implementation and verify page queries, count queries, archived views, and hierarchy resolution together.
+- Query performance depends on the MongoDB indexes and implementation supplied by the upstream data library; index definitions are not present in this component.
+- Large result sets should use the paged methods instead of `findAllArticles` unless a complete snapshot is explicitly required.
+- Cursor-based traversal should use the same filter set for all pages. Changing filters while reusing a cursor can produce missing or duplicated results.
+- Counts may be more expensive than page retrieval because they evaluate the complete matching set.
+- Archived and active article views should be treated as separate query paths because their contracts differ.
 
 ## Summary
 
-The Knowledgebase Repositories module is a focused persistence contract for knowledge-base navigation and article retrieval. Its most important responsibilities are deterministic folder and article ordering, bidirectional cursor pagination, matching count operations, explicit archived-article access, and lightweight folder-tree resolution. The supplied component is an interface from the OpenFrame OSS Library; implementation-specific database behavior remains outside the available source contract.
+Knowledgebase Repositories provides a focused read contract for the knowledge-base data model. `CustomKnowledgeBaseItemRepository` combines hierarchical folder navigation, deterministic cursor pagination, article status filtering, archive-specific retrieval, lightweight folder-link projection, and cursor-item lookup. OpenFrame OSS Tenant receives this capability from OpenFrame OSS Library through the `openframe-data-mongo-sync` dependency rather than implementing the repository locally.

@@ -1,14 +1,15 @@
-flowchart TD
-    Mode["Read Update Mode"] --> Wait{"Mode Is Wait?"}
-    Wait -->|"Yes"| Zero["Countdown 0"]
-    Wait -->|"No"| Requested{"Countdown Provided?"}
-    Requested -->|"No"| Default["Countdown 300 Seconds"]
-    Requested -->|"Yes"| UserZero{"Requested 0 And Source Is User?"}
-    UserZero -->|"Yes"| Zero
-    UserZero -->|"No"| Clamp["Clamp To 60 Through 1800 Seconds"]
-    Clamp --> Log{"Value Changed?"}
-    Log -->|"Yes"| Warn["Log Clamp Warning"]
-    Log -->|"No"| Submit["Use Effective Countdown"]
-    Warn --> Submit
-    Default --> Submit
-    Zero --> Submit
+sequenceDiagram
+    participant Listener as Command Listener
+    participant Handler as PackageUpdateHandler
+    participant Store as OrderStore
+    participant Runner as Update Run Manager
+    participant Stream as Status Stream
+    Listener->>Handler: Receive package update
+    Handler->>Store: Submit order and delivery reference
+    Store-->>Handler: Accepted or Attached
+    Handler-->>Listener: Deferred outcome
+    Listener->>Handler: Restore owed deliveries
+    Handler->>Store: Read pending deliveries
+    Store-->>Handler: Pending dispatch identifiers
+    Runner->>Store: Process pending order
+    Runner->>Stream: Publish terminal status

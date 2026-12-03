@@ -2,182 +2,222 @@
 
 ## Overview
 
-The Tool Repositories module provides the MongoDB persistence boundary for querying integrated tools. It is supplied by the OpenFrame OSS Library through the `openframe-data-mongo-sync` artifact and is consumed by the tenant services that need to browse, filter, sort, or populate tool catalogs.
+The Tool Repositories module provides the MongoDB-backed persistence boundary for integrated tool catalog queries. It is implemented by the OpenFrame OSS Library and consumed by the OpenFrame tenant through the `com.openframe.oss:openframe-data-mongo-sync` artifact at version `7.0.11`.
 
-The module contains two collaborating components:
+The module has two complementary components:
 
-- [`CustomIntegratedToolRepository`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/tool/CustomIntegratedToolRepository.java), the query contract.
-- [`CustomIntegratedToolRepositoryImpl`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/tool/CustomIntegratedToolRepositoryImpl.java), the Spring Data MongoDB implementation.
+- `CustomIntegratedToolRepository` defines the query and catalog-discovery contract.
+- `CustomIntegratedToolRepositoryImpl` implements that contract with Spring Data MongoDB's `MongoTemplate`.
 
-The implementation targets the `IntegratedTool` document and accepts `ToolQueryFilter` criteria. It uses `MongoTemplate` directly so the repository can compose dynamic criteria, regular-expression search, distinct-value queries, and deterministic sorting.
+The repository operates on `IntegratedTool` documents and accepts `ToolQueryFilter` values for structured filtering. It also supports case-insensitive text search, validated sorting support, and distinct-value discovery for tool metadata.
 
-## Module Position in OpenFrame
+## Module Context
 
-OpenFrame OSS Tenant consumes this module from `com.openframe.oss:openframe-data-mongo-sync` version `7.0.11`. The repository is part of the shared data-access layer rather than an application endpoint itself. API or management services can build on this boundary without depending on MongoDB query construction details.
+Tool Repositories is a focused child module of the OpenFrame OSS Library's MongoDB synchronization layer. It does not expose an HTTP endpoint by itself. Higher-level API, management, or service components can use the repository contract to retrieve integrated tools while keeping MongoDB query construction in the data layer.
 
 ```mermaid
 flowchart LR
-    Consumer["Tenant Service"] --> Contract["Custom Integrated Tool Repository"]
-    Contract --> Implementation["Custom Integrated Tool Repository Implementation"]
-    Implementation --> Template["Spring Data Mongo Template"]
-    Template --> Mongo["Integrated Tool Collection"]
-    Filter["Tool Query Filter"] --> Implementation
-    Search["Search Text"] --> Implementation
+    Consumer["Higher-level OpenFrame service"] --> Contract["CustomIntegratedToolRepository"]
+    Contract --> Implementation["CustomIntegratedToolRepositoryImpl"]
+    Implementation --> Template["Spring Data MongoTemplate"]
+    Template --> Mongo["MongoDB IntegratedTool documents"]
+    Filter["ToolQueryFilter and search text"] --> Implementation
 ```
 
-The component relationship is intentionally narrow: callers provide filter and search inputs, while the implementation translates them into MongoDB queries and returns `IntegratedTool` documents or catalog metadata.
+The implementation comes from the OpenFrame OSS Library source:
 
-## Responsibilities
+- [CustomIntegratedToolRepository.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/tool/CustomIntegratedToolRepository.java)
+- [CustomIntegratedToolRepositoryImpl.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/tool/CustomIntegratedToolRepositoryImpl.java)
 
-### Query Contract
+## Architecture Overview
 
-`CustomIntegratedToolRepository` defines the operations available to higher-level services:
-
-- Build a reusable MongoDB `Query` from an optional `ToolQueryFilter` and optional search string.
-- Find tools using filters and search without an explicit sort request.
-- Find tools using filters, search, and caller-selected sorting.
-- Return distinct tool types.
-- Return distinct tool categories.
-- Return distinct platform categories.
-- Validate whether a requested field is sortable.
-- Expose the default sort field.
-
-The contract keeps query semantics available to service code while hiding the `MongoTemplate` dependency and the document-query implementation.
-
-### MongoDB Implementation
-
-`CustomIntegratedToolRepositoryImpl` is a Spring `@Repository` with constructor injection provided by Lombok's `@RequiredArgsConstructor`. Its `MongoTemplate` operations are applied to `IntegratedTool.class`, allowing Spring Data to map query results to the integrated-tool domain document.
-
-The implementation also centralizes sorting rules and the default ordering policy:
-
-| Setting | Value | Purpose |
-| --- | --- | --- |
-| Sortable fields | `_id`, `name`, `type`, `category`, `enabled` | Allow-list for accepted sort fields |
-| Default sort field | `_id` | Stable fallback ordering |
-| Descending marker | `DESC` | Case-insensitive request value for descending order |
-| Tie-breaker | `_id` | Makes non-ID sorting deterministic |
-
-## Query Construction
-
-The `buildToolQuery` operation starts with an empty `Query` and adds criteria only for values supplied by the caller. This makes the filter optional and supports combinations of zero or more constraints.
-
-### Structured Filters
-
-The following `ToolQueryFilter` properties map directly to MongoDB fields:
-
-| Filter property | MongoDB field | Match behavior |
-| --- | --- | --- |
-| `enabled` | `enabled` | Exact equality |
-| `type` | `type` | Exact equality |
-| `category` | `category` | Exact equality |
-| `platformCategory` | `platformCategory` | Exact equality |
-
-A null filter produces no structured criteria. A non-null filter contributes only non-null properties, so callers can request, for example, all enabled tools in one category without supplying unrelated values.
-
-### Text Search
-
-When the search string is non-null and contains non-whitespace characters, the implementation:
-
-1. Quotes the value with `Pattern.quote`.
-2. Builds an `orOperator` over `name` and `description`.
-3. Applies a case-insensitive regular expression to both fields.
-4. Adds the resulting expression to the query.
-
-Quoting the search value treats user input as literal text rather than allowing it to become an unintended regular expression. Whitespace-only search values are ignored.
+The module separates the public repository contract from the MongoDB-specific implementation. This allows callers to depend on query capabilities rather than on `MongoTemplate`, while the implementation retains responsibility for translating filters, search terms, and sorting into MongoDB queries.
 
 ```mermaid
 flowchart TD
-    Start["Receive Filter and Search"] --> FilterCheck{"Filter Present?"}
-    FilterCheck -->|"Yes"| AddFilter["Add Non-Null Equality Criteria"]
-    FilterCheck -->|"No"| SearchCheck{"Search Has Text?"}
-    AddFilter --> SearchCheck
-    SearchCheck -->|"Yes"| Quote["Quote Search as Literal Pattern"]
-    Quote --> TextCriteria["Match Name or Description"]
-    SearchCheck -->|"No"| QueryReady["Query Ready"]
-    TextCriteria --> QueryReady
+    Request["Tool catalog request"] --> FilterInput["Enabled, type, category, platform category"]
+    Request --> SearchInput["Optional search text"]
+    Request --> SortInput["Optional sort field and direction"]
+    FilterInput --> QueryBuilder["buildToolQuery"]
+    SearchInput --> QueryBuilder
+    QueryBuilder --> Query["MongoDB Query"]
+    SortInput --> SortValidation["Sortable-field validation by caller"]
+    SortValidation --> SortedQuery["Query with deterministic sort"]
+    Query --> Find["MongoTemplate find"]
+    SortedQuery --> Find
+    Find --> Results["List of IntegratedTool"]
+    Query --> Distinct["Distinct metadata queries"]
+    Distinct --> Metadata["Types, categories, platform categories"]
+```
+
+## Repository Contract
+
+`CustomIntegratedToolRepository` defines the following capabilities:
+
+| Method | Responsibility |
+| --- | --- |
+| `buildToolQuery(filter, search)` | Converts structured filters and search text into a MongoDB `Query`. |
+| `findToolsWithFilters(filter, search)` | Returns matching `IntegratedTool` documents without adding an explicit sort. |
+| `findToolsWithFiltersAndSort(filter, search, sortField, sortDirection)` | Returns matching documents with the requested sort and an `_id` tie-breaker where applicable. |
+| `findDistinctTypes()` | Returns sorted, non-null values from the `type` field. |
+| `findDistinctCategories()` | Returns sorted, non-null values from the `category` field. |
+| `findDistinctPlatformCategories()` | Returns sorted, non-null values from the `platformCategory` field. |
+| `isSortableField(field)` | Checks whether a requested field is in the repository's allowed sortable-field list. |
+| `getDefaultSortField()` | Returns `_id` as the default sort field. |
+
+The contract uses `ToolQueryFilter` for structured criteria and `IntegratedTool` as the result document type. Both types are imported from the OpenFrame data model supplied by the library.
+
+## Query Construction
+
+### Structured Filters
+
+`buildToolQuery` starts with an empty MongoDB `Query`. When a filter is present, each non-null filter property adds an equality criterion:
+
+- `enabled` maps to the `enabled` document field.
+- `type` maps to the `type` document field.
+- `category` maps to the `category` document field.
+- `platformCategory` maps to the `platformCategory` document field.
+
+A null filter is valid and produces a query with no structured criteria.
+
+### Text Search
+
+When `search` is non-null and contains non-whitespace text, the implementation:
+
+1. Preserves the supplied text as a literal search expression by applying `Pattern.quote`.
+2. Searches the `name` field with a case-insensitive regular expression.
+3. Searches the `description` field with the same case-insensitive regular expression.
+4. Combines the two field predicates with an OR condition.
+
+The search is therefore a literal substring-style regular-expression match across the tool name or description. Empty and whitespace-only search values do not add a search criterion.
+
+```mermaid
+flowchart TD
+    Start["Build tool query"] --> HasFilter{{"Filter present?"}}
+    HasFilter -->|"yes"| AddEnabled["Add enabled criterion when non-null"]
+    AddEnabled --> AddType["Add type criterion when non-null"]
+    AddType --> AddCategory["Add category criterion when non-null"]
+    AddCategory --> AddPlatform["Add platform category criterion when non-null"]
+    HasFilter -->|"no"| SearchCheck{{"Search contains non-whitespace text?"}}
+    AddPlatform --> SearchCheck
+    SearchCheck -->|"yes"| AddText["Match name or description, case-insensitively"]
+    SearchCheck -->|"no"| ReturnQuery["Return query"]
+    AddText --> ReturnQuery
 ```
 
 ## Retrieval Operations
 
 ### Unsorted Retrieval
 
-`findToolsWithFilters` builds the query and delegates to `mongoTemplate.find(query, IntegratedTool.class)`. The method returns all matching `IntegratedTool` documents and leaves ordering to the underlying query behavior when no explicit sort is requested.
+`findToolsWithFilters` delegates query construction to `buildToolQuery` and passes the resulting query to `MongoTemplate.find`, requesting `IntegratedTool` results. The method does not add an explicit sort, so callers should not rely on an ordering unless the underlying MongoDB behavior or a higher-level layer provides one.
 
 ### Sorted Retrieval
 
-`findToolsWithFiltersAndSort` reuses `buildToolQuery`, then applies a direction and sort order:
+`findToolsWithFiltersAndSort` reuses the same filtering and search behavior, then applies a MongoDB sort:
 
-- A direction equal to `DESC`, ignoring case, produces descending order.
-- Any other direction produces ascending order.
-- Sorting by `_id` applies only the ID order.
-- Sorting by any other requested field applies the requested field first and `_id` second in the same direction.
+- `DESC`, case-insensitively, selects descending order.
+- Any other direction selects ascending order.
+- Sorting by `_id` applies only the `_id` order.
+- Sorting by another field applies the requested field first and `_id` second, using the same direction for both fields.
 
-The repository contract exposes `isSortableField` so an upstream service can validate user-controlled sort input before invoking the sorted retrieval operation. The implementation itself does not call that validation method inside `findToolsWithFiltersAndSort`; callers should therefore use the allow-list as part of request validation.
+The `_id` secondary sort makes ordering deterministic when multiple tools have the same value for the requested primary sort field.
+
+The implementation declares these sortable fields:
+
+- `_id`
+- `name`
+- `type`
+- `category`
+- `enabled`
+
+`isSortableField` trims the input before checking membership, but the method that applies sorting does not itself call `isSortableField`. Higher-level callers should validate or normalize a requested field before invoking `findToolsWithFiltersAndSort`; otherwise, MongoDB may receive an unintended field name.
+
+## Distinct Metadata Queries
+
+The three metadata methods issue unfiltered `findDistinct` queries against `IntegratedTool` documents:
+
+1. `findDistinctTypes` reads `type`.
+2. `findDistinctCategories` reads `category`.
+3. `findDistinctPlatformCategories` reads `platformCategory`.
+
+Each method removes null values, sorts the remaining strings lexicographically, and returns a `List<String>`. These methods are suitable for populating filter options or catalog facets. They do not restrict results to enabled tools or to a supplied tenant, filter, or search term.
+
+## Component Responsibilities
+
+### Custom Integrated Tool Repository
+
+`CustomIntegratedToolRepository` is the abstraction boundary. It communicates the supported catalog operations without exposing the `MongoTemplate` dependency to consumers. Its method set covers both result retrieval and metadata discovery, while also publishing sort-policy helpers through `isSortableField` and `getDefaultSortField`.
+
+### Custom Integrated Tool Repository Implementation
+
+`CustomIntegratedToolRepositoryImpl` is a Spring `@Repository` with constructor injection generated by Lombok's `@RequiredArgsConstructor`. Its responsibilities are to:
+
+- Translate `ToolQueryFilter` values into MongoDB equality criteria.
+- Add safe, case-insensitive literal search criteria for names and descriptions.
+- Execute `IntegratedTool` reads through `MongoTemplate`.
+- Apply ascending or descending sorts and `_id` tie-breaking.
+- Read and normalize distinct catalog metadata.
+- Define the supported sortable-field allowlist and default sort field.
+
+The implementation is also annotated with Lombok's `@Slf4j`, although the shown operations do not require logging for their normal execution path.
+
+## Data Flow
 
 ```mermaid
-flowchart LR
-    Request["Tool List Request"] --> Validate["Validate Sort Field"]
-    Validate --> Build["Build Filter and Search Query"]
-    Build --> Direction["Resolve Sort Direction"]
-    Direction --> Primary["Apply Requested Field"]
-    Primary --> Tie["Apply ID Tie-Breaker"]
-    Tie --> Execute["Execute Mongo Query"]
-    Execute --> Result["Return Integrated Tools"]
+sequenceDiagram
+    participant Caller as "Catalog consumer"
+    participant Repo as "Repository contract"
+    participant Impl as "Repository implementation"
+    participant Mongo as "MongoTemplate"
+    participant Store as "MongoDB"
+
+    Caller->>Repo: Provide filter, search, and optional sort
+    Repo->>Impl: Invoke repository operation
+    Impl->>Impl: Build criteria for filter and search
+    Impl->>Mongo: Execute Query for IntegratedTool
+    Mongo->>Store: Read integrated tool documents
+    Store-->>Mongo: Matching documents
+    Mongo-->>Impl: List of IntegratedTool
+    Impl-->>Caller: Return catalog results
 ```
 
-## Distinct Metadata Operations
+## Operational Considerations
 
-The implementation provides three catalog-discovery operations:
+- **Literal search behavior:** Search input is quoted before being used as a regular expression, preventing callers from injecting regex operators into the search pattern.
+- **Case-insensitive search:** Name and description matching uses the MongoDB regex option `i`.
+- **Null handling:** Null filters are accepted, null filter properties are ignored, and null values from distinct queries are removed.
+- **Sort direction fallback:** Only `DESC` selects descending order. Null, empty, or any other direction value results in ascending order.
+- **Sort-field responsibility:** The implementation exposes an allowlist, but sorted retrieval does not enforce it internally. Callers should invoke `isSortableField` and fall back to `getDefaultSortField` when necessary.
+- **Distinct-query scope:** Metadata discovery is global to the `IntegratedTool` collection as queried by this repository; it does not inherit a filter from another method call.
+- **Result ordering:** Unsorted retrieval has no explicit order. Use the sorted method when stable presentation order is required.
 
-- `findDistinctTypes` reads distinct values from `type`.
-- `findDistinctCategories` reads distinct values from `category`.
-- `findDistinctPlatformCategories` reads distinct values from `platformCategory`.
+## Dependency and Delivery Context
 
-Each operation uses an empty query, removes null values, sorts the remaining strings naturally, and returns a list. The result is therefore suitable for building stable filter options in an API or administrative interface.
+The Tool Repositories module is packaged inside `com.openframe.oss:openframe-data-mongo-sync:7.0.11`, which the OpenFrame OSS Tenant consumes from the OpenFrame OSS Library. At runtime, the module relies on Spring Data MongoDB's `MongoTemplate` and the library's `IntegratedTool` and `ToolQueryFilter` data types.
 
-## Data and Dependency Flow
+The tenant's broader service topology uses MongoDB as a shared data source. This module is specifically responsible for integrated-tool catalog reads; it does not define datasource deployment, gateway routing, authentication, or tool execution workflows.
 
-```mermaid
-flowchart TD
-    Service["Application Service"] --> Repository["Repository Contract"]
-    Repository --> QueryBuilder["Query Builder"]
-    QueryBuilder --> Criteria["Mongo Criteria"]
-    Criteria --> MongoTemplate["Mongo Template"]
-    MongoTemplate --> Documents["Integrated Tool Documents"]
-    Documents --> Service
-    Repository --> Distinct["Distinct Metadata Queries"]
-    Distinct --> MongoTemplate
-```
+## Extension Guidance
 
-The module does not define the `IntegratedTool` document or `ToolQueryFilter` in the supplied source. Those types are dependencies of the shared OpenFrame OSS Library data model. Their use here establishes the repository's input and output boundary without duplicating their definitions.
+Changes to this module should preserve the repository contract and keep MongoDB-specific behavior inside the implementation. When adding a new filter:
 
-## Operational Behavior and Edge Cases
+1. Add the corresponding property to `ToolQueryFilter` in the owning data model.
+2. Add a non-null equality criterion in `buildToolQuery`.
+3. Verify how the new field interacts with higher-level API filtering and tenant isolation.
+4. Add or update tests for null values, combined filters, and search behavior.
 
-- A null `ToolQueryFilter` is valid and results in no structured filter criteria.
-- Null properties inside a non-null filter are ignored.
-- Null, empty, and whitespace-only search values do not add text criteria.
-- Search is case-insensitive across both `name` and `description`.
-- Search text is quoted before it is used as a regular expression.
-- Null values are excluded from all distinct metadata results.
-- Distinct metadata results are sorted lexicographically before return.
-- Only `_id`, `name`, `type`, `category`, and `enabled` are recognized as sortable fields.
-- A null sort field is not sortable.
-- A direction other than case-insensitive `DESC` is interpreted as ascending by the implementation.
-- `_id` is the default sort field and is used as a tie-breaker for non-ID sorts.
+When adding a sortable field:
 
-## Integration Guidance
+1. Add it to `SORTABLE_FIELDS`.
+2. Confirm that the field exists on `IntegratedTool` documents and has acceptable index or query characteristics.
+3. Ensure higher-level callers expose and validate the field consistently.
+4. Preserve `_id` as a deterministic tie-breaker for non-`_id` sorts.
 
-Higher-level services should treat this module as a persistence adapter:
+When changing distinct metadata behavior, document whether the result should remain global or inherit filter criteria, because the current contract explicitly performs unfiltered distinct queries.
 
-1. Translate an incoming request into a `ToolQueryFilter` and search value.
-2. Validate user-selected sort fields with `isSortableField`.
-3. Use `getDefaultSortField` when no sort field is supplied.
-4. Call the filtered or sorted retrieval method.
-5. Use the distinct methods to populate type, category, and platform-category filter options.
-6. Map `IntegratedTool` documents into the service or API response model outside the repository.
+## Source Reference
 
-This separation keeps HTTP, GraphQL, authorization, and presentation concerns out of the MongoDB repository while preserving a single implementation of tool-query behavior.
+The implementation documented here is maintained in the OpenFrame OSS Library at the following pinned revision:
 
-## Source and Version
-
-The documented components come from the OpenFrame OSS Library repository at commit `7a569d782b661df3a80986fb78063b66ec1c244b`. OpenFrame OSS Tenant consumes the containing `openframe-data-mongo-sync` artifact at version `7.0.11`.
+- [CustomIntegratedToolRepository.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/tool/CustomIntegratedToolRepository.java)
+- [CustomIntegratedToolRepositoryImpl.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/tool/CustomIntegratedToolRepositoryImpl.java)

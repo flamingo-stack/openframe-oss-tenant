@@ -1,0 +1,10 @@
+flowchart TD
+    Start["Reconnect attempt"] --> Suspended{{"Device suspended?"}}
+    Suspended -->|"Yes"| Slow["Wait five minutes"]
+    Suspended -->|"No"| Fast["Wait five seconds"]
+    Slow --> Retry["Retry NATS connection"]
+    Fast --> Retry
+    Retry --> Connected{{"Connected event"}}
+    Connected -->|"Initial connection"| Ready["Publish client"]
+    Connected -->|"Later connection"| Notify["Broadcast reconnect"]
+    Notify --> Ready

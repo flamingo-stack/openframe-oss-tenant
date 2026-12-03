@@ -1,7 +1,0 @@
-flowchart TD
-    Failure["Update failure"] --> Backup{"Backup path available?"}
-    Backup -->|"No"| Manual["Log manual reinstall warning"]
-    Backup -->|"Yes"| Resolve["Resolve original app bundle"]
-    Resolve --> Remove["Remove replacement bundle"]
-    Remove --> Restore["Rename backup to original bundle"]
-    Restore --> Complete["Previous version restored"]

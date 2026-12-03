@@ -1,0 +1,10 @@
+flowchart LR
+    Updater["Updater"] --> State["Persisted Update State"]
+    State --> Handler["Services Update Handler"]
+    Handler --> Running["Running Client Binary"]
+    Handler --> Success["Success Processing"]
+    Handler --> Failure["Failure Processing"]
+    Handler --> Pending["Pending Verification"]
+    Success --> Cleanup["Cleanup and Bookkeeping"]
+    Failure --> Cleanup
+    Pending --> NextBoot["Next Client Boot"]

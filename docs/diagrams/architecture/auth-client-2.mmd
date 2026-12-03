@@ -1,17 +1,21 @@
-sequenceDiagram
-    participant Service as Authentication Service
-    participant Client as Auth Client
-    participant Server as Authorization Server
-    participant State as Deactivation Service
-
-    Service->>Client: authenticate with credentials or refresh token
-    Client->>Server: POST /clients/oauth/token with form data
-    Server-->>Client: HTTP response
-    Client->>State: report response status
-    alt successful response
-        Client->>Client: deserialize AgentTokenResponse
-        Client-->>Service: return token response
-    else unsuccessful response
-        Client->>Client: construct authentication error
-        Client-->>Service: return error
-    end
+classDiagram
+    class AuthClient {
+        -Client http_client
+        -String base_url
+        -Arc DeactivationService deactivation
+        +new(base_url, http_client, deactivation) AuthClient
+        +authenticate_with_secret(client_id, client_secret) Result~AgentTokenResponse~
+        +authenticate_with_refresh_token(refresh_token) Result~AgentTokenResponse~
+    }
+    class AgentTokenResponse {
+        <<response model>>
+    }
+    class DeactivationService {
+        +on_gateway_status(status)
+    }
+    class HttpClient {
+        <<reqwest Client>>
+    }
+    AuthClient --> HttpClient : sends requests through
+    AuthClient --> DeactivationService : reports status
+    AuthClient --> AgentTokenResponse : deserializes

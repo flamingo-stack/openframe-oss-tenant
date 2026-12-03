@@ -1,0 +1,13 @@
+flowchart TD
+    Payload["Serialized Payload"] --> Kind{"Message Kind"}
+    Kind -->|"command-execution"| Command["Parse CommandMessage"]
+    Kind -->|"script-execution"| Script["Parse ScriptMessage"]
+    Kind -->|"script-schedule-execution"| Batch["Parse Scheduled Message"]
+    Kind -->|"Routed Script Kind"| Route["Parse RoutedScriptMessage"]
+    Command --> One["Create One ExecutionRequest"]
+    Script --> One
+    Route --> One
+    Batch --> Many["Create One Request per Script"]
+    One --> Execute["Execute"]
+    Many --> Execute
+    Execute --> Outcome["Build RmmResult"]

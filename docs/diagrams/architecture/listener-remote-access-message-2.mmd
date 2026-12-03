@@ -1,0 +1,11 @@
+stateDiagram-v2
+    [*] --> Starting
+    Starting --> Subscribing: start listen loop
+    Subscribing --> Active: subscription succeeds
+    Active --> Handling: message arrives
+    Handling --> Active: handler task spawned
+    Active --> Resubscribe: message stream ends
+    Active --> Resubscribe: NATS client replaced
+    Subscribing --> Resubscribe: subscribe or connection error
+    Resubscribe --> Waiting: log and delay
+    Waiting --> Starting: delay expires

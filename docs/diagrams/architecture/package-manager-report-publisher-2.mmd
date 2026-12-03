@@ -1,6 +1,0 @@
-flowchart TD
-    Construct["Construct publisher"] --> Store["Store NATS publisher"]
-    Store --> StoreConfig["Store configuration service"]
-    StoreConfig --> StorePolicy["Store dependency reporting policy"]
-    StorePolicy --> Ready["Publisher ready"]
-    Ready --> Invoke["Invoke publish"]

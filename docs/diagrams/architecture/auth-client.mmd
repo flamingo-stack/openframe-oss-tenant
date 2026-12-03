@@ -1,6 +1,7 @@
-flowchart LR
-    AuthService["Agent Authentication Service"] -->|"authenticate"| AuthClient["Auth Client"]
-    AuthClient -->|"POST /clients/oauth/token"| AuthorizationServer["Tenant Authorization Server"]
-    AuthorizationServer -->|"AgentTokenResponse JSON"| AuthClient
-    AuthClient -->|"HTTP status"| Deactivation["Deactivation Service"]
-    AuthClient -->|"token result or error"| AuthService
+flowchart TD
+    Runtime["OpenFrame Client Runtime"] -->|"constructs"| AuthClient["Auth Client"]
+    Runtime -->|"provides"| HttpClient["reqwest HTTP Client"]
+    Runtime -->|"provides"| Deactivation["Deactivation Service"]
+    AuthClient -->|"returns"| TokenModel["Agent Token Response"]
+    AuthClient -->|"reports HTTP status"| Deactivation
+    AuthClient -->|"POST /clients/oauth/token"| Authorization["Tenant Authorization Service"]

@@ -1,8 +1,11 @@
 flowchart TD
-    Start["Fetched Binary"] --> Prepare["Stop Tool And Back Up Executable"]
-    Prepare --> Apply["Write New Executable"]
-    Apply --> Decision{{"Write Successful?"}}
-    Decision -->|"Yes"| Finalize["Remove Backup"]
-    Finalize --> Restart["Run Manager Restarts Tool"]
-    Decision -->|"No"| Rollback["Restore Backup"]
-    Rollback --> Failure["Update Reported As Failed"]
+    Start["Update requested"] --> Fetch["Fetch replacement bytes"]
+    Fetch --> Prepare["Stop tool and create backup"]
+    Prepare --> Apply["Write replacement executable"]
+    Apply --> Applied{{"Apply succeeded?"}}
+    Applied -->|"yes"| Finalize["Remove backup"]
+    Applied -->|"no"| Rollback["Restore executable from backup"]
+    Prepare --> Prepared{{"Preparation succeeded?"}}
+    Prepared -->|"no"| Abort["Abort without replacement"]
+    Finalize --> Restart["Run manager restarts tool"]
+    Rollback --> Recovery["Report update failure"]

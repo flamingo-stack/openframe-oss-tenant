@@ -1,0 +1,16 @@
+flowchart TD
+    Start["Start Processing"] --> ReadId["Read Machine ID"]
+    ReadId --> Corrupt{"Configuration Is Corrupt?"}
+    Corrupt -->|"No"| HasId{"Machine ID Is Non-Empty?"}
+    Corrupt -->|"Yes"| ReadSaved["Read Persisted Machine Credentials"]
+    ReadSaved --> Repair["Replace Corrupt Configuration"]
+    Repair --> ReadRecovered["Read Recovered Machine ID"]
+    ReadRecovered --> HasId
+    HasId -->|"Yes"| Already["Log Already Registered"]
+    Already --> Finish["Return Success"]
+    HasId -->|"No"| Attempt["Attempt Registration"]
+    Attempt --> Registered{"Registration Succeeded?"}
+    Registered -->|"Yes"| Success["Log Registration Succeeded"]
+    Success --> Finish
+    Registered -->|"No"| Wait["Log Error And Wait 60 Seconds"]
+    Wait --> Attempt

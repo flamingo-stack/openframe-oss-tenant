@@ -1,0 +1,10 @@
+flowchart TD
+    Start["Receive Download Configurations and Current OS Version"] --> Match["Find Configuration Matching Current OS"]
+    Match -->|"No match"| NoReason["Return No Shortfall"]
+    Match -->|"Match found"| Minimum["Read Minimum OS Version"]
+    Minimum -->|"No minimum"| NoReason
+    Minimum -->|"Minimum found"| Current["Read Current OS Version"]
+    Current -->|"Unavailable"| NoReason
+    Current -->|"Available"| Compare["Compare Current Version With Minimum"]
+    Compare -->|"Current Meets Minimum"| NoReason
+    Compare -->|"Current Is Older"| Reason["Return Shortfall Message"]

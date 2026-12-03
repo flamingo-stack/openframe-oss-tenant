@@ -1,232 +1,220 @@
 # Utils Version Comparator
 
-The Utils Version Comparator module provides the OpenFrame client with a small, deterministic utility for interpreting and comparing semantic version strings. It accepts ordinary Semantic Versioning values, tolerates surrounding whitespace and one leading `v` or `V`, and compares versions according to semantic precedence rather than build metadata.
+The Utils Version Comparator module provides the version-normalization and precedence logic used by the OpenFrame client. It accepts semantic-version strings from client configuration, update metadata, and platform reporting paths, then produces a consistent ordering that can distinguish upgrades, equal versions, and downgrades.
 
-The implementation is supplied by the OpenFrame OSS Library's `openframe_agent_lib` artifact and runs as part of the OpenFrame client. Its source is [version_comparator.rs](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/utils/version_comparator.rs).
+The implementation is part of the `openframe_agent_lib` artifact supplied by the OpenFrame OSS Library and executed by this repository's `openframe-client` service. The source file is [version_comparator.rs](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/utils/version_comparator.rs).
 
-## Purpose and Scope
+## Purpose And Scope
 
-Utils Version Comparator isolates version interpretation from client workflows such as update handling, tool management, installation decisions, and compatibility checks. It has three public operations:
+Utils Version Comparator has three focused responsibilities:
 
-- `parse_version` converts a string into a parsed Semantic Versioning value when the input is valid.
-- `precedence` compares two parsed versions while ignoring build metadata.
-- `compare_versions` parses two raw strings and returns their precedence relationship.
+- Normalize an input string by trimming surrounding whitespace and removing one leading `v` or `V`.
+- Parse the normalized value as a semantic version.
+- Compare two parsed versions using semantic-version precedence while ignoring build metadata.
 
-The module does not download releases, select an update, mutate client state, or perform an installation. Callers remain responsible for deciding what to do with the comparison result.
-
-## Module Context
-
-Utils Version Comparator belongs to the `openframe-client-core` client library. The client is a cross-platform agent with update, tool-management, and service workflows. Those workflows can use this utility wherever a version decision must distinguish an upgrade, an unchanged version, or a downgrade.
-
-The comparator itself has no network, filesystem, operating-system, database, or message-bus dependency. Its only external parsing dependency is the Rust `semver` crate, represented in the source by `semver::Version`.
-
-```mermaid
-flowchart LR
-    ClientWorkflow["OpenFrame Client Workflow"] --> Comparator["Utils Version Comparator"]
-    Comparator --> Parser["Semantic Version Parser"]
-    Parser --> Result["Ordering Result or No Result"]
-    Result --> ClientWorkflow
-    Comparator -.-> Metadata["Build Metadata Ignored"]
-```
+It does not download releases, select update assets, persist client state, or perform an update. Those responsibilities belong to the surrounding client update and platform tooling services. Utils Version Comparator supplies the small, deterministic comparison primitive those services can use.
 
 ## Architecture Overview
 
-The implementation is intentionally functional and stateless. Raw input is normalized by `parse_version`, parsed into `semver::Version`, and then passed to `precedence`. `compare_versions` composes those two operations for callers that start with strings.
+The module is a pure utility boundary. Callers provide strings, parsing produces `semver::Version` values, and precedence produces an `Ordering`. Invalid input stops the comparison before an ordering is returned.
 
 ```mermaid
-flowchart TD
-    RawInput["Raw Version Strings"] --> ParseFrom["Parse from Version"]
-    RawInput --> ParseTo["Parse to Version"]
-    ParseFrom --> ParsedFrom["Parsed from Version"]
-    ParseTo --> ParsedTo["Parsed to Version"]
-    ParsedFrom --> Compare["Compare Versions"]
-    ParsedTo --> Compare
-    Compare --> Precedence["Semantic Precedence"]
-    Precedence --> Ordering["Ordering"]
-    ParseFrom --> Invalid["Invalid Input"]
-    ParseTo --> Invalid
-    Invalid --> NoneResult["No Result"]
+flowchart LR
+    Caller["OpenFrame Client Caller"] --> Compare["compare_versions"]
+    Compare --> ParseTo["parse_version(to)"]
+    Compare --> ParseFrom["parse_version(from)"]
+    ParseTo --> VersionTo["semver::Version"]
+    ParseFrom --> VersionFrom["semver::Version"]
+    VersionTo --> Precedence["precedence"]
+    VersionFrom --> Precedence
+    Precedence --> Result["std::cmp::Ordering"]
 ```
 
-## Public API
+The module is supplied by the OpenFrame OSS Library rather than reimplemented in this tenant repository. At runtime, the client uses the library artifact version pinned by the repository's dependency graph: `openframe_agent_lib` version `v0.0.5`.
+
+## Component Responsibilities
 
 ### `parse_version`
 
-`parse_version(raw: &str) -> Option<Version>` parses a raw string into `semver::Version`.
+`parse_version(raw: &str) -> Option<Version>` converts a string into a `semver::Version` when possible.
 
-Normalization is deliberately limited:
+The normalization sequence is:
 
-1. Leading and trailing whitespace is removed.
-2. One leading lowercase `v` or uppercase `V` is removed.
-3. The remaining value is passed to `Version::parse`.
-4. A successful parse returns `Some(Version)`; any parse failure returns `None`.
+1. Trim leading and trailing whitespace.
+2. Remove exactly one lowercase `v` prefix, or exactly one uppercase `V` prefix.
+3. Pass the remaining string to `semver::Version::parse`.
+4. Return `Some(Version)` for valid semantic versions, or `None` for invalid input.
 
-The prefix handling is single-pass. For example, `v1.2.3` and `V1.2.3` are accepted, while an input with multiple prefixes is not recursively normalized.
+Examples of accepted normalization include `"1.2.3"`, `" v1.2.3 "`, and `"V1.2.3"`. The function does not invent missing version components or convert arbitrary product-version formats into semantic versions.
 
 ### `precedence`
 
-`precedence(a: &Version, b: &Version) -> Ordering` compares the following fields, in order:
+`precedence(a: &Version, b: &Version) -> Ordering` compares the semantic components that determine release precedence:
 
-1. Major version
-2. Minor version
-3. Patch version
-4. Pre-release identifiers
+- Major version
+- Minor version
+- Patch version
+- Pre-release identifiers
 
-Build metadata is intentionally excluded. This follows Semantic Versioning precedence rules, where values such as `1.2.3+linux` and `1.2.3+windows` have equal precedence.
-
-The function returns Rust's standard `Ordering`:
-
-| Result | Meaning |
-| --- | --- |
-| `Ordering::Less` | `a` has lower precedence than `b` |
-| `Ordering::Equal` | `a` and `b` have equal semantic precedence |
-| `Ordering::Greater` | `a` has higher precedence than `b` |
-
-The comparison is implemented by lexicographically comparing the tuple `(major, minor, patch, pre)`.
+The comparison intentionally excludes build metadata. Therefore, versions that differ only in a `+build` suffix have equal precedence even though the underlying `semver::Version` values may have a crate-level ordering that includes build metadata.
 
 ### `compare_versions`
 
-`compare_versions(from: &str, to: &str) -> Option<Ordering>` is the raw-string convenience API. It parses both arguments and compares the destination version against the source version:
+`compare_versions(from: &str, to: &str) -> Option<Ordering>` parses both inputs and compares the target version against the source version.
 
-```text
-compare_versions(from, to) = precedence(parse(to), parse(from))
-```
+The implementation calls `precedence(parse_version(to), parse_version(from))`. This direction is deliberate:
 
-This orientation makes the result useful for update decisions:
-
-| Result | Interpretation for `to` relative to `from` |
-| --- | --- |
-| `Ordering::Greater` | `to` is newer than `from`, so it is an upgrade |
-| `Ordering::Equal` | `to` has the same precedence as `from` |
-| `Ordering::Less` | `to` is older than `from`, so it is a downgrade |
-| `None` | Either input is not a valid supported semantic version |
-
-The reversed argument order is significant. `precedence` answers “how does the first parsed version compare with the second,” while `compare_versions` answers “how does `to` compare with `from`.”
+- `Ordering::Greater` means `to` has higher precedence than `from`, so the target is an upgrade.
+- `Ordering::Equal` means both versions have equal release precedence.
+- `Ordering::Less` means `to` has lower precedence than `from`, so the target is a downgrade.
+- `None` means either input is not a valid semantic version after normalization.
 
 ## Version Comparison Flow
 
-The following sequence describes the complete operation for `compare_versions`.
+```mermaid
+flowchart TD
+    Start["Source and Target Strings"] --> Normalize["Trim Whitespace and Remove One v Prefix"]
+    Normalize --> Parse["Parse Both Values as Semantic Versions"]
+    Parse --> Valid{"Both Values Valid?"}
+    Valid -->|"No"| Invalid["Return None"]
+    Valid -->|"Yes"| Fields["Compare Major, Minor, Patch, and Pre-release"]
+    Fields --> Build["Ignore Build Metadata"]
+    Build --> Order["Return Ordering"]
+```
+
+## Precedence Rules
+
+Utils Version Comparator follows semantic-version precedence rather than textual or floating-point comparison.
+
+### Major, Minor, And Patch
+
+The numeric components are compared from left to right. A larger major component takes precedence over any lower major component. If major components are equal, minor components are compared, followed by patch components.
+
+For example, `2.0.0` is greater than `1.99.99`, and `1.3.0` is greater than `1.2.99`.
+
+### Pre-release Versions
+
+The pre-release component participates in precedence through the `Version` value's semantic-version ordering. A stable release takes precedence over its corresponding pre-release version, while pre-release identifiers are compared according to semantic-version rules.
+
+For example, `1.0.0` takes precedence over `1.0.0-rc.1`. The utility does not treat a pre-release suffix as an opaque string appended to the patch number.
+
+### Build Metadata
+
+Build metadata follows a plus sign, such as `1.2.3+linux.x86_64`. It is retained by parsing but excluded by `precedence`. Consequently, `1.2.3+build-a` and `1.2.3+build-b` compare as equal precedence.
+
+This behavior prevents packaging or build identifiers from being interpreted as release upgrades or downgrades.
+
+## Comparison Outcomes
+
+| Result | Meaning | Typical Client Interpretation |
+| --- | --- | --- |
+| `Some(Ordering::Greater)` | `to` is newer than `from` | Upgrade is available or target is newer |
+| `Some(Ordering::Equal)` | `to` and `from` have equal precedence | No version change is required |
+| `Some(Ordering::Less)` | `to` is older than `from` | Target would be a downgrade |
+| `None` | At least one value is invalid | Version decision cannot be made safely |
+
+## Behavioral Examples
+
+The following examples describe the observable behavior without depending on a particular caller:
+
+| `from` | `to` | Result | Explanation |
+| --- | --- | --- | --- |
+| `1.2.3` | `1.2.4` | `Greater` | Patch version increases |
+| `1.2.3` | `1.3.0` | `Greater` | Minor version increases |
+| `2.0.0` | `1.9.9` | `Less` | Target has a lower major version |
+| `1.2.3` | `v1.2.3` | `Equal` | Prefix normalization produces the same version |
+| ` 1.2.3 ` | `1.2.3+release` | `Equal` | Whitespace is trimmed and build metadata is ignored |
+| `1.2.3-rc.1` | `1.2.3` | `Greater` | Stable release takes precedence over pre-release |
+| `latest` | `1.2.3` | `None` | `latest` is not a semantic version |
+
+In the table, `Greater`, `Equal`, and `Less` refer to the contained `Ordering` value. The result is from the perspective of `to` compared with `from`.
+
+## Data And Control Boundaries
 
 ```mermaid
 sequenceDiagram
-    participant Caller
-    participant Comparator
-    participant Semver
+    participant Caller as Client Update Logic
+    participant Comparator as Utils Version Comparator
+    participant Parser as semver Parser
     Caller->>Comparator: compare_versions(from, to)
-    Comparator->>Comparator: trim and remove one v or V prefix
-    Comparator->>Semver: parse from and to
-    alt either value is invalid
-        Semver-->>Comparator: parse failure
+    Comparator->>Comparator: Normalize source and target strings
+    Comparator->>Parser: Parse normalized target
+    Parser-->>Comparator: Version or parse failure
+    Comparator->>Parser: Parse normalized source
+    Parser-->>Comparator: Version or parse failure
+    alt Either value is invalid
         Comparator-->>Caller: None
-    else both values are valid
-        Semver-->>Comparator: Version values
-        Comparator->>Comparator: compare to against from
+    else Both values are valid
+        Comparator->>Comparator: Apply semantic precedence
         Comparator-->>Caller: Ordering
     end
 ```
 
-## Semantic Precedence Rules
+## Integration With The OpenFrame Client
 
-Utils Version Comparator follows the semantic components represented by `semver::Version`:
+Within the larger client library, this utility is relevant anywhere a version is reconciled or an update target is evaluated. The module tree places it near platform version reporting, client information reconciliation, client update handling, tool update flows, and download configuration models. Those components provide the version values and act on the comparison result; Utils Version Comparator remains independent of their storage, transport, and operating-system behavior.
 
-- A greater major component takes precedence over any lower major component.
-- If major values match, minor values are compared.
-- If major and minor values match, patch values are compared.
-- Pre-release versions have lower precedence than the corresponding stable version. For example, `1.2.3-alpha` precedes `1.2.3`.
-- Pre-release identifiers are compared according to the ordering supplied by the parsed Semantic Versioning representation.
-- Build metadata does not affect precedence.
+A typical integration pattern is:
+
+1. Obtain the currently running or persisted client version.
+2. Obtain a candidate target version from update metadata or configuration.
+3. Call `compare_versions(current, target)`.
+4. Handle `None` as an invalid or unsupported version decision.
+5. Treat `Greater` as a newer target, `Equal` as no precedence change, and `Less` as a downgrade.
 
 ```mermaid
 flowchart TD
-    Start["Compare Parsed Versions"] --> Major["Compare Major"]
-    Major -->|"different"| MajorResult["Major Determines Result"]
-    Major -->|"equal"| Minor["Compare Minor"]
-    Minor -->|"different"| MinorResult["Minor Determines Result"]
-    Minor -->|"equal"| Patch["Compare Patch"]
-    Patch -->|"different"| PatchResult["Patch Determines Result"]
-    Patch -->|"equal"| Pre["Compare Pre-release"]
-    Pre -->|"different"| PreResult["Pre-release Determines Result"]
-    Pre -->|"equal"| Equal["Equal Precedence"]
+    Current["Current Client Version"] --> Decision["compare_versions"]
+    Target["Candidate Target Version"] --> Decision
+    Decision --> Invalid["Invalid Version"]
+    Decision --> Upgrade["Target Is Newer"]
+    Decision --> Same["Equal Precedence"]
+    Decision --> Downgrade["Target Is Older"]
+    Upgrade --> UpdateFlow["Continue Update Evaluation"]
+    Same --> NoChange["Keep Current Version"]
+    Downgrade --> Policy["Apply Downgrade Policy"]
+    Invalid --> Safe["Fail Closed or Report Invalid Input"]
 ```
 
-## Examples
+## Error Handling And Safety
 
-### Valid Inputs
+The API uses `Option<Ordering>` rather than throwing an exception or silently assigning an order to malformed input. Callers must handle `None` explicitly. This is important for update decisions because treating an invalid version as older or newer could cause an unintended installation or rollback.
 
-| `from` | `to` | Result | Interpretation |
-| --- | --- | --- | --- |
-| `1.2.3` | `1.3.0` | `Greater` | Upgrade |
-| `v1.2.3` | `1.2.3` | `Equal` | Same version |
-| ` 1.2.3 ` | `V1.2.2` | `Less` | Downgrade |
-| `1.2.3-alpha` | `1.2.3` | `Greater` | Stable release is newer |
-| `1.2.3+build-a` | `1.2.3+build-b` | `Equal` | Build metadata ignored |
-
-The `Greater` result in the first row is from the perspective of `to` compared with `from`, not from the direct argument order of `precedence`.
-
-### Invalid Inputs
-
-`compare_versions` returns `None` if either input cannot be parsed as a Semantic Versioning value after normalization. Examples include incomplete versions, arbitrary labels, and values with unsupported extra prefixes.
-
-```rust
-use std::cmp::Ordering;
-
-assert_eq!(compare_versions("1.2.3", "1.3.0"), Some(Ordering::Greater));
-assert_eq!(compare_versions("v1.2.3", " 1.2.3 "), Some(Ordering::Equal));
-assert_eq!(compare_versions("1.2", "1.2.3"), None);
-```
-
-The snippet illustrates the API contract; callers must import the comparator functions from the client library's utility module in their own code.
-
-## Integration Boundaries
-
-Utils Version Comparator is most relevant to client components that reason about versions, but the provided implementation does not directly call any of them. In particular:
-
-- Client update workflows can use `compare_versions` before deciding whether a candidate release is newer or older.
-- Tool update workflows can use the same semantics when comparing installed and requested asset versions.
-- Platform version reporting can retain its own collection and persistence responsibilities while delegating ordering to this utility.
-- Configuration and registration code can validate or compare versions without acquiring a network or filesystem dependency.
-
-These are integration boundaries, not direct call relationships established by the implementation shown here. The comparator exposes only parsing and ordering behavior.
-
-## Error Handling and Safety
-
-The API uses `Option` rather than an exception or error object:
-
-- `Some(ordering)` means both inputs were accepted and compared.
-- `None` means at least one input was rejected by Semantic Versioning parsing.
-
-This makes malformed external or persisted input non-panicking at the comparator boundary. Callers should handle `None` explicitly rather than treating it as an upgrade, downgrade, or equality result.
-
-The functions do not mutate their inputs, retain global state, perform I/O, or spawn work. They are therefore suitable for synchronous use in update and compatibility decision paths.
+The parser is intentionally permissive only about surrounding whitespace and one conventional `v` prefix. It remains strict about the semantic-version grammar delegated to `semver::Version::parse`.
 
 ## Testing Considerations
 
-The source includes a colocated test module at `version_comparator_tests.rs`. Tests for this module should preserve the following behavioral contract:
+The source file includes a test module in `version_comparator_tests.rs`. Tests for this module should cover:
 
-- Whitespace is ignored at both ends of an input.
-- Exactly one leading `v` or `V` is tolerated.
-- Valid Semantic Versioning values produce parsed versions.
-- Invalid values produce `None` through `parse_version` and `compare_versions`.
-- `compare_versions` evaluates `to` against `from`.
-- Major, minor, patch, and pre-release changes affect precedence.
-- Build metadata does not affect precedence.
+- Valid plain semantic versions.
+- Lowercase and uppercase `v` prefixes.
+- Leading and trailing whitespace.
+- Invalid and incomplete versions.
+- Major, minor, and patch precedence.
+- Stable versus pre-release precedence.
+- Equality when only build metadata differs.
+- The direction of `compare_versions`, especially that `compare_versions(from, to)` evaluates `to` relative to `from`.
 
-A useful test matrix should include stable releases, pre-releases, mixed prefix casing, whitespace, malformed versions, and equal core versions with different build metadata.
+When adding callers, test both successful ordering and invalid-input handling. Avoid testing only string equality because textual representations can differ while having equal semantic precedence.
 
 ## Operational Characteristics
 
-| Characteristic | Behavior |
-| --- | --- |
-| State | Stateless |
-| Input | UTF-8 string slices or parsed `Version` values |
-| Output | `Option<Ordering>` for raw strings, `Ordering` for parsed values |
-| I/O | None |
-| Network access | None |
-| Persistence | None |
-| Concurrency concerns | None introduced by this module |
-| Build metadata | Ignored for precedence |
-| Invalid input | Returned as `None` by parsing APIs |
+Utils Version Comparator is deterministic, side-effect free, and synchronous:
 
-## Summary
+- It performs no network or filesystem I/O.
+- It does not access configuration or environment variables.
+- It does not mutate shared state.
+- Its work is bounded by the length of the two input strings and the number of semantic-version components.
+- It is suitable for use in synchronous decision points inside asynchronous client services.
 
-Utils Version Comparator is the OpenFrame client's canonical local boundary for semantic version parsing and ordering. It normalizes only whitespace and one conventional version prefix, delegates syntax validation to the Rust Semantic Versioning parser, compares release components and pre-release identifiers, and deliberately ignores build metadata. Its `compare_versions` orientation is designed for update decisions: a greater result means the proposed `to` version is newer than the current `from` version.
+## Maintenance Guidance
+
+Changes to this module can affect client update safety and version reconciliation. Preserve the following invariants unless the surrounding update policy is intentionally changed:
+
+- Keep parsing separate from comparison.
+- Preserve `None` for invalid input.
+- Keep comparison direction aligned with the documented `from` and `to` semantics.
+- Do not include build metadata in release precedence.
+- Retain support for whitespace and one leading `v` or `V` prefix.
+
+For implementation details and the authoritative source, consult [version_comparator.rs in the OpenFrame OSS Library](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/utils/version_comparator.rs).

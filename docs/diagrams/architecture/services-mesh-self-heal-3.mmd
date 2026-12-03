@@ -1,0 +1,14 @@
+flowchart TD
+    Detect["Unhealthy condition detected"] --> Arm["Arm action cooldown"]
+    Arm --> Refresh["Refresh .msh"]
+    Refresh --> RefreshResult{{"Refresh succeeded?"}}
+    RefreshResult -->|"Yes or already current"| Restart["Restart MeshCentral agent"]
+    RefreshResult -->|"No, log error"| Restart
+    Restart --> Guarded["ToolRestartService.restart_guarded"]
+    Guarded --> Outcome{{"Restart outcome"}}
+    Outcome -->|"Restarted"| Record["Record attempt and back off"]
+    Outcome -->|"Busy"| Record
+    Outcome -->|"NotInstalled"| Fallback["Stop process with ToolKillService"]
+    Outcome -->|"Error"| Record
+    Fallback --> Record
+    Record --> Watch["Continue watching for a new healthy marker"]

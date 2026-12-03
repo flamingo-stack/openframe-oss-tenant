@@ -1,0 +1,10 @@
+flowchart LR
+    ClientRuntime["OpenFrame Client Runtime"] --> AuthService["Agent Authentication Service"]
+    ClientRuntime --> RegistrationService["Agent Registration Service"]
+    AuthService --> ConfigurationService["Services Agent Configuration"]
+    RegistrationService --> ConfigurationService
+    TokenRefresh["Token Refresh Workflow"] --> ConfigurationService
+    ConfigurationService --> DirectoryManager["Directory Manager"]
+    ConfigurationService --> FileUtilities["Filesystem Utilities"]
+    ConfigurationService --> AgentConfig["Agent Configuration Model"]
+    ConfigurationService --> ConfigFile["Secured agent_config.json"]

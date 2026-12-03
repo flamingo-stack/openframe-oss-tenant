@@ -1,6 +1,8 @@
 flowchart TD
-    Machine["Machine Document"] --> Projection["MachinePinotMessage"]
-    Assignments["Device Tag Assignments"] --> Projection
-    Tags["Tag Documents"] --> Projection
-    Tenant["Tenant ID Provider"] --> Projection
-    Projection --> Topic["Configured Devices Topic"]
+    Delete["Tag assignment delete"] --> Kind{"Device assignment?"}
+    Kind -->|"No"| Proceed["Proceed with repository delete"]
+    Kind -->|"Yes"| Load["Load affected machine or machines"]
+    Load --> Exclude["Exclude removed tag"]
+    Exclude --> Build["Build post-delete projection"]
+    Build --> Publish["Publish MachinePinotMessage"]
+    Publish --> Proceed

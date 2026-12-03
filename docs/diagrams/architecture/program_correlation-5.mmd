@@ -1,0 +1,12 @@
+flowchart TD
+    RegistrationStart["Registration Requested"] --> Existing{"Persisted Machine Info?"}
+    Existing -->|"No"| NewEndpoint["Use Register Endpoint"]
+    Existing -->|"Yes"| ReinstallEndpoint["Use Reinstall Endpoint"]
+    NewEndpoint --> Headers["Add Initial Key and JSON Headers"]
+    ReinstallEndpoint --> ExistingHeaders["Add Initial Key, Client Secret, and Machine ID"]
+    Headers --> Send["POST Registration Request"]
+    ExistingHeaders --> Send
+    Send --> Response{"HTTP Response"}
+    Response -->|"Success"| RegistrationResult["Deserialize Registration Response"]
+    Response -->|"401 with CLIENT_SECRET Code"| InvalidSecret["Return ClientSecretInvalid"]
+    Response -->|"Other Failure"| OtherError["Return Other Error"]

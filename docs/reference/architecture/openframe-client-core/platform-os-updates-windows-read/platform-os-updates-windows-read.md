@@ -2,250 +2,269 @@
 
 ## Overview
 
-The Platform Os Updates Windows Read module collects a point-in-time Windows Update inventory for the OpenFrame client. Its single public operation, `read_inventory`, coordinates Windows Update Agent data, registry inspection, service inspection, CIM-based system checks, and timing metadata into a `WindowsInventory` value.
+The Platform Os Updates Windows Read module collects a point-in-time Windows operating-system update inventory for the OpenFrame client. Its single public entry point, `read_inventory`, coordinates Windows Update Agent data, registry inspection, Windows Management Instrumentation or Common Information Model checks, and system-level machine facts into one `WindowsInventory` value.
 
-The module is an implementation component of the OpenFrame client’s Windows operating-system update reporting path. It does not install updates, schedule remediation, or change Windows Update policy. Instead, it gathers the facts needed by the surrounding operating-system update and reporting services to determine update availability, reboot state, management ownership, security posture, and write-filter status.
+The module runs inside the Rust OpenFrame client supplied by the `openframe_agent_lib` artifact. It is an observation component: it reads update and management state, derives whether a reboot is pending, records optional security and write-filter facts, and reports how long collection took. It does not install updates, change Windows Update policy, or initiate a reboot.
 
-The implementation is supplied by the OpenFrame OSS Library artifact and runs as part of this repository’s OpenFrame client. The source is available in [OpenFrame OSS Library](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/platform/os_updates/windows/read.rs).
+Source implementation: [read.rs in OpenFrame OSS Library](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/platform/os_updates/windows/read.rs).
 
-## Module Role
+## Module Position
 
-The Platform Os Updates Windows Read module is the orchestration boundary for Windows inventory collection:
-
-- It starts one collection timer for the entire read.
-- It reads Windows Update Agent state through the `wua` helper.
-- It derives reboot evidence from Windows Update, Component-Based Servicing, and pending file-renames state.
-- It reads update-management signals from Windows registry and service locations.
-- It conditionally reads Unified Write Filter information through CIM.
-- It combines the collected facts with system, Defender, and BitLocker information.
-- It records the UTC read timestamp and elapsed duration.
-
-The module therefore provides a consistent snapshot rather than a single update list. The snapshot includes both actionable update data and the environmental facts needed to interpret that data.
-
-## Architecture Overview
+Platform Os Updates Windows Read is a focused child of the Windows operating-system update subsystem. The surrounding subsystem supplies the data model and platform-specific readers, while higher-level reporting services can consume the resulting inventory and convert it into an operating-system update report.
 
 ```mermaid
 flowchart TD
-    Caller["OpenFrame Client Caller"] --> Reader["read_inventory"]
+    Caller["OS Update Report Orchestrator"] --> Reader["read_inventory"]
     Reader --> Wua["Windows Update Agent Reader"]
-    Reader --> Machine["Machine and Registry Readers"]
-    Reader --> Cim["CIM Readers"]
-    Wua --> Applicable["Applicable Updates"]
-    Wua --> Scan["Last Scan and History"]
-    Wua --> Services["Update Services"]
-    Machine --> RebootSignals["Reboot Signals"]
-    Machine --> ManagementSignals["Management Signals"]
-    Cim --> Security["BitLocker and Write Filter"]
-    Applicable --> Inventory["WindowsInventory"]
-    Scan --> Inventory
-    Services --> Inventory
-    RebootSignals --> Inventory
-    ManagementSignals --> Inventory
-    Security --> Inventory
-    Machine --> System["System Facts and Defender Facts"]
-    System --> Inventory
+    Reader --> Machine["Windows Machine Reader"]
+    Reader --> Cim["CIM Security And Filter Reader"]
+    Reader --> Model["Windows Inventory Model"]
+    Wua --> Model
+    Machine --> Model
+    Cim --> Model
+    Model --> Report["OS Update Reporting"]
 ```
 
-## Core Component
+The module tree identifies these adjacent responsibilities:
+
+- The Windows model defines `WindowsInventory`, signal structures, and the domain types that represent update, reboot, management, security, and system facts.
+- The parent Platform Os Updates module exposes the platform-neutral `read` operation that selects the operating-system-specific implementation.
+- The OS updates report and report publisher services use collected update information as part of the client’s periodic reporting flow.
+
+## Public Entry Point
 
 ### `read_inventory`
 
-`read_inventory` is a synchronous, zero-argument function that returns a populated `WindowsInventory` value.
+`read_inventory() -> WindowsInventory` is a synchronous, zero-argument collector. It performs the following work in a fixed sequence:
 
-Its responsibilities are intentionally ordered:
+1. Starts an elapsed-time timer.
+2. Reads Windows Update Agent state through `wua::read()`.
+3. Builds raw reboot signals from Windows Update Agent output, registry keys, and pending file-rename entries.
+4. Derives the normalized `RebootPending` state.
+5. Collects Windows Update management and enrollment signals from the registry and machine helpers.
+6. Reads optional write-filter facts when the Unified Write Filter service is installed.
+7. Collects system, Defender, and BitLocker facts.
+8. Captures the UTC read timestamp and elapsed duration.
+9. Returns the complete `WindowsInventory` structure.
 
-1. Capture the start time.
-2. Read Windows Update Agent data once and retain the result.
-3. Build reboot signals from the Windows Update Agent result and machine-level indicators.
-4. Derive the aggregate `RebootPending` state from reboot signals and applicable updates.
-5. Build management signals from policy keys, enrollment information, domain state, Configuration Manager presence, service start types, and update-service state.
-6. Detect whether the Unified Write Filter service is installed and collect its CIM facts only when present.
-7. Read the remaining system and security facts.
-8. Construct the inventory with read timing metadata.
+Because the function returns a complete model rather than a partial collection, callers can report both positive findings and the diagnostic evidence behind those findings.
 
-The implementation is in `openframe-oss-lib/clients/openframe-client/src/platform/os_updates/windows/read.rs`, in the pinned OpenFrame OSS Library source revision linked above.
-
-## Inventory Composition
-
-The returned `WindowsInventory` contains the following logical groups.
-
-| Group | Source | Purpose |
-| --- | --- | --- |
-| `system` | `machine::system_facts()` | Describes the Windows system being evaluated. |
-| `applicable` | `wua::read()` | Lists updates currently applicable according to Windows Update Agent. |
-| `last_scan` | `wua::read()` | Reports the latest Windows Update scan information. |
-| `history` | `wua::read()` | Reports Windows Update installation or operation history. |
-| `reboot` | Windows Update Agent and machine checks | Preserves the individual reboot indicators. |
-| `reboot_pending` | `RebootPending::from_signals` | Represents the derived reboot-required state. |
-| `management` | Registry, enrollment, domain, and service checks | Describes policy and management ownership signals. |
-| `defender` | `machine::defender()` | Captures Microsoft Defender-related facts. |
-| `bitlocker` | `cim::bitlocker()` | Captures BitLocker-related facts. |
-| `write_filter` | Optional `cim::write_filter()` | Captures Unified Write Filter facts when the service is installed. |
-| `read_at` | `chrono::Utc::now()` | Records when the inventory was assembled. |
-| `read_duration_ms` | `Instant::elapsed()` | Records total collection duration in milliseconds. |
-
-The Windows Update Agent read is reused for applicable updates, scan metadata, history, reboot evidence, and update-service information. This keeps those fields tied to the same underlying WUA read rather than performing separate, potentially inconsistent reads.
-
-## Reboot Detection
-
-The module preserves several independent signals in `RebootSignals`:
-
-- `wua_reboot_required`: the Windows Update Agent’s reboot-required result.
-- `wu_reboot_required_key`: whether the Windows Update reboot-required registry key exists.
-- `cbs_reboot_pending`: whether Component-Based Servicing reports a pending reboot.
-- `cbs_reboot_in_progress`: whether Component-Based Servicing reports a reboot in progress.
-- `pending_file_rename_entries`: pending file-rename operations reported by the machine reader.
-
-These values are collected from the following Windows locations or machine-level sources:
-
-| Signal | Location or source |
-| --- | --- |
-| Windows Update reboot requirement | `SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\WindowsUpdate\\Auto Update\\RebootRequired` |
-| Component-Based Servicing pending reboot | `SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Component Based Servicing\\RebootPending` |
-| Component-Based Servicing reboot in progress | `SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Component Based Servicing\\RebootInProgress` |
-| Pending file renames | `machine::pending_file_rename_entries()` |
-
-`RebootPending::from_signals` then derives the higher-level reboot state using the collected signals and the applicable-update set. This separates evidence collection from interpretation: callers can use the aggregate state while diagnostics can still inspect the individual indicators.
-
-## Management Detection
-
-The `ManagementSignals` value combines policy, enrollment, directory, and service evidence. The module reads registry values from these paths:
-
-- `SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsUpdate`
-- `SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsUpdate\\AU`
-- `SOFTWARE\\Microsoft\\WindowsUpdate\\UX\\Settings`
-- `SOFTWARE\\Microsoft\\WindowsUpdate\\UpdatePolicy\\Settings`
-- `SOFTWARE\\Microsoft\\PolicyManager\\current\\device\\Update`
-
-It also collects:
-
-- MDM enrollment records from `machine::mdm_enrollments()`.
-- Domain-join state from `machine::domain_joined()`.
-- Entra join evidence by checking for subkeys under `SYSTEM\\CurrentControlSet\\Control\\CloudDomainJoin\\JoinInfo`.
-- Configuration Manager client presence by checking `SYSTEM\\CurrentControlSet\\Services\\CcmExec`.
-- Start types for the update stack services.
-- Update-service facts returned by the WUA reader.
-
-The update stack examined by the module is:
-
-```text
-wuauserv
-UsoSvc
-WaaSMedicSvc
-BITS
-TrustedInstaller
-```
-
-These signals allow downstream logic to distinguish a normal standalone Windows Update configuration from systems controlled by policy, MDM, domain or Entra membership, Configuration Manager, or altered update-service configuration.
-
-## Write Filter Collection
-
-Unified Write Filter collection is conditional. The module first checks whether the `uwfvol` service key exists:
-
-```text
-SYSTEM\\CurrentControlSet\\Services\\uwfvol
-```
-
-The behavior is:
+## Architecture
 
 ```mermaid
-flowchart TD
-    Start["Start inventory read"] --> Check["Check UWF service key"]
-    Check -->|"Installed"| Read["Read UWF facts through CIM"]
-    Check -->|"Not installed"| Empty["Set write_filter to None"]
-    Read --> Result["Include optional write-filter facts"]
-    Empty --> Result
+flowchart LR
+    Entry["read_inventory"] --> Start["Start Collection Timer"]
+    Start --> Update["Read Windows Update Agent"]
+    Start --> Reboot["Read Reboot Signals"]
+    Start --> Manage["Read Management Signals"]
+    Start --> Optional["Read Optional Platform Facts"]
+    Update --> Reboot
+    Update --> Manage
+    Reboot --> Derive["Derive Reboot Pending"]
+    Update --> Assemble["Assemble Windows Inventory"]
+    Derive --> Assemble
+    Manage --> Assemble
+    Optional --> Assemble
+    Assemble --> Stamp["Stamp UTC Time And Duration"]
+    Stamp --> Result["WindowsInventory"]
 ```
 
-This avoids an unnecessary CIM query when the service is absent and preserves the distinction between “not installed” and a populated write-filter inventory. The code performs the CIM read only after the installation check succeeds.
+The implementation separates collection from interpretation. Windows Update Agent data is read first because it supplies applicable updates, scan dates, update history, reboot-required state, and update-service information. Registry and machine checks then add independent evidence about policy, enrollment, service configuration, and reboot conditions. The model layer receives both raw readings and the derived reboot status.
 
-## End-to-End Collection Flow
+## Data Collection Responsibilities
+
+### Windows Update Agent Data
+
+The call to `wua::read()` provides the Windows Update-specific portion of the inventory. The returned data is used for:
+
+- `applicable`, the set of updates applicable to the device.
+- `last_scan`, the latest scan dates.
+- `history`, the update history window.
+- `wua_reboot_required`, one source of reboot-required evidence.
+- `update_services`, the discovered update services.
+
+This keeps Windows Update Agent access behind the WUA reader while allowing `read_inventory` to combine its result with registry and CIM evidence.
+
+### Reboot Evidence
+
+The collector creates `RebootSignals` from five independent signals:
+
+| Signal | Evidence source | Purpose |
+| --- | --- | --- |
+| `wua_reboot_required` | Windows Update Agent result | Reports the update agent’s reboot requirement. |
+| `wu_reboot_required_key` | Windows Update registry key | Detects `WindowsUpdate\\Auto Update\\RebootRequired`. |
+| `cbs_reboot_pending` | Component Based Servicing registry key | Detects servicing work waiting for a reboot. |
+| `cbs_reboot_in_progress` | Component Based Servicing registry key | Detects an active servicing reboot transition. |
+| `pending_file_rename_entries` | Machine-level pending rename data | Detects file operations deferred until reboot. |
+
+The paths checked are:
+
+- `SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\WindowsUpdate\\Auto Update\\RebootRequired`
+- `SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Component Based Servicing\\RebootPending`
+- `SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Component Based Servicing\\RebootInProgress`
+
+`RebootPending::from_signals` combines these signals with the applicable-update result and produces the normalized `Yes`, `No`, or `Unknown` state. Keeping the raw signals alongside the derived state makes the inventory useful for both automation and troubleshooting.
+
+### Management And Enrollment Signals
+
+The `ManagementSignals` value describes how Windows Update is governed on the device. The collector reads:
+
+- Windows Update policy values.
+- Automatic Update policy values.
+- Windows Update user-experience settings.
+- Windows Update policy settings.
+- Mobile Device Management update policies.
+- MDM enrollments.
+- Domain-join status.
+- Entra join status.
+- Configuration Manager client presence.
+- Start types for the Windows Update service stack.
+- Update services returned by the Windows Update Agent reader.
+
+The registry locations used for policy and enrollment inspection are:
+
+| Constant | Registry path | Meaning |
+| --- | --- | --- |
+| `WU_POLICY` | `SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsUpdate` | Administrative Windows Update policy. |
+| `WU_AU_POLICY` | `SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsUpdate\\AU` | Automatic Update policy. |
+| `WU_UX_SETTINGS` | `SOFTWARE\\Microsoft\\WindowsUpdate\\UX\\Settings` | Windows Update user-experience settings. |
+| `UPDATE_POLICY_SETTINGS` | `SOFTWARE\\Microsoft\\WindowsUpdate\\UpdatePolicy\\Settings` | Update policy state and settings. |
+| `MDM_UPDATE_POLICIES` | `SOFTWARE\\Microsoft\\PolicyManager\\current\\device\\Update` | Device-level MDM update policy. |
+| `ENTRA_JOIN_INFO` | `SYSTEM\\CurrentControlSet\\Control\\CloudDomainJoin\\JoinInfo` | Entra join subkey detection. |
+| `CONFIG_MGR_SERVICE` | `SYSTEM\\CurrentControlSet\\Services\\CcmExec` | Configuration Manager client detection. |
+
+### Update Service Configuration
+
+The collector asks the machine reader for start types for these five services:
+
+- `wuauserv`
+- `UsoSvc`
+- `WaaSMedicSvc`
+- `BITS`
+- `TrustedInstaller`
+
+These services cover the Windows Update service, update orchestration, servicing remediation, background transfer, and component installation paths. Their start types are retained as a map so downstream consumers can identify service configuration without changing it.
+
+### Optional Write-Filter Facts
+
+The collector first checks for the `uwfvol` service registry key. If the key is absent, `write_filter` is `None` and no CIM query is attempted. If the key is present, it calls `cim::write_filter()` and stores the resulting optional facts.
+
+This conditional behavior avoids treating every Windows machine as a write-filter device while still collecting Unified Write Filter details when the relevant service is installed. An installed service with unavailable facts remains distinguishable from a machine where the service is not present.
+
+### Security And System Facts
+
+The final inventory includes these machine-level readings:
+
+- `system`: general Windows system facts from `machine::system_facts()`.
+- `defender`: optional Microsoft Defender facts from `machine::defender()`.
+- `bitlocker`: optional BitLocker facts from `cim::bitlocker()`.
+
+These readings complement update state by describing the host’s security posture and platform context. They are collected independently of the update-agent result.
+
+## Output Model
+
+`WindowsInventory` contains the following fields:
+
+| Field | Type or shape | Role |
+| --- | --- | --- |
+| `read_at` | UTC timestamp | Time at which the inventory was finalized. |
+| `read_duration_ms` | Unsigned integer | Collection duration in milliseconds. |
+| `system` | Reading of `SystemFacts` | Windows system identity and platform facts. |
+| `applicable` | Reading of `ApplicableSet` | Updates applicable to the machine. |
+| `last_scan` | Reading of `ScanDates` | Windows Update scan timing. |
+| `history` | Reading of `HistoryWindow` | Recent update installation history. |
+| `reboot` | `RebootSignals` | Raw evidence for reboot detection. |
+| `reboot_pending` | `RebootPending` | Normalized reboot status. |
+| `management` | `ManagementSignals` | Policy, enrollment, join, and service signals. |
+| `defender` | Reading of optional Defender facts | Defender state when available. |
+| `bitlocker` | Reading of optional BitLocker facts | BitLocker state when available. |
+| `write_filter` | Reading of optional write-filter facts | Unified Write Filter state when applicable. |
+
+The `Reading<T>` wrapper is used throughout the model for collected values. This allows the inventory to preserve the result of individual reads in the domain representation rather than reducing the entire collection to one success or failure outcome.
+
+## End-To-End Collection Flow
 
 ```mermaid
 sequenceDiagram
-    participant Caller as OpenFrame Client Caller
-    participant Reader as read_inventory
-    participant Wua as Windows Update Agent
-    participant Machine as Machine Readers
-    participant Cim as CIM Readers
-    Caller->>Reader: Request Windows inventory
-    Reader->>Wua: Read update state
-    Wua-->>Reader: Applicable updates, scan, history, services
-    Reader->>Machine: Read reboot indicators
-    Machine-->>Reader: Registry keys and pending rename entries
-    Reader->>Reader: Derive reboot pending state
-    Reader->>Machine: Read management and system facts
-    Machine-->>Reader: Policies, enrollment, joins, services, system facts
-    Reader->>Cim: Read BitLocker facts
-    Cim-->>Reader: BitLocker inventory
-    Reader->>Machine: Check write-filter service
-    alt write filter installed
-        Reader->>Cim: Read write-filter facts
-        Cim-->>Reader: Optional write-filter inventory
-    else write filter absent
-        Reader->>Reader: Preserve an empty optional value
-    end
-    Reader-->>Caller: Return WindowsInventory
+    participant Caller as "OS Update Reporter"
+    participant Reader as "Windows Inventory Reader"
+    participant Wua as "Windows Update Agent"
+    participant Machine as "Machine Helpers"
+    participant Cim as "CIM Provider"
+    participant Model as "Inventory Model"
+
+    Caller->>Reader: "read_inventory()"
+    Reader->>Reader: "Start timer"
+    Reader->>Wua: "read()"
+    Wua-->>Reader: "Applicable updates, scans, history, services"
+    Reader->>Machine: "Read reboot registry keys and pending renames"
+    Machine-->>Reader: "RebootSignals"
+    Reader->>Reader: "Derive RebootPending"
+    Reader->>Machine: "Read policy, enrollment, joins, services, system, Defender"
+    Machine-->>Reader: "Management and host readings"
+    Reader->>Cim: "Read BitLocker and conditional write-filter facts"
+    Cim-->>Reader: "Optional security and filter readings"
+    Reader->>Model: "Assemble WindowsInventory"
+    Model-->>Caller: "Inventory with timestamp and duration"
 ```
 
-## Dependencies and Boundaries
+## Operational Characteristics
 
-The module depends on sibling implementation areas in the OpenFrame OSS Library:
+### Read-Only Behavior
 
-- `wua` supplies Windows Update Agent inventory, including applicable updates, scan data, history, reboot status, and update services.
-- `machine` supplies registry values, registry-key existence, subkey checks, MDM enrollment, domain state, service start types, pending file renames, system facts, and Defender facts.
-- `cim` supplies BitLocker and Unified Write Filter facts.
-- `model` defines `WindowsInventory`, `ManagementSignals`, `RebootSignals`, and the derived `RebootPending` type.
+All operations in this module are reads. Registry access checks keys and values, machine helpers inspect local state, WUA returns update metadata, and CIM provides platform facts. No update installation, policy mutation, service start or stop, or reboot request is performed here.
 
-The Platform Os Updates Windows Read module does not own the Windows Update data model or the reporting message format. Those concerns belong to the surrounding Windows model and operating-system update reporting layers. This module’s boundary is collection and assembly.
+### Conditional Collection
 
-## Data Freshness and Timing
+Write-filter inspection is conditional on the presence of the `uwfvol` service key. Other optional facts are represented as optional readings in the returned model. Consumers should therefore handle unavailable or absent platform data without assuming that every Windows host exposes every signal.
 
-Each invocation records two timing fields:
+### Timing And Observability
 
-- `read_at` is generated immediately before returning the inventory and identifies the UTC time associated with the assembled result.
-- `read_duration_ms` measures elapsed wall-clock time from the beginning of collection through inventory construction.
+The timer starts before the first WUA read and ends immediately before the result is returned. `read_duration_ms` measures the whole collection path, including WUA access, registry checks, CIM queries, model derivation, and assembly. `read_at` records the UTC completion time, allowing report consumers to distinguish stale inventory from a recent read.
 
-The duration includes WUA, registry, machine, and CIM reads performed by `read_inventory`. Consumers can use it to identify slow host-level inventory collection without needing to instrument each individual helper.
+## Failure And Interpretation Considerations
 
-## Operational Considerations
+The implementation delegates individual read behavior to WUA, machine, and CIM helpers. As a result, consumers should interpret each `Reading<T>` and optional value according to the model’s reading semantics rather than treating the entire `WindowsInventory` as a single binary health result.
 
-### Windows Access Requirements
+The raw reboot fields should be retained when presenting `reboot_pending`. A derived `Unknown` state is meaningful: it indicates that the available signals do not support a confident yes-or-no conclusion. Similarly, an absent write-filter value indicates that the write-filter path was not applicable or did not produce a fact, and should not automatically be interpreted as a disabled security control.
 
-The implementation reads protected registry areas, Windows services, Windows Update state, and CIM-backed security information. The effective availability and quality of fields therefore depend on the permissions and operating context of the OpenFrame client. The module records facts returned by its helpers; it does not elevate privileges itself.
+## Relationship To The Wider Client
 
-### Partial Host State
+The module is part of the Rust client’s platform layer and is consumed by the operating-system update reporting path. A typical higher-level flow is:
 
-Some fields are inherently optional or evidence-based. In particular, write-filter facts are absent when the Unified Write Filter service is not installed. Management and reboot conclusions should be interpreted from their component signals rather than from a single registry key.
+```mermaid
+flowchart TD
+    Scheduler["OS Update Report Run Manager"] --> Report["OS Update Report Service"]
+    Report --> Platform["Platform OS Update Reader"]
+    Platform --> Windows["Platform Os Updates Windows Read"]
+    Windows --> Inventory["WindowsInventory"]
+    Inventory --> Message["OS Updates Message"]
+    Message --> Publisher["OS Updates Report Publisher"]
+    Publisher --> Backend["OpenFrame Backend"]
+```
 
-### Collection Cost
+This module does not define the transport message or backend persistence contract. It supplies the Windows-specific evidence that the reporting layer maps into those contracts. The separation keeps Windows registry and CIM details out of platform-neutral scheduling and publishing code.
 
-The module performs several host inspections and a WUA read during one call. The recorded duration provides an operational measurement for this combined collection path. Callers that publish periodic operating-system reports should control invocation frequency at the surrounding run-manager or publisher layer.
+## Testing Surface
 
-## Testing Guidance
+The source file includes a test module through `read_tests.rs`. The test placement indicates that the collector’s behavior is validated alongside its implementation, including the assembly of Windows inventory data and platform-specific signal handling. Tests for registry, WUA, and CIM helpers may be located in their respective sibling implementation modules.
 
-The source declares a colocated test module at `read_tests.rs`. Tests for this module should focus on observable inventory assembly and the boundaries between evidence and derived state:
+When extending this module, tests should cover at least:
 
-- WUA results populate applicable updates, scan metadata, history, reboot evidence, and update services.
-- Reboot registry keys and pending file-renames evidence are transferred into `RebootSignals`.
-- `RebootPending::from_signals` receives both reboot evidence and applicable updates.
-- Management policy paths and update service names are read as a coherent set.
-- The write-filter CIM reader is invoked only when the `uwfvol` service key is present.
-- Timing metadata is populated for every completed inventory.
+- A machine with no reboot indicators.
+- A machine with each reboot evidence source enabled.
+- Conflicting reboot signals and the resulting normalized state.
+- Presence and absence of the Configuration Manager and Unified Write Filter service keys.
+- Collection of all Windows Update policy paths.
+- Missing optional Defender, BitLocker, or write-filter facts.
+- Accurate population of `read_at` and a non-negative collection duration.
 
-Tests should avoid assuming that a particular Windows host has a given policy, enrollment, service, or security configuration unless those host facts are explicitly controlled by the test fixture.
+## Extension Guidance
 
-## Failure Analysis
+Changes should preserve the distinction between raw evidence and derived conclusions. Add a raw field when a new Windows signal must remain diagnosable, and update the model’s derivation logic when that signal changes a normalized state such as `RebootPending`.
 
-When an inventory appears incomplete or unexpected, inspect the result in this order:
-
-1. Confirm that the WUA portion contains applicable updates, scan data, history, and service facts.
-2. Compare the individual `RebootSignals` values with the derived `RebootPending` result.
-3. Inspect the policy maps and enrollment fields in `ManagementSignals`.
-4. Check whether the Configuration Manager, Entra, domain, or update-service indicators explain the management state.
-5. Determine whether `write_filter` is absent because the service is not installed or because the underlying CIM fact is unavailable.
-6. Use `read_at` and `read_duration_ms` to correlate the snapshot with the reporting cycle and identify unusually slow reads.
+New registry paths should be defined as named constants near the existing paths. New service checks should be added to the service list only when their meaning is understood by downstream consumers. Optional platform probes should remain conditional where possible so unsupported Windows configurations do not incur unnecessary queries or produce misleading results.
 
 ## Summary
 
-The Platform Os Updates Windows Read module is the Windows inventory assembly point for the OpenFrame client. `read_inventory` performs one coordinated read across Windows Update Agent, registry and machine state, Windows services, and CIM. It returns a timestamped `WindowsInventory` that combines applicable updates and history with reboot, management, Defender, BitLocker, and write-filter facts. Its design keeps collection separate from interpretation and remediation, making the resulting snapshot suitable for downstream operating-system update reporting and policy decisions.
+Platform Os Updates Windows Read is the Windows inventory assembly point for the OpenFrame client. `read_inventory` combines WUA results, registry-backed policy and reboot evidence, machine facts, and optional CIM security data into a timestamped `WindowsInventory`. Its design favors read-only collection, explicit raw signals, normalized reboot interpretation, and preservation of per-source reading status for reliable operating-system update reporting.

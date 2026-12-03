@@ -1,0 +1,19 @@
+sequenceDiagram
+    participant Runner as Machine Timezone Run Manager
+    participant Fetcher as Device Data Fetcher
+    participant Publisher as Machine Timezone Publisher
+    participant Config as Agent Configuration Service
+    participant Nats as NATS Message Publisher
+    participant Backend as OpenFrame Backend
+
+    Runner->>Fetcher: Resolve system timezone
+    Fetcher-->>Runner: Optional timezone value
+    Runner->>Publisher: publish_timezone(timezone)
+    Publisher->>Config: get_machine_id()
+    Config-->>Publisher: machine ID or error
+    Publisher->>Publisher: Build message and serialize JSON
+    Publisher->>Nats: publish_acked(subject, payload)
+    Nats->>Backend: Publish machine timezone event
+    Backend-->>Nats: Acknowledgement
+    Nats-->>Publisher: Publish result
+    Publisher-->>Runner: Success or error

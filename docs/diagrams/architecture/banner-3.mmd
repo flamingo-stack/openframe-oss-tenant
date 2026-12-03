@@ -1,0 +1,8 @@
+flowchart TD
+    Start["Call print()"] --> Open["Write leading blank line"]
+    Open --> Pink["Enable pink foreground"]
+    Pink --> Logo["Write fixed ASCII logo"]
+    Logo --> White["Apply bold white to highlighted segments"]
+    White --> Reset["Reset terminal attributes"]
+    Reset --> Close["Write trailing blank line"]
+    Close --> Done["Return ()"]

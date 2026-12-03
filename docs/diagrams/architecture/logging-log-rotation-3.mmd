@@ -1,0 +1,22 @@
+sequenceDiagram
+    participant Client as Client Logging Runtime
+    participant Manager as Log Rotation Manager
+    participant Log as Active Log File
+    participant State as Offset Sidecar
+    participant Archive as Gzip Archive
+
+    Client->>Manager: load_offset()
+    Manager->>State: Read decimal offset
+    State-->>Manager: Offset or zero fallback
+    Manager-->>Client: Starting offset
+    Client->>Log: Read and stream new bytes
+    Client->>Manager: rotate_if_ready(current_offset)
+    Manager->>Log: Inspect file size
+    alt Log is small or has unstreamed bytes
+        Manager-->>Client: Keep active file and offset
+    else Log is full and fully streamed
+        Manager->>Archive: Replace openframe.log.gz
+        Manager->>Log: Read, compress, and truncate
+        Manager->>State: Save zero offset
+        Manager-->>Client: Reset in-memory offset to zero
+    end

@@ -1,0 +1,12 @@
+flowchart TD
+    Start["Adoption Attempt"] --> Decision{{"Adoption Completed?"}}
+    Decision -->|"Yes"| Outcome["Select AdoptOutcome"]
+    Outcome --> Done["AdoptState::Done"]
+    Done --> Restart["Set restartRequired"]
+    Decision -->|"No"| Reason["Select AdoptFailReason"]
+    Reason --> Failed["AdoptState::Failed"]
+    Restart --> Envelope["Build PackageAdoptStatusMessage"]
+    Failed --> Envelope
+    Envelope --> Subject["Build machine-scoped subject"]
+    Subject --> Serialize["Serialize with Serde"]
+    Serialize --> Publish["Publish status event"]

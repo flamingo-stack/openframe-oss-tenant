@@ -1,0 +1,6 @@
+flowchart LR
+    Provider["OIDC Provider"] --> Discovery["OpenID Configuration"]
+    Client["OIDC Client"] --> Discovery
+    Provider --> UserInfo["User Info"]
+    UserInfo --> Api["OpenFrame API"]
+    Api --> Request["User Info Request"]

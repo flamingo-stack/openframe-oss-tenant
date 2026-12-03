@@ -1,7 +1,15 @@
-flowchart LR
-    FileOperation["Client File Operation"] -->|"I/O error"| LockDiagnostic["Platform File Lock"]
-    LockDiagnostic -->|"ERROR_SHARING_VIOLATION"| RestartManager["Windows Restart Manager"]
-    RestartManager -->|"RM_PROCESS_INFO"| HolderModels["LockingProcess and LockHolder"]
-    HolderModels --> Formatter["Diagnostic Formatting"]
-    Formatter --> ClientLog["Client Error Log"]
-    DirectoryOperation["Directory Update or Cleanup"] --> LockDiagnostic
+flowchart TD
+    Caller["OpenFrame Client Caller"] --> FileQuery["get_locking_processes"]
+    Caller --> DirectoryQuery["get_directory_lock_holders"]
+    Caller --> LockLog["log_file_lock_info"]
+    LockLog --> SharingCheck["is_file_in_use_error"]
+    SharingCheck --> FileQuery
+    FileQuery --> Query["Restart Manager Query"]
+    DirectoryQuery --> Collector["Bounded Recursive File Collection"]
+    Collector --> Query
+    Query --> Session["RmStartSession"]
+    Session --> Register["RmRegisterResources"]
+    Register --> GetList["RmGetList"]
+    GetList --> Decode["UTF-16 Decode And Map Metadata"]
+    Decode --> FileResult["LockingProcess List"]
+    Decode --> DirectoryResult["Deduplicated LockHolder List"]

@@ -1,194 +1,132 @@
 # Connector Repositories
 
-## Overview
+The Connector Repositories module provides the MongoDB persistence boundary for connector operational state in OpenFrame. It is supplied at runtime by the `com.openframe.oss:openframe-data-mongo-sync` library from OpenFrame OSS Library, pinned by this repository to version `7.0.11`.
 
-The Connector Repositories module provides MongoDB persistence interfaces for connector operational state in OpenFrame. It is part of the `openframe-data-mongo-sync` artifact from the [OpenFrame OSS Library](https://github.com/flamingo-stack/openframe-oss-lib), which this repository consumes at version `7.0.11`.
-
-The module contains four Spring Data MongoDB repositories. Together, they store and query connector alerts, backfill jobs, processing checkpoints, and connector recreation events. The repositories are interfaces rather than handwritten data-access classes: Spring Data derives the query implementations from method names and supplies the standard CRUD operations inherited from `MongoRepository`.
+The module contains four Spring Data MongoDB repository interfaces. Together, they persist connector alerts, backfill jobs, processing checkpoints, and connector recreation events. The interfaces rely on Spring Data's repository method-name query derivation, so the method names describe the filters translated into MongoDB operations.
 
 ## Module Scope
 
-The module is located in the upstream package `com.openframe.data.repository.connector` and is assembled into the tenant service through the `com.openframe.oss:openframe-data-mongo-sync` dependency.
+Connector Repositories is a persistence-only module. It does not define connector documents, business services, schedulers, controllers, message handlers, or database connection configuration. Those concerns are supplied by adjacent OpenFrame data and service modules. This module exposes typed repository contracts for those consumers.
 
-| Repository | Document Type | Primary Responsibility |
-| --- | --- | --- |
-| `ConnectorAlertRepository` | `ConnectorAlert` | Find unresolved connector errors and test whether matching alerts exist |
-| `ConnectorBackfillRepository` | `ConnectorBackfill` | Find backfill work by status, connector base name, and creation time |
-| `ConnectorCheckpointRepository` | `ConnectorCheckpoint` | Persist and retrieve connector processing checkpoints |
-| `ConnectorRecreationEventRepository` | `ConnectorRecreationEvent` | Count recent recreation events and remove events older than a cutoff |
-
-All four interfaces are annotated with `@Repository`, making them eligible for Spring component scanning and dependency injection.
+The repository interfaces are registered as Spring components through the `@Repository` annotation and all extend `MongoRepository` with a string document identifier. This provides standard CRUD operations in addition to the connector-specific query methods documented below.
 
 ## Architecture Overview
 
-The module is a persistence boundary between connector services and MongoDB. Connector-facing application services depend on repository interfaces, while Spring Data MongoDB provides runtime implementations and maps the repository methods to queries over the corresponding connector documents.
-
 ```mermaid
 flowchart LR
-    Services["Connector Services"] --> Repositories["Connector Repository Interfaces"]
+    Consumers["Connector Services"] --> Repositories["Connector Repositories"]
     Repositories --> SpringData["Spring Data MongoDB"]
-    SpringData --> MongoDB[("MongoDB")]
-    Repositories --> Alert["ConnectorAlert"]
-    Repositories --> Backfill["ConnectorBackfill"]
-    Repositories --> Checkpoint["ConnectorCheckpoint"]
-    Repositories --> Recreation["ConnectorRecreationEvent"]
+    SpringData --> MongoDB["MongoDB"]
+    Repositories --> Alerts["Connector Alert Document"]
+    Repositories --> Backfills["Connector Backfill Document"]
+    Repositories --> Checkpoints["Connector Checkpoint Document"]
+    Repositories --> Recreation["Connector Recreation Event Document"]
 ```
 
-The repository interfaces are supplied by the upstream library, while the tenant deployment provides the MongoDB runtime configuration through the broader OpenFrame service configuration. This module does not define controllers, message handlers, scheduling, document schemas, or connection configuration.
+At runtime, a connector-facing service injects one or more repository interfaces. Spring Data creates the implementations, maps each repository to its document type, and executes derived queries against MongoDB. The module therefore separates persistence access from connector orchestration and error-recovery logic.
 
-## Repository Responsibilities
+## Repository Interfaces
 
 ### Connector Alert Repository
 
-Source: [ConnectorAlertRepository.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/connector/ConnectorAlertRepository.java)
+`ConnectorAlertRepository` persists `ConnectorAlert` documents with string identifiers. It supports unresolved-alert lookup at both connector and error-type granularity:
 
-`ConnectorAlertRepository` extends `MongoRepository<ConnectorAlert, String>`. In addition to standard CRUD operations, it provides focused queries for unresolved alerts:
-
-- `findByConnectorNameAndErrorTypeInAndResolvedFalse` returns unresolved alerts for one connector whose error type belongs to a supplied collection.
-- `existsByConnectorNameAndErrorTypeInAndResolvedFalse` checks whether at least one unresolved alert exists for a connector and a collection of error types.
-- `existsByConnectorNameAndErrorTypeAndResolvedFalse` performs the same existence check for one error type.
+- `findByConnectorNameAndErrorTypeInAndResolvedFalse` returns all unresolved alerts for a connector whose error type is in a supplied collection.
+- `existsByConnectorNameAndErrorTypeInAndResolvedFalse` checks whether any matching unresolved alert exists for a connector and a collection of error types.
+- `existsByConnectorNameAndErrorTypeAndResolvedFalse` checks for one unresolved error type.
 - `findByResolvedFalse` returns every unresolved connector alert.
 
-The `resolvedFalse` predicates make the unresolved state part of every specialized lookup. This supports alert deduplication, unresolved-error checks, and operational views without requiring callers to load all alerts and filter them in application code.
+These methods support alert deduplication, health checks, and unresolved-error processing without requiring callers to construct MongoDB queries manually. The `errorTypes` arguments use the connector domain's `ConnectorAlertType` values.
 
-```mermaid
-flowchart TD
-    AlertService["Connector Alert Consumer"] --> AlertRepo["ConnectorAlertRepository"]
-    AlertRepo --> AlertDocument["ConnectorAlert documents"]
-```
+Source: [ConnectorAlertRepository](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/connector/ConnectorAlertRepository.java)
 
 ### Connector Backfill Repository
 
-Source: [ConnectorBackfillRepository.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/connector/ConnectorBackfillRepository.java)
+`ConnectorBackfillRepository` persists `ConnectorBackfill` documents and queries backfill work by lifecycle state and recency:
 
-`ConnectorBackfillRepository` extends `MongoRepository<ConnectorBackfill, String>` and exposes status- and time-oriented queries:
+- `findByStatus` returns backfills in one `ConnectorBackfillStatus` state.
+- `findByBaseNameAndStatusInAndCreatedAtAfter` returns recent backfills for a connector base name whose status belongs to a supplied collection.
 
-- `findByStatus` returns all backfill records in one `ConnectorBackfillStatus` state.
-- `findByBaseNameAndStatusInAndCreatedAtAfter` narrows records to a connector base name, a collection of statuses, and a lower creation-time boundary.
+The second method combines connector identity, multiple allowable states, and an `Instant` cutoff. This supports detection of active or recently created backfill work while avoiding unbounded historical scans.
 
-The second query is useful for locating recent backfill activity for a connector while excluding records outside the requested status set. Its `createdAtAfter` predicate expresses a time window relative to the supplied `Instant`.
-
-```mermaid
-flowchart TD
-    BackfillService["Backfill Consumer"] --> BackfillRepo["ConnectorBackfillRepository"]
-    BackfillRepo --> BackfillStatus["Status Filter"]
-    BackfillRepo --> BackfillWindow["Base Name and Creation Time Filter"]
-    BackfillStatus --> BackfillDocument["ConnectorBackfill documents"]
-    BackfillWindow --> BackfillDocument
-```
+Source: [ConnectorBackfillRepository](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/connector/ConnectorBackfillRepository.java)
 
 ### Connector Checkpoint Repository
 
-Source: [ConnectorCheckpointRepository.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/connector/ConnectorCheckpointRepository.java)
+`ConnectorCheckpointRepository` persists `ConnectorCheckpoint` documents and inherits the complete standard `MongoRepository` contract. It declares no additional derived queries.
 
-`ConnectorCheckpointRepository` extends `MongoRepository<ConnectorCheckpoint, String>` without declaring additional finder methods. It therefore provides the standard Spring Data operations for checkpoint documents, including save, lookup by identifier, existence checks, deletion, and collection retrieval.
+Consumers use the inherited operations to create, retrieve, update, and delete checkpoint records. Checkpoints provide the persistence anchor for connector progress, while the orchestration code determines when a checkpoint should be read or advanced.
 
-The intentionally minimal interface keeps checkpoint access centered on the document identifier and the generic repository contract. Checkpoint-specific selection or update behavior, if required, belongs to callers or to the document and service layers rather than to additional methods in this interface.
+Source: [ConnectorCheckpointRepository](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/connector/ConnectorCheckpointRepository.java)
 
 ### Connector Recreation Event Repository
 
-Source: [ConnectorRecreationEventRepository.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/connector/ConnectorRecreationEventRepository.java)
+`ConnectorRecreationEventRepository` persists `ConnectorRecreationEvent` documents and provides aggregate and retention operations:
 
-`ConnectorRecreationEventRepository` extends `MongoRepository<ConnectorRecreationEvent, String>` and adds two time-based maintenance operations:
+- `countByBaseNameAndCreatedAtAfter` counts recreation events for a connector base name after a supplied cutoff.
+- `deleteByCreatedAtBefore` deletes events older than a supplied cutoff and returns the number of deleted records.
 
-- `countByBaseNameAndCreatedAtAfter` counts recreation events for a connector base name created after a supplied cutoff.
-- `deleteByCreatedAtBefore` deletes events created before a supplied cutoff and returns the number of deleted records.
+These methods support rate or frequency checks for connector recreation and bounded retention of historical recreation events. Both operations use `Instant` values, keeping time-bound behavior explicit at the repository boundary.
 
-These methods support rate or recurrence checks for connector recreation and retention cleanup of old event records.
+Source: [ConnectorRecreationEventRepository](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/connector/ConnectorRecreationEventRepository.java)
 
-```mermaid
-flowchart TD
-    RecreationService["Connector Recreation Consumer"] --> RecreationRepo["ConnectorRecreationEventRepository"]
-    RecreationRepo --> RecentEvents["Count Recent Events"]
-    RecreationRepo --> OldEvents["Delete Expired Events"]
-    RecentEvents --> RecreationDocument["ConnectorRecreationEvent documents"]
-    OldEvents --> RecreationDocument
-```
-
-## Query Semantics
-
-Spring Data derives each specialized query from the repository method name. The main predicates are:
-
-| Method Fragment | Meaning |
-| --- | --- |
-| `ConnectorName` | Match a connector by its name |
-| `BaseName` | Match a connector family or base name |
-| `ErrorType` | Match one alert error type |
-| `ErrorTypeIn` | Match any error type in a supplied collection |
-| `Status` | Match one backfill status |
-| `StatusIn` | Match any status in a supplied collection |
-| `ResolvedFalse` | Restrict alert results to unresolved records |
-| `CreatedAtAfter` | Keep records newer than the supplied instant |
-| `CreatedAtBefore` | Keep records older than the supplied instant |
-| `countBy` | Return a matching-record count rather than documents |
-| `existsBy` | Return whether at least one matching record exists |
-| `deleteBy` | Delete matching records and return the deletion result |
-
-The `In` predicates accept collections, allowing callers to express a set of acceptable error types or statuses without issuing separate repository calls. The `After` and `Before` predicates use `Instant`, keeping time comparisons explicit and timezone-independent at the repository boundary.
-
-## Runtime Interaction Flow
-
-A typical connector workflow combines the repositories for operational decisions and persistence:
+## Data Flow
 
 ```mermaid
 sequenceDiagram
-    participant Connector as "Connector Service"
-    participant Alert as "Alert Repository"
-    participant Backfill as "Backfill Repository"
-    participant Checkpoint as "Checkpoint Repository"
-    participant Event as "Recreation Event Repository"
+    participant Service as "Connector Service"
+    participant Repo as "Repository Proxy"
     participant Mongo as "MongoDB"
 
-    Connector->>Alert: Check unresolved connector errors
-    Alert->>Mongo: Query ConnectorAlert documents
-    Mongo-->>Alert: Matching alerts or existence result
-    Connector->>Backfill: Find eligible backfill records
-    Backfill->>Mongo: Query status and creation time
-    Mongo-->>Backfill: Matching backfill documents
-    Connector->>Checkpoint: Read or save processing checkpoint
-    Checkpoint->>Mongo: Execute standard repository operation
-    Mongo-->>Checkpoint: Checkpoint result
-    Connector->>Event: Count recent or delete old events
-    Event->>Mongo: Execute time-based operation
-    Mongo-->>Event: Count or deletion result
+    Service->>Repo: Request connector state
+    Repo->>Mongo: Execute derived query
+    Mongo-->>Repo: Return documents or aggregate result
+    Repo-->>Service: Return typed result
+    Service->>Repo: Save or delete connector state
+    Repo->>Mongo: Execute persistence operation
+    Mongo-->>Repo: Confirm operation
+    Repo-->>Service: Return saved entity or count
 ```
 
-The sequence is illustrative of the repository responsibilities represented by the available interfaces. It does not imply that one concrete service must call all four repositories in a single transaction.
+The repository proxy is generated by Spring Data. The application supplies domain values such as connector names, alert types, backfill statuses, and time cutoffs; the proxy translates the method signature into a MongoDB query or write operation.
 
-## Persistence and Consistency Considerations
+## Query Semantics
 
-- **Document ownership:** Each repository is typed to one connector document class, which keeps persistence operations separated by document purpose.
-- **Identifier contract:** All four repositories use `String` as the MongoDB identifier type through `MongoRepository<Document, String>`.
-- **State-aware reads:** Alert and backfill queries expose domain state through `resolved` and `status` predicates instead of leaving those filters to callers.
-- **Time-aware retention:** Recreation-event queries use `Instant` for recent-event counting and historical cleanup.
-- **Bulk maintenance:** `deleteByCreatedAtBefore` performs a repository-level deletion and returns the number of affected records, enabling maintenance code to report cleanup results.
-- **Framework-managed implementation:** No manual MongoDB template or query implementation is present in these interfaces. Runtime behavior depends on Spring Data MongoDB repository discovery and query derivation.
+The method names encode the following predicates:
 
-## Boundaries and Dependencies
+| Repository | Method pattern | Persistence behavior |
+| --- | --- | --- |
+| Connector Alert Repository | `...AndErrorTypeInAndResolvedFalse` | Match one connector, a set of error types, and unresolved alerts |
+| Connector Alert Repository | `...AndErrorTypeAndResolvedFalse` | Match one connector, one error type, and unresolved alerts |
+| Connector Alert Repository | `findByResolvedFalse` | Return all unresolved alerts |
+| Connector Backfill Repository | `findByStatus` | Match one backfill status |
+| Connector Backfill Repository | `...AndStatusInAndCreatedAtAfter` | Match a base name, allowed statuses, and a creation-time cutoff |
+| Connector Recreation Event Repository | `countByBaseNameAndCreatedAtAfter` | Count recent events for one base name |
+| Connector Recreation Event Repository | `deleteByCreatedAtBefore` | Delete events older than a retention cutoff |
 
-The module depends on the following upstream types and framework capabilities:
+The `In` suffix expects a collection and expresses set membership. The `False` suffix is a boolean equality predicate. `After` and `Before` define strict temporal comparisons against the supplied `Instant`.
 
-- Connector documents: `ConnectorAlert`, `ConnectorBackfill`, `ConnectorCheckpoint`, and `ConnectorRecreationEvent`.
-- Connector enums: `ConnectorAlertType` and `ConnectorBackfillStatus`.
-- Spring Data MongoDB: `MongoRepository` and repository query derivation.
-- Spring Framework component scanning: `@Repository`.
+## Operational Considerations
 
-The source files are maintained in the [OpenFrame OSS Library](https://github.com/flamingo-stack/openframe-oss-lib), not in this repository. In the tenant service, the module is consumed through `com.openframe.oss:openframe-data-mongo-sync` at version `7.0.11`.
+- **Unresolved alert scope:** `findByResolvedFalse` is intentionally global to the repository. Callers that process alerts should apply suitable batching or scheduling controls when the unresolved set can grow large.
+- **Backfill recency:** The backfill query requires an explicit cutoff, allowing callers to define their own operational window and avoid treating old work as active.
+- **Checkpoint lifecycle:** Because checkpoints have no custom query methods, checkpoint key conventions and update sequencing belong to their consuming services.
+- **Event retention:** `deleteByCreatedAtBefore` is the module's explicit cleanup operation for recreation events. Retention scheduling and cutoff policy are outside the repository interface.
+- **Domain types:** Repository methods accept `ConnectorAlertType` and `ConnectorBackfillStatus` rather than arbitrary strings, preserving compile-time alignment with the connector domain model.
+- **MongoDB configuration:** Connection settings, converters, indexes, retry behavior, and tenant isolation are not declared here. They are provided by the surrounding MongoDB data infrastructure.
 
-## Extension Guidance
+## Dependency And Ownership
 
-When adding a repository method, preserve the existing conventions:
+Connector Repositories is implemented in OpenFrame OSS Library and consumed by OpenFrame OSS Tenant through the `com.openframe.oss:openframe-data-mongo-sync` Maven artifact. The tenant repository publishes and assembles its own service artifacts, but these four repository definitions come from the library dependency rather than from tenant-local source files.
 
-1. Start with the document property names used by the connector document.
-2. Use Spring Data method-name derivation for straightforward equality, collection, existence, count, and time predicates.
-3. Keep status and lifecycle filters in the repository method when they are essential to correctness.
-4. Use `Instant` for persisted time comparisons.
-5. Prefer a focused finder or existence query over loading a broad result set solely to filter it in application code.
-6. Add a custom repository implementation only when the required query cannot be expressed safely and clearly through the standard repository contract.
+The source definitions are versioned in the OpenFrame OSS Library repository:
 
-## Source Index
+- [OpenFrame OSS Library](https://github.com/flamingo-stack/openframe-oss-lib)
+- [ConnectorAlertRepository](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/connector/ConnectorAlertRepository.java)
+- [ConnectorBackfillRepository](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/connector/ConnectorBackfillRepository.java)
+- [ConnectorCheckpointRepository](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/connector/ConnectorCheckpointRepository.java)
+- [ConnectorRecreationEventRepository](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/connector/ConnectorRecreationEventRepository.java)
 
-- [ConnectorAlertRepository.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/connector/ConnectorAlertRepository.java)
-- [ConnectorBackfillRepository.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/connector/ConnectorBackfillRepository.java)
-- [ConnectorCheckpointRepository.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/connector/ConnectorCheckpointRepository.java)
-- [ConnectorRecreationEventRepository.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/connector/ConnectorRecreationEventRepository.java)
+## Summary
+
+Connector Repositories is a narrow but important persistence boundary for connector reliability workflows. Alert queries expose unresolved health state, backfill queries expose recent work by lifecycle status, checkpoints provide generic progress persistence, and recreation-event queries support frequency checks and retention. Spring Data MongoDB supplies the implementations, while connector services remain responsible for orchestration, scheduling, domain decisions, and operational policy.

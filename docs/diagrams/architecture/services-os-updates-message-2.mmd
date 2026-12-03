@@ -1,0 +1,11 @@
+flowchart TD
+    Message["Machine Os Updates Message"] --> Identity["Platform And Operating-System Identity"]
+    Message --> Authorization["Operating-System Update Authorization"]
+    Message --> State["Flattened Update State"]
+    State --> Status["Patch, Scan, And Reboot Status"]
+    State --> Updates["Update Set"]
+    State --> Install["Last Operating-System Install"]
+    State --> Windows["Windows Details"]
+    Updates --> Items["Update Items"]
+    Items --> Details["Windows Update Details"]
+    Windows --> History["Update History"]

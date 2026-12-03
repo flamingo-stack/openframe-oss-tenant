@@ -1,0 +1,5 @@
+flowchart TD
+    Start["start()"] --> Durable{{"Durable store enabled?"}}
+    Durable -->|"No"| Disabled["Log disabled and return"]
+    Durable -->|"Yes"| Spawn["Clone dependencies and spawn task"]
+    Spawn --> Wait["Wait for timer or notification"]

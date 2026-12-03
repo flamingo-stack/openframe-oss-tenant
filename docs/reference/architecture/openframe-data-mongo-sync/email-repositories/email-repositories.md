@@ -1,163 +1,158 @@
 # Email Repositories
 
-## Purpose
+## Overview
 
-The Email Repositories module provides the MongoDB-backed email blocking policy used by OpenFrame. It stores blocked email addresses and domains, exposes searchable repository operations for administration, and adapts persisted policy data to the core email-policy interfaces used during registration.
+The Email Repositories module provides MongoDB-backed email and domain blocklist access for OpenFrame. It is implemented by the `com.openframe.oss:openframe-data-mongo-sync` library from OpenFrame OSS Library and is consumed at runtime by the tenant service.
 
-The module is supplied by the `com.openframe.oss:openframe-data-mongo-sync` artifact from OpenFrame OSS Library. In this tenant, that dependency is pinned to version `7.0.11`.
+The module has two responsibilities:
 
-The implementation is located in the OpenFrame OSS Library source tree:
+- Persist and search blocked email addresses and blocked email domains.
+- Expose stored blocklist data through policy-source components that answer whether a canonical email address or domain is blocked.
 
-- [BlockedEmailAddressRepository](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/email/BlockedEmailAddressRepository.java)
-- [BlockedEmailDomainRepository](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/email/BlockedEmailDomainRepository.java)
-- [StoredBlockedEmailAddressSource](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/email/StoredBlockedEmailAddressSource.java)
-- [StoredBlockedEmailDomainSource](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/email/StoredBlockedEmailDomainSource.java)
+The policy sources fail open when MongoDB access fails. A datastore failure therefore allows the registration decision to continue rather than blocking a registration solely because the blocklist cannot be read.
 
-## Architectural Role
-
-Email Repositories sits at the persistence boundary between the core email-policy contracts and MongoDB documents. The repository interfaces inherit standard Spring Data MongoDB behavior, while the source components implement the policy interfaces consumed by higher-level authentication or registration logic.
+## Architecture Overview
 
 ```mermaid
 flowchart LR
     Registration["Registration Policy"] --> AddressSource["Stored Blocked Email Address Source"]
     Registration --> DomainSource["Stored Blocked Email Domain Source"]
-    AddressSource --> AddressContract["Blocked Email Address Source Contract"]
-    DomainSource --> DomainContract["Blocked Email Domain Source Contract"]
     AddressSource --> AddressRepository["Blocked Email Address Repository"]
     DomainSource --> DomainRepository["Blocked Email Domain Repository"]
     AddressRepository --> Mongo["MongoDB"]
     DomainRepository --> Mongo
+    AddressRepository --> AddressDocument["Blocked Email Address Document"]
+    DomainRepository --> DomainDocument["Blocked Email Domain Document"]
 ```
 
-The policy is intentionally fail-open when MongoDB cannot be queried. A `DataAccessException` is logged and the source returns `false`, meaning the lookup does not block registration by itself. This behavior is explicit in both stored source adapters and prevents a datastore outage from becoming an automatic registration outage.
+`BlockedEmailAddressRepository` and `BlockedEmailDomainRepository` are Spring Data MongoDB repositories. `StoredBlockedEmailAddressSource` and `StoredBlockedEmailDomainSource` adapt those repositories to the policy interfaces from the OpenFrame core email package.
 
-## Components
+## Runtime Flow
+
+A policy check follows a short, direct path:
+
+1. A registration-related component supplies a canonical email address or normalized domain to a policy source.
+2. The address source checks the address repository by identifier.
+3. The domain source checks the domain repository by identifier.
+4. A matching MongoDB document returns `true`.
+5. A missing document returns `false`.
+6. A `DataAccessException` is logged and also returns `false`, applying the module's fail-open behavior.
+
+```mermaid
+sequenceDiagram
+    participant Registration as "Registration Policy"
+    participant AddressSource as "Address Policy Source"
+    participant DomainSource as "Domain Policy Source"
+    participant Mongo as "MongoDB"
+
+    Registration->>AddressSource: Check canonical email address
+    AddressSource->>Mongo: existsById(address)
+    Mongo-->>AddressSource: Match or no match
+    AddressSource-->>Registration: Blocked or allowed
+    Registration->>DomainSource: Check normalized domain
+    DomainSource->>Mongo: existsById(domain)
+    Mongo-->>DomainSource: Match or no match
+    DomainSource-->>Registration: Blocked or allowed
+```
+
+## Repository Components
 
 ### Blocked Email Address Repository
 
-`BlockedEmailAddressRepository` is a Spring Data MongoDB repository for `BlockedEmailAddress` documents keyed by `String` identifiers. It inherits CRUD operations from `MongoRepository`, including identifier existence checks used by the stored source adapter.
+`BlockedEmailAddressRepository` is a Spring `MongoRepository` for `BlockedEmailAddress` documents keyed by `String` identifiers. In addition to inherited CRUD operations, it supports a paginated, case-insensitive search across both the email and reason fields:
 
-It also defines a paginated search operation:
+- `findByEmailContainingIgnoreCaseOrReasonContainingIgnoreCase(String email, String reason, Pageable pageable)`
 
-```java
-Page<BlockedEmailAddress> findByEmailContainingIgnoreCaseOrReasonContainingIgnoreCase(
-        String email, String reason, Pageable pageable);
-```
+The inherited `existsById` operation is used by `StoredBlockedEmailAddressSource` for an exact blocklist lookup. The repository does not perform canonicalization itself; callers provide the address representation used as the document identifier.
 
-The query matches either the stored email address or its reason, using case-insensitive containment. A `Pageable` argument makes the operation suitable for administrative lists with pagination and sorting.
+[View BlockedEmailAddressRepository source](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/email/BlockedEmailAddressRepository.java)
 
 ### Blocked Email Domain Repository
 
-`BlockedEmailDomainRepository` is a Spring Data MongoDB repository for `BlockedEmailDomain` documents keyed by `String` identifiers. In addition to inherited CRUD and existence operations, it provides an explicitly sortable full-list operation:
+`BlockedEmailDomainRepository` is a Spring `MongoRepository` for `BlockedEmailDomain` documents keyed by `String` identifiers. It provides:
 
-```java
-List<BlockedEmailDomain> findAll(Sort sort);
-```
+- `findAll(Sort sort)` for ordered retrieval.
+- `findByDomainContainingIgnoreCaseOrReasonContainingIgnoreCase(String domain, String reason, Pageable pageable)` for paginated searches across domain and reason.
+- The inherited `existsById` operation for exact domain blocklist checks.
 
-Its paginated search operation matches either the stored domain or its reason, case-insensitively:
+The repository is marked as a Spring repository component and is injected into the stored domain policy source.
 
-```java
-Page<BlockedEmailDomain> findByDomainContainingIgnoreCaseOrReasonContainingIgnoreCase(
-        String domain, String reason, Pageable pageable);
-```
+[View BlockedEmailDomainRepository source](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/email/BlockedEmailDomainRepository.java)
 
-The separate `Sort` overload supports callers that need a complete domain list in a deterministic order without supplying a page request.
+## Policy Source Components
 
 ### Stored Blocked Email Address Source
 
-`StoredBlockedEmailAddressSource` implements the core `BlockedEmailAddressSource` contract and delegates address decisions to `BlockedEmailAddressRepository.existsById`.
+`StoredBlockedEmailAddressSource` implements `BlockedEmailAddressSource` from the OpenFrame core email package. Its `isBlocked(String canonicalAddress)` method performs an exact repository lookup with `existsById(canonicalAddress)`.
 
-The lookup flow is:
+The component is managed by Spring and uses constructor injection through Lombok's `@RequiredArgsConstructor`. If MongoDB raises a `DataAccessException`, the source:
 
-1. Receive a canonical email address.
-2. Use the canonical address as the MongoDB identifier.
-3. Return the repository existence result.
-4. If MongoDB raises a `DataAccessException`, log the address domain and allow the address by returning `false`.
+- Logs a warning containing only the address domain and exception message.
+- Returns `false`.
+- Allows the broader registration policy to continue without treating the infrastructure failure as an address block.
 
-The log deliberately records the domain rather than the complete email address. This preserves useful operational context while avoiding unnecessary exposure of the full address in warning logs. The source uses the shared email canonicalizer to derive the domain for that message.
+The source derives the domain for logging through `EmailAddressCanonicalizer.domainOf`. This limits the logged identifier to a domain rather than logging the full email address.
+
+[View StoredBlockedEmailAddressSource source](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/email/StoredBlockedEmailAddressSource.java)
 
 ### Stored Blocked Email Domain Source
 
-`StoredBlockedEmailDomainSource` implements the core `BlockedEmailDomainSource` contract and delegates domain decisions to `BlockedEmailDomainRepository.existsById`.
+`StoredBlockedEmailDomainSource` implements `BlockedEmailDomainSource`. Its `isBlocked(String domain)` method performs one exact lookup using `BlockedEmailDomainRepository.existsById(domain)`.
 
-The source performs one point lookup for the requested domain. Because it reads the repository on every decision, a newly stored blocked domain can affect the next registration without waiting for a cache refresh. On `DataAccessException`, it logs the requested domain and returns `false`, following the same fail-open policy as the address source.
+Like the address source, it is a Spring component with constructor-injected dependencies and fails open on `DataAccessException`. The warning includes the queried domain and exception message, which gives operators a useful diagnostic without changing the policy result.
 
-## Request and Failure Flows
+The one-point lookup design means a newly stored domain entry is considered on the next policy check; the source does not maintain a process-local cache.
 
-### Successful Address Lookup
+[View StoredBlockedEmailDomainSource source](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/email/StoredBlockedEmailDomainSource.java)
 
-```mermaid
-sequenceDiagram
-    participant Policy as "Registration Policy"
-    participant Source as "Address Source"
-    participant Repository as "Address Repository"
-    participant Mongo as "MongoDB"
+## Data And Error Semantics
 
-    Policy->>Source: Check canonical email address
-    Source->>Repository: existsById(canonical address)
-    Repository->>Mongo: Query address document
-    Mongo-->>Repository: Existence result
-    Repository-->>Source: true or false
-    Source-->>Policy: Block decision
-```
+### Exact Lookup Semantics
 
-### Datastore Failure
+The policy sources use repository identifiers for exact membership checks. Search methods on the repositories are intended for administrative or supporting workflows, while registration policy checks use `existsById`.
 
-```mermaid
-sequenceDiagram
-    participant Policy as "Registration Policy"
-    participant Source as "Stored Policy Source"
-    participant Repository as "MongoDB Repository"
+The address source expects a canonical address. Canonicalization is outside this module and is represented by the `canonicalAddress` method argument and the use of `EmailAddressCanonicalizer.domainOf` for safe diagnostic logging.
 
-    Policy->>Source: Check address or domain
-    Source->>Repository: existsById(value)
-    Repository-->>Source: DataAccessException
-    Source->>Source: Log lookup failure and relevant domain
-    Source-->>Policy: false, allow by fail-open policy
-```
+The domain source expects the domain form used by the caller and repository identifier. This module does not itself describe case normalization or public-suffix handling, so those concerns remain with the caller and the data-ingestion path.
 
-## Data and Query Semantics
+### Fail-Open Behavior
 
-| Concern | Address Policy | Domain Policy |
-|---|---|---|
-| Document type | `BlockedEmailAddress` | `BlockedEmailDomain` |
-| Repository key | `String` | `String` |
-| Direct decision lookup | `existsById(canonicalAddress)` | `existsById(domain)` |
-| Administrative search | Email or reason, case-insensitive containment | Domain or reason, case-insensitive containment |
-| Search result | `Page` | `Page` |
-| Full sorted listing | Inherited or caller-defined repository behavior | `findAll(Sort)` |
-| Datastore failure | Return `false` | Return `false` |
+Both policy sources deliberately return `false` when MongoDB access raises `DataAccessException`. This means:
 
-The address source expects canonical input, while the domain source expects the domain value used by the policy contract. Canonicalization is not performed inside the domain repository adapter; callers are responsible for providing the contract-compatible value.
+- A stored matching entry blocks the corresponding address or domain.
+- A missing entry allows the policy check to proceed.
+- A database access failure also allows the policy check to proceed, while emitting a warning.
 
-## Dependency Boundaries
+This behavior prevents a blocklist outage from becoming an automatic registration outage. It also means operational monitoring should treat lookup warnings as important because a database failure temporarily disables enforcement of stored entries.
 
-Email Repositories depends on three categories of infrastructure:
+## Integration Boundaries
 
-- **Spring Data MongoDB:** Supplies `MongoRepository`, `Page`, `Pageable`, and `Sort` behavior.
-- **OpenFrame core email contracts:** Supplies `BlockedEmailAddressSource`, `BlockedEmailDomainSource`, and the email address canonicalization utility used for safe address-domain logging.
-- **OpenFrame email document model:** Supplies `BlockedEmailAddress` and `BlockedEmailDomain` document types.
+The module depends on the following surrounding contracts and infrastructure:
 
-The module does not contain registration orchestration, policy composition, or HTTP controllers. Those concerns belong to higher layers that inject the two source components or use the repository interfaces for management operations.
+- **Spring Data MongoDB:** Supplies `MongoRepository`, pagination, sorting, and exception types.
+- **OpenFrame email policy contracts:** Supplies `BlockedEmailAddressSource` and `BlockedEmailDomainSource`.
+- **OpenFrame email canonicalization:** Supplies `EmailAddressCanonicalizer.domainOf` for address-domain extraction in warning logs.
+- **MongoDB:** Stores the blocked address and domain documents and answers exact membership queries.
+
+The module does not define controllers, HTTP routes, registration orchestration, canonicalization rules, or MongoDB connection configuration. Those responsibilities belong to the consuming services and shared configuration layers.
 
 ## Operational Considerations
 
-### Consistency
+- Ensure the MongoDB repositories are included in the application's Spring component and repository scanning configuration.
+- Monitor warnings from the stored address and domain sources because fail-open behavior can temporarily bypass persisted blocklist enforcement.
+- Keep identifiers consistent with the canonical address and domain formats used by the registration policy.
+- Use the repository search methods for paginated administrative views rather than replacing exact policy checks with broad text searches.
+- Treat the `reason` fields as searchable metadata; they do not participate in exact block decisions performed by `existsById`.
 
-Each policy decision performs a repository existence check rather than reading a long-lived in-memory snapshot. This makes newly inserted or removed block entries visible to subsequent checks, subject to MongoDB read behavior and normal application transaction boundaries.
+## Component Summary
 
-### Availability Trade-Off
+| Component | Role | Primary Operation |
+| --- | --- | --- |
+| `BlockedEmailAddressRepository` | MongoDB repository for blocked addresses | Exact existence checks and paginated email/reason search |
+| `BlockedEmailDomainRepository` | MongoDB repository for blocked domains | Exact existence checks, sorted listing, and paginated domain/reason search |
+| `StoredBlockedEmailAddressSource` | Address block policy adapter | `existsById(canonicalAddress)` with fail-open error handling |
+| `StoredBlockedEmailDomainSource` | Domain block policy adapter | `existsById(domain)` with fail-open error handling |
 
-The fail-open behavior prioritizes registration availability over enforcement during MongoDB failures. A database outage can therefore temporarily permit an address or domain that would otherwise be blocked. Operators should treat warning logs from either stored source as an indication that email policy enforcement is degraded.
+## Dependency And Ownership
 
-### Logging
-
-Address lookup failures log the derived domain and the exception message. Domain lookup failures log the requested domain and the exception message. Neither source logs a full email address in its failure message.
-
-### Administrative Search
-
-Search methods are case-insensitive and use containment matching across both the policy value and the recorded reason. Callers should provide a `Pageable` to bound result size. Domain administration can additionally request a sorted full list through the repository's `findAll(Sort)` method.
-
-## Summary
-
-Email Repositories is a small persistence adapter with two responsibilities: provide MongoDB repositories for blocked addresses and domains, and expose those records through the core email-policy source contracts. Its most important behavioral guarantee is fail-open handling of `DataAccessException`: a MongoDB problem is observable through logs but does not independently reject a registration.
+The Email Repositories module is supplied by the OpenFrame OSS Library artifact `com.openframe.oss:openframe-data-mongo-sync`, pinned by this repository at version `7.0.11`. The source implementations are maintained in the library repository, while this tenant repository assembles and runs the library as part of its service deployment.

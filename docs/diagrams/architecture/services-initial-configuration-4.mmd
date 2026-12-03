@@ -1,0 +1,10 @@
+flowchart LR
+    InitialService["InitialConfigurationService"] --> Model["InitialConfiguration"]
+    InitialService --> Tags["DeviceTag"]
+    InitialService --> Directories["DirectoryManager"]
+    InitialService --> ReadHelper["read_json"]
+    InitialService --> WriteHelper["atomic_write"]
+    ReadHelper --> Serde["JSON Deserialization"]
+    WriteHelper --> Filesystem["Atomic Filesystem Replacement"]
+    InitialService --> AuthConsumers["Initial Authentication and Registration Services"]
+    InitialService --> RuntimeConsumers["Logging, TLS, and Remote Access Services"]

@@ -1,5 +1,6 @@
-flowchart TD
-    ClientApp["OpenFrame Client"] --> ClientCore["OpenFrame Client Core"]
-    ClientCore --> MetricsInit["Metrics Init"]
-    MetricsInit --> Tracing["Tracing Subscriber"]
-    MetricsInit --> Result["Successful Result"]
+flowchart LR
+    ClientStartup["OpenFrame Client Startup"] --> MetricsInit["Metrics Init::init"]
+    MetricsInit --> TraceLayer["Tracing Subscriber"]
+    MetricsInit --> MetricsReady["Initialization Succeeds"]
+    MetricsStore["Client Metrics Layer"] --> MetricsReady
+    TraceLayer --> LogDestination["Configured Log Destination"]

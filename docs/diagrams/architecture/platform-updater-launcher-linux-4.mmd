@@ -1,7 +1,7 @@
 flowchart LR
-    UpdateRequest["Client Update Request"] --> UpdateCoordinator["Update Coordinator"]
-    UpdateCoordinator --> PlatformSelect["Select Linux Launcher"]
-    PlatformSelect --> LaunchCall["Call launch_updater"]
-    LaunchCall --> Unsupported["Receive Unsupported Error"]
-    Unsupported --> Restart["Restart Through systemd"]
-    Restart --> Resume["Resume Client Update Lifecycle"]
+    Params["UpdaterParams"] --> Linux["launch_updater"]
+    Linux --> Tracing["tracing::info"]
+    Linux --> Error["anyhow::Error"]
+    Linux -.-> Systemd["systemd Service Restart, Planned"]
+    Linux -.-> Process["Updater Process, Not Spawned"]
+    Linux -.-> Watch["LaunchedUpdater, Not Returned"]

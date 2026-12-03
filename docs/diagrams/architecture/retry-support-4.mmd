@@ -1,0 +1,8 @@
+flowchart LR
+    Context["RetryContext"] --> Count["Retry Count"]
+    Context --> Name["context.name"]
+    Throwable["Throwable"] --> TypeCheck["isRetried"]
+    Count --> Message["Attempt or Completion Message"]
+    Name --> Message
+    TypeCheck --> Message
+    Message --> Logger["SLF4J Logger"]

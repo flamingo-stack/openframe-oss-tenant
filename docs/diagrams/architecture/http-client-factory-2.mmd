@@ -1,20 +1,12 @@
-sequenceDiagram
-    participant Caller as Client Module
-    participant Factory as Http Client Factory
-    participant Headers as Header Map
-    participant Builder as reqwest Client Builder
-    participant Server as OpenFrame Server
-    Caller->>Factory: build_agent_http_client(machine_id, timeout, TLS flag)
-    Factory->>Headers: Convert machine ID to HeaderValue
-    alt Machine ID is invalid
-        Headers-->>Factory: Header conversion error
-        Factory-->>Caller: Err with invalid header context
-    else Machine ID is valid
-        Headers-->>Factory: Header map with machine identity
-        Factory->>Builder: Apply timeout and default headers
-        Factory->>Builder: Apply TLS, proxy, and pool policy
-        Builder-->>Factory: Built HTTP client
-        Factory-->>Caller: Ok(Client)
-        Caller->>Server: Send request with default machine header
-        Server-->>Caller: Return HTTP response
-    end
+flowchart TD
+    Start["Receive machine ID, timeout, and TLS policy"] --> Headers["Create Header Map"]
+    Headers --> Convert["Convert Machine ID to Header Value"]
+    Convert --> Valid{{"Header Value Valid?"}}
+    Valid -->|"No"| HeaderError["Return Invalid Machine ID Error"]
+    Valid -->|"Yes"| Insert["Insert Machine ID Header"]
+    Insert --> Builder["Create reqwest Client Builder"]
+    Builder --> Policies["Apply Timeout, TLS, Proxy, and Pool Policies"]
+    Policies --> Build["Build Client"]
+    Build --> Result{{"Build Successful?"}}
+    Result -->|"No"| BuildError["Return Builder Error"]
+    Result -->|"Yes"| Done["Return Configured Client"]

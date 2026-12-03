@@ -1,16 +1,16 @@
-flowchart TD
-    Start["Listing Request"] --> Position{"Cursor Position"}
-    Position --> None["No Cursor"]
-    Position --> Keyset["Keyset Cursor"]
-    Position --> RowId["Row Identifier"]
-    Position --> Invalid["Unrecognised Cursor"]
-    None --> Query["Build Base Query"]
-    Keyset --> Validate["Require Matching Sort"]
-    Validate --> Anchor["Build Keyset Anchor"]
-    RowId --> LoadRow["Load Anchor Row"]
-    LoadRow --> Anchor
-    Invalid --> Error["Throw InvalidCursorException"]
-    Anchor --> Query
-    Query --> Sort["Sort With Identifier Tie-Breaker"]
-    Sort --> Limit["Apply Limit"]
-    Limit --> Results["Return Assignment Page"]
+sequenceDiagram
+    participant Caller as "Assignment Service"
+    participant Repository as "Assignment Repository"
+    participant Query as "Mongo Query Builder"
+    participant Mongo as "Tenant Aware MongoDB"
+
+    Caller->>Repository: Request assignment page
+    Repository->>Query: Build item and target filters
+    Query->>Query: Add optional display name search
+    Query->>Query: Resolve cursor anchor and fetch direction
+    Query->>Query: Add stable sort with identifier tie break
+    Query->>Mongo: Execute limited tenant aware query
+    Mongo-->>Repository: Return assignment rows
+    Repository-->>Caller: Return assignment page
+    Caller->>Repository: Create cursor from final row
+    Repository-->>Caller: Return keyset cursor

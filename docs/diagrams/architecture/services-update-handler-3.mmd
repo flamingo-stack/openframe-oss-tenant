@@ -1,0 +1,26 @@
+sequenceDiagram
+    participant Client as "Client Boot"
+    participant Handler as "Services Update Handler"
+    participant State as "Update State Service"
+    participant Info as "Client Info Service"
+    participant Lkg as "Last Known Good Service"
+    participant Store as "Result Store"
+    participant Cleanup as "Update Cleanup Service"
+
+    Client->>Handler: handle_pending_update
+    Handler->>State: load state
+    State-->>Handler: target, phase, attempts
+    alt running version matches target
+        Handler->>Lkg: promote target
+        Handler->>Info: update version and status
+        Handler->>Store: settle delivery as Done
+        Handler->>Cleanup: remove update artifacts
+        Handler->>State: clear state
+    else pending verification phase
+        Handler-->>Client: retain state for next boot
+    else failed phase
+        Handler->>Info: set status Failed
+        Handler->>Store: settle delivery as Failed
+        Handler->>Cleanup: remove update artifacts
+        Handler->>State: clear state
+    end

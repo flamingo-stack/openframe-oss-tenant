@@ -1,8 +1,12 @@
-flowchart TD
-    Start["Start folder browse"] --> Build["Build parent, search, and ID filters"]
-    Build --> Page["Call findFolders"]
-    Page --> Results["Receive ordered folder page"]
-    Results --> More{{"More pages?"}}
-    More -->|"Yes"| Cursor["Create or reuse next cursor"]
-    Cursor --> Page
-    More -->|"No"| Complete["Complete folder browse"]
+sequenceDiagram
+    participant Caller as Knowledge-base caller
+    participant Repo as Repository contract
+    participant Store as MongoDB data layer
+    Caller->>Repo: findFolderLinks()
+    Repo->>Store: Load folder IDs and parent IDs
+    Store-->>Repo: Folder links
+    Repo-->>Caller: Folder relationship graph
+    Caller->>Repo: findFolders(parent, search, IDs, cursor, direction, limit)
+    Repo->>Store: Query detailed folder page
+    Store-->>Repo: Ordered folders
+    Repo-->>Caller: Folder page

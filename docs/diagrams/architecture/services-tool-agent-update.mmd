@@ -1,0 +1,11 @@
+flowchart LR
+    ControlPlane["Control Plane"] -->|"ToolAgentUpdateMessage"| UpdateService["Tool Agent Update Service"]
+    UpdateService -->|"read and save"| InstalledTools["Installed Tools Service"]
+    UpdateService -->|"select and download"| Downloads["GitHub Download Service"]
+    UpdateService -->|"update or migrate"| Updater["Platform Tool Updater"]
+    UpdateService -->|"stop and restart"| Processes["Tool Kill Service"]
+    UpdateService -->|"paths and presence"| Directories["Directory Manager"]
+    UpdateService -->|"publish versions"| Publisher["Installed Agent Publisher"]
+    UpdateService -->|"resolve arguments"| Params["Command Params Resolver"]
+    Updater -->|"write installation"| Files["Installed Tool Files"]
+    Processes -->|"manage lifecycle"| Files

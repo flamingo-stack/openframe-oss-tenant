@@ -1,15 +1,16 @@
-flowchart LR
-    App["OpenFrame Client Application"] --> Cli["CLI Entrypoint"]
-    Cli --> Runtime["Client Runtime"]
-    Runtime --> Config["Configuration and Identity"]
-    Runtime --> Auth["Authentication and Registration"]
-    Runtime --> Messaging["NATS Messaging"]
-    Runtime --> Listeners["Command and Event Listeners"]
-    Runtime --> Services["Client Services"]
-    Runtime --> Platform["Platform Adapters"]
-    Runtime --> Logging["Logging and Metrics"]
-    Services --> Tools["Tool Management"]
-    Services --> Updates["Client and Tool Updates"]
-    Services --> Execution["Script Execution"]
-    Services --> Diagnostics["Doctor Diagnostics"]
-    Messaging --> Backend["OpenFrame Backend"]
+flowchart TD
+    Entry["CLI Entrypoint and Service Core"] --> Client["Core Client Structs"]
+    Client --> Config["Configuration Services"]
+    Client --> Auth["Authentication and Registration"]
+    Client --> Messaging["NATS Connection and Messaging"]
+    Client --> Listeners["Command and Message Listeners"]
+    Client --> Runtime["Tool and Script Runtime"]
+    Client --> Monitoring["Logging, Metrics, and Monitoring"]
+    Client --> Platform["Platform Adapters"]
+
+    Config --> Auth
+    Auth --> Messaging
+    Messaging --> Listeners
+    Listeners --> Runtime
+    Runtime --> Platform
+    Monitoring --> Messaging

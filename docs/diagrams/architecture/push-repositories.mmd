@@ -1,0 +1,5 @@
+flowchart LR
+    caller["Application Service"] --> contract["PushDeviceRepository"]
+    contract --> tenant["Tenant-Aware Repository Infrastructure"]
+    tenant --> mongo["MongoDB PushDevice Collection"]
+    contract -.-> document["PushDevice Document"]

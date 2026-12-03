@@ -2,209 +2,195 @@
 
 ## Overview
 
-The Agent Registration Processors module provides the extension point for post-processing a newly registered agent in the OpenFrame client. Its shipped implementation, `DefaultAgentRegistrationProcessor`, is a Spring component that supplies a safe no-op fallback when an application does not register a custom processor.
+The Agent Registration Processors module provides the default post-processing hook for agent registration in the OpenFrame client. Its implementation is supplied by the OpenFrame OSS Library and runs inside the client service packaged by this repository.
 
-The module is part of the `openframe-client-core` library from OpenFrame OSS Library. In this tenant, that library is consumed as `com.openframe.oss:openframe-client-core` version `7.0.11` and runs in the OpenFrame client service.
+The module currently contains one concrete component, `DefaultAgentRegistrationProcessor`. The component is deliberately conservative: it accepts the registered machine and the original registration request, records a debug message, and performs no state mutation. Spring uses it only when the application does not provide another `AgentRegistrationProcessor` implementation.
 
-The implementation is intentionally small: it receives the persisted or assembled machine representation and the original registration request, emits a debug log, and leaves customization to another `AgentRegistrationProcessor` implementation.
+Source: [DefaultAgentRegistrationProcessor.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/service/agentregistration/processor/DefaultAgentRegistrationProcessor.java)
 
-## Responsibilities
+## Module Position
 
-The module is responsible for:
+Agent Registration Processors is a child module of the Java client core's agent-registration services. It is not a standalone service or endpoint. The implementation is loaded as a Spring component in the client runtime, where registration processing has already produced or resolved a `Machine` and has access to an `AgentRegistrationRequest`.
 
-- Providing a default Spring-managed `AgentRegistrationProcessor`.
-- Ensuring the client has a processor when no application-specific implementation is available.
-- Accepting the registered machine and registration request as post-processing context.
-- Emitting diagnostic information at debug level without changing registration state.
-- Allowing downstream applications or deployments to replace the default behavior through Spring bean configuration.
-
-The module does not itself generate agent credentials, resolve organization identity, assign registration tags, install tools, or transform external agent identifiers. Those concerns belong to neighboring agent-registration services and transformers in the same client library.
-
-## Source And Ownership
-
-The implementation is defined in the OpenFrame OSS Library rather than this tenant repository:
-
-- [DefaultAgentRegistrationProcessor source](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/service/agentregistration/processor/DefaultAgentRegistrationProcessor.java)
-- Artifact: `com.openframe.oss:openframe-client-core`
-- Consumed version: `7.0.11`
-- Package: `com.openframe.client.service.agentregistration.processor`
-
-The source file is part of the library assembled and run by this repository's OpenFrame client service.
-
-## Architecture Overview
-
-The processor sits at the boundary between the registration workflow and deployment-specific post-registration behavior. The registration workflow supplies a `Machine` and an `AgentRegistrationRequest`; the selected Spring bean then performs post-processing.
+The surrounding agent-registration area contains the services that prepare registration data, generate identifiers or secrets, assign tags, and process client updates. The processor is the post-registration extension boundary among those responsibilities. The supplied implementation does not itself perform registration, persistence, authentication, or tool installation.
 
 ```mermaid
 flowchart LR
-    RegistrationFlow["Agent Registration Flow"] -->|"Machine and AgentRegistrationRequest"| ProcessorContract["AgentRegistrationProcessor"]
-    ProcessorContract -->|"Default bean when no custom bean exists"| DefaultProcessor["DefaultAgentRegistrationProcessor"]
-    ProcessorContract -->|"Application-specific replacement"| CustomProcessor["Custom Agent Registration Processor"]
-    DefaultProcessor -->|"Debug event only"| ClientLog["OpenFrame Client Logs"]
-    CustomProcessor -->|"Deployment-specific actions"| RegistrationExtensions["Registration Extensions"]
+    RegistrationFlow["Agent registration flow"] --> RegistrationServices["Agent registration services"]
+    RegistrationServices --> Processor["Agent Registration Processors"]
+    Processor --> DefaultProcessor["DefaultAgentRegistrationProcessor"]
+    DefaultProcessor --> DebugLog["Debug log"]
+    RegistrationServices --> Machine["Machine"]
+    RegistrationServices --> Request["AgentRegistrationRequest"]
+    Machine --> Processor
+    Request --> Processor
 ```
 
-Only the default implementation is included in the supplied component set. The custom processor represents the supported extension path, not a component documented as present in this repository.
+## Responsibilities
 
-## Core Component
+The default processor has three responsibilities:
 
-### Default Agent Registration Processor
+1. Implement the agent-registration processor contract used by the client core.
+2. Receive the registered machine and registration request after the registration flow reaches the post-processing point.
+3. Emit diagnostic information at debug level without changing registration state.
 
-`DefaultAgentRegistrationProcessor` is annotated with `@Component`, so Spring can discover it during component scanning. It implements `AgentRegistrationProcessor` and defines the `postProcessAgentRegistration` operation.
+It intentionally does not:
 
-Its method accepts:
+- create or persist a machine;
+- generate an agent secret or machine identifier;
+- assign registration tags;
+- install tools or update the client;
+- issue access or refresh tokens;
+- publish a message to NATS or another broker;
+- make an HTTP request; or
+- expose a controller or public route.
 
-- `Machine machine`: the machine associated with the registration.
-- `AgentRegistrationRequest request`: the data submitted for registration, including the hostname used by the diagnostic message.
+These boundaries keep the fallback implementation safe to include in applications that do not need custom post-registration behavior.
 
-The method performs the following actions:
+## Components
 
-1. Reads the machine identifier with `machine.getMachineId()`.
-2. Reads the hostname with `request.getHostname()`.
-3. Writes a debug-level message describing the registration post-processing context.
-4. Returns without modifying either object or invoking another service.
+### DefaultAgentRegistrationProcessor
 
-The class is also annotated with Lombok's `@Slf4j`, which supplies the logger used by the implementation.
+`DefaultAgentRegistrationProcessor` is a Spring-managed component implementing `AgentRegistrationProcessor`.
 
-## Bean Selection And Replacement
+Its `postProcessAgentRegistration` method accepts:
 
-The `@ConditionalOnMissingBean` declaration makes the default implementation conditional:
+- `Machine machine`: the machine associated with the registration; and
+- `AgentRegistrationRequest request`: the registration data, including the hostname used in the diagnostic message.
 
-```java
-@ConditionalOnMissingBean(
-    value = AgentRegistrationProcessor.class,
-    ignored = DefaultAgentRegistrationProcessor.class
-)
-```
+The method logs the machine identifier and request hostname at debug level. It does not return a value and does not declare a checked exception.
 
-This expresses the following selection behavior:
-
-- If an application provides another `AgentRegistrationProcessor`, Spring can use that application-specific bean.
-- If no replacement is present, Spring creates `DefaultAgentRegistrationProcessor`.
-- The default class is excluded from the condition's missing-bean check so that its own registration does not prevent creation of the fallback bean.
-
-The condition is a runtime wiring rule, not a registration validation rule. It does not verify the contents of `Machine` or `AgentRegistrationRequest` and does not decide whether registration succeeds.
+The class is annotated with `@ConditionalOnMissingBean`, configured with `AgentRegistrationProcessor.class` as the searched type and the default class as the ignored implementation. In practical terms, the default bean is available as a fallback while allowing an application-provided processor to take precedence.
 
 ```mermaid
-flowchart TD
-    Start["Registration post-processing requested"] --> BeanCheck{"Custom AgentRegistrationProcessor exists?"}
-    BeanCheck -->|"Yes"| Custom["Invoke custom processor"]
-    BeanCheck -->|"No"| Default["Create and invoke DefaultAgentRegistrationProcessor"]
-    Default --> Log["Write debug message"]
-    Log --> Complete["Complete without state changes"]
-    Custom --> CustomComplete["Complete custom post-processing"]
+classDiagram
+    class AgentRegistrationProcessor {
+        <<interface>>
+        +postProcessAgentRegistration(Machine, AgentRegistrationRequest) void
+    }
+    class DefaultAgentRegistrationProcessor {
+        +postProcessAgentRegistration(Machine, AgentRegistrationRequest) void
+    }
+    class Machine {
+        machineId
+    }
+    class AgentRegistrationRequest {
+        hostname
+    }
+    AgentRegistrationProcessor <|.. DefaultAgentRegistrationProcessor
+    DefaultAgentRegistrationProcessor --> Machine : reads machineId
+    DefaultAgentRegistrationProcessor --> AgentRegistrationRequest : reads hostname
 ```
 
-## Registration Context
+The interface definition is not included in the supplied core component set, so the diagram records the contract visible from the implementation and its method signature rather than inferring additional methods.
 
-### Machine
+## Registration Processing Flow
 
-The `Machine` object supplies the machine identifier used in the default diagnostic message. The default processor treats the object as read-only and does not persist, mutate, or enrich it.
-
-### Agent Registration Request
-
-The `AgentRegistrationRequest` supplies the hostname used for diagnostics. The default processor does not validate, normalize, or persist the request.
-
-Because the supplied implementation only accesses these two values, the module's observable behavior is independent of other registration request fields. Any field-level validation or registration decisions must occur elsewhere in the registration workflow or in a custom processor.
-
-## Processing Flow
+The processor is invoked after the surrounding registration flow has the machine and request objects available. The default path is intentionally side-effect free apart from logging.
 
 ```mermaid
 sequenceDiagram
-    participant Flow as Registration Flow
-    participant Spring as Spring Bean Container
-    participant Processor as AgentRegistrationProcessor
-    participant Log as Client Logger
-
-    Flow->>Spring: Resolve registration processor
-    Spring-->>Flow: Return custom or default bean
+    participant Flow as Registration flow
+    participant Processor as Default processor
+    participant Machine as Machine
+    participant Request as Registration request
+    participant Log as Debug logger
     Flow->>Processor: postProcessAgentRegistration(machine, request)
-    alt Default processor selected
-        Processor->>Log: Write machine ID and hostname at debug level
-        Processor-->>Flow: Return without mutation
-    else Custom processor selected
-        Processor-->>Flow: Execute deployment-specific behavior
-    end
+    Processor->>Machine: Read machineId
+    Processor->>Request: Read hostname
+    Processor->>Log: Write diagnostic message
+    Processor-->>Flow: Return with no result
 ```
 
-## Dependencies And Integration Boundaries
+The source does not show the caller, persistence transaction, or preceding registration steps. Those concerns therefore remain owned by the broader client registration flow rather than by this module.
 
-The implementation has four direct code-level dependencies:
+## Spring Bean Selection
 
-| Dependency | Role |
-|---|---|
-| `AgentRegistrationProcessor` | Contract implemented by the default processor. |
-| `AgentRegistrationRequest` | Registration input supplied to post-processing. |
-| `Machine` | Machine context supplied to post-processing. |
-| Spring Boot condition and component annotations | Bean discovery and fallback selection. |
+The processor uses conditional bean registration to support customization:
 
-It also uses Lombok's `@Slf4j` to provide a logger. No database repository, HTTP client, message publisher, scheduler, token service, or external agent integration is called by the default implementation.
+```mermaid
+flowchart TD
+    Start["Application starts"] --> FindBean{{"Custom AgentRegistrationProcessor exists?"}}
+    FindBean -->|"Yes"| Custom["Use application-provided processor"]
+    FindBean -->|"No"| Default["Register DefaultAgentRegistrationProcessor"]
+    Custom --> Invoke["Invoke post-registration hook"]
+    Default --> Invoke
+    Invoke --> Complete["Continue registration flow"]
+```
 
-The broader `openframe-client-core` registration area contains related responsibilities such as agent authentication, configuration, tag assignment, machine identity generation, tool installation, and agent identifier transformation. Those responsibilities are integration boundaries for this module rather than operations performed by `DefaultAgentRegistrationProcessor`.
+This arrangement gives the client a usable default without forcing every deployment to define a custom processor. A custom implementation can add tenant-specific or deployment-specific behavior while preserving the same processor contract.
 
-## Error And Failure Behavior
+## Inputs and Observable Effects
 
-The supplied implementation contains no explicit error handling and no checked exception path. Its behavior is therefore straightforward:
+| Input or dependency | Use in the module | Observable effect |
+| --- | --- | --- |
+| `Machine` | Reads `machineId` | Machine identifier appears in the debug message |
+| `AgentRegistrationRequest` | Reads `hostname` | Hostname appears in the debug message |
+| `AgentRegistrationProcessor` | Defines the extension contract | Enables alternate implementations |
+| Spring component scanning | Discovers the default implementation | Makes the fallback available for dependency injection |
+| SLF4J through Lombok `@Slf4j` | Provides the logger | Emits one debug-level diagnostic entry |
 
-- A successful invocation writes a debug message and returns.
-- It does not report a registration failure.
-- It does not retry or schedule follow-up work.
-- It does not catch exceptions from `machine.getMachineId()` or `request.getHostname()`.
-- It does not protect against null inputs before dereferencing them.
+The implementation does not document validation, retries, transactional behavior, or error recovery. Consumers should treat those behaviors as belonging to the caller or to a replacement processor unless the surrounding client code specifies otherwise.
 
-The registration caller is responsible for establishing the input invariants expected by the method. A custom implementation may introduce validation or failure behavior, but that behavior is outside the default module contract shown here.
+## Extension Model
 
-## Observability
+The default implementation is a safe baseline for deployments that require no additional post-registration work. To customize the behavior, an application should provide another Spring bean implementing `AgentRegistrationProcessor`. The conditional annotation is designed to prevent the default bean from competing with that application-specific implementation.
 
-The default processor emits one debug-level message containing:
+A custom processor should preserve the narrow contract of the hook:
 
-- The machine identifier.
-- The hostname from the registration request.
+1. Accept the machine and registration request supplied by the registration flow.
+2. Keep registration-specific side effects explicit and observable.
+3. Avoid assuming that the default diagnostic log is the only registration audit mechanism.
+4. Define failure behavior in coordination with the caller, because the supplied default method provides no retry or compensation policy.
+5. Protect sensitive registration data when adding logs or external calls.
 
-At normal log levels, this no-op fallback may be silent. Operators troubleshooting registration post-processing should enable the relevant client package's debug logging before concluding that the processor was not invoked.
+The source supplied for this module does not establish whether the caller treats processor failures as fatal. That decision must be verified in the registration flow before introducing behavior that can throw or block registration.
 
-The message is diagnostic only. It is not an audit record, registration acknowledgement, or delivery event, and the implementation does not publish a metric or message.
+## Relationship to Adjacent Client Modules
 
-## Extension Guidance
+Agent Registration Processors is closely related to, but separate from, the following client-core areas listed in the module tree:
 
-Use a custom `AgentRegistrationProcessor` when registration requires deployment-specific behavior after the machine and request have been assembled. Typical examples might include coordinating an additional local integration or applying tenant-specific policy, but the concrete behavior must be implemented and validated by the consuming application.
+- **Agent Registration Services**: prepares registration-related data and supporting operations such as secret generation, machine identification, organization resolution, tag assignment, client feature flags, client updates, and tool installation.
+- **Agent Registration Transformers**: transforms identifiers from external systems such as Fleet MDM, MeshCentral, and tool agents.
+- **Authentication Services**: handles access and refresh token concerns rather than post-registration customization.
+- **Registration Client**: represents the client-side registration transport boundary.
+- **Models Agent Registration** and **Models Agent Registration Response**: represent registration payloads and responses used by the wider client.
 
-A replacement should:
+The processor should be understood as an extension point across these concerns, not as a replacement for them. The supplied default implementation only observes the completed registration context through its two method arguments.
 
-1. Implement the `AgentRegistrationProcessor` contract.
-2. Be registered as a Spring bean visible to the client application context.
-3. Preserve the expected post-registration lifecycle and input semantics.
-4. Avoid assuming that the default no-op behavior performs persistence or retries.
-5. Add focused tests for success, invalid input, and integration with the registration caller.
+## Runtime and Deployment Context
 
-Do not create a second unconditional default bean with the same contract. Doing so can make bean selection ambiguous or defeat the conditional fallback behavior.
+The component comes from the OpenFrame OSS Library artifact `com.openframe.oss:openframe-client-core`, pinned by this repository at version `7.0.11`. This repository runs that library code through the `openframe-client` service. The module therefore executes in the client service's Spring application context rather than as an independently deployable process.
+
+No datasource, message broker, HTTP route, filesystem location, or environment variable is referenced directly by `DefaultAgentRegistrationProcessor`. Any such resources used before or after the hook belong to the surrounding client service and are not dependencies of this implementation itself.
+
+## Logging and Diagnostics
+
+The diagnostic entry is written at debug level and includes:
+
+- the machine identifier from `machine.getMachineId()`; and
+- the hostname from `request.getHostname()`.
+
+At normal production log levels, this entry may not be emitted. If debug logging is enabled, operators should consider machine identifiers and hostnames operational metadata and apply the deployment's existing log-access and retention controls.
+
+## Failure and Edge-Case Considerations
+
+The implementation assumes that both method arguments provide the accessors used by the log statement. The source does not contain explicit null checks. Whether null values are possible, and whether the surrounding flow guarantees non-null inputs, must be established by the caller and its request-validation path.
+
+Because the method performs no domain mutation, the fallback implementation does not need rollback or idempotency handling. A custom implementation that persists data, publishes events, or calls external services should define those properties explicitly.
 
 ## Testing Considerations
 
-Tests for this module should focus on wiring and the intentionally minimal behavior:
+Tests for this module should focus on the bean-selection contract and the narrow behavior visible in the source:
 
-- Verify that the default bean is available when no custom processor is configured.
-- Verify that a custom `AgentRegistrationProcessor` takes precedence over the fallback.
-- Verify that the default processor logs the machine identifier and hostname at debug level when logging behavior is part of the test contract.
-- Verify that the default processor does not mutate the supplied machine or request.
-- Verify the caller's handling of null or invalid registration context, since the default method does not guard those inputs.
+- verify that the default implementation satisfies the processor interface;
+- verify that the fallback is available when no custom processor is registered;
+- verify that an application-provided processor can replace the fallback;
+- verify that invocation does not perform unexpected domain mutation; and
+- verify diagnostic behavior without asserting fragile formatting unless log output is part of the supported contract.
 
-A test should not expect database writes, token creation, tag assignment, tool installation, or outbound messages from `DefaultAgentRegistrationProcessor`; none of those operations are present in the supplied implementation.
-
-## Operational Characteristics
-
-| Characteristic | Default behavior |
-|---|---|
-| Execution model | Synchronous method invocation |
-| Persistence | None |
-| Network calls | None |
-| Messaging | None |
-| Retries | None |
-| Scheduling | None |
-| Logging | One debug-level diagnostic message |
-| Object mutation | None intended |
-| Replacement mechanism | Spring bean conditional configuration |
+Integration tests should exercise the surrounding registration flow separately to establish when the hook is called and how failures are handled. Those call-site behaviors are not present in the supplied component code.
 
 ## Summary
 
-Agent Registration Processors is a small but important extension boundary in the OpenFrame client registration lifecycle. `DefaultAgentRegistrationProcessor` keeps the base client functional by supplying a Spring-discoverable fallback that performs diagnostic-only post-processing. Deployments that need additional registration behavior can provide their own `AgentRegistrationProcessor`, while the default implementation remains deliberately side-effect-free and easy to reason about.
+Agent Registration Processors is a small but important customization boundary in the OpenFrame client. Its only supplied implementation, `DefaultAgentRegistrationProcessor`, gives Spring applications a no-op fallback that logs the machine identifier and hostname after registration. Conditional bean selection allows deployments to provide richer post-registration behavior without modifying the library implementation or requiring every deployment to implement the extension point.

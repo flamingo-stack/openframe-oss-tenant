@@ -1,0 +1,8 @@
+sequenceDiagram
+    participant Caller as API caller
+    participant Controller as Configuration controller
+    participant Query as Configuration query service
+    Caller->>Controller: GET /openframe-client/configuration
+    Controller->>Query: get()
+    Query-->>Controller: ClientConfigurationResponse
+    Controller-->>Caller: ClientConfigurationResponse

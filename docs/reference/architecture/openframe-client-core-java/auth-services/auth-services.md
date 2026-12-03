@@ -2,144 +2,200 @@
 
 ## Overview
 
-The Auth Services module is the authentication boundary for the OpenFrame client service. It is supplied by the `openframe-client-core` artifact from the OpenFrame OSS Library and contains five Spring components for issuing JWTs, protecting machine-token issuance, and recording authentication failures.
+The Auth Services module provides machine-facing authentication support for the OpenFrame client runtime. It is implemented in the `com.openframe.oss:openframe-client-core` library and runs as part of this repository's `openframe/services/openframe-client` service.
 
-The module does not itself define HTTP controllers or persistence implementations. It coordinates shared security, audit, machine, and tenant repositories supplied by other OpenFrame libraries.
+The module has four responsibilities:
 
-## Module Position
+- Generate short-lived access tokens for an OAuth client.
+- Generate and rotate refresh tokens with bounded refresh metadata.
+- Prevent token issuance to deleted machines or machines belonging to blocked tenants.
+- Record failed device-authentication attempts and map deleted-machine failures to an HTTP response that causes the client to stop retrying.
 
-Auth Services sits between client authentication entry points and shared security and data infrastructure. Token generators create claims through `JwtService`; the guard checks machine and tenant state through repositories; audit components translate authentication failures into recorded outcomes and HTTP status mappings.
+The module does not implement a complete OAuth endpoint by itself. Controllers and request-processing components invoke these Spring components, while `JwtService`, repositories, audit services, and domain exceptions provide the surrounding infrastructure.
+
+## Architecture Overview
 
 ```mermaid
 flowchart LR
-    Entry["Client Authentication Entry Point"] --> Services["Auth Services"]
-    Services --> Jwt["JwtService"]
-    Services --> MachineRepo["Machine Repository"]
-    Services --> TenantRepo["Tenant Repository"]
-    Services --> Audit["Audit Recorder and Resolver"]
-    Services --> Response["Token or Authentication Outcome"]
+    Request["Machine Token Request"] --> Guard["Machine Token Guard"]
+    Guard --> MachineRepo["Machine Repository"]
+    Guard --> TenantRepo["Tenant Repository"]
+    Guard --> Access["Access Token Generator"]
+    Access --> Jwt["JWT Service"]
+    Request --> Refresh["Refresh Token Generator"]
+    Refresh --> Jwt
+    Request --> Failure["Authentication Failure"]
+    Failure --> Audit["Agent Auth Audit"]
+    Failure --> Status["Deleted Machine Status"]
+    Audit --> Recorder["Audit Recorder"]
+    Status --> Http["HTTP Status Mapping"]
 ```
 
-## Source Components
+The normal access-token path is guarded before token creation. The refresh-token path creates a JWT containing refresh state, while failure handling records an audit event and translates a `MachineDeletedException` to `410 Gone`.
 
-All five components are in the OpenFrame OSS Library, artifact `com.openframe.oss:openframe-client-core`, version `7.0.11` in this repository.
+## Module Components
 
-| Component | Responsibility |
-| --- | --- |
-| `AccessTokenGenerator` | Builds and signs access-token claims for an OAuth client and grant type. |
-| `RefreshTokenGenerator` | Builds and signs initial and subsequent refresh-token claims. |
-| `MachineTokenGuard` | Refuses tokens for deleted machines or machines belonging to blocked tenants when enabled. |
-| `AgentAuthAudit` | Records failed device authentication with an outcome, reason, machine target, and request details. |
-| `MachineDeletedAuditFailureStatus` | Maps `MachineDeletedException` to HTTP `410 Gone`. |
+### Access Token Generation
 
-Source: [Auth Services in the OpenFrame OSS Library](https://github.com/flamingo-stack/openframe-oss-lib/tree/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/service/auth)
+[`AccessTokenGenerator.java`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/service/auth/AccessTokenGenerator.java) is a Spring component that creates bearer access tokens through `JwtService`.
 
-## Token Generation
+Its `generate(OAuthClient client, String grantType)` operation builds claims containing:
 
-### Access Tokens
+- Issuer `https://auth.openframe.com`.
+- Current issue time and an expiration derived from `security.oauth2.token.access.expiration-seconds`.
+- The OAuth client ID as the JWT subject.
+- The machine ID associated with the OAuth client.
+- The requested grant type.
+- The client's roles.
 
-`AccessTokenGenerator.generate` builds a JWT for an `OAuthClient` and a supplied grant type, then delegates signing to `JwtService`. The claims are:
+The token type is represented internally as `Bearer`. The class exposes the configured access-token lifetime through `expirationSeconds`, which allows neighboring authentication code to use the same configured duration when constructing responses or refresh behavior.
 
-| Claim | Meaning |
-| --- | --- |
-| `iss` | Fixed issuer `https://auth.openframe.com`. |
-| `iat` | Current issuance time. |
-| `exp` | Issuance time plus `security.oauth2.token.access.expiration-seconds`. |
-| `sub` | The OAuth client ID. |
-| `machine_id` | The machine ID associated with the client. |
-| `grant_type` | The grant used to obtain the token. |
-| `roles` | Roles assigned to the OAuth client. |
+### Refresh Token Generation
 
-The token type constant is `Bearer`, although the supplied generator does not add it to the JWT claims.
+[`RefreshTokenGenerator.java`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/service/auth/RefreshTokenGenerator.java) creates refresh JWTs through the same `JwtService`.
 
-### Refresh Tokens
+The initial token contains the client ID as its subject, a `refresh_count` of `0`, issue time, and an expiration based on `security.oauth2.token.refresh.expiration-seconds`. `generateNext` creates a subsequent token with the supplied count incremented by one. The configured `security.oauth2.token.refresh.max-refresh-count` value is exposed as `maxRefreshCount` for the caller that enforces the refresh limit.
 
-`RefreshTokenGenerator.generate` creates an initial refresh token with the client ID as `sub`, `refresh_count` set to `0`, and an expiration controlled by `security.oauth2.token.refresh.expiration-seconds`. `generateNext` increments the supplied refresh count before placing it in the next token. The configured `security.oauth2.token.refresh.max-refresh-count` is exposed by the component for callers that enforce the refresh limit; the generator itself does not show that limit check.
+The generator itself creates and carries refresh-count state. The component that processes a refresh request is responsible for rejecting a request once the configured maximum has been reached.
 
-```mermaid
-flowchart TD
-    Request["Authentication request"] --> Guard["Check machine and tenant state"]
-    Guard --> Allowed{{"Token allowed?"}}
-    Allowed -->|"No"| Failure["Raise authentication failure"]
-    Allowed -->|"Yes"| Kind{{"Access or refresh token?"}}
-    Kind -->|"Access"| Access["Build access claims"]
-    Kind -->|"Refresh"| Refresh["Build refresh claims"]
-    Access --> Sign["Sign with JwtService"]
-    Refresh --> Sign
-    Sign --> Result["Return JWT"]
-```
+### Machine Token Guard
 
-## Machine Token Protection
+[`MachineTokenGuard.java`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/service/auth/MachineTokenGuard.java) performs positive-state checks before a device token is issued.
 
-`MachineTokenGuard.requireTokenAllowed` is active only when `openframe.client.token.reject-deleted-machines` is enabled and a machine ID is present. It uses positive evidence only: a missing machine or tenant does not cause refusal.
+The guard is enabled by `openframe.client.token.reject-deleted-machines`, which defaults to `false`. When enabled and given a non-null machine ID, it:
 
-The guard refuses:
+1. Looks up the machine by machine ID.
+2. Rejects a machine whose status is `DELETED` with `MachineDeletedException`.
+3. Resolves the machine's tenant.
+4. Rejects a machine whose tenant status is `BLOCKED` with `TenantBlockedException`.
+5. Allows the request when the machine or tenant cannot be found, because only positive evidence triggers refusal.
 
-- A machine whose status is `DELETED`, by throwing `MachineDeletedException`.
-- A machine belonging to a tenant whose status is `BLOCKED`, by throwing `TenantBlockedException`.
+A machine pending deletion is not rejected unless its status is already `DELETED`. This preserves the ability to deliver the uninstall operation that completes the lifecycle transition.
 
-A machine pending deletion is not refused unless its status is already `DELETED`. This distinction allows the client to receive a final uninstall or deactivation instruction.
+The two rejection outcomes have intentionally different client behavior:
 
-The intended client behavior differs by failure: deleted machines are terminal and map to `410 Gone`, while blocked tenants map to `403 Forbidden` and may recover after an unblock.
+- `MachineDeletedException` is mapped to `410 Gone`. The client can treat this as final, stop its tools, back off, and uninstall rather than retrying indefinitely.
+- `TenantBlockedException` is mapped to `403 Forbidden`. The client can pause and retry after the tenant is unblocked.
 
-## Authentication Auditing
+### Failed Authentication Audit
 
-`AgentAuthAudit.failed` records the `DEVICE_AUTH_FAIL` action through `AuditRecorder.recordOnce`. It removes the `agent_` prefix from the client ID when deriving the machine target. The audit details include `request=token` and the supplied grant type.
+[`AgentAuthAudit.java`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/service/auth/AgentAuthAudit.java) records failed device-authentication attempts.
 
-A `BadJwtException` is explicitly classified as `REFUSED` with the exception message. Other failures are classified through `AuditOutcomeResolver`. The idempotency key combines the grant type and client ID, using `-` when the client ID is absent.
+The `failed` operation:
 
-`MachineDeletedAuditFailureStatus` implements `AuditFailureStatus` and returns `HttpStatus.GONE` only for `MachineDeletedException`. Other failures are left unresolved so another status provider can handle them.
+- Uses `REFUSED` for `BadJwtException` failures.
+- Delegates other failures to `AuditOutcomeResolver`.
+- Removes the `agent_` prefix from the client ID when selecting the audit target machine ID.
+- Records action `DEVICE_AUTH_FAIL`.
+- Includes the token request and grant type in audit details.
+- Uses a deduplication key based on grant type and client ID through `AuditRecorder.recordOnce`.
+
+A missing client ID is represented safely as `-` in the deduplication key. This keeps malformed or incomplete authentication requests auditable without allowing null data to break failure processing.
+
+### Deleted-Machine HTTP Status Mapping
+
+[`MachineDeletedAuditFailureStatus.java`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/service/auth/MachineDeletedAuditFailureStatus.java) implements `AuditFailureStatus`.
+
+It maps `MachineDeletedException` to `HttpStatus.GONE`, producing HTTP `410 Gone`. For all other failures it returns an empty result, allowing other status providers or the default error handling path to decide the response.
+
+## Authentication Flows
+
+### Access Token Flow
 
 ```mermaid
 sequenceDiagram
-    participant Endpoint as Token Endpoint
-    participant Guard as MachineTokenGuard
-    participant Audit as AgentAuthAudit
-    participant Recorder as AuditRecorder
-    Endpoint->>Guard: requireTokenAllowed(machine ID)
-    alt Machine deleted or tenant blocked
-        Guard-->>Endpoint: Raise domain exception
-        Endpoint->>Audit: failed(client ID, grant type, failure)
-        Audit->>Recorder: recordOnce(DEVICE_AUTH_FAIL)
-    else Allowed
-        Guard-->>Endpoint: Continue token processing
+    participant Client as "OpenFrame Client"
+    participant Guard as "Machine Token Guard"
+    participant Machine as "Machine Repository"
+    participant Tenant as "Tenant Repository"
+    participant Generator as "Access Token Generator"
+    participant Jwt as "JWT Service"
+
+    Client->>Guard: Request token for machine ID
+    Guard->>Machine: Find machine by machine ID
+    Machine-->>Guard: Machine status and tenant ID
+    Guard->>Tenant: Find tenant by tenant ID
+    Tenant-->>Guard: Tenant status
+    alt Machine is deleted
+        Guard-->>Client: MachineDeletedException
+    else Tenant is blocked
+        Guard-->>Client: TenantBlockedException
+    else Token is allowed
+        Guard->>Generator: Generate access token
+        Generator->>Jwt: Sign access-token claims
+        Jwt-->>Generator: Signed JWT
+        Generator-->>Client: Bearer access token
     end
 ```
 
-## Security Boundaries
+The guard is deliberately placed before access-token generation. This prevents an agent from obtaining a fresh token after the gateway has already rejected its previous token because the machine or tenant is no longer allowed to operate.
 
-Auth Services handles client IDs, machine IDs, roles, signed tokens, and authentication failure details. Callers should protect token inputs and outputs, avoid logging secrets, and provide the JWT signing configuration required by `JwtService`.
+### Refresh Token Flow
 
-The guard is deliberately fail-open for missing records: only positive evidence of a deleted machine or blocked tenant refuses issuance. This behavior should remain aligned with the gateway's machine-state checks.
+```mermaid
+flowchart TD
+    Start["Refresh Request"] --> Validate["Validate Refresh JWT"]
+    Validate --> Count["Read refresh_count"]
+    Count --> Limit{"Within configured limit?"}
+    Limit -->|"Yes"| Next["Generate Next Refresh Token"]
+    Next --> Access["Generate Access Token"]
+    Access --> Response["Return Token Response"]
+    Limit -->|"No"| Reject["Reject Refresh Request"]
+```
 
-## Configuration
+`RefreshTokenGenerator` supports both the initial token and the next-token operation. Request validation, signature verification, expiration checks, and maximum-count enforcement are performed by the surrounding authentication flow.
 
-The module reads these properties:
+### Failed Authentication Flow
 
-| Property | Used by | Purpose |
-| --- | --- | --- |
-| `security.oauth2.token.access.expiration-seconds` | `AccessTokenGenerator` | Access-token lifetime. |
-| `security.oauth2.token.refresh.expiration-seconds` | `RefreshTokenGenerator` | Refresh-token lifetime. |
-| `security.oauth2.token.refresh.max-refresh-count` | `RefreshTokenGenerator` | Maximum refresh count exposed to callers. |
-| `openframe.client.token.reject-deleted-machines` | `MachineTokenGuard` | Enables deleted-machine and blocked-tenant refusal checks. |
+```mermaid
+flowchart TD
+    Failure["Authentication Failure"] --> Audit["Agent Auth Audit"]
+    Audit --> JwtFailure{"Bad JWT?"}
+    JwtFailure -->|"Yes"| Refused["Record Refused Outcome"]
+    JwtFailure -->|"No"| Resolve["Resolve Failure Outcome"]
+    Refused --> Record["Record DEVICE_AUTH_FAIL"]
+    Resolve --> Record
+    Failure --> Deleted{"Machine Deleted?"}
+    Deleted -->|"Yes"| Gone["Return 410 Gone"]
+    Deleted -->|"No"| Default["Continue Default Status Resolution"]
+```
 
-## Operational Behavior
+Auditing and HTTP status selection are separate concerns. A failed request can be recorded regardless of whether it is a deleted-machine failure, and the status mapper only claims the specific exception it understands.
 
-Authentication failures should be audited through `AgentAuthAudit`. A deleted-machine failure should be surfaced as `410 Gone`, allowing the client to treat deletion as terminal; a blocked-tenant failure should be surfaced as `403 Forbidden`, allowing recovery after unblocking.
+## Configuration Contract
 
-The supplied components do not implement token persistence, refresh-count enforcement, HTTP controllers, or JWT signature configuration. Those concerns belong to callers and shared OpenFrame infrastructure and must be verified there before changing deployment behavior.
+| Property | Used By | Meaning |
+|---|---|---|
+| `security.oauth2.token.access.expiration-seconds` | `AccessTokenGenerator` | Lifetime of generated access tokens. |
+| `security.oauth2.token.refresh.expiration-seconds` | `RefreshTokenGenerator` | Lifetime of generated refresh tokens. |
+| `security.oauth2.token.refresh.max-refresh-count` | `RefreshTokenGenerator` and its caller | Maximum refresh-count policy exposed to refresh processing. |
+| `openframe.client.token.reject-deleted-machines` | `MachineTokenGuard` | Enables refusal of tokens for deleted machines and blocked tenants. Defaults to `false`. |
 
-## Extension and Maintenance Guidance
+The module also depends on the configured JWT signing behavior supplied by `JwtService`. Signing keys, algorithms, and validation settings are therefore owned by the shared security configuration rather than duplicated in this module.
 
-When changing this module:
+## Dependencies and Boundaries
 
-1. Preserve the documented JWT claim names because downstream authorization depends on them.
-2. Keep issuer, subject, machine identity, grant type, roles, and expiration semantics synchronized with token consumers.
-3. Apply the refresh-count limit in the refresh workflow, not merely in token construction.
-4. Retain the distinction between deleted machines and blocked tenants.
-5. Preserve `recordOnce` idempotency keys so repeated failures do not create uncontrolled duplicate audit entries.
-6. Add tests for disabled guard behavior, null machine IDs, deleted machines, blocked tenants, missing records, initial refresh tokens, and incremented refresh tokens.
+The Auth Services module is supplied by the pinned `com.openframe.oss:openframe-client-core` artifact at version `7.0.11`, as recorded in this repository's ecosystem metadata. Its principal collaborators are:
 
-## Known Scope Limits
+- `JwtService` for signing access and refresh JWTs.
+- `OAuthClient`, `Machine`, `Tenant`, and their status types for authentication context and policy decisions.
+- `MachineRepository` and `TenantRepository` for machine and tenant lookups.
+- `AuditRecorder` and `AuditOutcomeResolver` for durable, deduplicated failure auditing.
+- `MachineDeletedException` and `TenantBlockedException` for domain-specific refusal behavior.
+- Spring component and configuration injection for lifecycle and property binding.
 
-This documentation is based on the five supplied Java components. It does not infer controller routes, repository query implementations, JWT signing algorithms, token persistence, or the caller that enforces the maximum refresh count. Those details should be documented from their owning components when available.
+The module does not own persistence schemas, gateway route definitions, or client retry logic. It supplies decisions and token material to those surrounding layers. In particular, the client-side handling of `410 Gone` and `403 Forbidden` is outside these five components, although the exception and status choices are designed to drive that behavior.
+
+## Security and Operational Considerations
+
+- Access tokens contain machine identity, grant type, and roles, so claim validation and signing-key management must remain consistent across the token issuer and resource servers.
+- Access-token expiration is calculated from the current time for each generation operation.
+- Refresh tokens carry a monotonic refresh counter, but callers must enforce `maxRefreshCount` and validate the token before calling `generateNext`.
+- Deleted-machine refusal is opt-in through configuration. Deployments that require final device decommissioning behavior should explicitly enable `openframe.client.token.reject-deleted-machines`.
+- Missing machine or tenant records do not cause refusal in `MachineTokenGuard`; this fail-open lookup behavior is intentional and should be considered when designing data consistency and deletion workflows.
+- Authentication failures are recorded once per grant type and client identifier, reducing duplicate audit noise during repeated retries.
+- `MachineDeletedException` must remain distinguishable from temporary authentication failures so the client receives `410 Gone` rather than a retry-oriented status.
+
+## Source And Ownership
+
+All five implementation components are provided by the OpenFrame OSS Library and run through this repository's OpenFrame client service. The source links in this document point to the exact library revision represented by the supplied component definitions.

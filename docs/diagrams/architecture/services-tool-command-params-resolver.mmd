@@ -1,0 +1,9 @@
+flowchart LR
+    ToolRecord["Installed tool metadata"] --> Resolver["Services Tool Command Params Resolver"]
+    InitialConfig["Initial configuration"] --> Resolver
+    AgentConfig["Agent configuration"] --> Resolver
+    Directories["Directory manager"] --> Resolver
+    SharedToken["Shared-token constants"] --> Resolver
+    Resolver --> ResolvedArgs["Resolved command arguments"]
+    Resolver --> MissingAsset["Missing asset path or none"]
+    ResolvedArgs --> Executor["Tool execution service"]

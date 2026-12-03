@@ -1,9 +1,0 @@
-flowchart TD
-    Start["Update Request"] --> Lock{{"Update Slot Available?"}}
-    Lock -->|"No"| Duplicate["Reject Duplicate Request"]
-    Lock -->|"Yes"| Version{{"Already Running Version?"}}
-    Version -->|"Yes"| Reserved["Return Guard For No-Op Check"]
-    Version -->|"No"| Pending["Mark Client Update Pending"]
-    Pending --> Busy{{"Tool Or Package Work Active?"}}
-    Busy -->|"Yes"| Defer["Reject And Allow Redelivery"]
-    Busy -->|"No"| Reserved

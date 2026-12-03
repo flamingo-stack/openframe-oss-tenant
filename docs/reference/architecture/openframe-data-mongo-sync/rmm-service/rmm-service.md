@@ -1,225 +1,216 @@
 # Rmm Service
 
-## Overview
+## Purpose
 
-The Rmm Service module contains shared persistence-layer services for remote monitoring and management workflows. In this repository, the module is supplied by the OpenFrame OSS Library through the `com.openframe.oss:openframe-data-mongo-sync` artifact. The tenant consumes that library at version `7.0.11` and assembles it with the OpenFrame services that run the tenant platform.
+The Rmm Service module provides shared persistence-facing services for remote monitoring and management (RMM) workflows. In the OpenFrame OSS Tenant, it is supplied by the `com.openframe.oss:openframe-data-mongo-sync` library at version `7.0.11` and runs as part of the tenant's Spring-based service stack.
 
-The module currently exposes two focused responsibilities:
+The module currently contains two focused components:
 
-- **Device Wipe Recording**: records successful or failed device-wipe operations and removes successfully wiped machines from active machine data.
-- **Schedule Criteria Device Resolution**: translates schedule targeting criteria into machine queries and performs the same targeting checks against an individual machine.
+- `DeviceWipeRecorder` records successful or failed device-wipe operations and triggers cleanup after a successful wipe.
+- `ScheduleCriteriaDeviceResolver` turns schedule targeting criteria into managed-device queries and performs the equivalent in-memory matching operation.
 
-The implementation is deliberately small. Repository interfaces and machine documents provide the persistence and domain model, while this module coordinates tenant scoping, status filtering, platform compatibility, and post-wipe cleanup.
+The implementation is deliberately narrow. It delegates persistence and cleanup to collaborators rather than owning MongoDB access, device lifecycle policy, or scheduling orchestration.
 
-## Module Location and Source
+## Architectural Role
 
-The implementation is defined in the OpenFrame OSS Library rather than in this tenant repository:
-
-- [DeviceWipeRecorder source](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/service/rmm/DeviceWipeRecorder.java)
-- [ScheduleCriteriaDeviceResolver source](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/service/rmm/ScheduleCriteriaDeviceResolver.java)
-
-The tenant's dependency graph identifies the library artifact as `com.openframe.oss:openframe-data-mongo-sync:7.0.11`. The source links above identify the implementation revision represented by the supplied component snapshot.
-
-## Architecture Overview
-
-Rmm Service sits between higher-level RMM workflows and the machine repository. It does not own HTTP endpoints, message consumers, or scheduling itself. Instead, callers use it to apply consistent device-selection rules or to finalize the persistence state of a wipe operation.
+Rmm Service sits between higher-level RMM workflows and the device persistence layer. Callers provide tenant-scoped commands or scheduling criteria; the module applies RMM-specific rules and delegates durable operations to repositories and cleanup services.
 
 ```mermaid
 flowchart LR
-    Caller["RMM workflow caller"] --> Resolver["Schedule Criteria Device Resolver"]
-    Caller --> Wipe["Device Wipe Recorder"]
-    Resolver --> Criteria["Schedule device criteria"]
-    Resolver --> Repository["Machine repository"]
-    Wipe --> Repository
-    Wipe --> Cleanup["Deleted machine cleanup"]
-    Repository --> Mongo["MongoDB machine data"]
+    Caller["RMM Workflow"] --> Wipe["Device Wipe Recorder"]
+    Caller --> Resolver["Schedule Criteria Device Resolver"]
+    Wipe --> MachineRepo["Machine Repository"]
+    Wipe --> Cleanup["Deleted Machine Cleanup"]
+    Resolver --> MachineRepo
+    MachineRepo --> Mongo["MongoDB Device Data"]
 ```
 
-### Component Responsibilities
+### Runtime Boundaries
 
-| Component | Role | Main collaborators |
-| --- | --- | --- |
-| `DeviceWipeRecorder` | Converts wipe outcomes into repository state transitions and triggers cleanup after success. | `MachineRepository`, `DeletedMachineCleanup` |
-| `ScheduleCriteriaDeviceResolver` | Resolves or counts eligible machines and evaluates whether one machine matches schedule criteria. | `MachineRepository`, `Machine`, `MachineQueryFilter` |
-| `MachineRepository` | Persistence boundary used to complete or fail wipes and query machines. | MongoDB-backed machine data supplied by the data layer |
-| `DeletedMachineCleanup` | Cleanup boundary invoked after a wipe is recorded successfully. | Device-related persistence and cleanup services |
+| Boundary | Responsibility |
+| --- | --- |
+| RMM workflow caller | Initiates wipe recording or resolves schedule targets. |
+| Rmm Service | Applies clock-drift tolerance, managed-device filtering, platform intersection, and criteria matching. |
+| `MachineRepository` | Persists wipe state and queries or counts machines. |
+| `DeletedMachineCleanup` | Removes or finalizes data associated with a successfully wiped machine. |
+| MongoDB device data | Stores machine state consumed by repository operations. |
 
-Both components are Spring-managed beans. `DeviceWipeRecorder` is a service, and `ScheduleCriteriaDeviceResolver` is a component. Constructor injection is generated through Lombok's `@RequiredArgsConstructor`.
+Both components are Spring-managed beans. `DeviceWipeRecorder` is a service, while `ScheduleCriteriaDeviceResolver` is a component. Constructor injection is generated through Lombok's `@RequiredArgsConstructor`.
 
-## Device Wipe Recording
+## Components
 
-`DeviceWipeRecorder` provides two operations for updating a wipe lifecycle.
+### Device Wipe Recorder
 
-### Successful Wipes
+Source: [DeviceWipeRecorder.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/service/rmm/DeviceWipeRecorder.java)
 
-`recordWiped(tenantId, machineId, wipedAt)` performs the following steps:
+`DeviceWipeRecorder` translates device-agent wipe outcomes into repository updates.
 
-1. Adds a five-second clock-drift tolerance to the supplied wipe timestamp.
-2. Calls `MachineRepository.completeWipe` with the tenant, machine, original wipe time, and tolerated upper bound.
-3. Treats a present repository result as a successful state transition.
-4. Calls `DeletedMachineCleanup.cleanUpWipedMachine` only after the transition succeeds.
-5. Logs the tenant and machine identifiers and returns `true` when the wipe was recorded.
+#### Successful Wipes
 
-If the repository returns no result, cleanup is not called and the method returns `false`. This makes the operation safe when the requested machine state no longer matches the repository's expected wipe state.
+`recordWiped(tenantId, machineId, wipedAt)` adds a five-second clock-drift allowance to the supplied timestamp and calls `MachineRepository.completeWipe`. The repository result determines whether a machine was actually transitioned:
 
-### Failed Wipes
+1. Calculate `requestedUntil` as `wipedAt` plus five seconds.
+2. Attempt the tenant-scoped completion through `completeWipe`.
+3. If a machine was updated, invoke `DeletedMachineCleanup.cleanUpWipedMachine`.
+4. Log the successful wipe and return `true`.
+5. Return `false` when the repository reports that no matching wipe was completed.
 
-`recordFailed(tenantId, machineId, error, failedAt)` follows a similar transition pattern:
+The cleanup step is conditional on a successful repository transition, preventing cleanup from running for stale, duplicate, or otherwise unmatched callbacks.
 
-1. Adds the same five-second clock-drift tolerance to the failure timestamp.
-2. Calls `MachineRepository.failWipe` with the tenant, machine, error, and tolerated timestamp.
-3. Returns `true` only when the repository reports a state transition.
-4. Logs the failure message when the transition succeeds.
+#### Failed Wipes
 
-A failed wipe does not invoke deleted-machine cleanup. The machine remains available for subsequent failure handling, retry, or operational diagnosis according to the surrounding workflow.
+`recordFailed(tenantId, machineId, error, failedAt)` follows the same timestamp tolerance pattern:
 
-### Clock-Drift Tolerance
+1. Calculate `requestedUntil` as `failedAt` plus five seconds.
+2. Call `MachineRepository.failWipe` with the tenant, device, error, and deadline.
+3. Log the failure only when the repository reports a state transition.
+4. Return whether the failure was recorded.
 
-The `CLOCK_DRIFT` constant is five seconds. The original event timestamp is preserved for successful wipes, while the derived upper bound is used to tolerate small differences between the event producer and persistence-layer clocks. The failure operation uses the derived value as its repository timestamp bound.
+The `error` value is retained as part of the repository operation so downstream RMM views can explain why the wipe failed.
 
 ```mermaid
 sequenceDiagram
-    participant Workflow as "RMM workflow"
+    participant Workflow as "RMM Workflow"
     participant Recorder as "Device Wipe Recorder"
-    participant Repo as "Machine repository"
-    participant Cleanup as "Deleted machine cleanup"
+    participant Repository as "Machine Repository"
+    participant Cleanup as "Deleted Machine Cleanup"
 
-    Workflow->>Recorder: recordWiped tenant, machine, timestamp
-    Recorder->>Repo: completeWipe with five-second tolerance
-    alt Repository transition succeeds
-        Repo-->>Recorder: Present result
-        Recorder->>Cleanup: cleanUpWipedMachine
-        Recorder-->>Workflow: true
-    else Repository transition does not apply
-        Repo-->>Recorder: Empty result
-        Recorder-->>Workflow: false
+    Workflow->>Recorder: Record wipe outcome
+    Recorder->>Recorder: Add five second clock drift
+    alt Wipe succeeded
+        Recorder->>Repository: Complete wipe with deadline
+        Repository-->>Recorder: Machine updated
+        Recorder->>Cleanup: Clean up wiped machine
+        Recorder-->>Workflow: Return true
+    else Wipe failed
+        Recorder->>Repository: Fail wipe with error and deadline
+        Repository-->>Recorder: Machine updated or no match
+        Recorder-->>Workflow: Return transition status
     end
 ```
 
-## Schedule Criteria Device Resolution
+### Schedule Criteria Device Resolver
 
-`ScheduleCriteriaDeviceResolver` centralizes the targeting rules used by schedule-based RMM operations. It supports three related operations:
+Source: [ScheduleCriteriaDeviceResolver.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/service/rmm/ScheduleCriteriaDeviceResolver.java)
 
-- Resolve matching machine IDs.
-- Count matching machines.
-- Test whether one machine matches.
+`ScheduleCriteriaDeviceResolver` centralizes the rules used to identify devices targeted by scheduled scripts or other RMM actions.
 
-### Managed Device Rule
+It exposes three operations:
 
-Criteria schedules target managed, connected devices only. The resolver builds repository filters using the names of the statuses in `DeviceStatus.CONNECTED`. Pending, deleting, archived, and other non-connected states are excluded from repository-based resolution.
+| Operation | Behavior |
+| --- | --- |
+| `resolveMachineIds` | Returns tenant-scoped machine IDs matching criteria, supported platforms, and optionally manageable package managers. |
+| `count` | Counts tenant-scoped machines matching criteria and supported platforms. |
+| `matches` | Evaluates one `Machine` object against the same managed-device and criteria rules in memory. |
 
-The single-machine `matches` method applies the same connected-device rule directly. A `null` machine or a machine whose status is not connected immediately returns `false`.
+#### Managed-Device Eligibility
 
-### Tenant and Organization Scope
+Criteria schedules target only connected devices. The resolver builds repository filters with the names of statuses in `DeviceStatus.CONNECTED`. Pending, deleting, archived, and other non-connected devices are excluded.
 
-All repository operations receive a tenant ID. When criteria contain organization IDs, the resolver limits the query to those organizations. For an individual machine, the organization must be present in the criteria list when that list is non-empty.
+The in-memory `matches` method applies the same primary guard by returning `false` when the machine is null or does not have a connected status.
 
-An empty organization list is treated as no organization restriction. The repository filter receives `null` rather than an empty list so that an empty list does not accidentally produce a query that matches nothing.
+#### Organization and Device-Type Filters
 
-### Device Type Scope
+When present, organization IDs and device types are copied into the repository filter. Empty lists are normalized to `null`, which allows the repository layer to treat an omitted criterion as unrestricted.
 
-Criteria can restrict schedules to selected device types. For repository queries, enum values are converted to their names. For an individual machine, a missing machine type fails a non-empty device-type restriction, while an unrestricted criterion accepts any type.
+For in-memory matching:
 
-### Platform Scope
+- An organization criterion rejects machines whose organization ID is not listed.
+- A device-type criterion rejects machines with a missing or unlisted type.
 
-Platform selection combines two inputs:
+#### Platform Scope
 
-- Platforms explicitly requested by the schedule criteria.
-- Platforms supported by the caller or operation.
+Platform scope is the intersection of schedule criteria and platforms supported by the caller:
 
-The effective scope follows these rules:
+- With neither criteria platforms nor supported platforms, no platform restriction is applied.
+- With only supported platforms, supported platforms define the scope.
+- With only criteria platforms, the criteria define the scope.
+- With both, only platforms present in both collections are retained.
+- An explicitly incompatible intersection produces an empty scope and therefore no matches.
 
-| Criteria platforms | Supported platforms | Effective scope |
-| --- | --- | --- |
-| Empty or absent | Empty or absent | No platform restriction |
-| Empty or absent | Non-empty | Supported platforms |
-| Non-empty | Empty or absent | Criteria platforms |
-| Non-empty | Non-empty | Intersection of criteria and supported platforms |
+Null platform values are discarded, and duplicate criteria platforms are removed. The same scope is used by repository queries and by the in-memory matcher.
 
-Null platform values are discarded, and duplicate criteria platforms are removed. If the intersection is empty, resolution returns no IDs and counting returns zero without querying the repository. For an individual machine, a missing OS type or a type outside the effective scope fails the match.
+#### Package-Manager Capability
 
-### Package Manager Scope
-
-The overload of `resolveMachineIds` that accepts manageable package-manager types forwards those values to `MachineQueryFilter`. This allows package-oriented schedules to restrict results to devices manageable by the required package managers. The overload without that argument leaves the package-manager restriction unset.
-
-### Resolution and Count Flow
+The overload of `resolveMachineIds` that accepts `manageableByPackageManagers` passes those capabilities into `MachineQueryFilter`. This allows callers to restrict scheduled targets to devices manageable by selected package managers without changing the general organization, device-type, or platform rules.
 
 ```mermaid
 flowchart TD
-    Start["Schedule criteria request"] --> Scope["Calculate effective platform scope"]
+    Start["Schedule criteria"] --> Scope["Calculate platform scope"]
     Scope --> Empty{{"Scope empty?"}}
-    Empty -->|"Yes"| None["Return no IDs or zero"]
-    Empty -->|"No"| Filter["Build managed-device query filter"]
-    Filter --> Tenant["Apply tenant and criteria constraints"]
-    Tenant --> Package["Apply package-manager constraint when provided"]
-    Package --> Query["Query machine repository"]
+    Empty -->|"yes"| None["Return no devices"]
+    Empty -->|"no"| Filter["Build managed-device filter"]
+    Filter --> Optional["Apply organizations, device types, and package managers"]
+    Optional --> Query["Query machine repository"]
     Query --> Result["Return IDs or count"]
 ```
 
-### Individual-Machine Matching
+## Data and Control Flows
 
-`matches` is intentionally implemented independently of the repository query path. It checks:
+### Repository-Based Resolution
 
-1. Machine presence and connected status.
-2. Organization membership when organizations are specified.
-3. Device type membership when device types are specified.
-4. Effective OS platform scope when one exists.
+The normal scheduling path is query-based. A caller supplies a tenant ID and `ScheduleDeviceCriteria`; the resolver derives a platform scope, constructs a `MachineQueryFilter`, adds connected-device status restrictions, and delegates to `MachineRepository`.
 
-This gives callers a low-cost local check while preserving the same targeting semantics used for bulk resolution. It does not apply package-manager filtering because the method signature does not receive package-manager requirements.
+```mermaid
+sequenceDiagram
+    participant Scheduler as "RMM Scheduler"
+    participant Resolver as "Schedule Criteria Device Resolver"
+    participant Repository as "Machine Repository"
+    participant Store as "MongoDB Device Data"
 
-## Data and Dependency Boundaries
+    Scheduler->>Resolver: Resolve machine IDs for tenant
+    Resolver->>Resolver: Intersect criteria and supported platforms
+    Resolver->>Resolver: Build connected-device filter
+    Resolver->>Repository: Find machine IDs by criteria
+    Repository->>Store: Query tenant device records
+    Store-->>Repository: Matching records
+    Repository-->>Resolver: Machine IDs
+    Resolver-->>Scheduler: Target IDs
+```
 
-The module depends on domain and persistence types supplied by the data layer:
+### In-Memory Validation
 
-- `Machine` represents the individual device evaluated by `matches`.
-- `DeviceStatus` and `DeviceType` provide status and device-type constraints.
-- `OsType` represents operating-system platform scope.
-- `ScheduleDeviceCriteria` carries organization, device-type, and OS criteria.
-- `PackageManagerType` expresses package-manager capability constraints.
-- `MachineQueryFilter` is the repository query object.
-- `MachineRepository` performs wipe transitions and machine selection queries.
+The `matches` operation is useful when a caller already has a `Machine` object and needs to validate it without issuing another repository query. It applies connected status, organization, device type, and platform checks in that order. It does not apply package-manager capability filtering because that capability is part of the repository-query overload rather than a property evaluated from the method's arguments.
 
-The module therefore coordinates policy and query construction but does not define the MongoDB schema, repository implementation, or scheduling trigger. Those concerns remain in the surrounding OpenFrame data and service layers.
+## Multi-Tenant and Consistency Considerations
 
-## Operational Invariants
+- Every repository operation receives a `tenantId`, keeping wipe transitions and schedule queries tenant-scoped.
+- Wipe recording relies on repository transition results, so repeated or stale callbacks do not trigger cleanup a second time.
+- The five-second clock-drift allowance helps reconcile timestamps produced by a device and timestamps maintained by the server or persistence layer.
+- Query and in-memory matching paths share the connected-device and platform-scope rules, reducing discrepancies between previewed targets and scheduled targets.
+- Cleanup is performed only after a successful wipe transition, preserving the distinction between an acknowledged callback and a completed state change.
 
-The following invariants are important when changing this module:
+## Error and Edge-Case Behavior
 
-- Every repository operation is tenant-scoped through `tenantId`.
-- Schedule criteria never select a non-connected machine.
-- A successful wipe transition is the only condition that triggers deleted-machine cleanup.
-- A repository transition that returns an empty result is reported as `false`, not as an exception or implicit success.
-- Explicit platform criteria are intersected with caller-supported platforms rather than allowing unsupported platforms through.
-- Null and empty criteria are treated as unrestricted for organizations, device types, and platforms unless supported-platform input introduces a platform scope.
-- Platform and device-type enum values are converted to the representations expected by the repository filter.
-
-## Failure and Edge-Case Behavior
-
-| Situation | Behavior |
+| Condition | Result |
 | --- | --- |
-| `recordWiped` finds no applicable repository state | Returns `false`; cleanup is skipped. |
-| `recordFailed` finds no applicable repository state | Returns `false`; only a successful transition is logged. |
-| Machine passed to `matches` is `null` | Returns `false`. |
-| Machine is not connected | Returns `false`. |
-| Criteria platform intersection is empty | Bulk resolution returns an empty list; count returns `0`. |
-| Criteria contains null platforms | Null values are ignored. |
-| Criteria has no organization or device-type values | Those dimensions are unrestricted. |
-| Supported platform collection is null | It is treated as empty. |
-| Package-manager restrictions are supplied | They are attached to the repository filter for ID resolution. |
+| Wipe callback does not match an updateable machine | Return `false`; do not clean up. |
+| Successful wipe transition | Clean up the wiped machine and return `true`. |
+| Failed wipe callback does not match | Return `false`; only log when a transition occurred. |
+| Null machine passed to `matches` | Return `false`. |
+| Non-connected machine passed to `matches` | Return `false`. |
+| Empty effective platform scope | Return no IDs or a count of zero. |
+| Null or empty organization or device-type criteria | Leave that dimension unrestricted. |
+| Null supported-platform collection | Treat supported platforms as empty. |
+| Null platform entries | Ignore them when calculating scope. |
 
-## Integration Context
+## Integration with OpenFrame OSS Tenant
 
-Rmm Service is one of the shared data services used by the tenant's RMM-oriented functionality. The wider dependency set includes OpenFrame API, client, management, stream, authorization, gateway, and Mongo data artifacts. The module itself should be viewed as a reusable persistence coordination layer rather than a standalone deployed process.
+The tenant consumes Rmm Service transitively through the pinned OpenFrame OSS Library dependency `com.openframe.oss:openframe-data-mongo-sync:7.0.11`. The service is part of the runtime data layer used by the tenant's RMM-related API, client, management, and stream workflows; those higher-level services provide orchestration while this module supplies device persistence operations and targeting logic.
 
-At runtime, higher-level RMM operations can use it to select eligible devices for scheduled work and to finalize device-wipe outcomes. The tenant's deployed services and message flows determine when these operations are invoked; Rmm Service only enforces the data-side rules described here.
+The source implementation is maintained in the OpenFrame OSS Library rather than in this tenant repository. The source links above point to the exact upstream revision represented by the provided components.
 
-## Change Guidance
+## Maintenance Guidance
 
-When modifying this module:
+When changing this module, preserve these invariants:
 
-1. Preserve tenant scoping on every repository call.
-2. Keep bulk resolution and individual matching behavior aligned for status, organization, device type, and platform criteria.
-3. Preserve the five-second clock-drift tolerance unless the repository transition contract changes with it.
-4. Keep cleanup conditional on a successful wipe transition.
-5. Update tests in the owning library when changing repository filter semantics or lifecycle transitions.
-6. Verify compatibility with the pinned `com.openframe.oss:openframe-data-mongo-sync` dependency consumed by this tenant.
+1. Keep all repository operations tenant-scoped.
+2. Do not invoke wipe cleanup unless the repository confirms a successful transition.
+3. Keep platform intersection behavior consistent between `resolveMachineIds`, `count`, and `matches`.
+4. Preserve connected-device filtering for schedule criteria.
+5. Treat clock drift as part of wipe transition matching, not as a reason to alter the recorded event timestamp.
+6. Update callers and tests when adding a new schedule criterion so query and in-memory paths remain behaviorally aligned.
+
+## Summary
+
+Rmm Service is a compact RMM data-service boundary with two responsibilities: reliably recording device-wipe outcomes and resolving eligible devices for scheduled operations. It combines tenant-aware repository delegation with explicit eligibility rules, platform intersection, package-manager capability filtering, and guarded cleanup behavior. Its implementation comes from the OpenFrame OSS Library and is assembled into the OpenFrame OSS Tenant through the pinned `7.0.11` library artifact.

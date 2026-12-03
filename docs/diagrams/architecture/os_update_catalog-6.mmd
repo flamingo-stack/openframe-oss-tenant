@@ -1,0 +1,6 @@
+flowchart LR
+    CatalogModule["Os Update Catalog"] --> SyncArtifact["OpenFrame Data Mongo Sync"]
+    SyncArtifact --> CommonArtifact["OpenFrame Data Mongo Common"]
+    SyncArtifact --> CoreArtifact["OpenFrame Core"]
+    CatalogModule --> DomainTypes["Shared RMM Domain Types"]
+    SyncArtifact --> MongoDb["MongoDB"]

@@ -1,0 +1,7 @@
+flowchart TD
+    Request["Tool Change Request"] --> Assets["Resolve Candidate Assets"]
+    Assets --> Gate["Services Tool Os Gate"]
+    Gate -->|"No shortfall"| Lock["Acquire Tool Operation Guard"]
+    Lock --> Apply["Install or Update Tool"]
+    Gate -->|"Shortfall"| Unsupported["Return ToolChange::NotSupported"]
+    Apply --> Done["Return ToolChange::Done"]

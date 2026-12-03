@@ -1,0 +1,24 @@
+flowchart TD
+    Start["Restart request"] --> Lock["Try to acquire tool lock"]
+    Lock --> Busy{"Lock available?"}
+    Busy -->|"No"| BusyResult["Return Busy"]
+    Busy -->|"Yes"| Guard["Mark operation busy"]
+    Guard --> Timeout["Run restart under timeout and panic boundary"]
+    Timeout --> Lookup["Look up installed tool"]
+    Lookup --> Present{"Tool record present?"}
+    Present -->|"No"| Missing["Return NotInstalled"]
+    Present -->|"Yes"| Stop["Stop installed tool"]
+    Stop --> StopOk{"Stop succeeded?"}
+    StopOk -->|"No"| Recovery["Attempt service recovery when applicable"]
+    Recovery --> Error["Return contextual error"]
+    StopOk -->|"Yes"| Kind{"Installation is a service?"}
+    Kind -->|"Yes"| StartService["Start service explicitly"]
+    Kind -->|"No"| Resume["Run new tool through run manager"]
+    StartService --> Success["Return Restarted"]
+    Resume --> Success
+    Timeout --> Error
+    Success --> Release["Release guard"]
+    Missing --> Release
+    BusyResult --> Done["Complete"]
+    Error --> Release
+    Release --> Done

@@ -1,0 +1,11 @@
+flowchart LR
+    LoggingCore["Logging Core"] --> ActiveLog["Active Log File"]
+    ActiveLog --> LogSource["Logging Log Source"]
+    LogSource --> LogParser["Logging Log Parser"]
+    LogParser --> LogShipping["Logging Shipping"]
+    LogStreaming["Logging Nats Streaming"] --> Offset["Current Stream Offset"]
+    Offset --> Rotation["Logging Log Rotation"]
+    ActiveLog --> Rotation
+    Rotation --> Archive["openframe.log.gz"]
+    Rotation --> ActiveLog
+    Rotation --> Offset

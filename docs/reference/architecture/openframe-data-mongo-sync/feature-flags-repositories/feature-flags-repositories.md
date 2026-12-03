@@ -1,227 +1,206 @@
 # Feature Flags Repositories
 
-## Overview
+## Introduction
 
-The Feature Flags Repositories module provides the persistence boundary for tenant-specific frontend feature-flag overrides. It is implemented by `FeFeatureFlagsRepository`, a Spring Data MongoDB repository in the OpenFrame OSS Library's `openframe-data-mongo-sync` artifact.
+The Feature Flags Repositories module provides the MongoDB persistence boundary for tenant-scoped frontend feature-flag overrides. It is implemented by `FeFeatureFlagsRepository`, a Spring Data MongoDB repository from the OpenFrame OSS Library's `openframe-data-mongo-sync` artifact.
 
-The repository is intentionally small: it inherits standard CRUD and query operations from `MongoRepository` and adds one domain-specific lookup, `findFirstBy()`. That lookup returns the current tenant's feature-flag document when one exists. Tenant isolation is supplied by the data layer's tenant aspect rather than by a method parameter or an explicit query predicate.
+The repository deliberately exposes a small API: standard MongoDB repository operations plus `findFirstBy()`, which retrieves the current tenant's feature-flag document when one exists. Tenant isolation is supplied by the data-layer tenant aspect rather than by callers constructing a tenant query themselves.
 
-This module is a library component, not an HTTP endpoint or an application service. Consumers call it from higher-level configuration, API, or feature-flag services that decide how the stored overrides affect runtime behavior.
+## Module Scope
 
-## Module Location And Ownership
+The module contains one repository interface:
 
-| Item | Value |
+| Component | Responsibility |
 | --- | --- |
-| Repository interface | `com.openframe.data.repository.featureflags.FeFeatureFlagsRepository` |
-| Persistence technology | Spring Data MongoDB |
-| Aggregate type | `FeFeatureFlags` |
-| Identifier type | `String` |
-| Spring stereotype | `@Repository` |
-| Artifact | `com.openframe.oss:openframe-data-mongo-sync` |
-| Artifact version used by this repository | `7.0.11` |
-| Source | [FeFeatureFlagsRepository.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/featureflags/FeFeatureFlagsRepository.java) |
+| `FeFeatureFlagsRepository` | Persists and retrieves `FeFeatureFlags` documents using Spring Data MongoDB. |
 
-The implementation belongs to the OpenFrame OSS Library. The OpenFrame OSS Tenant service consumes that library at runtime; therefore, the source file linked above is the authoritative implementation reference for this module.
+The repository is part of the `openframe-data-mongo-sync` library. This tenant service consumes that library at version `7.0.11`, as recorded in the repository ecosystem metadata. The implementation source is maintained in the OpenFrame OSS Library:
+
+[View `FeFeatureFlagsRepository.java` in OpenFrame OSS Library](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/featureflags/FeFeatureFlagsRepository.java)
 
 ## Architecture Overview
 
-`FeFeatureFlagsRepository` sits between application-layer feature-flag logic and the tenant-aware MongoDB infrastructure. Spring discovers the interface through `@Repository`, creates a runtime proxy, and supplies the inherited persistence implementation.
+`FeFeatureFlagsRepository` is a declarative persistence adapter. Spring discovers it through `@Repository` and creates a proxy backed by `MongoRepository`. The domain document is `FeFeatureFlags`, and the document identifier is a `String`.
 
 ```mermaid
 flowchart LR
-    Service["Feature Flag Service"] --> Repository["FeFeatureFlagsRepository"]
-    Repository --> Spring["Spring Data MongoDB Proxy"]
-    Spring --> Tenant["Tenant Data Aspect"]
-    Tenant --> Mongo["MongoDB Feature Flag Document"]
+    Caller["Application Service"] --> Repository["FeFeatureFlagsRepository"]
+    Repository --> Spring["Spring Data MongoDB"]
+    Spring --> TenantAspect["Tenant Isolation Aspect"]
+    TenantAspect --> Mongo["MongoDB"]
+    Mongo --> Flags["Tenant-Scoped FeFeatureFlags Document"]
 ```
 
-The repository does not own tenant resolution, MongoDB connection configuration, or feature-flag evaluation. Those concerns remain in the surrounding application and data infrastructure.
+The repository does not contain business rules, HTTP handling, feature evaluation, or tenant selection logic. Those concerns remain in the services that call it and in the shared data infrastructure that applies tenant scoping.
 
-## Public Contract
+## Repository Contract
 
-### Repository Declaration
+The repository extends `MongoRepository<FeFeatureFlags, String>`, which provides standard persistence operations such as saving, loading by identifier, deleting, and querying the document collection through the Spring Data repository abstraction.
+
+Its module-specific method is:
 
 ```java
-@Repository
-public interface FeFeatureFlagsRepository extends MongoRepository<FeFeatureFlags, String> {
-    Optional<FeFeatureFlags> findFirstBy();
-}
+Optional<FeFeatureFlags> findFirstBy();
 ```
 
-The contract has two layers:
+The `Optional` result expresses the two supported outcomes:
 
-1. **Inherited persistence operations** — `MongoRepository<FeFeatureFlags, String>` supplies standard repository operations such as saving, retrieving, deleting, and querying `FeFeatureFlags` documents by their `String` identifiers.
-2. **Tenant-scoped lookup** — `findFirstBy()` provides the module-specific operation for retrieving the current tenant's overrides document.
+- A tenant-scoped feature-flags document exists and is returned.
+- No document exists for the current tenant and the result is empty.
 
-### `findFirstBy()`
-
-| Property | Description |
-| --- | --- |
-| Return type | `Optional<FeFeatureFlags>` |
-| Query shape | First matching document with no explicit method parameter |
-| Tenant selection | Applied automatically by the tenant aspect because `FeFeatureFlags` is tenant scoped |
-| Empty result | No overrides document exists for the current tenant |
-| Multiple matches | The method returns one matching document; the domain expects a single current-tenant document |
-
-The `Optional` return type makes absence explicit. Callers must choose the behavior for a tenant with no stored overrides, such as using defaults or leaving a flag unset. The repository itself does not define that fallback policy.
+The method does not accept a tenant identifier. The repository's documented contract relies on `FeFeatureFlags` being tenant-scoped, allowing the tenant aspect to inject the current tenant criterion automatically.
 
 ## Tenant Isolation
 
-The method signature deliberately omits a `tenantId` argument. According to the repository contract, `FeFeatureFlags` is `TenantScoped`, and the tenant aspect injects the tenant criterion into the MongoDB operation. Consequently, the same repository method resolves against the tenant associated with the running pod or request context.
+Tenant isolation is the defining behavior of this repository. At query execution time, the data-layer tenant aspect adds the current tenant's `tenantId` criterion to repository operations. Therefore, `findFirstBy()` means “find the first feature-flags document visible to the current tenant,” not “find an arbitrary document across all tenants.”
 
 ```mermaid
 sequenceDiagram
-    participant Caller as Feature Flag Consumer
+    participant Service as Application Service
     participant Repo as FeFeatureFlagsRepository
-    participant Aspect as Tenant Data Aspect
+    participant Aspect as Tenant Isolation Aspect
     participant Mongo as MongoDB
-    Caller->>Repo: findFirstBy()
-    Repo->>Aspect: Build tenant-aware query
-    Aspect->>Mongo: Query feature-flag document for current tenant
-    Mongo-->>Aspect: Document or no result
+    Service->>Repo: findFirstBy()
+    Repo->>Aspect: Build repository query
+    Aspect->>Aspect: Add current tenant criterion
+    Aspect->>Mongo: Query tenant-scoped collection
+    Mongo-->>Aspect: Zero or one visible document
     Aspect-->>Repo: Optional<FeFeatureFlags>
-    Repo-->>Caller: Tenant overrides or empty Optional
+    Repo-->>Service: Feature flags or empty result
 ```
 
-This design has two important consequences:
+This design keeps tenant identifiers out of ordinary callers and centralizes enforcement in the shared persistence infrastructure. Callers should not bypass the repository with an unscoped MongoDB client or assume that an empty result means the feature flags are globally absent.
 
-- Callers should not attempt to select another tenant by adding an identifier to this method; tenant selection is an infrastructure concern.
-- Correct tenant context initialization is a prerequisite for safe reads and writes through the repository.
+## Data Flow
 
-## Data And Persistence Flow
+The normal read path is intentionally short:
 
-The repository works with one document model, `FeFeatureFlags`, and delegates storage behavior to Spring Data MongoDB. The provided component does not expose the document's fields, collection name, indexes, or serialization rules, so those details should be treated as belonging to the document and Mongo configuration rather than inferred from this interface.
+1. An application service requests the current tenant's feature-flag overrides.
+2. Spring dispatches the call to the generated `FeFeatureFlagsRepository` proxy.
+3. The tenant aspect contributes the current tenant constraint.
+4. Spring Data MongoDB executes the resulting query.
+5. The repository returns an `Optional<FeFeatureFlags>` to the caller.
+6. The caller applies its own defaulting or feature-evaluation policy when the optional is empty.
 
 ```mermaid
 flowchart TD
-    Start["Feature Flag Read"] --> Context["Resolve Current Tenant Context"]
-    Context --> Query["Invoke findFirstBy()"]
-    Query --> Filter["Tenant Aspect Adds Tenant Criterion"]
-    Filter --> Store["Read FeFeatureFlags From MongoDB"]
-    Store --> Found{{"Document Found?"}}
-    Found -->|"Yes"| Overrides["Return Optional With Overrides"]
-    Found -->|"No"| Empty["Return Empty Optional"]
+    Request["Feature Flag Read Request"] --> Service["Application Service"]
+    Service --> Query["findFirstBy()"]
+    Query --> Scope["Apply Current Tenant Scope"]
+    Scope --> Database["MongoDB Query"]
+    Database --> Result{{"Document Found?"}}
+    Result -->|"Yes"| Present["Return FeFeatureFlags"]
+    Result -->|"No"| Empty["Return Empty Optional"]
+    Present --> Service
+    Empty --> Service
 ```
 
-The same tenant-aware infrastructure also applies to inherited repository operations. However, the exact behavior of writes, deletes, and other queries depends on the tenant-aware configuration and the operation used by the caller.
+## Component Interaction
 
-## Component Relationships
+The repository participates in three layers:
 
-The module has one declared component and one direct domain dependency.
+| Layer | Component | Role |
+| --- | --- | --- |
+| Domain | `FeFeatureFlags` | Represents persisted frontend feature-flag overrides and carries tenant-scoping metadata. |
+| Persistence | `FeFeatureFlagsRepository` | Declares the repository contract and the current-tenant lookup. |
+| Infrastructure | Spring Data MongoDB and the tenant aspect | Generates the implementation, executes MongoDB operations, and applies tenant isolation. |
 
 ```mermaid
 classDiagram
     class FeFeatureFlagsRepository {
         <<interface>>
         +findFirstBy() Optional~FeFeatureFlags~
-        +save(entity) FeFeatureFlags
-        +findById(id) Optional~FeFeatureFlags~
-        +delete(entity) void
+        +save(FeFeatureFlags) FeFeatureFlags
+        +findById(String) Optional~FeFeatureFlags~
+        +delete(FeFeatureFlags) void
     }
-
     class MongoRepository {
-        <<Spring Data interface>>
-        +CRUD and query operations
+        <<Spring Data contract>>
     }
-
     class FeFeatureFlags {
         <<tenant-scoped document>>
     }
-
     FeFeatureFlagsRepository --|> MongoRepository
     FeFeatureFlagsRepository ..> FeFeatureFlags : persists
 ```
 
-The inherited method examples in the diagram describe the standard repository contract; they are not additional methods declared by this module.
+The diagram shows the module's declared relationship rather than a handwritten implementation. Spring Data supplies the inherited operations and runtime proxy.
 
-## Runtime Responsibilities
+## Read And Write Semantics
 
-### Responsibilities Of This Module
+### Reading Overrides
 
-- Expose a Spring repository bean for `FeFeatureFlags` persistence.
-- Provide standard MongoDB repository operations through `MongoRepository`.
-- Provide a concise lookup for the current tenant's feature-flag overrides.
-- Preserve tenant-aware access by relying on the tenant aspect associated with the document model.
-- Represent the absence of tenant overrides with `Optional.empty()`.
+Use `findFirstBy()` when a service needs the feature-flag overrides for the tenant associated with the running application context. The method is appropriate when the data model guarantees one relevant document per tenant and the caller needs a single optional result.
 
-### Responsibilities Outside This Module
+Callers should handle the empty result explicitly. The repository does not define whether missing flags mean “all disabled,” “use application defaults,” or another policy; that decision belongs to the consuming service.
 
-- Defining feature-flag names, values, or evaluation rules.
-- Choosing default values when no overrides document exists.
-- Establishing the current tenant context.
-- Configuring MongoDB connections, codecs, collections, and indexes.
-- Exposing REST, GraphQL, messaging, or command-line interfaces.
-- Deciding whether a document should be created, updated, or deleted.
+### Writing Overrides
 
-## Typical Read Path
+Inherited `MongoRepository` methods can persist or update `FeFeatureFlags` documents. Write behavior is subject to the same tenant-aware data-layer configuration. Services performing writes should preserve the document's tenant identity and use the repository abstraction so the shared tenant and MongoDB infrastructure remains in control.
 
-A higher-level service can use the repository as the storage portion of a feature-flag evaluation flow:
+### Cardinality Assumption
 
-1. Establish the current tenant context through the platform's request or pod context.
-2. Call `findFirstBy()` through dependency injection.
-3. Unwrap the returned `Optional<FeFeatureFlags>`.
-4. Apply stored overrides to the caller's feature-flag evaluation policy.
-5. Fall back to application defaults when the optional is empty.
+The method name `findFirstBy()` returns one document even though the underlying repository abstraction can query a collection. The surrounding data model and tenant-scoping rules are expected to maintain the effective single-document-per-tenant invariant. The repository itself does not document a sorting rule or resolve multiple conflicting tenant documents.
 
-```java
-Optional<FeFeatureFlags> overrides = feFeatureFlagsRepository.findFirstBy();
+## Process Flow
+
+```mermaid
+stateDiagram-v2
+    [*] --> RequestReceived
+    RequestReceived --> TenantContextAvailable
+    TenantContextAvailable --> QueryExecuted
+    QueryExecuted --> DocumentReturned: document exists
+    QueryExecuted --> DefaultsRequired: document missing
+    DocumentReturned --> [*]
+    DefaultsRequired --> [*]
 ```
 
-The snippet shows the repository boundary only. The provided component does not define how `FeFeatureFlags` is interpreted after retrieval.
+The state flow ends at the repository boundary. Feature evaluation, fallback selection, caching, and response serialization are outside this module.
 
-## Query Semantics And Invariants
+## Error And Boundary Considerations
 
-### Single Current-Tenant Document
+The repository returns `Optional` for absence, but infrastructure failures are still possible. MongoDB connectivity errors, mapping failures, configuration errors, and tenant-context problems are handled by the Spring and application layers rather than converted into an empty optional by this interface.
 
-The method name uses Spring Data's `findFirstBy` convention. It does not accept filters because the tenant aspect contributes the effective tenant criterion. The repository documentation states that this resolves to the single document belonging to the running pod's tenant.
+Consumers should distinguish between:
 
-This implies a domain invariant: a tenant is expected to have at most one active overrides document for this lookup. If the underlying data contains multiple matching documents, `findFirstBy()` still returns only one, and selection order should not be treated as a feature-flag policy unless the surrounding persistence configuration explicitly guarantees it.
+- **No document:** a valid empty result from `findFirstBy()`.
+- **Persistence failure:** an exception raised while the repository or MongoDB infrastructure is unavailable or misconfigured.
+- **Tenant-context failure:** a failure to determine or apply the current tenant scope.
 
-### Missing Overrides
+Treating every failure as “flags are absent” could silently enable incorrect defaults or conceal tenant-isolation problems.
 
-A missing document is a valid result represented by `Optional.empty()`. Consumers should handle this case deliberately rather than treating it as a repository failure.
+## Configuration And Runtime Dependencies
 
-### Tenant Boundary
+The module depends on the following runtime capabilities:
 
-The absence of a tenant parameter is intentional, not an omission. Adding a caller-supplied tenant identifier would bypass the abstraction expressed by this module and could weaken the expected isolation model.
+- Spring Data MongoDB for repository proxy generation and MongoDB access.
+- MongoDB for storage of `FeFeatureFlags` documents.
+- The shared tenant-aware data configuration for automatic tenant criteria injection.
+- A correctly initialized tenant context for the running request or process.
 
-## Error And Failure Considerations
+The repository source does not define connection strings, collection names, indexes, retry policy, or tenant-context initialization. Those settings belong to the surrounding MongoDB and application configuration modules.
 
-The interface does not declare custom exceptions or fallback behavior. Normal Spring Data and MongoDB failures may therefore propagate according to the surrounding application configuration. Operational concerns include:
+## Testing Guidance
 
-- unavailable MongoDB connectivity;
-- an unavailable or incorrectly initialized tenant context;
-- serialization or deserialization failures for `FeFeatureFlags`;
-- data that violates the expected one-document-per-tenant invariant; and
-- repository proxy or application-context initialization failures.
+Tests for consumers of this module should cover both repository outcomes:
 
-Retry, logging, metrics, and user-facing error translation belong to the calling service or shared infrastructure. They are not implemented in `FeFeatureFlagsRepository`.
+1. A tenant has a feature-flags document and receives that document.
+2. A tenant has no document and receives an empty `Optional`.
+3. A query made under one tenant cannot return another tenant's document.
+4. Persistence failures are propagated or translated according to the consuming service's error contract.
 
-## Testing Considerations
+Repository integration tests should use a tenant-aware MongoDB test configuration rather than testing only an unscoped mock. A mock can verify that `findFirstBy()` was called, but it cannot prove that the tenant aspect injects the required criterion.
 
-Tests for consumers of this module should cover at least these cases:
+## Maintenance Notes
 
-- a current tenant with an overrides document returns a populated `Optional`;
-- a current tenant without an overrides document returns `Optional.empty()`;
-- tenant context changes cause the lookup to address the corresponding tenant boundary;
-- repository operations do not accidentally read another tenant's document; and
-- persistence failures are translated or propagated according to the consuming service's policy.
+When changing this module, preserve the following invariants:
 
-A focused repository integration test should use the same tenant-aware MongoDB configuration as production. A plain MongoDB test that omits the tenant aspect may verify basic serialization but does not verify the central isolation behavior documented by this module.
-
-## Operational And Maintenance Notes
-
-When changing this module or its document model, verify the following:
-
-- the `FeFeatureFlags` document remains tenant scoped;
-- tenant criteria continue to be injected for repository operations;
-- the one-document-per-tenant expectation remains valid;
-- callers continue to handle an empty `Optional`;
-- MongoDB indexes and collection configuration remain compatible with the lookup; and
-- the library version consumed by OpenFrame OSS Tenant remains aligned with the deployed service artifacts.
-
-Because the implementation is supplied by the OpenFrame OSS Library, changes to the source file should be reviewed and released with that library before they are consumed by the tenant service.
+- Keep the repository tenant-safe by using the shared tenant-aware persistence path.
+- Retain an optional result for the missing-document case unless all consumers are migrated to a different contract.
+- Keep feature-flag evaluation policy outside the repository.
+- Update consumers if the effective one-document-per-tenant assumption changes.
+- Keep the source and artifact version references aligned with the OpenFrame OSS Library dependency used by this repository.
 
 ## Summary
 
-Feature Flags Repositories is a narrow, tenant-aware MongoDB persistence boundary. `FeFeatureFlagsRepository` combines Spring Data's standard repository capabilities with `findFirstBy()`, which retrieves the current tenant's feature-flag overrides without exposing tenant identifiers to callers. The surrounding platform supplies tenant context, MongoDB configuration, and feature-flag evaluation policy, while this module supplies the typed persistence contract.
+Feature Flags Repositories is a focused persistence module centered on `FeFeatureFlagsRepository`. It combines Spring Data MongoDB's standard repository contract with a tenant-aware `findFirstBy()` lookup. Its main architectural responsibility is to make the current tenant's frontend feature-flag overrides available without exposing tenant-query mechanics to application services. Defaults, evaluation, presentation, and operational configuration remain outside the repository boundary.

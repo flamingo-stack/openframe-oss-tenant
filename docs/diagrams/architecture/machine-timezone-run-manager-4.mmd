@@ -1,9 +1,0 @@
-flowchart TD
-    ServiceStartup["Client Service Startup"] --> ManagerStart["Machine Timezone Run Manager start()"]
-    ManagerStart --> Readiness["Wait For Connected NATS Client"]
-    Readiness --> Schedule["Five Minute Polling Loop"]
-    Reconnect["NATS Reconnect Event"] --> Schedule
-    Schedule --> Fetch["Device Data Fetcher get_timezone()"]
-    Fetch --> Publish["Machine Timezone Publisher publish_timezone()"]
-    Publish --> Wire["Machine Timezone Message"]
-    Wire --> Transport["NATS Transport"]

@@ -1,9 +1,15 @@
-flowchart TD
-    Service["Application Service"] --> Repository["Repository Contract"]
-    Repository --> QueryBuilder["Query Builder"]
-    QueryBuilder --> Criteria["Mongo Criteria"]
-    Criteria --> MongoTemplate["Mongo Template"]
-    MongoTemplate --> Documents["Integrated Tool Documents"]
-    Documents --> Service
-    Repository --> Distinct["Distinct Metadata Queries"]
-    Distinct --> MongoTemplate
+sequenceDiagram
+    participant Caller as "Catalog consumer"
+    participant Repo as "Repository contract"
+    participant Impl as "Repository implementation"
+    participant Mongo as "MongoTemplate"
+    participant Store as "MongoDB"
+
+    Caller->>Repo: Provide filter, search, and optional sort
+    Repo->>Impl: Invoke repository operation
+    Impl->>Impl: Build criteria for filter and search
+    Impl->>Mongo: Execute Query for IntegratedTool
+    Mongo->>Store: Read integrated tool documents
+    Store-->>Mongo: Matching documents
+    Mongo-->>Impl: List of IntegratedTool
+    Impl-->>Caller: Return catalog results

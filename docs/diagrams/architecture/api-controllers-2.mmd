@@ -1,16 +1,8 @@
-sequenceDiagram
-    participant Client as "API Client"
-    participant MVC as "Spring MVC"
-    participant Controller as "Controller"
-    participant Service as "Application Service"
-    participant Store as "Data or Storage"
-
-    Client->>MVC: HTTP request
-    MVC->>Controller: Bind path, query, principal, and body
-    MVC->>Controller: Validate request and authorize method
-    Controller->>Service: Delegate operation
-    Service->>Store: Read or mutate state
-    Store-->>Service: Domain result
-    Service-->>Controller: DTO or operation result
-    Controller-->>MVC: HTTP status and response body
-    MVC-->>Client: HTTP response
+flowchart TD
+    Start["Incoming HTTP Request"] --> Mapping["Spring Request Mapping"]
+    Mapping --> Auth["Security Context and Principal"]
+    Auth --> Validation["Request Validation and Path Binding"]
+    Validation --> Audit["Optional Authorization and Audit Hooks"]
+    Audit --> Delegate["Controller Delegates to Service"]
+    Delegate --> Result["DTO, Response Entity, or No Content"]
+    Result --> Http["HTTP Response"]

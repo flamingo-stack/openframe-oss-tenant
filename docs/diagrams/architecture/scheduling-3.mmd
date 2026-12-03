@@ -1,0 +1,16 @@
+sequenceDiagram
+    participant Tick as Scheduler tick
+    participant Service as DeviceLocalScheduleService
+    participant Clock as DeviceLocalOccurrence
+    participant Store as Dispatch repository
+    participant Fire as ScheduleFireDispatcher
+    participant Route as DeliveryRouter
+
+    Tick->>Service: Evaluate active device-local schedule
+    Service->>Clock: Calculate current due occurrence
+    Clock-->>Service: Occurrence or no occurrence
+    Service->>Store: Save FIRED sentinel
+    Store-->>Service: Save succeeds or duplicate race
+    Service->>Fire: Dispatch schedule for machine
+    Fire->>Route: Publish one delivery seed
+    Route-->>Tick: Delivery is routed

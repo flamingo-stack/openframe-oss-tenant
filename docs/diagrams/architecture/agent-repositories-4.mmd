@@ -2,18 +2,10 @@ sequenceDiagram
     participant Service as Agent Service
     participant Repo as AgentLogKeyRepository
     participant Spring as Spring Data MongoDB
-    participant DB as MongoDB
-
-    Service->>Repo: findFirstByOrderByCreatedAtDesc()
-    Repo->>Spring: Derived sort and limit query
-    Spring->>DB: Query AgentLogKey documents by createdAt descending
-    DB-->>Spring: First matching document or no result
-    Spring-->>Repo: Optional<AgentLogKey>
-    Repo-->>Service: Latest key or empty result
-
+    participant Store as MongoDB
     Service->>Repo: existsAny()
-    Repo->>Spring: Execute explicit empty-filter existence query
-    Spring->>DB: Check whether any AgentLogKey document exists
-    DB-->>Spring: Boolean existence result
-    Spring-->>Repo: Boolean
-    Repo-->>Service: true or false
+    Repo->>Spring: Execute explicit existence query
+    Spring->>Store: Check for any matching document
+    Store-->>Spring: Boolean existence result
+    Spring-->>Repo: true or false
+    Repo-->>Service: Existence result

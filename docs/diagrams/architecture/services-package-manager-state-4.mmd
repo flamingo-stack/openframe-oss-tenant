@@ -1,0 +1,9 @@
+flowchart TD
+    Host["Host Environment"] --> Detect["Presence and Support Signals"]
+    Detect --> State["Services Package Manager State"]
+    State --> Report["Package Manager Report Publisher"]
+    State --> Update["Package Manager Update Runner"]
+    State --> Adopt["Package Manager Adoption Flow"]
+    Report --> Transport["Client Reporting Transport"]
+    Update --> Outcome["Update or Deferred Outcome"]
+    Adopt --> Outcome

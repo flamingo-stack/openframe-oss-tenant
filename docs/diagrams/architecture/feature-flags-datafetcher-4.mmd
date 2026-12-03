@@ -1,0 +1,11 @@
+flowchart TD
+    Start["Feature-flag query"] --> Resolve["Resolve active tenant"]
+    Resolve --> Lookup["Find configuration by tenant"]
+    Lookup --> Exists{{"Configuration found?"}}
+    Exists -->|"Yes"| Flags["Read featureFlags"]
+    Exists -->|"No"| Failure["IllegalStateException"]
+    Flags --> Present{{"Feature-flag map present?"}}
+    Present -->|"Yes"| Map["Map entries to response objects"]
+    Present -->|"No"| Empty["Use empty map"]
+    Empty --> List["Return empty list"]
+    Map --> List

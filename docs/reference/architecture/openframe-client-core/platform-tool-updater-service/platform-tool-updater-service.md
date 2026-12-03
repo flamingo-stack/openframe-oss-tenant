@@ -1,268 +1,259 @@
 # Platform Tool Updater Service
 
-The Platform Tool Updater Service module implements the service-installation strategy for OpenFrame client tool updates. It downloads a replacement artifact, stops the installed service and related processes, protects the current executable with a backup when possible, writes or extracts the new artifact, starts the service again, and restores the previous binary when the update pipeline requests a rollback.
+The Platform Tool Updater Service module implements the service-installation strategy for the OpenFrame client tool updater. It is supplied by the `openframe_agent_lib` artifact from OpenFrame OSS Library and runs inside this repository's OpenFrame client. The implementation coordinates download, process shutdown, executable replacement, service restart, backup cleanup, and rollback for tools represented by the `Installation::Service` variant.
 
-The implementation is provided by the OpenFrame OSS Library and runs inside this repository's OpenFrame client. The source file is [`service.rs`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/platform/tool_updater/service.rs).
+Source implementation: [service.rs in OpenFrame OSS Library](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/platform/tool_updater/service.rs).
 
-## Scope And Responsibilities
+## Purpose And Scope
 
-The Platform Tool Updater Service module is responsible for the update mechanics specific to an installed tool whose `Installation` is a service:
+The Platform Tool Updater Service module is the service-specific implementation of the common `ToolUpdater` lifecycle. It does not decide which tool should be updated or retrieve update policy. Instead, it performs the filesystem and service-control operations needed after the common updater has selected a service installation.
 
-- Resolve the executable path from the tool's installation metadata and the agent directory layout.
-- Download either an extracted executable or, on macOS, an archive representing an application bundle.
-- Stop the service and terminate remaining managed processes before replacing the executable.
-- Remove stale aside binaries and record processes that survive the stop operation.
-- Create a rollback backup for ordinary executables.
-- Write a replacement executable or extract a complete macOS `.app` bundle.
-- Start the service after a successful update.
-- Restore the backup and attempt to restart the service during rollback.
-- Handle Windows cases where a pre-update process still holds the old executable.
+Its responsibilities are to:
 
-It does not select the update policy, persist the broader update state, or decide which installation strategy should be constructed. Those responsibilities belong to the surrounding tool-updater orchestration and the other updater implementations.
+- Resolve the executable path from the installed tool and directory manager.
+- Download either an extracted executable or, on macOS, an archive for an application bundle.
+- Stop the service and terminate remaining managed processes before replacement.
+- Preserve a rollback copy when the installation is a regular executable.
+- Replace the executable or extract a complete macOS application bundle.
+- Wait for Windows executable locks and remediate orphaned service processes.
+- Start the updated service and remove temporary backup state.
+- Restore the previous executable and attempt a service restart when the update fails.
 
-## Position In The Update Architecture
+The module does not provide a standalone command-line entry point. It is instantiated by the broader updater factory and consumed through the asynchronous `ToolUpdater` trait.
 
-`ServiceToolUpdater` implements the shared `ToolUpdater` contract. The contract separates downloading, preparation, application, finalization, and rollback so the orchestrator can use the same update pipeline for service, standard, and GUI-application installations.
+## Position In The Updater Architecture
+
+The common updater selects an implementation based on the installed tool's installation type. A service installation is routed to `ServiceToolUpdater`; standard and GUI application installations are handled by their corresponding strategies. The service implementation receives a `ToolUpdaterDeps` value containing the download, process-control, directory, and command-parameter services.
 
 ```mermaid
 flowchart LR
-    Orchestrator["Tool updater orchestrator"] --> Factory["Updater factory"]
-    Factory --> Service["ServiceToolUpdater"]
-    Factory --> Standard["Standard updater"]
-    Factory --> Gui["GUI application updater"]
-    Service --> Contract["ToolUpdater lifecycle"]
-    Standard --> Contract
-    Gui --> Contract
-    Contract --> Download["Download service"]
-    Contract --> Process["Tool kill service"]
-    Contract --> Files["Binary writer and directories"]
-    Contract --> System["System service adapter"]
+    ToolRecord["Installed Tool"] --> Factory["Updater Factory"]
+    Factory --> ServiceUpdater["Service Tool Updater"]
+    Factory --> OtherStrategies["Other Updater Strategies"]
+    ServiceUpdater --> Download["GitHub Download Service"]
+    ServiceUpdater --> Kill["Tool Kill Service"]
+    ServiceUpdater --> Directories["Directory Manager"]
+    ServiceUpdater --> Writer["Binary Writer"]
+    ServiceUpdater --> ServiceControl["System Service Control"]
+    ServiceUpdater --> Filesystem["Tool Filesystem"]
 ```
 
-The module is part of the `openframe_agent_lib` client library at version `v0.0.5`, consumed by this repository's OpenFrame client service. Its implementation source remains in the OpenFrame OSS Library rather than in this repository.
+The service strategy is part of the `openframe_agent_lib` dependency at version `v0.0.5` in the Cargo ecosystem facts for this repository. The source shown here is therefore library code executed by the tenant's OpenFrame client rather than code defined locally in this repository.
 
-## Core Types
+## Core Components
 
-### `ServiceToolUpdater`
+### ServiceToolUpdater
 
-`ServiceToolUpdater` owns a `ToolUpdaterDeps` value. Its constructor, `new`, stores those dependencies without performing I/O or changing the installed tool.
+`ServiceToolUpdater` stores a `ToolUpdaterDeps` value. The dependency bundle provides:
 
-### `ToolUpdaterDeps`
+- `GithubDownloadService` for downloading and extracting update assets.
+- `ToolKillService` for stopping the installed service and terminating managed processes.
+- `DirectoryManager` for resolving agent and tool locations.
+- `ToolCommandParamsResolver`, retained in the shared dependency bundle for updater implementations and command-related operations.
 
-The dependency bundle supplies the collaborators needed by the service strategy:
+The constructor `new` performs no I/O. It only captures the dependency bundle for later lifecycle operations.
 
-| Dependency | Role in this module |
-| --- | --- |
-| `GithubDownloadService` | Downloads executable artifacts and extracts macOS archives. |
-| `ToolKillService` | Stops the installed service, terminates remaining processes, and starts the service-specific tool. |
-| `DirectoryManager` | Resolves agent paths, tool folders, and application-bundle paths. |
-| `ToolCommandParamsResolver` | Is carried by the shared dependency bundle for updater implementations; this file does not call it directly. |
+### ToolUpdater Contract
 
-### `UpdateContext`
+The implementation fulfills five asynchronous operations:
 
-Preparation returns an `UpdateContext` containing:
+| Operation | Function Of The Service Strategy | Main Side Effects |
+| --- | --- | --- |
+| Fetch | Download an executable or macOS bundle archive | Network and temporary memory use |
+| Prepare | Stop the service, kill residual processes, clear stale files, and create a backup | Service state and filesystem changes |
+| Apply | Write the executable or extract a complete application bundle | Replaces the installed artifact |
+| Finalize | Resolve locks, start the service, and delete the backup | Service restart and cleanup |
+| Rollback | Restore the backup and attempt to start the service | Restores prior executable state |
 
-- `backup_path`: the optional path of the pre-update executable backup.
-- `needs_restart`: whether the broader pipeline must restart the tool. The service implementation sets this to `false` because it explicitly starts the service during finalization.
+`UpdateContext` carries the optional backup path and a restart flag between phases. The service strategy currently returns `needs_restart: false` from `prepare`, because it performs the service restart itself during finalization.
+
+## Executable Path Resolution
+
+`resolve_executable_path` first asks `DirectoryManager` for the agent path associated with the tool agent identifier. For a service installation with an explicit executable path, it applies these rules:
+
+1. An absolute Unix path, or a path containing a Windows drive marker, is used directly.
+2. A relative executable path is resolved beside the agent path.
+3. If the installation does not provide a service executable path, the agent path is used as the executable path.
+
+This allows service records to represent both platform-specific absolute paths and paths relative to the managed agent directory.
+
+```mermaid
+flowchart TD
+    Start["Resolve Service Executable"] --> Explicit{"Has Service Executable Path?"}
+    Explicit -->|"No"| Agent["Use Agent Path"]
+    Explicit -->|"Yes"| Absolute{"Absolute Or Drive-qualified?"}
+    Absolute -->|"Yes"| Direct["Use Configured Path"]
+    Absolute -->|"No"| Relative["Join Path With Agent Directory"]
+    Agent --> Result["Resolved Executable Path"]
+    Direct --> Result
+    Relative --> Result
+```
 
 ## Update Lifecycle
 
-The lifecycle is ordered deliberately. The existing process must be stopped before the executable is replaced, and cleanup must occur only after the replacement is known to be usable.
+The common updater invokes the lifecycle in order. `fetch` intentionally happens before `prepare`, so the currently running service remains untouched while the replacement asset is downloaded.
 
 ```mermaid
 sequenceDiagram
-    participant U as Update orchestrator
-    participant S as ServiceToolUpdater
-    participant D as Download service
-    participant K as Tool kill service
-    participant F as File and directory helpers
-    participant SCM as System service
-    U->>S: fetch(tool, config)
-    S->>D: download artifact or archive
-    D-->>S: fetched bytes
-    U->>S: prepare(tool)
-    S->>K: stop installed service
-    S->>K: kill remaining managed processes
-    S->>F: clear aside binary and create backup
-    S-->>U: UpdateContext
-    U->>S: apply(tool, config, fetched)
-    S->>F: write executable or extract application bundle
-    U->>S: finalize(tool, context)
-    S->>SCM: start updated service
-    S->>F: remove backup
-    S-->>U: success
+    participant Orchestrator as Updater Orchestrator
+    participant Service as Service Tool Updater
+    participant Download as Download Service
+    participant Kill as Tool Kill Service
+    participant Writer as Binary Writer
+    participant SCM as System Service Control
+
+    Orchestrator->>Service: fetch(tool, config)
+    Service->>Download: download asset
+    Download-->>Service: fetched bytes
+    Orchestrator->>Service: prepare(tool)
+    Service->>Kill: stop installed service
+    Service->>Kill: stop remaining tool processes
+    Service->>Service: clear stale aside binary and create backup
+    Service-->>Orchestrator: UpdateContext
+    Orchestrator->>Service: apply(tool, config, bytes)
+    Service->>Writer: write executable or extract bundle
+    Service-->>Orchestrator: updated installation
+    Orchestrator->>Service: finalize(tool, context)
+    Service->>SCM: verify lock and start service
+    Service->>Service: remove backup
+    Service-->>Orchestrator: success
 ```
 
 ### Fetch
 
-`fetch` delegates to `GithubDownloadService`:
+For normal service assets, `fetch` calls `GithubDownloadService::download_and_extract`, returning the extracted executable bytes. This keeps archive handling outside the updater strategy.
 
-- On Windows and on non-bundle installations, it calls `download_and_extract`, returning the extracted executable bytes.
-- On macOS, when `target_file_name` contains `.app/`, it calls `download_archive` instead. The archive must remain intact because the application bundle is extracted as a whole during `apply`.
-
-Fetching does not stop the service or modify local files. This keeps network and artifact preparation separate from the destructive part of the update.
+On macOS, a target filename containing `.app/` identifies an application bundle download. In that case the method calls `download_archive` instead. The archive must remain intact because `apply` extracts the complete bundle rather than writing one binary.
 
 ### Prepare
 
-`prepare` performs the pre-write phase:
+`prepare` performs the following operations:
 
 1. Logs that preparation has started.
-2. Requests a non-fatal service stop through `stop_installed_tool`.
-3. Requests process termination by the tool-agent identifier through `stop_tool`. This also covers a process launched under an earlier standard-installation mode.
-4. Waits two seconds to give the service and child processes time to exit.
+2. Requests a best-effort service stop. A stop failure is logged as non-fatal.
+3. Stops remaining processes by tool-agent pattern. This covers processes that may have been launched by the tool runner even when the record now describes a service installation.
+4. Waits two seconds to allow shutdown and handle release.
 5. Resolves the executable path.
-6. Clears an aside binary, such as a previous `.old` file, and logs surviving processes.
-7. Skips backup for a macOS application bundle because the bundle is protected and may be too large to copy.
-8. Otherwise creates a binary backup.
+6. Clears any stale aside binary and records update survivors.
+7. Skips backup for macOS application bundles because they are protected and potentially large.
+8. Otherwise creates a binary backup and returns its path in `UpdateContext`.
 
-Failure to stop or kill processes is logged as non-fatal during preparation. Backup failure is different: `backup_binary` errors are returned and prevent the update from proceeding without rollback protection.
+The method does not fail solely because the service could not be stopped or a residual process could not be killed. The later write and finalization phases remain responsible for determining whether replacement is safe.
 
 ### Apply
 
-For an ordinary service executable, `apply` calls `binary_writer::write_executable` with the fetched bytes and the resolved executable path.
+For a standard service executable, `apply` calls `binary_writer::write_executable`. The writer creates parent directories, attempts permission and lock recovery when file creation fails, writes and flushes the bytes, performs a bounded sync, closes the file handle, and restores executable permissions.
 
 For a macOS `.app` bundle, `apply` instead:
 
 1. Removes the old application bundle.
 2. Resolves the tool folder.
-3. Extracts the complete downloaded archive into that folder.
-4. Applies executable permissions to the resolved executable when it exists.
+3. Extracts the downloaded archive into that folder.
+4. Sets executable permissions on the resolved executable when it exists.
 5. Returns without changing the installation metadata.
 
-The method returns `None` for the installation result in both paths. The existing service installation remains authoritative.
+The method returns `Ok(None)` for both paths because the update does not change the installation variant.
 
 ### Finalize
 
-`finalize` starts the service when the installed tool is represented by `Installation::Service`. Before starting on Windows, it performs additional stale-process handling:
+For a service installation, finalization is platform-aware:
 
-- It checks whether the aside binary can be cleared.
-- If the old binary remains locked, it invokes orphan remediation before any start attempt.
-- If the service is already active, it assumes service recovery may already have restarted it on the updated binary.
-- If the service is stopped, it waits for the executable to become unlocked before starting it.
+- On Windows, it probes the aside binary before starting the service. A locked aside file indicates that a pre-update process may still be executing the old image.
+- If the old image is still held, the updater invokes orphan remediation. It stops the service, kills the process by tool-agent identifier, clears the aside binary when possible, and checks whether the tool process truly remains alive.
+- If no tool process remains, a non-process lock holder such as an antivirus scan does not permanently block restart. The updater waits for the executable lock for the configured interval and then proceeds.
+- If the service is already active, the updater treats that as a possible service-control-manager recovery restart and avoids treating it as an error.
+- Otherwise, it waits for the executable to become available and starts the service through `ToolKillService::start_service_tool`.
 
-After the service-specific start succeeds, the backup is removed with `cleanup_backup`. A failure to start is returned with service context, while backup cleanup is delegated to the cleanup helper.
+After the service-start path completes, `cleanup_backup` removes the rollback copy. A failure to start the service is returned with service-specific context.
+
+On non-Windows platforms, the platform-specific lock and orphan checks are omitted. The service start still occurs for `Installation::Service`, followed by backup cleanup.
 
 ### Rollback
 
-`rollback` restores the backed-up executable and attempts to start the service again. If no backup exists, which is expected for a protected macOS application bundle, it logs a warning and returns successfully because reinstalling from the server is required instead.
+Rollback is used when a later update phase fails after a backup has been created. If no backup exists, which is expected for a macOS application bundle, the method logs that server-side reinstallation is required and returns without attempting restoration.
 
-A failure to restore the backup is returned. A failure to restart the service after restoration is logged as non-fatal, allowing the caller to retain the primary rollback result while reporting the restart problem.
-
-## Executable Path Resolution
-
-`resolve_executable_path` uses the tool's agent path as the default. For a service installation with an explicit `executable_path`, it distinguishes two forms:
-
-- An absolute Unix path, identified by a leading `/`.
-- A path containing `:`, which accommodates Windows-style paths such as a drive-qualified path.
-- Any other path, which is treated as relative to the parent of the agent path.
-
-If the installation is not a service or has no explicit executable path, the agent path is used. This fallback allows the updater to operate with the same installed-tool record even when service metadata is incomplete.
-
-```mermaid
-flowchart TD
-    Start["Resolve service executable path"] --> HasPath{"Service has explicit path?"}
-    HasPath -->|"No"| Agent["Use agent path"]
-    HasPath -->|"Yes"| Absolute{"Starts with slash or contains colon?"}
-    Absolute -->|"Yes"| Direct["Use configured path directly"]
-    Absolute -->|"No"| Relative["Join path to agent parent"]
-    Agent --> Result["Resolved executable path"]
-    Direct --> Result
-    Relative --> Result
-```
+For a regular executable, rollback resolves the executable path and calls `restore_from_backup`. If the installation contains a service name, it then attempts to start the service. A restart failure is logged as non-fatal because the previous binary has already been restored.
 
 ## Platform-Specific Behavior
 
-### Windows
+### Windows Service Replacement
 
-Windows service updates account for executable locks and service-control-manager behavior:
+Windows executables can remain locked by a process after the service controller reports that the service has stopped. The implementation therefore treats the filesystem as authoritative for the old-image check. It uses the aside binary and executable lock probes to distinguish three conditions:
 
-- `EXEC_UNLOCK_WAIT_SECS` bounds the wait for an executable to become writable.
-- Finalization checks both the service state and the file lock. A service-control-manager state alone is not treated as proof that the old process has stopped.
-- `remediate_orphaned_service` attempts to stop the service, kill the process by tool-agent identifier, clear the aside binary, wait for the executable lock to clear, and start the service.
-- If a real tool process still survives, remediation leaves the service stopped rather than starting it against an uncertain image.
-- If only a non-process holder remains, such as an antivirus scan, the service may still be started after logging the condition.
+- The old process has released the file: continue to service start.
+- A non-tool process temporarily holds the file: wait, then continue according to the bounded probe.
+- The old tool process survives: leave the service stopped rather than starting an ambiguous binary state.
 
-The remediation path is best effort. Its failures are logged, and it does not replace the primary update result with a secondary cleanup failure.
+The best-effort remediation path logs failures rather than converting every cleanup problem into an update failure. It only abstains from starting when a tool process is confirmed to remain alive.
 
-### macOS
+### macOS Application Bundles
 
-macOS application bundles require whole-archive replacement:
-
-- Fetch preserves the archive rather than returning only one extracted file.
-- Preparation skips the binary backup for a `.app` path.
-- Apply removes the old bundle and extracts the replacement into the tool folder.
-- Executable permissions are restored for the resolved executable.
-- Rollback cannot restore a local backup for this case and therefore reports that a server-side reinstall is required.
+A macOS bundle is updated as an archive because replacing only its executable is insufficient for bundle contents and metadata. The strategy removes the previous bundle and extracts the archive into the tool folder. It deliberately does not create a backup, so rollback cannot restore the previous bundle in place.
 
 ### Other Platforms
 
-The ordinary path is platform-neutral at this module's abstraction level: download an extracted executable, stop the service and related processes, write the executable, start the service, and clean up the backup.
+The regular path writes the downloaded bytes to the resolved executable and starts the configured service. Platform-specific service and filesystem helpers encapsulate the underlying operating-system behavior.
 
 ## Failure And Recovery Semantics
 
-| Phase | Condition | Behavior |
-| --- | --- | --- |
-| Fetch | Download or extraction fails | Return the error; no local update has been applied. |
-| Prepare | Service stop fails | Warn and continue to process termination. |
-| Prepare | Process termination fails | Warn and continue. |
-| Prepare | Backup fails | Return the error and do not continue to apply. |
-| Apply | Binary write or bundle extraction fails | Return contextual error; the caller can request rollback. |
-| Finalize | Updated service cannot start | Return contextual error after the replacement is in place. |
-| Finalize on Windows | Old executable remains held | Attempt orphan remediation before starting. |
-| Rollback | Backup is absent | Warn and return; reinstall from the server is required. |
-| Rollback | Restore fails | Return the restore error. |
-| Rollback | Service restart fails | Warn and return success for the rollback operation. |
+The implementation uses a mix of fatal and non-fatal errors:
 
-The implementation uses contextual errors for operations that determine update correctness and structured logs for recoverable or best-effort conditions. Log records consistently include the `tool_id` field when a tool-specific operation is being reported.
+- Download failures are returned because there is no update payload to apply.
+- Backup creation failures are returned for regular executables because rollback safety would otherwise be lost before replacement.
+- Service-stop and process-kill failures during preparation are warnings, allowing the updater to attempt replacement and expose a more precise failure later.
+- Executable write and bundle extraction failures are returned with the tool-agent identifier.
+- Service-start failures during finalization are returned and can trigger the common updater's rollback path.
+- Rollback restart failures are warnings because restoration has already completed.
+- Missing bundle backups are warnings because the bundle must be reinstalled from the server.
 
-## Concurrency And Safety Considerations
+This design favors safe replacement while avoiding false failures for shutdown races and transient process-control issues.
 
-The module itself does not expose a lock or an update queue. It relies on the shared updater orchestration and tool-operation services to prevent competing operations. The preparation sequence reduces replacement races by stopping both the registered service and any remaining processes before writing the new executable.
+## Data And State Boundaries
 
-Important safety properties are:
+The module consumes two principal models:
 
-- Fetching does not mutate the installation.
-- Ordinary executable updates create a backup before replacement.
-- Service startup is deferred until finalization.
-- Windows checks for a stale executable holder before starting.
-- macOS bundle replacement is atomic at the archive-extraction strategy level from this module's perspective, but it does not provide a local rollback copy.
-- Cleanup is attempted only after finalization or rollback handling reaches the relevant point.
+- `InstalledTool`, which supplies the tool-agent identifier, installation variant, service name, optional executable path, and asset metadata.
+- `DownloadConfiguration`, which supplies the operating-system target, source link and filename, target filename, installation type, optional bundle identifier, optional service name, and minimum operating-system version.
 
-## Integration Contract
+The updater does not persist update state itself. Backup paths and restart requirements are held in `UpdateContext` for the duration of one update attempt. Durable tool metadata and update orchestration remain responsibilities of the surrounding client services.
 
-An updater orchestrator using this module should provide a complete `ToolUpdaterDeps` value and invoke the lifecycle methods in this order:
-
-```text
-fetch -> prepare -> apply -> finalize
+```mermaid
+flowchart TD
+    Config["Download Configuration"] --> Fetch["Fetch Asset"]
+    Tool["Installed Tool"] --> Resolve["Resolve Executable"]
+    Fetch --> Prepare["Prepare And Backup"]
+    Resolve --> Prepare
+    Prepare --> Context["Update Context"]
+    Fetch --> Apply["Apply Replacement"]
+    Context --> Apply
+    Apply --> Finalize["Finalize And Start Service"]
+    Context --> Rollback["Rollback On Failure"]
+    Rollback --> Restore["Restore Backup"]
+    Restore --> Restart["Restart Previous Service"]
 ```
 
-If `apply` or `finalize` fails after preparation created a backup, the orchestrator should invoke `rollback` with the same `UpdateContext`. The orchestrator should also preserve the installation record because this implementation returns `None` rather than a replacement `Installation`.
+## Operational Observability
 
-The strategy is selected for service installations by the shared tool-updater factory. Standard executable and GUI application updates use their own strategies because their process shutdown, replacement, and restart requirements differ.
+The implementation emits structured tracing events keyed by `tool_id`. Important operational messages include:
 
-## Observability
+- Preparation, application, finalization, and rollback boundaries.
+- Service-stop and process-kill warnings.
+- Backup creation and bundle-backup skips.
+- Executable lock waits and surviving process diagnostics.
+- Service restart success and failure.
+- Missing-backup rollback warnings.
 
-The module emits informational logs for the major state transitions:
+Operators should correlate these messages with the tool-agent identifier and the service name. A successful binary write does not by itself indicate a successful update; finalization must also start the service and remove temporary backup state.
 
-- Preparing a service tool.
-- Stopping the service.
-- Killing remaining processes.
-- Applying the update.
-- Finalizing the update.
-- Starting or restarting the service.
-- Rolling back the update.
+## Related Module Responsibilities
 
-Warnings identify non-fatal stop failures, missing rollback backups, cleanup limitations, and orphan-remediation problems. Errors identify conditions that may leave the service stopped or prevent safe startup, including an old executable that remains held and a failed service start.
+The surrounding module tree separates concerns that this module composes:
 
-## Design Boundaries
+- The platform tool updater core selects the updater strategy and drives the lifecycle.
+- The standard and GUI application updater strategies implement non-service installation behavior.
+- The migration components handle changes between installation types rather than ordinary in-place service updates.
+- The download service owns network retrieval and archive extraction.
+- Process, directory, binary-writing, file-lock, and system-service modules provide operating-system primitives.
+- Tool installation, tool restart, and tool-run services coordinate higher-level tool state around the updater.
 
-The Platform Tool Updater Service module deliberately delegates several concerns:
-
-- Artifact selection, URLs, and extraction details are handled by `GithubDownloadService`.
-- Installation and tool path conventions are handled by `DirectoryManager` and `InstalledTool`.
-- Process and service control are handled by `ToolKillService` and the platform system-service helpers.
-- Binary replacement and lock waiting are handled by `binary_writer`.
-- Backup lifecycle helpers are defined by the shared tool-updater core.
-- Update sequencing, migration decisions, and persistent update state are handled outside this module.
-
-This division keeps service-specific replacement behavior small while allowing the surrounding client to apply consistent update, migration, and reporting policies.
+These responsibilities are intentionally not duplicated here. The Platform Tool Updater Service module is the service-specific orchestration layer that combines those primitives into a safe update transaction.

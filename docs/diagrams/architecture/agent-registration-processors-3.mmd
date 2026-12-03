@@ -1,15 +1,11 @@
 sequenceDiagram
-    participant Flow as Registration Flow
-    participant Spring as Spring Bean Container
-    participant Processor as AgentRegistrationProcessor
-    participant Log as Client Logger
-
-    Flow->>Spring: Resolve registration processor
-    Spring-->>Flow: Return custom or default bean
+    participant Flow as Registration flow
+    participant Processor as Default processor
+    participant Machine as Machine
+    participant Request as Registration request
+    participant Log as Debug logger
     Flow->>Processor: postProcessAgentRegistration(machine, request)
-    alt Default processor selected
-        Processor->>Log: Write machine ID and hostname at debug level
-        Processor-->>Flow: Return without mutation
-    else Custom processor selected
-        Processor-->>Flow: Execute deployment-specific behavior
-    end
+    Processor->>Machine: Read machineId
+    Processor->>Request: Read hostname
+    Processor->>Log: Write diagnostic message
+    Processor-->>Flow: Return with no result

@@ -1,0 +1,7 @@
+flowchart TD
+    Request["Package operation requested"] --> Identify["Resolve ManagerId"]
+    Identify --> Support["Check Services Package Manager Support"]
+    Support -->|"Supported"| Operation["Adopt or update packages"]
+    Support -->|"Unsupported"| Reject["Skip or report unsupported manager"]
+    Operation --> State["Persist package operation state"]
+    State --> Report["Publish package-manager report"]

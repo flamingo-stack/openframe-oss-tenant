@@ -1,0 +1,14 @@
+flowchart TD
+    Start["OS update message delivered"] --> Timer["Start report timer"]
+    Timer --> Metadata["Record size and receipt timestamp"]
+    Metadata --> Subject["Extract machine ID from subject"]
+    Subject --> Valid{{"Subject and payload valid?"}}
+    Valid -->|"No"| Drop["Log malformed report and acknowledge"]
+    Valid -->|"Yes"| Apply["Apply report through device OS report facade"]
+    Apply --> Applied{{"Application succeeded?"}}
+    Applied -->|"Yes"| Ack["Acknowledge message"]
+    Applied -->|"No"| Fail["Log failure and leave unacknowledged"]
+    Drop --> Metrics["Record handled outcome"]
+    Ack --> Metrics
+    Fail --> Metrics
+    Metrics --> Finish["Finish"]

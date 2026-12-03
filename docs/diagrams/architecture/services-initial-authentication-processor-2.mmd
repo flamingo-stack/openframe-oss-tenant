@@ -1,0 +1,12 @@
+flowchart TD
+    Start["process() starts"] --> ReadToken["Read access token"]
+    ReadToken --> ReadFailed{{"Token read failed?"}}
+    ReadFailed -->|"Yes"| ReturnReadError["Return contextual error"]
+    ReadFailed -->|"No"| HasToken{{"Access token non-empty?"}}
+    HasToken -->|"Yes"| Skip["Log skip and return success"]
+    HasToken -->|"No"| Attempt["Call authenticate_initial()"]
+    Attempt --> AuthSucceeded{{"Authentication succeeded?"}}
+    AuthSucceeded -->|"Yes"| ReturnSuccess["Log success and return"]
+    AuthSucceeded -->|"No"| Warn["Log warning"]
+    Warn --> Wait["Sleep for 60 seconds"]
+    Wait --> Attempt

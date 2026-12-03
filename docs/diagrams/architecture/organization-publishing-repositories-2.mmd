@@ -1,11 +1,14 @@
 sequenceDiagram
     participant Source as "Organization source"
-    participant Spec as "Aggregate specification"
-    participant Stream as "Organization event stream"
-    participant Projection as "Ticket projection"
+    participant Spec as "OrganizationAggregateSpec"
+    participant Bus as "Publishing framework"
+    participant Projection as "OrganizationOnTicketsProjection"
+    participant Tickets as "TicketProjectionRepository"
 
-    Source->>Spec: Organization changed
-    Spec->>Spec: Map source fields
-    Spec->>Stream: Publish OrganizationEvent
-    Stream->>Projection: Deliver tenant-scoped event
-    Projection->>Projection: Update copied ticket names
+    Source->>Spec: Organization changes
+    Spec->>Spec: Map document to OrganizationEvent
+    Spec->>Bus: Publish organizations event
+    Bus->>Projection: Deliver tenant-scoped record
+    Projection->>Tickets: Update matching ticket names
+    Tickets-->>Projection: Return updated count
+    Projection-->>Bus: Complete projection

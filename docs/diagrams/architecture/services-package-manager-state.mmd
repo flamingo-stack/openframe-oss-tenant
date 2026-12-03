@@ -1,0 +1,11 @@
+flowchart LR
+    Caller["Package Manager Caller"] --> StateOf["state_of"]
+    StateOf --> ManagerId["ManagerId"]
+    ManagerId --> Presence["Manager Presence Detection"]
+    StateOf --> Support["Support Detection"]
+    StateOf --> Session["Console User Signal"]
+    Presence --> Resolve["State Resolution"]
+    Support --> Resolve
+    Session --> Resolve
+    Resolve --> ManagerState["ManagerState"]
+    ManagerState --> Consumer["Reports and Update Workflows"]

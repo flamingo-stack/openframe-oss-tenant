@@ -2,169 +2,185 @@
 
 ## Purpose
 
-The Ticket Repositories module provides the MongoDB persistence boundary for tenant-isolated ticket data. It is supplied by the OpenFrame OSS Library through the `com.openframe.oss:openframe-data-mongo-sync` artifact at version `7.0.11`, and is consumed by the OpenFrame service layer as a custom repository contract plus its conditional implementation.
+The Ticket Repositories module provides the tenant-aware MongoDB persistence boundary for ticket records. It combines query construction, cursor-based pagination, ticket metrics, status transitions, denormalized-name maintenance, activity stamping, and optional event publication behind the `CustomTicketRepository` contract.
 
-The module is deliberately focused on persistence concerns rather than ticket workflow orchestration. It builds filtered and tenant-scoped queries, supports stable cursor pagination, calculates ticket metrics, performs targeted status and denormalized-name updates, and stamps activity fields without turning every event into a full ticket save.
+The module is implemented by the OpenFrame OSS Library artifact `com.openframe.oss:openframe-data-mongo-sync`, pinned by this service at version `7.0.11`. The implementation is therefore library code assembled into the tenant service rather than code defined in this repository.
 
-## Module Location And Ownership
+## Source Components
 
-The implementation belongs to the upstream OpenFrame OSS Library rather than this repository. The source files documented here are:
-
-- [`CustomTicketRepository.java`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/ticket/CustomTicketRepository.java)
-- [`CustomTicketRepositoryImpl.java`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/ticket/CustomTicketRepositoryImpl.java)
-
-The implementation is enabled only when `openframe.tenant-isolation.enabled` is set to `true`. It extends tenant-aware repository support and uses the tenant-aware MongoDB template, so callers do not need to repeat the tenant predicate for aggregate operations.
+| Component | Responsibility | Source |
+|---|---|---|
+| `CustomTicketRepository` | Declares the ticket query, pagination, aggregation, transition, update, and sorting operations. | [CustomTicketRepository.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/ticket/CustomTicketRepository.java) |
+| `CustomTicketRepositoryImpl` | Implements the contract with `TenantAwareMongoTemplate`, MongoDB criteria, aggregations, targeted updates, and optional outbox publication. | [CustomTicketRepositoryImpl.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/ticket/CustomTicketRepositoryImpl.java) |
 
 ## Architecture Overview
 
-The repository has a narrow contract and a MongoDB-specific implementation. Query construction remains separate from pagination and mutation logic, while optional outbox integration allows title changes to be published to ticket projections when the publishing infrastructure is available.
+The repository sits between application services and tenant-isolated MongoDB storage. Callers construct a domain filter and pagination request, while the implementation adds tenant and, where applicable, device-owner constraints before executing the query.
 
 ```mermaid
 flowchart LR
-    Caller["Ticket Service or API Caller"] --> Contract["Custom Ticket Repository"]
-    Contract --> Implementation["Custom Ticket Repository Implementation"]
-    Implementation --> TenantSupport["Tenant Aware Repository Support"]
-    TenantSupport --> Mongo["Tenant Aware Mongo Template"]
-    Mongo --> Tickets[("Ticket Documents")]
-    Implementation -.-> Outbox["Optional Outbox Publisher"]
-    Outbox -.-> Projections["Ticket Aggregate Projections"]
+    Caller["Ticket service or API caller"] --> Contract["CustomTicketRepository"]
+    Contract --> Impl["CustomTicketRepositoryImpl"]
+    Impl --> Scope["Tenant and owner scope"]
+    Scope --> Query["MongoDB Query and Aggregation"]
+    Query --> Mongo["TenantAwareMongoTemplate"]
+    Mongo --> Tickets["Ticket documents"]
+    Impl --> Publisher["Optional OutboxPublisher"]
+    Publisher --> Projections["Ticket aggregate projections"]
 ```
 
-## Responsibilities
-
-- **Querying:** Combine ticket filters, text search, status and activity criteria, owner scope, ID restrictions, and creation-time bounds into MongoDB queries.
-- **Tenant isolation:** Apply tenant criteria to counts and aggregate queries, and apply device and organization ownership constraints for restricted agent views.
-- **Pagination:** Provide forward and backward keyset pagination with a stable `_id` tie-breaker and validation for malformed or incompatible cursors.
-- **Metrics:** Count tickets by status kind and status ID, return tenant totals, and calculate average resolution time for resolved tickets.
-- **Workflow mutations:** Move one ticket between statuses or reassign all tickets from one status to another.
-- **Denormalized data maintenance:** Refresh copied assignee, resolver, organization, and device-hostname fields after their source entities change.
-- **Activity tracking:** Update last-activity and client-wait timestamps using targeted writes that preserve ticket version semantics.
-- **Event publication:** Publish title changes through the optional outbox publisher and ticket aggregate specification when those beans are present.
-
-## Component Documentation
-
-The detailed contract, query behavior, pagination rules, metrics, targeted updates, and maintenance guidance are documented in [Ticket Repositories](ticket-repositories/ticket-repositories.md).
-
-## Data And Dependency Flow
-
-Ticket queries are assembled from caller-provided filters and tenant context. The implementation then executes ordinary finds, counts, aggregations, or targeted updates against the ticket collection. Owner-scoped queries additionally enforce the device and organization snapshot captured on the ticket.
-
-```mermaid
-flowchart TD
-    Request["Ticket Query Request"] --> Filters["Ticket Filters and Search"]
-    Filters --> Scope["Tenant and Owner Scope"]
-    Scope --> Query["MongoDB Query"]
-    Query --> Page["Keyset Pagination"]
-    Query --> Count["Counts and Resolution Metrics"]
-    Query --> Mutation["Status, Name, Title, or Activity Update"]
-    Page --> Result["Ticket Results"]
-    Count --> Metrics["Ticket Metrics"]
-    Mutation --> Document["Updated Ticket Document"]
-```
-
-## Operational Characteristics
-
-### Consistency And Concurrency
-
-Status moves use conditional matching for single-ticket transitions and targeted multi-document updates for bulk reassignment. Copied-name updates only touch documents whose stored copy is outdated. Activity and pending-approval writes increment the version by zero so background messages do not conflict with concurrent user edits.
-
-Title updates use a returned-document write. If the optional outbox publisher reports an optimistic-locking conflict, the implementation retries the plain title write because the operation is idempotent with respect to the title field.
-
-### Search And Sort
-
-Text search is case-insensitive and matches title, device hostname, organization name, or assignee name. A search containing only digits is also interpreted as a ticket number when it fits an integer. Supported sort fields are explicitly allow-listed, and `_id` is the default and final tie-breaker.
-
-### Failure Boundaries
-
-Invalid cursor values, incompatible cursor sort metadata, and malformed MongoDB object IDs result in an invalid-cursor failure rather than silently returning an incorrect page. Unknown status-kind values encountered during aggregation are skipped with a warning.
-
-## Integration Notes
-
-The module consumes ticket documents, status-kind values, activity filters, ownership scope, cursor types, tenant-aware MongoDB infrastructure, and optional outbox publishing types from the OpenFrame OSS Library. The tenant application packages these capabilities into its service and API applications; this module itself does not expose an HTTP route.
-
-For deployment and runtime configuration, refer to the platform configuration that enables tenant isolation and supplies the MongoDB connection. No additional local route or endpoint is defined by this repository module.
-
-
-## Repository Contract
-
-`CustomTicketRepository` exposes query construction, cursor pagination, statistics, status transitions, denormalized-field repair, and targeted activity updates. Its main operations are:
-
-| Area | Operations |
-| --- | --- |
-| Querying | `buildTicketQuery`, `countTickets`, `findTicketsWithCursor` |
-| Cursors | `keysetCursor`, `isSortableField`, `getDefaultSortField` |
-| Metrics | `countTicketsByStatusKind`, `countTicketsByStatusId`, `getTotalCount`, `getAverageResolutionTimeMs` |
-| Status | `reassignTicketsToStatus`, `moveFromStatus`, `findAuditFieldsByStatusId` |
-| Copied fields | `updateAssignedName`, `updateResolvedByName`, `updateOrganizationName`, `updateDeviceHostname` |
-| Ticket state | `updateTitle`, `updatePendingApproval`, `updateLastActivityAt`, `updateActivityAndAwaiting` |
+`CustomTicketRepositoryImpl` is enabled only when `openframe.tenant-isolation.enabled` is `true`. It extends tenant-aware repository support, so aggregate counts and total counts are constrained by the current tenant context. Owner-scoped queries add a device and organization boundary for agent principals.
 
 ## Query Construction
 
-`buildTicketQuery` converts non-empty filter collections into MongoDB `$in` criteria for ticket numbers, status IDs, status kinds, organizations, assignees, devices, and creation sources. It also supports creation-time ranges, escalation and pending-approval flags, activity criteria, explicit ticket-ID restrictions, free-text search, and owner scope.
+`buildTicketQuery` composes independent criteria into a Spring Data MongoDB `Query`. It supports the following filter dimensions:
 
-Text search trims input and performs literal, case-insensitive matching against `title`, `deviceHostname`, `organizationName`, and `assignedName`. Digit-only input is additionally parsed as an exact integer `ticketNumber` search when possible. The search value is quoted before being used as a regular expression, preventing user input from becoming a regular expression pattern.
+- Ticket numbers, status identifiers, status kinds, organization identifiers, assignee identifiers, device identifiers, and creation sources.
+- Created-at ranges, using an inclusive lower bound and exclusive upper bound.
+- Escalation and pending-approval flags. A false flag matches both explicit `false` and documents where the field is absent, preserving compatibility with older records.
+- A restriction to an explicit set of ticket identifiers.
+- Owner scope, requiring the ticket owner machine to match and allowing either the current organization or a missing organization snapshot.
+- Activity states: stale, active, and awaiting external input.
 
-Owner scope restricts results to the scoped machine and, when present, the scoped organization. Tickets with a null organization snapshot remain visible for compatibility with pre-backfill records. The lower `createdAt` bound is clamped to the organization's assignment time, preventing an agent from seeing earlier tickets.
+When an owner scope contains an organization assignment time, that timestamp becomes an additional lower bound for `createdAt`. The effective lower bound is the later of the caller's requested start and the assignment cutoff, preventing an agent from seeing tickets created before the device became associated with the organization.
 
-Activity filtering supports stale, active, and awaiting-external states. Per-status stale cutoffs are grouped efficiently, with a default cutoff for unmapped statuses. If `lastActivityAt` is absent, `createdAt` is used as the activity fallback. A false boolean filter matches missing legacy fields as well as explicit false values.
+### Text Search
 
-## Keyset Pagination Details
+Text search trims the input and performs a case-insensitive, literal regular-expression match against:
 
-The implementation supports ascending and descending pagination and adds `_id` as a deterministic tie-breaker for every sort field other than `_id`. Supported fields are `_id`, `ticketNumber`, `statusKind`, `organizationName`, `assignedName`, `deviceHostname`, `createdAt`, `updatedAt`, `resolvedAt`, `lastActivityAt`, and `order`.
+- `title`
+- `deviceHostname`
+- `organizationName`
+- `assignedName`
 
-`KeysetCursor` records the sort value, direction, and document ID. `CursorPosition.RowId` can derive an anchor by reading the referenced ticket. An unrecognized cursor, invalid object ID, or cursor whose sort metadata does not match the request raises `InvalidCursorException`. Null sort values have explicit continuation rules so pagination does not skip records with missing denormalized fields.
+A search value containing only digits is also parsed as an integer and compared with `ticketNumber`. The text is quoted before building regular expressions, so user input is treated as literal search text rather than a regular-expression program.
 
-```mermaid
-sequenceDiagram
-    participant Client as Client
-    participant Repository as Ticket Repository
-    participant Mongo as MongoDB
-    Client->>Repository: Request page with cursor, sort, and direction
-    Repository->>Repository: Validate cursor and derive keyset anchor
-    Repository->>Mongo: Query after anchor with stable _id tie-breaker
-    Mongo-->>Repository: Return limited ticket page
-    Repository-->>Client: Tickets and cursor for next page
-```
+### Activity Filtering
 
-## Statistics And Status Changes
-
-Tenant-aware aggregation calculates counts by `TicketStatusKind`, counts by status ID, total ticket count, and average resolution time. Average resolution uses only documents with both `createdAt` and `resolvedAt`, calculating the difference in milliseconds. Unknown persisted status-kind strings are logged and omitted rather than failing the entire aggregation.
-
-`reassignTicketsToStatus` applies a bulk update to all tickets with a source status. `moveFromStatus` requires the ticket ID and expected source status, making a single-ticket move conditional and safe against stale callers. Both transitions set the target status fields and `updatedAt`. Audit reads use primary read preference and project only the fields needed for status-change auditing.
-
-## Targeted Updates And Publishing
-
-The repository intentionally avoids full ticket saves for derived or event-driven changes:
-
-- Title updates set `title` and `updatedAt`. When `OutboxPublisher` and `TicketAggregateSpec` are available, the write is published so ticket projections can observe it. An optimistic-lock conflict is retried because the title assignment is a safe direct set.
-- Copied-name methods update only records whose source identifier matches and whose copied value is stale.
-- Pending approval updates use a zero version increment so a derived flag does not conflict with a concurrent user edit.
-- Activity updates set `lastActivityAt` and optionally set or clear `awaitingClientSince` in one operation. They return the newly stamped ticket and do not change `updatedAt`.
+Activity criteria are translated into threshold clauses. Status-specific stale cutoffs are grouped by equal timestamp to reduce repeated predicates. Tickets without `lastActivityAt` fall back to `createdAt`, which keeps older documents and records created before activity tracking meaningful. Awaiting-external filtering checks for a non-null `awaitingClientSince` value.
 
 ```mermaid
 flowchart TD
-    Event["Ticket or client event"] --> Update["Targeted MongoDB update"]
-    Update --> Activity["Activity timestamp"]
-    Update --> Waiting["Awaiting-client timestamp"]
-    Update --> Derived["Approval or copied display field"]
-    Update --> Returned["Returned Ticket document"]
-    Returned --> Broadcast["Caller can broadcast consistent state"]
+    Filter["TicketQueryFilter"] --> Basic["Basic field criteria"]
+    Filter --> Activity["Activity criteria"]
+    Filter --> Scope["ClientOwnerScope"]
+    Search["Optional search text"] --> SearchFields["Title, device, organization, assignee"]
+    Basic --> Combined["Combined MongoDB query"]
+    Activity --> Combined
+    Scope --> Combined
+    SearchFields --> Combined
+    Combined --> Execute["Tenant-scoped execution"]
 ```
 
-## Tenant Isolation And Configuration
+## Cursor Pagination and Sorting
 
-The implementation is conditional on `openframe.tenant-isolation.enabled=true` and relies on `TenantAwareRepositorySupport` plus `TenantAwareMongoTemplate`. Callers must execute it within the configured tenant context. Aggregate statistics explicitly apply tenant criteria; owner-scoped reads add machine and organization visibility rules on top of tenant isolation.
+The module uses keyset pagination rather than skip-and-limit offsets. `findTicketsWithCursor` accepts a `CursorPosition`, direction, limit, and sort field. The implementation:
 
-```yaml
-openframe:
-  tenant-isolation:
-    enabled: true
+1. Converts the requested direction into an effective fetch direction, reversing it for backward navigation.
+2. Validates an existing `KeysetCursor` against the requested field and direction.
+3. Converts a row identifier into an anchor by loading the row when the selected sort field is not `_id`.
+4. Adds a cursor bound to the existing query.
+5. Sorts by the requested field and then `_id` as a deterministic tie-breaker.
+6. Applies the requested limit.
+
+The default sort field is `_id`. Supported sortable fields are `_id`, `ticketNumber`, `statusKind`, `organizationName`, `assignedName`, `deviceHostname`, `createdAt`, `updatedAt`, `resolvedAt`, `lastActivityAt`, and `order`.
+
+The cursor logic explicitly handles null sort values. In descending scans, null values are included after the non-null values; in ascending scans, the cursor predicate includes the remaining non-null values when the anchor is inside the null group. Invalid object identifiers, unrecognized cursor positions, incompatible sort metadata, and malformed ticket-number cursor values produce `InvalidCursorException`.
+
+```mermaid
+sequenceDiagram
+    participant Caller as "Caller"
+    participant Repo as "Ticket repository"
+    participant Mongo as "MongoDB"
+    Caller->>Repo: Request page with filters and cursor
+    Repo->>Repo: Validate sort and derive keyset anchor
+    Repo->>Mongo: Execute query with cursor bound and tie-breaker
+    Mongo-->>Repo: Ordered ticket page
+    Repo->>Repo: Build cursor from final ticket
+    Repo-->>Caller: Tickets and next cursor
 ```
 
-The repository does not define HTTP routes. It is a persistence component used by higher-level OpenFrame services and APIs. MongoDB connectivity, indexes, outbox beans, and tenant context are supplied by the surrounding application configuration.
+## Counts and Resolution Metrics
 
-## Maintenance Guidance
+The repository exposes both filtered and tenant-wide statistics:
 
-When adding a filter, update the filter contract and query builder together, define behavior for null and legacy fields, and review indexes for common combinations. When adding a sortable field, update the allow-list, cursor serialization, value conversion, null ordering, and both pagination directions. When adding a targeted write, decide explicitly whether it should update `updatedAt`, participate in optimistic versioning, return the changed document, and publish through the outbox.
+- `countTickets(Query)` counts documents matching a caller-built query.
+- `countTicketsByStatusKind()` groups tenant tickets by `statusKind` and converts known values to `TicketStatusKind`.
+- `countTicketsByStatusId()` groups tenant tickets by `statusId`.
+- `getTotalCount()` counts all tickets in the current tenant.
+- `getAverageResolutionTimeMs()` averages `resolvedAt - createdAt` for tickets with both timestamps and returns an empty optional when no qualifying result exists.
 
-Changes to this module should be reviewed against the pinned `com.openframe.oss:openframe-data-mongo-sync` dependency at version `7.0.11`, because the implementation is supplied by the OpenFrame OSS Library rather than defined locally in the tenant repository.
+Unknown status-kind strings are ignored and logged as warnings instead of failing the entire aggregation result.
+
+## Status Transitions and Audit Reads
+
+`reassignTicketsToStatus` performs a bulk update for every ticket currently in a source status. `moveFromStatus` performs a conditional single-ticket transition, requiring both the ticket identifier and expected source status. Both operations update `statusId`, `statusKind`, and `updatedAt`.
+
+`findAuditFieldsByStatusId` reads a compact projection containing title, ticket number, organization, device, and status fields. It uses the primary read preference so audit and transition-related reads observe the latest primary state.
+
+These operations are direct repository mutations. Callers that require broader aggregate publication should use the surrounding application workflow or a normal aggregate save path.
+
+## Targeted Updates and Denormalized Data
+
+The implementation updates copied display fields in place when a referenced entity is renamed:
+
+| Method | Source identity | Copied field |
+|---|---|---|
+| `updateAssignedName` | `assignedTo` | `assignedName` |
+| `updateResolvedByName` | `resolvedById` | `resolvedByName` |
+| `updateOrganizationName` | `organizationId` | `organizationName` |
+| `updateDeviceHostname` | `deviceId` | `deviceHostname` |
+
+Each operation updates only documents whose copied value differs from the new value and returns the modified count. Passing `Ticket.class` to the Mongo template preserves optimistic-locking behavior for these updates, so stale ticket copies cannot silently overwrite a concurrently renamed record.
+
+`updatePendingApproval` changes the derived pending-approval flag while incrementing the version by zero. This deliberately avoids creating a version conflict with a concurrent full ticket save.
+
+## Title Updates and Event Publication
+
+`updateTitle` uses `findAndModify` to set the title and `updatedAt`, returning the new document. If both an `OutboxPublisher` and `TicketAggregateSpec` are available, the write is executed through the publisher so ticket projections receive the change like a normal aggregate save.
+
+If an optimistic-locking conflict occurs after a concurrent ticket save, the implementation retries the plain title assignment. The retry is safe because the operation is a targeted `$set` rather than a replacement of the full ticket document. If publication dependencies are unavailable, the method performs the write directly.
+
+## Activity and Client-Wait State
+
+The repository provides two targeted activity operations:
+
+- `updateLastActivityAt` stamps `lastActivityAt`.
+- `updateActivityAndAwaiting` stamps `lastActivityAt` and either sets or removes `awaitingClientSince`.
+
+Both return the updated ticket document when it exists. They never perform a full save and do not alter `updatedAt`, because `updatedAt` represents a ticket status or record change to clients rather than an ordinary conversation message. Both operations apply an increment of zero to the version to avoid introducing optimistic-lock conflicts for activity-only writes.
+
+```mermaid
+flowchart TD
+    Message["Ticket activity message"] --> Stamp["Targeted activity update"]
+    Stamp --> Awaiting{"Client awaiting state supplied?"}
+    Awaiting -->|"Yes"| SetWait["Set awaitingClientSince"]
+    Awaiting -->|"No"| ClearWait["Unset awaitingClientSince"]
+    SetWait --> Return["Return updated ticket"]
+    ClearWait --> Return
+    Return --> Broadcast["Caller may broadcast consistent state"]
+```
+
+## Tenant Isolation and Consistency Rules
+
+The module's most important invariants are:
+
+- The implementation is conditional on tenant isolation being enabled.
+- Aggregate statistics use `tenantCriteria()` and therefore do not cross tenant boundaries.
+- Agent owner scope requires the matching owner machine and applies the organization assignment cutoff.
+- Cursor pagination always includes `_id` as a tie-breaker unless `_id` is already the selected field.
+- Targeted activity and pending-approval updates preserve the ticket version.
+- Title changes can participate in outbox publication and are retried after an optimistic-lock conflict.
+- Status transition writes update `updatedAt`, while message activity writes intentionally do not.
+
+## Operational Considerations
+
+When adding a new sortable field, update the sortable-field allowlist, cursor serialization, cursor value conversion, and cursor predicate generation together. A field is not safely pageable merely because MongoDB can sort it.
+
+When adding a new query filter, preserve the composition behavior of existing `$or` and `$and` clauses. Cursor bounds are merged manually under `$and` because adding another criterion for keys already used by search or other query tags can produce invalid or conflicting MongoDB query structures.
+
+When changing denormalized ticket fields, use targeted update methods where possible. Full document saves can trigger optimistic locking and can unintentionally modify audit timestamps or unrelated fields.
+
+## Related Library Boundary
+
+Ticket persistence is supplied by the OpenFrame OSS Library's `openframe-data-mongo-sync` module. The tenant service consumes that library at version `7.0.11`; the source links above point to the exact library revision represented by the documented components.

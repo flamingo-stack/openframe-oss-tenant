@@ -1,0 +1,8 @@
+flowchart TD
+    Message["NATS message received"] --> Log["Log received subject"]
+    Log --> Spawn["Spawn asynchronous handler"]
+    Spawn --> Ensure["Ensure chat GUI is running"]
+    Ensure --> Success{{"GUI already running or started?"}}
+    Success -->|"yes"| Done["Handler completes"]
+    Success -->|"no"| Warn["Log warning with startup error"]
+    Warn --> Done

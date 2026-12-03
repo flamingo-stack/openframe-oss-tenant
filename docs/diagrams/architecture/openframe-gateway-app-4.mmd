@@ -1,8 +1,0 @@
-flowchart TD
-    Launch["Process Launch"] --> Main["GatewayApplication.main"]
-    Main --> Run["SpringApplication.run"]
-    Run --> Scan["Scan Gateway, Core, Data, And Security"]
-    Scan --> Configure["Apply Auto-Configuration And Properties"]
-    Configure --> Validate["Initialize Security And Gateway Components"]
-    Validate --> Ready["Gateway Ready"]
-    Ready --> Serve["Route HTTP And WebSocket Traffic"]

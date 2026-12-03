@@ -1,0 +1,13 @@
+flowchart TD
+    Start["Receive registration"] --> Remove["Remove same token from other tenants"]
+    Remove --> Build["Build token query and update"]
+    Build --> Upsert["Attempt tenant-aware upsert"]
+    Upsert --> Created{{"Document inserted?"}}
+    Created -->|"Yes"| True["Log registration and return true"]
+    Created -->|"No"| False["Log re-association and return false"]
+    Upsert --> Duplicate{{"Duplicate key exception?"}}
+    Duplicate -->|"Yes"| Existing["Update first matching token"]
+    Existing --> Matched{{"Existing row matched?"}}
+    Matched -->|"Yes"| RaceFalse["Log race recovery and return false"]
+    Matched -->|"No"| Retry["Retry upsert"]
+    Retry --> RetryResult["Return whether retry inserted"]

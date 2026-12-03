@@ -1,9 +1,0 @@
-flowchart LR
-    ClientServices["OpenFrame Client Services"] --> MachineId["Machine Id Service"]
-    MachineId --> Cache["Process Cache"]
-    MachineId --> IdentityFile["Application Support machine_id"]
-    MachineId --> MachineInfo["Persisted Machine Information"]
-    DirectoryManager["Directory Manager"] --> MachineId
-    AtomicWrite["Atomic File Write"] --> IdentityFile
-    MachineInfo --> Recovery["Restore Candidate"]
-    Recovery --> MachineId

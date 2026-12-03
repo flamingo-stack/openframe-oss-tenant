@@ -1,0 +1,9 @@
+flowchart LR
+    Caller["Client Startup or Registration Processor"] --> Registration["Agent Registration Service"]
+    Registration --> Initial["Initial Configuration Service"]
+    Registration --> Persisted["Persisted Machine Info"]
+    Registration --> Device["Device Data Fetcher"]
+    Registration --> Machine["Machine ID Service"]
+    Registration --> Client["Registration Client"]
+    Client --> Server["Registration Server"]
+    Registration --> Config["Agent Configuration Service"]

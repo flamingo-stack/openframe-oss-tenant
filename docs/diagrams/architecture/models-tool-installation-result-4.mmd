@@ -1,0 +1,7 @@
+flowchart TD
+    Receive["Receive Result"] --> Decode["Deserialize Result"]
+    Decode --> ReadId["Read tool_agent_id"]
+    ReadId --> Associate["Associate With Tool Agent"]
+    Associate --> Continue["Continue Surrounding Workflow"]
+    Decode --> Invalid["Decode Failure"]
+    Invalid --> Handle["Handle According To Caller Policy"]

@@ -1,12 +1,13 @@
 flowchart LR
     Agent["OpenFrame Client Agent"] -->|"package-update status"| Nats["NATS JetStream"]
-    Nats --> Listener["Package Update Status Listener"]
-    Listener --> Processor["Package Update Status Processor"]
+    Nats --> Listener["PackageUpdateStatusListener"]
+    Delivery["Delivery Engine"] -->|"DeliveryFailedEvent"| Failure["PackageUpdateDeliveryFailureListener"]
+    Listener --> Processor["PackageUpdateStatusProcessor"]
+    Failure --> Processor
     Processor --> State["Device State Repository"]
     Processor --> Request["Request Repository"]
     Processor --> History["Execution Recorder"]
-    Processor --> Delivery["Delivery Dispatcher and Tracker"]
-    Processor --> Retry["Package Auto Update Retry"]
-    Delivery --> Agent
-    Failure["Delivery Failed Event"] --> FailureListener["Delivery Failure Listener"]
-    FailureListener --> Processor
+    Processor --> Tracker["Delivery Tracker"]
+    Processor --> Retry["PackageAutoUpdateRetry"]
+    Retry --> Dispatcher["Delivery Dispatcher"]
+    Dispatcher --> Delivery

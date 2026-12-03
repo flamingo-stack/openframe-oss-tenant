@@ -1,10 +1,10 @@
 flowchart TD
-    Request["Page request"] --> ValidateSort["Validate sort field"]
-    ValidateSort --> ResolveCursor["Resolve cursor anchor"]
-    ResolveCursor --> DateCheck{"Sort by date?"}
-    DateCheck -->|"Yes"| DatePipeline["Aggregate by UTC work day"]
-    DateCheck -->|"No"| StandardQuery["Build query with sort and ID tie-break"]
-    DatePipeline --> ApplyBound["Apply keyset bound"]
-    StandardQuery --> ApplyBound
-    ApplyBound --> Limit["Apply page limit"]
-    Limit --> Results["Return TimeEntry page"]
+    Start["Time Entry Request"] --> Filter["Read Time Entry Query Filter"]
+    Filter --> Identity["Apply User, Ticket, Organization, and Source Filters"]
+    Identity --> Range["Apply Started At Range"]
+    Range --> Search["Apply Notes, Title, or Ticket Number Search"]
+    Search --> State["Apply Active or Completed State"]
+    State --> Tenant["Combine With Tenant Criteria"]
+    Tenant --> MongoQuery["Execute MongoDB Query"]
+    MongoQuery --> Page["Apply Sort, Cursor Bound, and Limit"]
+    Page --> Response["Return Time Entry Page"]

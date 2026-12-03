@@ -1,5 +1,0 @@
-flowchart LR
-    Producer["Client Service Orchestration"] --> Publisher["Installed Agent Message Publisher"]
-    Publisher --> Nats["NATS Message Publisher"]
-    Nats --> Subject["machine.<machine_id>.installed-agent"]
-    Nats --> Consumer["OpenFrame Message Consumer"]

@@ -1,0 +1,7 @@
+flowchart LR
+    Caller["OpenFrame Client Caller"] --> Publisher["InstalledAgentMessagePublisher"]
+    Publisher --> Topic["Machine Subject Builder"]
+    Publisher --> Payload["Installed Agent Message Builder"]
+    Publisher --> Nats["NatsMessagePublisher"]
+    Payload --> Protocol["openframe_common Protocol"]
+    Nats --> Broker["NATS Transport"]

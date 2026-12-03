@@ -1,0 +1,10 @@
+flowchart LR
+    Input["Kafka Activity Records"] --> ActivitySerde["ActivityMessage Serde"]
+    HostInput["Kafka Host Activity Records"] --> HostSerde["HostActivityMessage Serde"]
+    Mapper["Application JsonMapper"] --> ActivitySerde
+    Mapper --> HostSerde
+    Mapper --> OutgoingSerde["Outgoing ActivityMessage Serde"]
+    ActivitySerde --> Topology["Stream Topology"]
+    HostSerde --> Topology
+    Topology --> OutgoingSerde
+    OutgoingSerde --> Output["Outgoing Kafka Records"]

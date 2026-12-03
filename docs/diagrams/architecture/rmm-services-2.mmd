@@ -1,18 +1,14 @@
-sequenceDiagram
-    participant Scheduler as "Client Scheduler"
-    participant Local as "Device-Local Service"
-    participant Repo as "RMM Repositories"
-    participant Fire as "Fire Dispatcher"
-    participant Router as "Delivery Router"
-    participant Agent as "RMM Agent"
-
-    Scheduler->>Local: Evaluate active schedule at now
-    Local->>Repo: Load targets, machines, and sentinel
-    Repo-->>Local: Schedule state and device state
-    Local->>Local: Resolve local occurrence and offline rule
-    Local->>Repo: Save FIRED, MISSED, or reconnect state
-    Local->>Fire: Dispatch one schedule fire
-    Fire->>Repo: Save execution header and leaf rows
-    Fire->>Router: Route delivery seed per machine
-    Router-->>Agent: Deliver script or software message
-    Agent-->>Router: Agent result and delivery outcome
+flowchart TD
+    Start["RMM Work Requested"] --> Managed{"Managed Device?"}
+    Managed -->|"No"| Ignore["Ignore Work"]
+    Managed -->|"Yes"| Type{"Operation Type"}
+    Type -->|"Scheduled Script"| Due["Calculate Due Occurrence"]
+    Type -->|"Software"| Compatibility["Check Package Manager And OS"]
+    Type -->|"Package Bootstrap"| BootstrapCheck["Resolve Seeded System Script"]
+    Due --> Window{"Within Fire Window?"}
+    Window -->|"No"| Missed["Record MISSED"]
+    Window -->|"Yes"| ScriptFire["Record FIRED And Dispatch"]
+    Compatibility --> Route{"Order Or Direct Script?"}
+    Route -->|"Order"| Admin["Dispatch Administrative Update"]
+    Route -->|"Direct Script"| SoftwareScript["Queue And Publish Software Message"]
+    BootstrapCheck --> BootstrapMessage["Persist And Publish Bootstrap Message"]

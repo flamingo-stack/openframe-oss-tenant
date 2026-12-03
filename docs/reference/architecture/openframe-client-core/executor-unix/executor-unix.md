@@ -1,230 +1,246 @@
 # Executor Unix
 
-The Executor Unix module provides the Unix-specific implementation for running client scripts. It converts a script payload into a short-lived executable file, applies the requested environment and privilege context, executes the file asynchronously with a timeout, and returns a normalized execution result.
+The Executor Unix module is the Unix-specific script runner used by the OpenFrame client. It turns a platform-neutral `ScriptParams` request into a short-lived executable script, applies the requested environment and execution identity, delegates process execution to the timeout-aware process runner, and returns a normalized `ExecResult`.
 
-The implementation belongs to the `openframe_agent_lib` client library consumed by the OpenFrame client. Its source is [executor/unix/mod.rs](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/executor/unix/mod.rs).
+The implementation is supplied by the `openframe_agent_lib` artifact from OpenFrame OSS Library. The source file is [`clients/openframe-client/src/executor/unix/mod.rs`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/executor/unix/mod.rs).
 
 ## Purpose and Scope
 
-Executor Unix is the platform adapter behind script execution on Unix-like systems. It is responsible for the Unix execution mechanics, while shared executor types define the request and response contracts:
+Executor Unix provides the Unix process boundary for remote script execution. Its responsibilities are deliberately narrow:
 
-- `ScriptParams` supplies script text, arguments, timeout, privilege, and environment variables.
-- `Privilege` selects the execution identity, such as the agent or console user.
-- `ExecResult` reports standard output, standard error, the process return code, and whether execution timed out.
+- Resolve the requested execution privilege into a Unix `RunAs` identity.
+- Normalize Windows-style line endings before writing the script.
+- Create a temporary script beside the running client executable.
+- Restrict the script permissions to owner-only access.
+- Change script ownership when execution is requested as another Unix user.
+- Apply caller-provided arguments and environment variables.
+- Configure process pre-execution behavior for the selected identity.
+- Run the script with a timeout.
+- Convert setup and spawn failures into the common `ExecResult` representation.
+- Remove the temporary script through a cleanup guard when execution leaves the function.
 
-The module does not implement command routing, scheduling, delivery acknowledgements, or result persistence. Those concerns belong to higher-level client services. The Unix adapter begins once a caller has decided that a script should run and ends when the process result is available.
+The module does not define the request model, remote message transport, result publication, or the process timeout algorithm. Those concerns belong to the surrounding executor and service layers.
 
-## Position in the Client
+## Position in the Client Architecture
 
-The module is the Unix branch of the client executor. The corresponding Windows implementation is represented by the Executor Windows module in the same client library, while Executor Core defines the cross-platform parameter and result types. The execution service and command-handling layers can use this adapter without embedding Unix-specific process, filesystem, ownership, or timeout logic.
+The module sits below `ExecutionService` and the common executor types. `ExecutionService::execute` resolves the request timeout and privilege, constructs `ScriptParams`, invokes the platform-selected `execute_script`, and maps the returned `ExecResult` into an `RmmResult`.
 
-```mermaid
-flowchart LR
-    Request["Execution request"] --> Service["Client execution service"]
-    Service --> Params["ScriptParams"]
-    Params --> Unix["Executor Unix"]
-    Unix --> Process["Unix child process"]
-    Process --> Result["ExecResult"]
-    Result --> Service
-```
-
-## Core Component
-
-### `execute_script`
-
-`execute_script(params: ScriptParams<'_>) -> ExecResult` is the public asynchronous entry point. Its responsibilities are deliberately staged:
-
-1. Resolve the operating-system execution identity from `params.privilege`.
-2. Normalize Windows-style CRLF line endings to Unix LF line endings.
-3. Create a temporary script beside the current executable.
-4. Register cleanup for the temporary file.
-5. Build a process command for the temporary script and append caller arguments.
-6. Apply requested environment variables.
-7. Configure the process pre-execution context for the selected identity.
-8. Run the command with the requested timeout.
-9. Return the process result or a standardized spawn/setup error.
-
-The `shell` field is present in the shared `ScriptParams` contract, but the shown Unix implementation does not read it. The command is created from the temporary script path directly rather than by constructing a separate shell command in `build_script_command`.
-
-## Execution Architecture
+The Unix implementation is one branch of the platform executor. The sibling Windows implementation performs analogous work with Windows interpreters and elevation behavior, but it is not used for Unix builds.
 
 ```mermaid
 flowchart TD
-    Input["ScriptParams"] --> Identity["Resolve RunAs"]
-    Identity --> Normalize["Normalize line endings"]
-    Normalize --> Temp["Create temporary script"]
-    Temp --> Permissions["Set mode 0700"]
-    Permissions --> Ownership["Apply user ownership when required"]
-    Ownership --> Command["Build process command"]
-    Input --> Arguments["Read args and environment"]
-    Arguments --> Command
-    Command --> Preexec["Configure pre-execution context"]
-    Preexec --> Timed["Execute with timeout"]
-    Timed --> Output["ExecResult"]
-    Timed --> Cleanup["TempFileGuard cleanup"]
+    Request["ExecutionRequest"] --> Service["ExecutionService::execute"]
+    Service --> Params["ScriptParams"]
+    Params --> Dispatch["Platform executor dispatch"]
+    Dispatch --> Unix["Executor Unix::execute_script"]
+    Dispatch --> Windows["Executor Windows::execute_script"]
+    Unix --> Result["ExecResult"]
+    Windows --> Result
+    Result --> Rmm["RmmResult"]
 ```
 
-## Input Contract
+## Core Types and Contract
 
-`ScriptParams` contains the execution inputs used by this adapter:
+Executor Unix consumes and produces the shared executor types from the OpenFrame client library.
+
+### ScriptParams
+
+`ScriptParams<'a>` is a borrowed execution request containing:
 
 | Field | Role in Executor Unix |
 | --- | --- |
 | `code` | Script source written to the temporary file after CRLF normalization. |
-| `shell` | Part of the shared cross-platform contract; not directly consumed by the shown Unix implementation. |
-| `args` | Arguments appended to the temporary script command in their existing order. |
-| `timeout_secs` | Maximum execution duration passed to the asynchronous process runner. |
-| `privilege` | Determines the `RunAs` context and pre-execution configuration. |
-| `env_vars` | Environment entries applied to the child command before launch. |
+| `shell` | Part of the cross-platform contract; the Unix implementation does not inspect it in the shown code. |
+| `args` | Positional arguments passed to the temporary script command. |
+| `timeout_secs` | Maximum execution duration passed to `execute_with_timeout`. |
+| `privilege` | Requested execution identity resolved by `resolve_run_as`. |
+| `env_vars` | Environment assignments applied to the child command. |
 
-The function accepts a borrowed parameter object, so the input remains owned by the caller and is only needed for the duration of the asynchronous execution operation.
+### Privilege
 
-## Run-As and Privilege Handling
+The common `Privilege` enum includes `Agent` and `User` on Unix. `ElevatedUser` is conditionally available for Windows builds. Executor Unix converts the requested value through `resolve_run_as`, which yields either the agent identity or a concrete Unix user represented by `RunAs::User`.
 
-Before any script file is created, `execute_script` calls `resolve_run_as(params.privilege)`. This ordering prevents the module from creating a script when the requested execution identity cannot be resolved.
+### ExecResult
 
-The resolved `RunAs` value is then used in two places:
-
-- During temporary-file creation, a user-specific execution context causes the file to be assigned to the resolved user's UID and GID.
-- During process setup, `configure_preexec` applies the process pre-execution configuration associated with that identity.
-
-If either resolution or pre-execution configuration fails, execution stops and the function returns a spawn error. The module also re-exports `console_user_present` from the Unix run-as implementation for use by other client components that need to determine whether a console user is available.
-
-```mermaid
-flowchart TD
-    Privilege["Privilege"] --> Resolve["resolve_run_as"]
-    Resolve --> Agent["Agent context"]
-    Resolve --> User["Console user context"]
-    Agent --> Configure["configure_preexec"]
-    User --> Chown["Set script UID and GID"]
-    Chown --> Configure
-    Configure --> Launch["Launch child process"]
-```
-
-## Temporary Script Lifecycle
-
-The script is materialized beside the running executable rather than passed as an inline command string. The path is constructed as follows:
-
-1. Resolve the current executable with `std::env::current_exe`.
-2. Obtain its parent directory.
-3. Generate a temporary shell-script filename with `temp_script_name("sh")`.
-4. Write the normalized script bytes to that path.
-5. Set Unix permissions to octal `0700`.
-6. If running as a specific user, change the file owner to that user's UID and GID.
-
-A `TempFileGuard` is created immediately after successful file creation. Its purpose is to ensure the temporary path is cleaned up when the function exits, including after process failures or timeout handling. The guard is held until `execute_with_timeout` returns.
-
-The file permissions provide owner-only read, write, and execute access. Ownership changes are treated as setup requirements rather than best-effort operations: a failed write, permission update, or ownership change returns an error and prevents process launch.
-
-## Command Construction
-
-`build_script_command` creates a `tokio::process::Command` using the temporary script path as the executable and appends all supplied arguments. It does not concatenate arguments into a command-line string. This preserves argument boundaries and avoids introducing an additional quoting or shell-expansion layer in this function.
-
-Environment variables are applied after command construction through `apply_env_vars`. The Unix module therefore separates three concerns:
-
-- executable path and argument construction,
-- environment mutation,
-- privilege and pre-execution setup.
-
-## Timeout and Result Handling
-
-The fully configured command is passed to `execute_with_timeout(cmd, params.timeout_secs)`. The process helper owns the asynchronous wait and timeout behavior; Executor Unix forwards its result without reshaping it.
-
-The shared `ExecResult` contract contains:
+`ExecResult` is the platform-neutral result envelope:
 
 | Field | Meaning |
 | --- | --- |
 | `stdout` | Captured standard output. |
-| `stderr` | Captured standard error. |
-| `retcode` | Process return code or the module's setup-error code. |
-| `timed_out` | Indicates whether execution ended because the timeout was reached. |
+| `stderr` | Captured standard error, including setup failures. |
+| `retcode` | Process exit code or the module's startup-failure sentinel. |
+| `timed_out` | Whether the timeout runner terminated the execution because its deadline elapsed. |
 
-A timeout is therefore distinct from a setup or spawn failure. A process result returned by the timeout helper is preserved, while failures that occur before that helper is called are converted by `spawn_error`.
+A setup or spawn failure is represented with empty standard output, the error text in `stderr`, return code `85`, and `timed_out: false`. `ExecutionService` recognizes return code `85` as a script-start failure and copies the diagnostic into the higher-level result error field.
 
-```mermaid
-sequenceDiagram
-    participant Caller
-    participant Unix as Executor Unix
-    participant File as Temporary file
-    participant Child as Unix process
-    Caller->>Unix: execute_script(ScriptParams)
-    Unix->>Unix: Resolve RunAs
-    Unix->>File: Write and secure script
-    Unix->>Child: Build command, env, and pre-exec context
-    Child-->>Unix: stdout, stderr, return code, or timeout
-    Unix->>File: Cleanup through TempFileGuard
-    Unix-->>Caller: ExecResult
-```
+## Execution Flow
 
-## Error Semantics
-
-The private `spawn_error` helper converts setup failures into a consistent `ExecResult`:
-
-- `stdout` is an empty string.
-- `stderr` contains the formatted error message.
-- `retcode` is `85`.
-- `timed_out` is `false`.
-
-This path is used when run-as resolution, temporary-script creation, or pre-execution configuration fails. It is not used for ordinary non-zero process exit statuses returned by the child process, and it does not mark setup failures as timeouts.
-
-The implementation adds contextual messages to filesystem failures, including failures to resolve the executable, find its parent directory, write the script, set permissions, or change ownership. These messages are surfaced through `ExecResult.stderr`.
-
-## Security and Reliability Characteristics
-
-Executor Unix has several important operational properties:
-
-- **Private temporary artifact:** the script is given owner-only `0700` permissions.
-- **Explicit ownership:** user execution can assign the script to the same UID and GID used for the process.
-- **No partial launch after setup failure:** each setup stage returns before process execution if it fails.
-- **Argument preservation:** arguments are passed through the process API rather than interpolated into a string.
-- **Bounded execution:** the timeout is delegated to the asynchronous process runner.
-- **Cleanup scope:** the temporary-file guard remains active across the process execution call.
-- **Line-ending normalization:** CRLF input is converted to LF before execution, avoiding carriage-return characters at Unix line boundaries.
-
-The module still executes caller-provided script code with the requested privileges. Callers must therefore validate authorization, privilege policy, script origin, and environment values before invoking this adapter. Executor Unix provides execution mechanics; it is not an authorization boundary by itself.
-
-## End-to-End Process Flow
+The main function is asynchronous because privilege resolution and process execution are asynchronous operations.
 
 ```mermaid
 flowchart TD
-    Start["Receive ScriptParams"] --> RunAs["Resolve requested identity"]
-    RunAs -->|"Failure"| Error["Return retcode 85"]
-    RunAs -->|"Success"| Lines["Convert CRLF to LF"]
-    Lines --> Write["Write temporary script"]
-    Write --> Mode["Set 0700 permissions"]
-    Mode --> Owner["Set user ownership when applicable"]
-    Owner --> Build["Build executable command and args"]
-    Build --> Env["Apply environment variables"]
-    Env --> Preexec["Configure pre-execution context"]
-    Preexec -->|"Failure"| Error
-    Preexec --> Execute["Execute with timeout"]
-    Execute --> Return["Return process ExecResult"]
-    Write -->|"Failure"| Error
-    Return --> Cleanup["Guard removes temporary file"]
-    Error --> Cleanup
+    Start["Receive ScriptParams"] --> Identity["Resolve RunAs identity"]
+    Identity -->|"failure"| SpawnError["Return startup ExecResult"]
+    Identity --> Normalize["Normalize CRLF to LF"]
+    Normalize --> Write["Write temporary script"]
+    Write --> Permissions["Set mode 0700"]
+    Permissions --> Ownership["Chown when running as another user"]
+    Ownership --> Guard["Register TempFileGuard"]
+    Guard --> Command["Build command and append args"]
+    Command --> Environment["Apply environment variables"]
+    Environment --> Preexec["Configure pre-execution identity"]
+    Preexec -->|"failure"| SpawnError
+    Preexec --> Run["Execute with timeout"]
+    Run --> Outcome["Return ExecResult"]
 ```
 
-## Integration Boundaries
+### 1. Resolve the Execution Identity
 
-Executor Unix is best understood as a leaf execution component in the client runtime:
+`resolve_run_as(params.privilege)` determines the Unix identity before any temporary file is created. If resolution fails, `execute_script` returns immediately through `spawn_error`. This prevents a script from being written when the requested execution context cannot be established.
 
-- The execution service supplies the request and owns higher-level concurrency or lifecycle decisions.
-- The execution model defines the wire-level script and privilege concepts that are eventually converted into `ScriptParams`.
-- Executor Core supplies the platform-neutral `ScriptParams`, `Privilege`, and `ExecResult` types.
-- The Unix process, run-as, environment, and temporary-file helpers provide implementation details used only during local execution.
-- Result delivery, logging, and NATS publication occur outside this module and should consume the returned `ExecResult` through their respective client services.
+The resolved `RunAs` value is used twice:
 
-No internal documentation links are included here because the supplied module tree identifies sibling modules but does not verify generated documentation files for them. Refer to the corresponding client-library source modules for those contracts when tracing beyond Executor Unix.
+1. `create_temp_script` uses it to assign ownership when the target is a specific user.
+2. `configure_preexec` uses it to configure the child process before execution.
 
-## Maintenance Notes
+### 2. Normalize Script Text
 
-When changing this module, preserve the following invariants:
+`normalize_line_endings` replaces every carriage-return/line-feed pair with a line feed. This makes scripts received with Windows-style line endings suitable for Unix execution without changing other content.
 
-1. Resolve the execution identity before creating a temporary script.
-2. Keep the temporary file protected and covered by `TempFileGuard` for the complete execution lifetime.
-3. Apply arguments and environment values without converting them into an interpolated shell string.
-4. Keep setup failures distinct from child-process exit results and timeouts.
-5. Preserve the `ExecResult` contract so higher-level execution and delivery services remain platform-independent.
-6. Keep Unix-specific behavior here rather than leaking it into shared Executor Core types.
+The function does not otherwise parse, validate, or rewrite the script. Shell semantics remain the responsibility of the script itself and the executable format it declares.
 
-The authoritative implementation is the pinned source file linked in the introduction. Changes to helper behavior in the Unix process, run-as, environment, or temporary-file modules should be reviewed together with this entry point because each helper contributes directly to the execution lifecycle described above.
+### 3. Create and Secure the Temporary Script
+
+`create_temp_script` performs the following operations:
+
+1. Resolves the current client executable with `std::env::current_exe`.
+2. Uses the executable's parent directory as the temporary script directory.
+3. Generates a path through `temp_script_name("sh")`.
+4. Writes the normalized source bytes.
+5. Sets Unix permissions to octal `0700`.
+6. If the run identity is `RunAs::User`, changes the file owner and group to the target user's UID and GID.
+
+The temporary file is therefore colocated with the client executable rather than written to a system temporary directory. The function reports contextual errors for executable discovery, missing parent directories, file writing, permission changes, and ownership changes.
+
+### 4. Register Cleanup
+
+After successful creation, `execute_script` constructs a `TempFileGuard` containing the path. The guard remains alive for the remainder of the function, including asynchronous process execution. Its purpose is to ensure the temporary script is cleaned up when the execution path returns, including error paths.
+
+### 5. Build the Command
+
+`build_script_command` creates a `tokio::process::Command` whose executable is the temporary script path and appends `params.args` as command arguments. Unlike the Windows implementation, the Unix function shown here does not resolve a separate shell interpreter from `params.shell`; the script is launched directly as an executable file.
+
+### 6. Apply Environment and Pre-Execution Configuration
+
+`apply_env_vars` adds the requested environment variables to the command. Then `configure_preexec` configures platform-specific child-process behavior for the resolved `RunAs` identity.
+
+If pre-execution configuration fails, no process is submitted to the timeout runner and the function returns the standard startup-failure result.
+
+### 7. Execute with a Timeout
+
+The configured command and `params.timeout_secs` are passed to `execute_with_timeout`. That helper owns the actual asynchronous process lifecycle, output collection, exit-code handling, and timeout reporting. Executor Unix returns its result without reshaping it.
+
+## Process Interaction
+
+The following diagram separates responsibilities between the Unix module and the helpers it assembles.
+
+```mermaid
+sequenceDiagram
+    participant S as ExecutionService
+    participant U as Executor Unix
+    participant R as RunAs Resolver
+    participant F as Temp Script Functions
+    participant C as Child Command
+    participant T as Timeout Runner
+
+    S->>U: execute_script(ScriptParams)
+    U->>R: resolve_run_as(privilege)
+    R-->>U: RunAs or error
+    U->>F: normalize_line_endings and create_temp_script
+    F-->>U: script path
+    U->>U: register TempFileGuard
+    U->>C: build command with arguments
+    U->>C: apply environment variables
+    U->>C: configure pre-execution identity
+    U->>T: execute_with_timeout(command, timeout_secs)
+    T-->>U: ExecResult
+    U-->>S: ExecResult
+    S-->>S: map result to RmmResult
+```
+
+## Error Handling
+
+Executor Unix distinguishes startup failures from ordinary script results through the sentinel return code `85`.
+
+| Failure point | Result behavior |
+| --- | --- |
+| Run-as resolution | Empty output, diagnostic in `stderr`, return code `85`, not timed out. |
+| Current executable lookup | Same startup-failure result. |
+| Executable parent lookup | Same startup-failure result. |
+| Temporary script write | Same startup-failure result. |
+| Permission update | Same startup-failure result. |
+| Ownership update | Same startup-failure result. |
+| Pre-execution configuration | Same startup-failure result. |
+| Script execution | Result returned by `execute_with_timeout`, including process output and timeout state. |
+| Script exits non-zero | Normal execution result with the process exit code; this is not automatically a startup failure. |
+
+`spawn_error` centralizes the startup representation. At the service boundary, `ExecutionService::execute` checks for return code `85`, logs that the script did not start, and sets the higher-level `error` field. A script that starts and exits with a non-zero code remains an execution result rather than a spawn error.
+
+## Security and Reliability Properties
+
+### File Access Protection
+
+The temporary script is assigned mode `0700`, restricting read, write, and execute access to its owner. When a specific user is selected, the file is also chowned to that user's UID and GID. These operations reduce the chance that another local account can read or modify script contents during execution.
+
+### Identity Consistency
+
+The same resolved identity informs both file ownership and child-process setup. This keeps the script artifact and process identity aligned for user-mode execution.
+
+### Cleanup on Return
+
+`TempFileGuard` is installed immediately after successful file creation and remains in scope across asynchronous execution. This makes cleanup independent of whether the process completes normally or an error is returned later.
+
+### Bounded Execution
+
+The timeout is passed to the dedicated timeout runner rather than implemented in the Unix module. This keeps timeout behavior centralized across platform-specific executors while preserving the `timed_out` result flag.
+
+### Diagnostic Preservation
+
+The module places setup diagnostics in `stderr` instead of discarding them. The caller can therefore distinguish a failure to start from an empty-output script or a script that produced no standard output.
+
+## Boundary With Adjacent Modules
+
+The module tree identifies several adjacent components that participate in the broader execution path:
+
+- **Executor Core** defines `ExecResult`, `Privilege`, and `ScriptParams`, the contract implemented by Executor Unix.
+- **Executor Windows** provides the other platform-specific `execute_script` implementation. It resolves a Windows interpreter and elevation mode rather than launching the Unix executable path directly.
+- **Models Execution** defines request and result-domain structures such as `ExecutionRequest`, `RmmResult`, privilege policy, shell, arguments, and environment variables.
+- **Services Execution** coordinates running-script tracking, timeout defaults, privilege resolution, platform dispatch, and conversion to the remote-management result.
+- **Listener Execution** receives execution-related messages and starts the service-level processing path before the platform executor is reached.
+- **Logging Core** and related logging modules receive diagnostics from the surrounding client services; Executor Unix itself only returns diagnostic text and does not publish logs directly.
+
+These modules are referenced by name rather than linked because their documentation files were not provided or generated in this run.
+
+## Operational Considerations
+
+### Timeout Selection
+
+At the service boundary, a request timeout of zero is converted to 900 seconds. Positive values are bounded to the `u32` range before they become `ScriptParams.timeout_secs`. Executor Unix consumes that already-normalized value.
+
+### Script Location Requirements
+
+Because the temporary script is created in the directory containing the current executable, the client must have permission to write there and change permissions on the resulting file. User-mode execution additionally requires the ability to change ownership to the selected UID and GID.
+
+### Shell Expectations
+
+The Unix implementation receives a cross-platform `shell` field but the shown function does not select an interpreter from it. Consumers should therefore treat the script's executable format and contents as significant on Unix. Shell selection behavior should not be inferred from the Windows implementation.
+
+### Concurrent Executions
+
+The generated name comes from `temp_script_name("sh")`, and the service layer tracks running scripts separately. The Unix module itself does not expose a concurrency limit or deduplication policy; those policies belong to the execution service and its callers.
+
+## Source Reference
+
+- [Executor Unix source in OpenFrame OSS Library](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/executor/unix/mod.rs)
+
+The implementation is consumed through the `openframe_agent_lib` Cargo artifact at version `v0.0.5` as recorded for the OpenFrame OSS Tenant repository.

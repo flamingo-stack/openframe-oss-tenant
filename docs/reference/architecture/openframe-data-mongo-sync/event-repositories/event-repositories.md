@@ -1,215 +1,191 @@
 # Event Repositories
 
-The Event Repositories module provides MongoDB persistence access for external application events. It is implemented by the `ExternalApplicationEventRepository` interface in the OpenFrame OSS Library and consumed through the pinned `openframe-data-mongo-sync` dependency at version `7.0.11`.
+The Event Repositories module provides MongoDB persistence access for events emitted by external applications. Its only documented component is `ExternalApplicationEventRepository`, a Spring Data Mongo repository supplied by the `openframe-data-mongo-sync` library. The repository stores and retrieves `ExternalApplicationEvent` documents and adds query methods for user- and tag-oriented event lookups.
 
-The repository specializes Spring Data MongoDB's standard CRUD operations with two event-oriented queries:
+The module is consumed as part of the OpenFrame OSS Tenant service through the pinned `com.openframe.oss:openframe-data-mongo-sync` dependency at version `7.0.11`. The implementation is maintained in the [OpenFrame OSS Library source](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/event/ExternalApplicationEventRepository.java).
 
-- Retrieve events for one user within an inclusive time range.
-- Retrieve events by event type and a tag entry stored in the event metadata.
+## Module Scope
 
-Source implementation: [ExternalApplicationEventRepository.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/event/ExternalApplicationEventRepository.java)
+Event Repositories is a narrow data-access module rather than an event-processing workflow. It defines a repository contract with three responsibilities:
 
-## Purpose And Scope
+- Persist and retrieve `ExternalApplicationEvent` documents through the standard Spring Data MongoDB repository API.
+- Find events for a user within an inclusive time interval represented by two `Instant` values.
+- Find events by event type and a metadata tag map.
 
-Event Repositories acts as the persistence boundary for `ExternalApplicationEvent` documents. It does not define event creation, event validation, event transformation, or business workflows. Those concerns belong to callers and the event document model supplied by the library.
-
-The module has one core component:
-
-| Component | Role |
-| --- | --- |
-| `ExternalApplicationEventRepository` | Spring-managed MongoDB repository for `ExternalApplicationEvent` documents, identified by `String` IDs |
-
-The interface is annotated with `@Repository`, allowing Spring component scanning and repository infrastructure to expose it as a managed dependency.
+The module does not define event creation logic, event publication, validation rules, controller endpoints, or a custom repository implementation in the supplied component. Those responsibilities belong to callers and to other modules in the application.
 
 ## Architecture Overview
 
-The repository sits between application services and MongoDB. Spring Data supplies the base CRUD implementation from `MongoRepository`, while the interface adds domain-specific finder methods.
+The repository sits between application services and MongoDB. Spring Data creates the concrete repository implementation at runtime from the interface declaration, while the external library supplies the event document type and the repository contract.
 
 ```mermaid
 flowchart LR
-    Caller["Application Service"] --> Repository["ExternalApplicationEventRepository"]
-    Repository --> SpringData["Spring Data MongoDB"]
-    SpringData --> MongoDB["MongoDB Event Collection"]
+    Caller["Application Service or Handler"] --> Repository["ExternalApplicationEventRepository"]
+    Repository --> SpringData["Spring Data MongoRepository"]
+    SpringData --> Mongo["MongoDB"]
     Repository -.-> Document["ExternalApplicationEvent Document"]
 ```
 
-### Dependency Relationships
+### Dependency Boundaries
 
-`ExternalApplicationEventRepository` has the following direct relationships:
-
-- **Persistence abstraction:** extends `MongoRepository<ExternalApplicationEvent, String>`.
-- **Persisted document type:** operates on `ExternalApplicationEvent`.
-- **Identifier type:** uses `String` as the repository ID type.
-- **Query representation:** uses Spring Data's `@Query` annotation for the type-and-tags lookup.
-- **Time representation:** accepts `Instant` values for time-window filtering.
-- **Tag representation:** accepts a `Map<String, String>` for the queried tag value.
-
-The repository implementation itself is supplied by Spring Data at runtime. No concrete implementation class is declared in the module.
-
-## Repository Contract
-
-### Standard MongoRepository Operations
-
-By extending `MongoRepository`, the interface inherits Spring Data's standard persistence operations for `ExternalApplicationEvent`, including the usual create, read, update, delete, and collection access methods. The exact behavior of those inherited operations is governed by Spring Data MongoDB and the configured MongoDB infrastructure.
-
-The repository does not override those operations. Its module-specific behavior is limited to the finder methods described below.
-
-### Find Events By User And Time Range
-
-```java
-List<ExternalApplicationEvent> findByUserIdAndTimestampBetween(
-    String userId,
-    Instant start,
-    Instant end
-);
-```
-
-This derived query filters event documents using three properties:
-
-1. `userId` equals the supplied `userId`.
-2. `timestamp` is between `start` and `end`.
-3. Matching documents are returned as a list of `ExternalApplicationEvent` instances.
-
-The method relies on Spring Data's method-name query derivation. There is no inline MongoDB query for this operation.
-
-The method is appropriate for user-scoped event history, audit-style timelines, and bounded event processing. Callers should provide a deliberate time window and handle the empty-list result as a normal outcome when no events match.
-
-### Find Events By Type And Tags
-
-```java
-@Query("{'type': ?0, 'metadata.tags': ?1}")
-List<ExternalApplicationEvent> findByTypeAndTags(
-    String type,
-    Map<String, String> tags
-);
-```
-
-This method uses an explicit MongoDB query:
-
-- `?0` binds to the `type` argument.
-- `?1` binds to the `tags` argument.
-- `metadata.tags` identifies the nested tag field in the event document.
-
-The query requires both the event type and the supplied tag value to match. The result is a list because multiple external events can share the same type and tag metadata.
-
-Because the method passes the tag map as one query value, callers should construct the map in the shape expected by the persisted `metadata.tags` field. The repository does not normalize keys, merge partial maps, or perform application-level tag filtering after MongoDB returns results.
-
-## Query And Data Flow
-
-The two custom methods use different Spring Data query mechanisms: property-name derivation for the user/time query and an explicit MongoDB query for type/tags.
+The repository belongs to the `com.openframe.data.repository.event` package in the OpenFrame OSS Library. The tenant service consumes the library artifact; it does not reimplement the repository in the supplied source.
 
 ```mermaid
 flowchart TD
-    Request["Caller Request"] --> Choice{{"Query Intent?"}}
-    Choice -->|"User and time range"| Derived["Derived Finder"]
-    Choice -->|"Type and tags"| Explicit["Explicit Mongo Query"]
-    Derived --> UserFilter["userId and timestamp bounds"]
-    Explicit --> EventFilter["type and metadata.tags"]
-    UserFilter --> Mongo["MongoDB"]
-    EventFilter --> Mongo
+    Tenant["OpenFrame OSS Tenant"] --> Artifact["openframe-data-mongo-sync 7.0.11"]
+    Artifact --> Contract["ExternalApplicationEventRepository"]
+    Contract --> Event["ExternalApplicationEvent"]
+    Contract --> MongoDriver["Spring Data MongoDB"]
+```
+
+## Repository Contract
+
+`ExternalApplicationEventRepository` is declared as follows conceptually:
+
+```java
+@Repository
+public interface ExternalApplicationEventRepository
+        extends MongoRepository<ExternalApplicationEvent, String> {
+
+    List<ExternalApplicationEvent> findByUserIdAndTimestampBetween(
+            String userId,
+            Instant start,
+            Instant end);
+
+    @Query("{'type': ?0, 'metadata.tags': ?1}")
+    List<ExternalApplicationEvent> findByTypeAndTags(
+            String type,
+            Map<String, String> tags);
+}
+```
+
+The interface has the following characteristics:
+
+| Aspect | Behavior |
+| --- | --- |
+| Spring stereotype | `@Repository` marks the interface as a persistence component. |
+| Aggregate type | `ExternalApplicationEvent` is the MongoDB document type. |
+| Identifier type | The inherited repository identifier is `String`. |
+| Base API | `MongoRepository` supplies standard CRUD and MongoDB repository operations. |
+| Result shape | Both custom queries return `List<ExternalApplicationEvent>`. |
+| Query execution | Spring Data derives one query from the method name and executes one explicit MongoDB query from `@Query`. |
+
+## Query Methods
+
+### Find Events For a User In a Time Range
+
+`findByUserIdAndTimestampBetween(String userId, Instant start, Instant end)` uses Spring Data method-name query derivation. It filters on `userId` and constrains `timestamp` with `Between` using the supplied `start` and `end` instants.
+
+This method is appropriate for retrieving a chronological slice of one user's external-application events. The supplied component does not declare sorting, pagination, projection, or a limit, so callers should not assume any of those behaviors from this interface alone.
+
+```mermaid
+flowchart TD
+    Request["User ID and Time Window"] --> Derived["Derived Query: userId and timestamp between start and end"]
+    Derived --> Mongo["MongoDB Event Documents"]
     Mongo --> Results["List of ExternalApplicationEvent"]
 ```
 
-### User And Time Query Flow
+### Find Events By Type And Tags
+
+`findByTypeAndTags(String type, Map<String, String> tags)` uses the explicit query:
+
+```java
+@Query("{'type': ?0, 'metadata.tags': ?1}")
+```
+
+The first positional parameter is matched against the document's `type` field. The second is matched against the nested `metadata.tags` field. The method accepts a `Map<String, String>`, so callers provide the tag representation expected by the persisted event document and the MongoDB mapping layer.
+
+The repository source does not specify whether the query is intended to match a complete tag map or a particular MongoDB map-matching behavior beyond the literal query shown above. Callers should therefore treat the persisted document shape and integration tests as the authority for exact tag matching semantics.
 
 ```mermaid
 sequenceDiagram
-    participant Service as Application Service
+    participant Caller as Application Caller
     participant Repo as Event Repository
-    participant Spring as Spring Data MongoDB
-    participant DB as MongoDB
-    Service->>Repo: findByUserIdAndTimestampBetween(userId, start, end)
-    Repo->>Spring: Derive query from method name
-    Spring->>DB: Filter by userId and timestamp range
-    DB-->>Spring: Matching event documents
-    Spring-->>Repo: Map documents to ExternalApplicationEvent
-    Repo-->>Service: Return event list
+    participant Mongo as MongoDB
+    Caller->>Repo: findByTypeAndTags(type, tags)
+    Repo->>Mongo: Match type and metadata.tags
+    Mongo-->>Repo: Matching event documents
+    Repo-->>Caller: List of ExternalApplicationEvent
 ```
 
-### Type And Tag Query Flow
+## Standard Persistence Operations
+
+Because the interface extends `MongoRepository<ExternalApplicationEvent, String>`, callers also receive the standard Spring Data repository contract. This includes the usual save, lookup, delete, existence, counting, and collection-oriented operations for `ExternalApplicationEvent` entities.
+
+The supplied source does not override those inherited methods. Consequently, their concrete behavior is provided by Spring Data MongoDB and the Mongo configuration active in the consuming application, including connection settings, conversion rules, transaction configuration, and any repository customizations.
+
+## Runtime Flow
+
+At application startup, Spring discovers the interface through its repository configuration and creates a proxy implementation. A caller invokes either an inherited persistence method or one of the two custom methods. Spring Data translates the method into MongoDB operations, maps returned documents to `ExternalApplicationEvent` instances, and returns the resulting objects to the caller.
 
 ```mermaid
-sequenceDiagram
-    participant Service as Application Service
-    participant Repo as Event Repository
-    participant Spring as Spring Data MongoDB
-    participant DB as MongoDB
-    Service->>Repo: findByTypeAndTags(type, tags)
-    Repo->>Spring: Apply explicit @Query
-    Spring->>DB: Match type and metadata.tags
-    DB-->>Spring: Matching event documents
-    Spring-->>Repo: Map documents to ExternalApplicationEvent
-    Repo-->>Service: Return event list
+flowchart TD
+    Start["Application Startup"] --> Discover["Discover Repository Interface"]
+    Discover --> Proxy["Create Spring Data Repository Proxy"]
+    Proxy --> Invoke["Caller Invokes Repository Method"]
+    Invoke --> Choose{{"Custom Query or Inherited Operation?"}}
+    Choose -->|"Custom Query"| Build["Derive or Apply Mongo Query"]
+    Choose -->|"Inherited Operation"| Crud["Use MongoRepository Operation"]
+    Build --> Execute["Execute Against MongoDB"]
+    Crud --> Execute
+    Execute --> Map["Map Documents to ExternalApplicationEvent"]
+    Map --> Return["Return Result to Caller"]
 ```
 
-## Persistence Model Boundary
+## Data Access Considerations
 
-The repository is typed against `ExternalApplicationEvent`, but the provided component does not define that document class. Consequently, this module documents only the fields directly referenced by the repository contract:
+### Time Values
 
-| Field path | Used by | Purpose |
-| --- | --- | --- |
-| `userId` | `findByUserIdAndTimestampBetween` | Scopes events to a user |
-| `timestamp` | `findByUserIdAndTimestampBetween` | Bounds the event search in time |
-| `type` | `findByTypeAndTags` | Selects the event type |
-| `metadata.tags` | `findByTypeAndTags` | Selects the event's tag metadata |
+The time-range method uses Java `Instant`, which represents an absolute point in time. Callers should normalize the intended time window before invoking the repository and should make the boundary expectations explicit at the application layer. The repository source does not add custom timezone conversion or validation.
 
-Other document fields may exist, but they are outside the evidence provided by this module's core component and should be documented with the event document definition.
+### Tag Representation
 
-## Operational Characteristics
+The explicit query addresses `metadata.tags`, while the method parameter is a `Map<String, String>`. This establishes a contract between the event document model and the caller: event metadata must be mapped consistently for tag-based retrieval to work. The repository itself does not transform, normalize, or validate the map.
 
-### Result Shape
+### Result Cardinality
 
-Both custom methods return `List<ExternalApplicationEvent>`:
+Both custom methods return lists and do not expose pagination or a maximum result count. High-volume callers should consider the event volume represented by their filters and rely on the surrounding data-access configuration or a future repository extension if bounded retrieval is required.
 
-- An empty list represents no matching documents.
-- Multiple documents may match either query.
-- The repository contract does not declare ordering for either method.
-- The repository contract does not apply pagination or limits.
+### Error Handling
 
-If callers require stable ordering, pagination, deduplication, or a maximum result size, those requirements must be implemented by an appropriate repository extension or a separate query contract.
+No exception translation, retry behavior, fallback, or logging is implemented in the interface. Persistence errors are consequently governed by Spring Data MongoDB and the consuming application's repository and infrastructure configuration.
 
-### Time Handling
+## Integration With the Tenant Service
 
-The time-window method uses Java `Instant`, which represents an absolute point on the UTC timeline. Callers should convert local times to `Instant` before invoking the repository and should use consistent boundaries when constructing `start` and `end`.
+The repository is one part of the tenant service's MongoDB data-access layer. The service consumes the repository through the OpenFrame OSS Library artifact rather than through a local implementation. At runtime, the repository participates in the same MongoDB configuration and conversion infrastructure supplied by the broader data layer.
 
-The method name uses Spring Data's `Between` keyword. Boundary behavior is determined by Spring Data's derived-query mapping and the MongoDB comparison semantics generated for the field.
+```mermaid
+flowchart LR
+    Service["Tenant Application Service"] --> EventRepo["ExternalApplicationEventRepository"]
+    EventRepo --> EventDoc["ExternalApplicationEvent"]
+    EventRepo --> MongoConfig["Shared MongoDB Configuration"]
+    EventDoc --> Mongo["MongoDB"]
+    MongoConfig --> Mongo
+```
 
-### Tag Matching
+The module tree contains other repository families, such as audit, device, delivery, notification, ticket, and user repositories. They are separate data-access concerns and are not required by the supplied `ExternalApplicationEventRepository` declaration. No unverified file links are included here.
 
-The explicit query targets the nested `metadata.tags` path. It does not query arbitrary metadata fields. A tag lookup therefore depends on the persisted document structure retaining tags beneath `metadata` and on the supplied map matching the stored value according to MongoDB's document matching rules.
+## Testing Guidance
 
-## Integration Guidance
+Tests for consumers of this module should cover the repository contract at the persistence boundary:
 
-When integrating with Event Repositories:
+1. Save an `ExternalApplicationEvent` and verify that it can be retrieved through inherited repository operations.
+2. Query by `userId` with timestamps before, within, and after the requested interval.
+3. Verify the boundary behavior of the `Between` query using events at the start and end instants.
+4. Query by `type` and representative `metadata.tags` maps.
+5. Confirm that no unrelated event documents are returned when either filter does not match.
+6. Exercise MongoDB conversion and serialization for the event's timestamp and metadata fields.
 
-1. Inject the repository by its interface type rather than depending on a concrete implementation.
-2. Use `findByUserIdAndTimestampBetween` for user-scoped time-window retrieval.
-3. Use `findByTypeAndTags` when both event type and metadata tags are known.
-4. Treat empty lists as valid no-match results.
-5. Keep time values as `Instant` at the repository boundary.
-6. Avoid assuming result order because neither custom query declares sorting.
-7. Keep tag-map construction consistent with the persisted `metadata.tags` representation.
-8. Avoid placing business decisions in the repository; keep orchestration and policy in the calling service layer.
+These cases describe the observable contract implied by the repository declaration. Exact document fixtures should be based on the `ExternalApplicationEvent` model used by the consuming version of the library.
 
-## Failure And Consistency Considerations
+## Operational Summary
 
-The interface does not declare checked exceptions or encode retry behavior. Runtime failures related to MongoDB connectivity, serialization, query execution, or repository infrastructure are therefore handled by the surrounding Spring application and its persistence configuration.
-
-The interface also does not expose transaction boundaries, optimistic-locking behavior, event retention policy, or archival behavior. Those concerns belong to the wider MongoDB configuration and service layer.
-
-## Testing Considerations
-
-Tests for this module should verify the repository contract against representative `ExternalApplicationEvent` documents:
-
-- User and timestamp matching returns only events for the requested user.
-- Events outside the requested time range are excluded.
-- Type and tag matching requires both query criteria.
-- Empty result sets are returned when no documents match.
-- Multiple matching events are returned without assuming an order.
-- Persisted nested `metadata.tags` values match the map shape passed to the explicit query.
-
-Repository tests should use the same MongoDB field mapping and conversion configuration as the application. This is especially important because the type-and-tags query addresses a nested document path directly.
-
-## Summary
-
-Event Repositories is a focused persistence adapter for external application events. Its single Spring-managed interface combines inherited MongoDB CRUD behavior with two specialized read operations: user-and-time filtering through Spring Data query derivation, and type-and-tag filtering through an explicit nested-field query. The module keeps persistence concerns small and declarative, leaving event modeling, business workflows, ordering requirements, and operational policy to the surrounding application layers.
+- **Artifact:** `com.openframe.oss:openframe-data-mongo-sync`
+- **Pinned version:** `7.0.11`
+- **Package:** `com.openframe.data.repository.event`
+- **Repository:** `ExternalApplicationEventRepository`
+- **Document type:** `ExternalApplicationEvent`
+- **Identifier type:** `String`
+- **Persistence technology:** Spring Data MongoDB
+- **Custom lookups:** user plus time range, and event type plus metadata tags
+- **Custom implementation:** none shown in the supplied component

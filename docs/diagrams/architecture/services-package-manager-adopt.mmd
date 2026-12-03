@@ -1,0 +1,13 @@
+flowchart LR
+    Command["Package adoption command"] --> Handler["PackageAdoptHandler"]
+    Handler --> Runner["PackageAdoptRunner"]
+    Runner --> Queue["FIFO adoption queue"]
+    Queue --> Dispatch["Platform adoption dispatch"]
+    Dispatch --> Brew["macOS Homebrew cask adapter"]
+    Dispatch --> Reject["Unsupported package refusal"]
+    Brew --> Outcome["Adoption outcome"]
+    Reject --> Failure["Adoption failure"]
+    Outcome --> Report["Status outbox"]
+    Failure --> Report
+    Report --> Nats["NATS status subject"]
+    Runner --> Store["Result store"]

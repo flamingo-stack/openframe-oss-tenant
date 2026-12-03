@@ -1,14 +1,18 @@
 sequenceDiagram
+    participant Service as "OpenFrame Service"
     participant Context as "Spring Context"
     participant Config as "JwtSecurityConfig"
     participant Keys as "JwtConfig"
-    participant Nimbus as "Nimbus JWT Components"
+    participant Encoder as "JwtEncoder"
+    participant Decoder as "JwtDecoder"
 
-    Context->>Config: Create security configuration
-    Config->>Keys: loadPublicKey()
-    Keys-->>Config: RSAPublicKey
-    Config->>Keys: loadPrivateKey()
-    Keys-->>Config: RSAPrivateKey
-    Config->>Nimbus: Build JwtEncoder from RSA JWK
-    Config->>Nimbus: Build JwtDecoder from public key
-    Nimbus-->>Context: Register JWT beans
+    Service->>Context: Start application
+    Context->>Config: Discover configuration
+    Config->>Keys: Load RSA public and private keys
+    Keys-->>Config: Return key pair
+    Config->>Encoder: Create Nimbus encoder from RSA JWK
+    Config->>Decoder: Create Nimbus decoder from public key
+    Service->>Encoder: Sign JWT
+    Encoder-->>Service: Return signed token
+    Service->>Decoder: Verify incoming JWT
+    Decoder-->>Service: Return validated claims or failure

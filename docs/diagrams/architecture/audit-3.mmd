@@ -1,0 +1,14 @@
+sequenceDiagram
+    participant Client as GraphQL Client
+    participant API as OpenFrame API
+    participant DTO as Audit Input DTOs
+    participant Query as Log Query Layer
+    participant Store as Log Data Store
+    Client->>API: Submit log query with filter and sort arguments
+    API->>DTO: Bind arguments to LogFilterInput and LogSortInput
+    DTO-->>API: Provide typed criteria
+    API->>Query: Pass filter and sort criteria
+    Query->>Store: Execute log lookup
+    Store-->>Query: Return matching records
+    Query-->>API: Return query results
+    API-->>Client: Return GraphQL response

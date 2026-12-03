@@ -1,7 +1,10 @@
 flowchart LR
-    ClientUpdate["OpenFrame Client Update Or Uninstall Flow"] --> Cleanup["Platform Windows Cleanup"]
-    Cleanup --> Staging["Update Staging Directory"]
-    Cleanup --> PowerShell["Detached PowerShell Process"]
-    PowerShell --> Wait["Wait For Client Exit"]
-    Wait --> Binary["Remove Client Binary"]
-    Binary --> Directories["Remove Empty Install Directories"]
+    Client["OpenFrame Client"] --> Cleanup["Platform Windows Cleanup"]
+    Cleanup --> Directories["Update Staging Directory"]
+    Cleanup --> Generator["Script Generator"]
+    Generator --> Script["Temporary PowerShell Script"]
+    Cleanup --> Launcher["Detached PowerShell Launcher"]
+    Launcher --> Script
+    Script --> Process["Current Client Process"]
+    Script --> Binary["Installed Client Binary"]
+    Script --> Dirs["Empty Installation Directories"]

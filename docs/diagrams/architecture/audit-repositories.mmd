@@ -1,5 +1,5 @@
 flowchart LR
-    Service["OpenFrame Service"] --> Repository["AuditEventRepository"]
-    Repository --> SpringData["Spring Data MongoRepository"]
-    SpringData --> Mapping["AuditEvent Mapping"]
-    Mapping --> MongoDB["MongoDB"]
+    Service["Application Service"] -->|"AuditEventRepository"| Repository["AuditEventRepository"]
+    Repository -->|"Generated Spring Data Adapter"| MongoTemplate["Spring Data Mongo Infrastructure"]
+    MongoTemplate -->|"MongoDB Operations"| Database["MongoDB"]
+    Document["AuditEvent Document"] -->|"Entity Mapping"| Repository

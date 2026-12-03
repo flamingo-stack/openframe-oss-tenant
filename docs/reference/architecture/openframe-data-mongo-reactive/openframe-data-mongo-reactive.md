@@ -2,147 +2,111 @@
 
 ## Overview
 
-Openframe Data Mongo Reactive is the reactive MongoDB persistence module used by the OpenFrame tenant services. It enables Spring Data MongoDB repositories that return Project Reactor publishers, allowing WebFlux request paths to access OAuth client and onboarding-progress data without blocking application threads.
+The Openframe Data Mongo Reactive module provides the non-blocking MongoDB repository layer used by OpenFrame services that operate with Spring WebFlux and Reactor. It is published by the OpenFrame OSS Library as `com.openframe.oss:openframe-data-mongo-reactive:7.0.11` and consumed by this tenant service.
 
-The module is published by the OpenFrame OSS Library as `com.openframe.oss:openframe-data-mongo-reactive` version `7.0.11`. The tenant repository consumes that artifact as part of its service runtime. The implementation is supplied by the library source rather than duplicated in this repository.
+The module is intentionally small. It contributes one Spring configuration class and three reactive repository interfaces for OAuth client records and onboarding progress. Domain document definitions are supplied by the shared Mongo document model, while blocking repository counterparts belong to Openframe Data Mongo Sync. The detailed component documentation is organized under the module directory below.
 
 ## Purpose and Scope
 
-The module has two responsibilities:
+Openframe Data Mongo Reactive handles:
 
-- Register reactive MongoDB repositories under `com.openframe.data.reactive.repository`.
-- Provide non-blocking repository contracts for OAuth clients and tenant or user onboarding progress.
+- Enabling Spring Data reactive MongoDB repository scanning.
+- Providing a reactive OAuth client lookup by client identifier.
+- Providing explicit tenant-scoped access to tenant onboarding progress.
+- Providing explicit tenant-scoped access to user onboarding progress.
+- Returning Reactor `Mono` values so callers can compose database operations without blocking WebFlux request processing.
 
-It is a persistence boundary, not a domain-service layer. It does not define HTTP endpoints, authentication flows, onboarding business rules, tenant resolution, or MongoDB connection properties. Those concerns are supplied by the consuming applications and by the synchronous MongoDB and common-data modules.
+It does not define MongoDB documents, indexes, connection properties, tenant aspect behavior, or blocking repositories. Those concerns are supplied by adjacent data modules and service configuration.
 
 ## Architecture Overview
 
 ```mermaid
 flowchart LR
-    App["WebFlux Application"] --> Config["MongoReactiveConfig"]
-    Config --> Repositories["Reactive Mongo Repositories"]
-    Repositories --> Mongo["MongoDB"]
-    Repositories --> OAuth["OAuthClient"]
-    Repositories --> TenantProgress["TenantOnboardingProgress"]
-    Repositories --> UserProgress["UserOnboardingProgress"]
+    WebFlux["WebFlux Service"] --> RepoScan["Mongo Reactive Repository Scanning"]
+    RepoScan --> OAuth["Reactive OAuth Client Repository"]
+    RepoScan --> Tenant["Reactive Tenant Onboarding Repository"]
+    RepoScan --> User["Reactive User Onboarding Repository"]
+    OAuth --> OAuthDoc["OAuth Client Document"]
+    Tenant --> TenantDoc["Tenant Onboarding Progress Document"]
+    User --> UserDoc["User Onboarding Progress Document"]
+    OAuthDoc --> Mongo["MongoDB"]
+    TenantDoc --> Mongo
+    UserDoc --> Mongo
 ```
 
-`MongoReactiveConfig` enables repository scanning for the module's reactive repository package. Spring Data then creates runtime implementations for the repository interfaces and connects them to the configured MongoDB infrastructure.
+`MongoReactiveConfig` enables repository discovery under `com.openframe.data.reactive.repository`. Spring Data then creates runtime implementations for the repository interfaces and connects them to the configured reactive MongoDB infrastructure.
 
-## Module Components
+## Module Structure
 
-### Reactive Mongo Configuration
+| Area | Responsibility | Documentation |
+| --- | --- | --- |
+| Configuration | Enables reactive repository scanning for the module package. | [Mongo Reactive Configuration](openframe-data-mongo-reactive/mongo_config/mongo_config.md) |
+| OAuth repositories | Reads and manages OAuth client documents reactively, including lookup by client ID. | [OAuth Repositories](openframe-data-mongo-reactive/oauth_repositories/oauth_repositories.md) |
+| Onboarding repositories | Reads tenant and user onboarding progress with explicit tenant scoping. | [Onboarding Repositories](openframe-data-mongo-reactive/onboarding_repositories/onboarding_repositories.md) |
 
-[`MongoReactiveConfig`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-reactive/src/main/java/com/openframe/data/config/MongoReactiveConfig.java) is a Spring `@Configuration` class with `@EnableReactiveMongoRepositories`. Its scan base is `com.openframe.data.reactive.repository`, which includes the OAuth and onboarding repositories described below.
+## Repository Contracts
 
-The configuration class is intentionally empty. Its annotation is the integration contract: once the library is on the application classpath and component scanning reaches the package, Spring registers reactive repository beans.
+### OAuth Client Access
 
-### OAuth Client Repository
+`ReactiveOAuthClientRepository` extends `ReactiveMongoRepository<OAuthClient, String>`. It inherits standard reactive CRUD operations and adds `findByClientId(String clientId)`, which returns a `Mono<OAuthClient>`. An empty `Mono` represents no matching client and lets the caller decide whether to return an authentication error, a fallback, or another response.
 
-[`ReactiveOAuthClientRepository`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-reactive/src/main/java/com/openframe/data/reactive/repository/oauth/ReactiveOAuthClientRepository.java) extends `ReactiveMongoRepository<OAuthClient, String>`.
+### Tenant Onboarding Progress
 
-It provides:
+`ReactiveTenantOnboardingProgressRepository` extends `ReactiveMongoRepository<TenantOnboardingProgress, String>` and adds `findByTenantId(String tenantId)`. The tenant ID is supplied explicitly because this shared or SaaS access path bypasses the tenant aspect used by blocking persistence flows.
 
-- Standard reactive CRUD operations keyed by a string identifier.
-- `findByClientId(String clientId)`, a derived Spring Data query returning `Mono<OAuthClient>`.
-- A repository bean marked with `@Repository` for injection into reactive services.
+### User Onboarding Progress
 
-A missing client is represented by an empty `Mono`, while a matching client produces one `OAuthClient` value. The repository does not itself enforce OAuth policy or transform the stored document.
-
-### Tenant Onboarding Progress Repository
-
-[`ReactiveTenantOnboardingProgressRepository`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-reactive/src/main/java/com/openframe/data/reactive/repository/onboarding/ReactiveTenantOnboardingProgressRepository.java) extends `ReactiveMongoRepository<TenantOnboardingProgress, String>` and adds `findByTenantId(String tenantId)`.
-
-This repository is intended for the shared or SaaS runtime's reactive gateway path. It is explicitly not tenant-aware through an aspect. Callers must supply the tenant identifier in every query, which keeps the tenant boundary visible at the repository call site.
-
-### User Onboarding Progress Repository
-
-[`ReactiveUserOnboardingProgressRepository`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-reactive/src/main/java/com/openframe/data/reactive/repository/onboarding/ReactiveUserOnboardingProgressRepository.java) extends `ReactiveMongoRepository<UserOnboardingProgress, String>` and adds `findByUserIdAndTenantId(String userId, String tenantId)`.
-
-The compound lookup requires both identity dimensions. This prevents a user-progress lookup from relying on user ID alone and makes the tenant partition explicit in the reactive API.
-
-## Repository Composition
-
-All three repositories use Spring Data's interface-based repository model:
-
-```java
-@Repository
-public interface ReactiveUserOnboardingProgressRepository
-        extends ReactiveMongoRepository<UserOnboardingProgress, String> {
-
-    Mono<UserOnboardingProgress> findByUserIdAndTenantId(String userId, String tenantId);
-}
-```
-
-The method names are query derivation contracts. Spring Data parses the names and creates MongoDB queries at runtime; the module contains no handwritten query implementation in these components.
+`ReactiveUserOnboardingProgressRepository` extends `ReactiveMongoRepository<UserOnboardingProgress, String>` and adds `findByUserIdAndTenantId(String userId, String tenantId)`. Both identifiers are part of the query contract, preventing a user lookup from being performed without its tenant context.
 
 ## Request and Data Flow
 
 ```mermaid
 sequenceDiagram
-    participant Request as "WebFlux Request"
-    participant Service as "Reactive Service"
-    participant Repo as "Repository Proxy"
-    participant DB as "MongoDB"
+    participant Service as "WebFlux Service"
+    participant Spring as "Spring Data Proxy"
+    participant Mongo as "Reactive MongoDB Driver"
+    participant Database as "MongoDB"
 
-    Request->>Service: Request onboarding or OAuth data
-    Service->>Repo: Invoke derived repository method
-    Repo->>DB: Execute non-blocking MongoDB operation
-    DB-->>Repo: Return document or no result
-    Repo-->>Service: Mono value or empty Mono
-    Service-->>Request: Continue reactive response pipeline
+    Service->>Spring: Call repository method
+    Spring->>Mongo: Execute derived query asynchronously
+    Mongo->>Database: Query document collection
+    Database-->>Mongo: Return matching document or no result
+    Mongo-->>Spring: Emit document through Mono
+    Spring-->>Service: Complete reactive pipeline
 ```
 
-The repository methods return immediately with a `Mono`. Subscription and completion are managed by the surrounding Reactor pipeline. Consumers should preserve this behavior by composing publishers rather than calling blocking extraction methods.
+The repository methods describe query intent through Spring Data method naming. The implementation is generated by Spring, so this module contains no manual connection handling or imperative database orchestration.
 
-## Tenant Isolation Model
+## Tenant Isolation Considerations
 
-The onboarding repositories document an important boundary: tenant context is not injected by a tenant-aware repository aspect in this reactive module. Instead:
+The onboarding repositories are explicitly documented as not tenant-aware. They are intended for a shared or SaaS runtime in which the tenant aspect is bypassed. Callers must therefore pass the correct tenant ID on every operation and must not infer tenant scope from ambient thread-local state. The user onboarding query requires both user and tenant identifiers; the tenant onboarding query requires the tenant identifier directly.
 
-1. The caller obtains or determines the tenant identifier.
-2. The caller passes it to `findByTenantId` or `findByUserIdAndTenantId`.
-3. Spring Data derives a MongoDB query containing the supplied tenant field.
-4. The returned `Mono` completes with the matching progress document or no value.
+This explicit contract is a security boundary at the repository API: callers should obtain tenant context from the authenticated request or service workflow, validate it before querying, and avoid substituting a tenant ID supplied solely by an untrusted request field.
 
-This design is appropriate for shared or SaaS flows where the request path already carries tenant context. It also means callers must not omit, substitute, or reuse tenant identifiers across requests.
+## Integration With the Tenant Service
 
-## Integration Boundaries
+The tenant repository uses the library artifact pinned by this repository at version `7.0.11`. The tenant service assembles the library repositories into its Spring applications; the module itself does not expose HTTP routes or application entry points. Runtime MongoDB endpoints and credentials are supplied by the tenant service configuration and deployment environment.
 
-### MongoDB Configuration
+The broader deployment also provisions MongoDB for the tenant environment. This module should be treated as the reactive persistence contract over that configured datastore, not as the owner of datastore lifecycle or Kubernetes provisioning.
 
-`MongoReactiveConfig` enables repositories but does not configure the MongoDB URI, credentials, database name, codecs, retry behavior, or connection pool. Those settings must be provided by the consuming Spring application and its broader MongoDB configuration modules.
+## Operational Characteristics
 
-### Domain Documents
+- **Non-blocking API:** Repository methods return Reactor publishers and are suitable for WebFlux pipelines.
+- **Generated persistence implementation:** Spring Data creates repository implementations from the interfaces.
+- **Standard CRUD support:** Each repository inherits reactive CRUD operations from `ReactiveMongoRepository`.
+- **Derived queries:** Custom lookups are expressed through method names and parameters.
+- **Empty-result semantics:** A missing record is represented by an empty `Mono`, not a null value.
+- **Explicit onboarding scope:** Tenant and user onboarding queries carry tenant context in their arguments.
 
-The repository interfaces refer to `OAuthClient`, `TenantOnboardingProgress`, and `UserOnboardingProgress` documents. Their fields, MongoDB mappings, and lifecycle behavior belong to the data model supplied by the OpenFrame data modules. This module only declares the reactive access contracts.
+## Related Library Source
 
-### Synchronous Persistence
+The source for all components described here is in the OpenFrame OSS Library at version `7a569d782b661df3a80986fb78063b66ec1c244b`:
 
-The onboarding repository comments identify corresponding blocking repositories in the synchronous MongoDB module. The reactive repositories are intended for WebFlux paths and should not be treated as replacements for synchronous repositories in blocking workflows.
-
-## Operational Considerations
-
-- **Non-blocking execution:** Keep repository calls inside Reactor operators and avoid converting the `Mono` to a blocking value on an event-loop thread.
-- **Explicit tenant criteria:** Always pass the correct tenant ID to onboarding queries.
-- **Empty results:** Handle an empty `Mono` as a normal not-found case where appropriate.
-- **Bean discovery:** Ensure the consuming application scans the `com.openframe.data` package and loads the configuration class.
-- **Database readiness:** Repository initialization depends on the application's reactive MongoDB client and MongoDB availability.
-
-## Dependency and Delivery Context
-
-The tenant service consumes the reactive MongoDB artifact from the OpenFrame OSS Library at version `7.0.11`. The library source links above are pinned to the source revision represented by the provided component definitions.
-
-At deployment time, the tenant services use MongoDB through the platform's configured data-source services. This module does not publish a standalone process or container; it is packaged into applications that use the reactive repository beans.
-
-## Component Reference
-
-| Component | Role | Reactive result |
-|---|---|---|
-| `MongoReactiveConfig` | Enables reactive repository scanning | Configuration bean |
-| `ReactiveOAuthClientRepository` | Reads OAuth client documents | `Mono<OAuthClient>` |
-| `ReactiveTenantOnboardingProgressRepository` | Reads tenant onboarding progress | `Mono<TenantOnboardingProgress>` |
-| `ReactiveUserOnboardingProgressRepository` | Reads user onboarding progress within a tenant | `Mono<UserOnboardingProgress>` |
+- [`MongoReactiveConfig`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-reactive/src/main/java/com/openframe/data/config/MongoReactiveConfig.java)
+- [`ReactiveOAuthClientRepository`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-reactive/src/main/java/com/openframe/data/reactive/repository/oauth/ReactiveOAuthClientRepository.java)
+- [`ReactiveTenantOnboardingProgressRepository`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-reactive/src/main/java/com/openframe/data/reactive/repository/onboarding/ReactiveTenantOnboardingProgressRepository.java)
+- [`ReactiveUserOnboardingProgressRepository`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-reactive/src/main/java/com/openframe/data/reactive/repository/onboarding/ReactiveUserOnboardingProgressRepository.java)
 
 ## Summary
 
-Openframe Data Mongo Reactive is a small integration module with a focused responsibility: expose selected MongoDB documents through Spring Data's reactive repository abstraction. Its value comes from combining repository query derivation, Reactor-compatible return types, and explicit tenant criteria for shared-runtime onboarding data. Business services remain responsible for authorization, validation, error mapping, and response composition.
+Openframe Data Mongo Reactive is a focused adapter between Spring WebFlux services and MongoDB. Its configuration activates reactive repository discovery, while its three repository contracts provide asynchronous access to OAuth and onboarding documents. Correct tenant propagation remains the responsibility of callers, especially for the shared SaaS onboarding paths.

@@ -1,6 +1,7 @@
 flowchart LR
-    Tenant["Tenant context"] --> TenantId["Device.tenantId"]
-    TenantId --> TenantIndex["MongoDB tenant index"]
-    DeviceRecord["Device instance"] --> Collection["devices collection"]
-    DeviceRecord --> Identifier["Device.id"]
-    Identifier --> MongoId["MongoDB document identifier"]
+    Device["Device"] --> Health["DeviceHealth"]
+    Health --> Utilization["CPU Memory Disk Usage"]
+    Health --> Processes["Active Processes"]
+    Health --> Alerts["Alert List"]
+    Alerts --> Severity["Severity Message Timestamp"]
+    Alerts --> Resolution["Resolved Flag"]

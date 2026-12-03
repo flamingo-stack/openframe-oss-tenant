@@ -1,0 +1,10 @@
+sequenceDiagram
+    participant Consumer as Application Service
+    participant Model as Organization And Onboarding
+    participant Store as Persistence Layer
+    Consumer->>Model: Construct or deserialize domain value
+    Model-->>Consumer: Address, contact, or step value
+    Consumer->>Store: Persist aggregate or progress record
+    Store-->>Consumer: Return stored state
+    Consumer->>Model: Read enum value for workflow decision
+    Model-->>Consumer: Tenant or user onboarding step

@@ -1,7 +1,0 @@
-stateDiagram-v2
-    [*] --> Dispatched
-    Dispatched --> Running: execution row appears
-    Running --> Success: status is SUCCESS
-    Running --> Failed: status is FAILED
-    Success --> [*]
-    Failed --> [*]

@@ -1,22 +1,14 @@
-sequenceDiagram
-    participant Launcher as "Uninstall launcher"
-    participant Client as "OpenFrame Client"
-    participant Service as "Service manager"
-    participant Cloud as "Deregistration service"
-    participant Tools as "Integrated tools"
-    participant Files as "Filesystem cleanup"
-    participant Finish as "Platform cleanup"
-
-    Launcher->>Client: "Start uninstall command"
-    Client->>Service: "Stop and remove client service"
-    Service-->>Client: "Success or warning"
-    Client->>Cloud: "Best-effort deregistration"
-    Cloud-->>Client: "Reported or deferred"
-    Client->>Tools: "Stop and uninstall integrated tools"
-    Tools-->>Client: "Success or warning"
-    Client->>Files: "Remove logs, app support, and Orbit data"
-    Files-->>Client: "Removed or warning"
-    Client->>Finish: "Remove aliases and update leftovers"
-    Finish-->>Client: "Platform-specific finalization"
-    Client->>Cloud: "Retry unreported deregistration"
-    Client-->>Launcher: "Exit after cleanup is scheduled"
+flowchart TD
+    Start["Uninstall Requested"] --> Detach{"Current Process Must Stop Itself?"}
+    Detach -->|"Yes"| Spawn["Spawn Detached uninstall Process"]
+    Detach -->|"No"| Stop["Stop And Uninstall Client Service"]
+    Spawn --> Exit["Original Process Exits"]
+    Exit --> Stop
+    Stop --> Deregister["Best-Effort Deregistration"]
+    Deregister --> ToolCleanup["Uninstall Integrated Tools"]
+    ToolCleanup --> LocalCleanup["Remove Logs And Application Data"]
+    LocalCleanup --> Orbit["Remove Orbit State"]
+    Orbit --> Updates["Remove Update Artifacts And Temporary Files"]
+    Updates --> PlatformCleanup["Platform-Specific Finalization"]
+    PlatformCleanup --> Report["Retry Unreported Deregistration"]
+    Report --> Complete["Uninstall Complete"]

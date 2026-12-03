@@ -1,0 +1,8 @@
+flowchart LR
+    DeviceData["Device Data Fetcher"] -->|"timezone string"| RunManager["Machine Timezone Run Manager"]
+    RunManager --> Publisher["Machine Timezone Publisher"]
+    Config["Agent Configuration Service"] -->|"machine ID"| Publisher
+    Publisher --> Message["Machine Timezone Message"]
+    Publisher --> Nats["NATS Message Publisher"]
+    Nats --> Subject["machine.<machine_id>.timezone"]
+    Subject --> Backend["OpenFrame Backend"]

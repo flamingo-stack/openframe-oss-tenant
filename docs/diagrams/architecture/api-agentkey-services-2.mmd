@@ -1,16 +1,11 @@
 sequenceDiagram
-    participant Api as "API Layer"
+    participant Consumer as "API Consumer"
     participant Provider as "LogAgentKeyProvider"
     participant Service as "AgentLogKeyService"
-    participant Audit as "Audit Interceptor"
+    participant Audit as "Audit Infrastructure"
 
-    Api->>Provider: current()
-    Provider->>Audit: Record AGENT_LOG_KEY_VIEW
-    Provider->>Service: current()
+    Consumer->>Provider: current or rotate
+    Provider->>Audit: Record view or rotation action
+    Provider->>Service: Delegate operation
     Service-->>Provider: AgentKeyResponse
-    Provider-->>Api: AgentKeyResponse
-    Api->>Provider: rotate()
-    Provider->>Audit: Record AGENT_LOG_KEY_ROTATE
-    Provider->>Service: rotate()
-    Service-->>Provider: New AgentKeyResponse
-    Provider-->>Api: New AgentKeyResponse
+    Provider-->>Consumer: AgentKeyResponse

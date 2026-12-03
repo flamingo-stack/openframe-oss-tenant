@@ -1,21 +1,16 @@
 sequenceDiagram
-    participant App as "OpenFrame Application"
-    participant Spring as "Spring Context"
-    participant RedisCfg as "RedisConfig"
-    participant CacheCfg as "CacheConfig"
-    participant KeyCfg as "OpenframeRedisKeyConfiguration"
-    participant LettuceCfg as "LettuceClientConfig"
+    participant Service as "OpenFrame service"
+    participant Config as "Spring configuration"
+    participant Builder as "Redis key builder"
+    participant Template as "Redis template or cache manager"
+    participant Store as "Redis or Valkey"
 
-    App->>Spring: Start with Redis properties
-    Spring->>LettuceCfg: Register Lettuce customizer
-    LettuceCfg-->>Spring: Disable maintenance notifications
-    Spring->>KeyCfg: Bind OpenframeRedisProperties
-    KeyCfg-->>Spring: Create default key builder if absent
-    alt spring.redis.enabled is true
-        Spring->>RedisCfg: Apply Redis configuration
-        RedisCfg-->>Spring: Register templates and repository scanning
-        Spring->>CacheCfg: Apply cache configuration
-        CacheCfg-->>Spring: Register Redis cache manager if absent
-    else Redis integration is disabled
-        Spring-->>App: Skip Redis templates, repositories, and cache manager
-    end
+    Service->>Config: Start with Redis properties
+    Config->>Builder: Register tenant-aware key builder
+    Config->>Template: Create enabled Redis infrastructure
+    Service->>Builder: Request a relative key
+    Builder-->>Service: Return prefixed and scoped key
+    Service->>Template: Read or write using the key
+    Template->>Store: Execute serialized Redis operation
+    Store-->>Template: Return string or JSON value
+    Template-->>Service: Return operation result

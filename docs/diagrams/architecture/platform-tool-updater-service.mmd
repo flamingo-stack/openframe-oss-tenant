@@ -1,12 +1,10 @@
 flowchart LR
-    Orchestrator["Tool updater orchestrator"] --> Factory["Updater factory"]
-    Factory --> Service["ServiceToolUpdater"]
-    Factory --> Standard["Standard updater"]
-    Factory --> Gui["GUI application updater"]
-    Service --> Contract["ToolUpdater lifecycle"]
-    Standard --> Contract
-    Gui --> Contract
-    Contract --> Download["Download service"]
-    Contract --> Process["Tool kill service"]
-    Contract --> Files["Binary writer and directories"]
-    Contract --> System["System service adapter"]
+    ToolRecord["Installed Tool"] --> Factory["Updater Factory"]
+    Factory --> ServiceUpdater["Service Tool Updater"]
+    Factory --> OtherStrategies["Other Updater Strategies"]
+    ServiceUpdater --> Download["GitHub Download Service"]
+    ServiceUpdater --> Kill["Tool Kill Service"]
+    ServiceUpdater --> Directories["Directory Manager"]
+    ServiceUpdater --> Writer["Binary Writer"]
+    ServiceUpdater --> ServiceControl["System Service Control"]
+    ServiceUpdater --> Filesystem["Tool Filesystem"]

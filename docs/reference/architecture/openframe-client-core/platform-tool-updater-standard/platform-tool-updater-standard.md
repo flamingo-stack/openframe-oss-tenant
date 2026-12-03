@@ -1,241 +1,278 @@
 # Platform Tool Updater Standard
 
-## Overview
+The Platform Tool Updater Standard module implements the standard binary replacement strategy for OpenFrame client tools. It is part of the `openframe_agent_lib` client runtime supplied by OpenFrame OSS Library and is executed by this repository's OpenFrame client service.
 
-The Platform Tool Updater Standard module implements the binary replacement strategy for standard installed tools in the OpenFrame client. It is supplied by the `openframe_agent_lib` artifact from the OpenFrame OSS Library and runs inside the client shipped by OpenFrame OSS Tenant.
+The updater follows a staged lifecycle: download the replacement artifact, stop the installed tool, preserve the current executable, write the new executable, clean up the backup, and restore the previous executable if a later stage fails. It is selected for tools whose installation type is `Standard`.
 
-The module coordinates four update stages:
+Source implementation: [OpenFrame OSS Library `standard.rs`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/platform/tool_updater/standard.rs).
 
-1. Fetch a replacement binary from the configured download source.
-2. Stop the installed tool and preserve its current executable.
-3. Write the fetched bytes to the installed executable path.
-4. Remove temporary backup data and allow the client run manager to restart the tool.
+## Scope And Responsibilities
 
-If application of the update fails, the updater restores the preserved executable through its rollback path. The implementation is in [`standard.rs`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/platform/tool_updater/standard.rs).
+`StandardToolUpdater` owns the standard installation-specific behavior behind the shared `ToolUpdater` contract. Its responsibilities are deliberately narrow:
 
-## Scope And Role
+- Download the configured tool artifact without changing the running installation.
+- Stop the existing tool before replacing its executable.
+- Resolve the installed executable path.
+- Preserve the current executable before mutation.
+- Write the fetched bytes and restore executable permissions.
+- Remove the backup after a successful update.
+- Restore the backup when rollback is requested.
+- Signal through `UpdateContext` that the tool should be restarted.
 
-The Platform Tool Updater Standard module is one implementation of the `ToolUpdater` strategy used by the broader Platform Tool Updater Core module. It is intended for `Installation::Standard` tools: tools represented by a directly replaceable executable rather than a macOS application bundle or a service-specific installation.
+The module does not select the updater implementation, persist tool records, manage the update command, or own the restart loop. Those concerns belong to the shared updater orchestration and client services that provide `ToolUpdaterDeps` and invoke the lifecycle.
 
-The strategy does not decide which updater to use. The Platform Tool Updater Core module performs that selection through `create_updater`. Standard installations receive `StandardToolUpdater`; macOS GUI applications and service installations are handled by their corresponding strategies. On non-macOS platforms, the current factory also falls back to the standard strategy for GUI applications.
+## Position In The Client Runtime
 
-## Architecture Overview
+The module is one implementation of the updater abstraction in the OpenFrame client. The shared factory chooses it when an installed tool uses the `Standard` installation variant. The same factory can select service-specific or GUI-application-specific strategies for other installation variants.
 
 ```mermaid
 flowchart LR
-    RunUpdate["Platform Tool Updater Core"] --> Factory["Updater Factory"]
-    Factory --> Standard["Standard Tool Updater"]
+    UpdateService["Client Update Service"] --> UpdaterCore["Tool Updater Core"]
+    UpdaterCore --> Factory["Updater Factory"]
+    Factory --> Standard["Platform Tool Updater Standard"]
+    Factory --> Service["Service Tool Updater"]
+    Factory --> Gui["GUI App Tool Updater"]
     Standard --> Download["GitHub Download Service"]
     Standard --> Kill["Tool Kill Service"]
     Standard --> Directories["Directory Manager"]
     Standard --> Writer["Binary Writer"]
-    Standard --> Backup["Backup And Restore Helpers"]
-    Writer --> Executable["Installed Tool Executable"]
-    Backup --> Executable
-    Standard --> Restart["Tool Run Manager Restart"]
 ```
 
-`StandardToolUpdater` owns a `ToolUpdaterDeps` value. The dependency bundle provides the download service, tool process control, directory resolution, and command parameter resolution. The standard implementation directly uses the first three dependencies; command parameter resolution remains part of the shared dependency contract for updater strategies.
+The implementation is defined in the external OpenFrame OSS Library artifact, pinned by this repository's ecosystem metadata as the `openframe_agent_lib` Cargo dependency at version `v0.0.5`. The module therefore runs as library code inside the client rather than as a separately deployed service.
 
-## Core Components
+## Core Types And API
 
-### StandardToolUpdater
+### `StandardToolUpdater`
 
-`StandardToolUpdater` is a small strategy object containing `ToolUpdaterDeps`. Its constructor, `new`, stores the dependency bundle without performing I/O or changing tool state.
+`StandardToolUpdater` stores a `ToolUpdaterDeps` value. Its constructor is:
 
-The type implements the shared `ToolUpdater` lifecycle:
+```rust
+pub fn new(deps: ToolUpdaterDeps) -> Self
+```
 
-| Method | Responsibility | Standard Strategy Behavior |
+The constructor performs no I/O and retains the supplied dependencies for the asynchronous lifecycle methods.
+
+### `ToolUpdater`
+
+The shared trait defines five stages:
+
+| Stage | Purpose | Standard implementation |
 | --- | --- | --- |
-| `fetch` | Obtain update bytes without changing the running installation | Calls `GithubDownloadService::download_and_extract` with the download configuration |
-| `prepare` | Make the installation safe to replace | Stops the tool, clears an aside binary, records update survivors, and creates a backup |
-| `apply` | Install the fetched artifact | Writes bytes to the resolved executable path and returns no replacement installation metadata |
-| `finalize` | Complete a successful update | Removes the backup and records that restart is expected |
-| `rollback` | Recover after a failed update | Restores the backup to the executable path |
+| `fetch` | Obtain replacement bytes without touching the active installation | Calls `GithubDownloadService::download_and_extract` |
+| `prepare` | Stop the tool and establish rollback state | Stops the process, handles an aside binary, logs survivors, and creates a backup |
+| `apply` | Install fetched content | Writes bytes to the resolved executable path |
+| `finalize` | Complete a successful update | Removes the backup and records restart intent in logs |
+| `rollback` | Recover from an unsuccessful update | Restores the backup to the executable path |
 
-### ToolUpdaterDeps
+The trait returns `Option<Installation>` from `apply`. Standard updates return `None` because they replace an existing standard executable and do not change the installation representation.
 
-The shared dependency bundle contains:
+### `ToolUpdaterDeps`
 
-- `GithubDownloadService`, which downloads and extracts the configured artifact.
-- `ToolKillService`, which stops the installed tool before replacement.
-- `DirectoryManager`, which resolves the executable path for the tool installation.
-- `ToolCommandParamsResolver`, which is available to the updater abstraction and other update strategies.
+The standard updater consumes these shared dependencies:
 
-### UpdateContext
+- `github_download_service`: retrieves and extracts the configured artifact.
+- `tool_kill_service`: stops the installed tool before replacement.
+- `directory_manager`: resolves the executable location for the tool.
+- `command_params_resolver`: is carried by the common dependency bundle for updater implementations, although the standard implementation does not access it directly in the shown lifecycle.
 
-The prepare stage returns an `UpdateContext` containing:
+### `UpdateContext`
 
-- `backup_path`, an optional path to the preserved executable.
-- `needs_restart`, which is `true` for the standard strategy because the tool is stopped before replacement and must be started again after the update.
+`prepare` returns an `UpdateContext` containing:
 
-The context is passed unchanged into finalization or rollback, allowing both paths to operate on the same backup reservation.
+- `backup_path`: the optional path of the preserved executable.
+- `needs_restart`: set to `true` by the standard implementation because the tool process is stopped during preparation.
+
+The same context is passed to `finalize` and `rollback`, allowing both paths to operate on the exact rollback state established before mutation.
 
 ## Update Lifecycle
 
+The lifecycle is ordered to ensure that downloading does not interfere with a running tool and that the original executable remains available until the replacement has been written successfully.
+
 ```mermaid
 sequenceDiagram
-    participant Core as Update Core
-    participant Updater as Standard Tool Updater
+    participant Runner as Update Runner
+    participant Updater as Standard Updater
     participant Download as Download Service
-    participant Kill as Tool Kill Service
-    participant Files as File System
+    participant Process as Tool Kill Service
+    participant Dirs as Directory Manager
     participant Writer as Binary Writer
-    participant Run as Tool Run Manager
-
-    Core->>Updater: fetch(tool, download configuration)
-    Updater->>Download: download_and_extract(configuration)
-    Download-->>Updater: fetched bytes
-    Core->>Updater: prepare(tool)
-    Updater->>Kill: stop_tool(tool agent ID)
-    Kill-->>Updater: stopped or error
-    Updater->>Files: clear aside binary and log survivors
-    Updater->>Files: create executable backup
-    Files-->>Updater: update context
-    Core->>Updater: apply(tool, configuration, bytes)
-    Updater->>Writer: write_executable(bytes, executable path)
-    Writer-->>Updater: success or error
-    alt Apply succeeds
-        Core->>Updater: finalize(tool, context)
-        Updater->>Files: clean up backup
-        Updater->>Run: restart through run manager
-    else Apply fails
-        Core->>Updater: rollback(tool, context)
-        Updater->>Files: restore backup to executable path
-    end
+    Runner->>Updater: fetch(tool, config)
+    Updater->>Download: download_and_extract(config)
+    Download-->>Updater: replacement bytes
+    Runner->>Updater: prepare(tool)
+    Updater->>Process: stop_tool(tool agent id)
+    Process-->>Updater: stopped
+    Updater->>Dirs: get_tool_executable_path(...)
+    Dirs-->>Updater: executable path
+    Updater->>Updater: clear aside binary
+    Updater->>Updater: log update survivors
+    Updater->>Updater: backup binary
+    Updater-->>Runner: UpdateContext
+    Runner->>Updater: apply(tool, config, bytes)
+    Updater->>Dirs: get_tool_executable_path(...)
+    Dirs-->>Updater: executable path
+    Updater->>Writer: write_executable(bytes, path)
+    Writer-->>Updater: written and executable
+    Updater-->>Runner: no installation change
+    Runner->>Updater: finalize(tool, context)
+    Updater->>Updater: cleanup backup
+    Updater-->>Runner: restart delegated to run manager
 ```
 
-The lifecycle is deliberately separated into download and replacement phases. Fetching can complete before the running tool is stopped, reducing the time the tool is unavailable. The replacement phase begins only after the new bytes are available.
+### Fetch
 
-## Fetch Stage
+`fetch` ignores the installed tool value and forwards the `DownloadConfiguration` to `GithubDownloadService::download_and_extract`. The service returns the extracted artifact as `Bytes`. This separation means the network and extraction work completes before the updater stops the installed process.
 
-`fetch` delegates to `GithubDownloadService::download_and_extract` and returns the resulting `Bytes` value. The standard strategy does not inspect the installed tool during this stage and does not modify the filesystem.
+The download configuration supplies the artifact metadata, including the operating-system selector, source link, source filename, target filename, installation type, and optional minimum operating-system version. Artifact selection and extraction remain the responsibility of the download service.
 
-The `DownloadConfiguration` supplies the source and selection information used by the download service, including the operating system, source link, source filename, target filename, installation type, and optional minimum operating-system version. Archive extraction and platform-specific artifact handling remain responsibilities of the download service.
+### Prepare
 
-## Prepare Stage
+`prepare` performs the pre-write safety work:
 
-`prepare` performs the safety-sensitive work needed before replacement:
-
-1. Logs that preparation has started for the tool agent identifier.
-2. Calls `ToolKillService::stop_tool` so the executable is no longer running.
-3. Resolves the installed executable path through `DirectoryManager` and the installation's executable-path metadata.
+1. Reads the tool agent identifier for structured log messages and error context.
+2. Stops the tool through `ToolKillService::stop_tool`.
+3. Resolves the executable path using the tool's agent identifier and installation-specific executable path.
 4. Clears any aside binary associated with a previous replacement attempt.
-5. Logs update survivors for diagnostics.
-6. Creates a backup of the current executable.
+5. Logs processes that survived the stop operation.
+6. Backs up the current executable.
 7. Returns an `UpdateContext` with the backup path and `needs_restart: true`.
 
-Failure to stop the tool is enriched with the tool agent identifier and returned immediately. Because backup creation occurs after process termination and cleanup preparation, later stages can rely on the context to identify the recovery artifact.
+Failure to stop the tool is enriched with the tool identifier, producing an error such as `Failed to stop tool: <tool id>`. Backup failure prevents the lifecycle from reaching `apply`.
 
-## Apply Stage
+### Apply
 
-`apply` resolves the same executable path used during preparation and calls `binary_writer::write_executable` with the downloaded bytes.
+`apply` resolves the executable path again and calls `binary_writer::write_executable` with the fetched bytes. It enriches write failures with the tool identifier.
 
-The binary writer provides the low-level file replacement behavior. It creates parent directories when needed, attempts writable-file recovery, handles platform-specific locked-file recovery where supported, flushes and synchronizes the file, closes the file handle before execution, and applies executable permissions. A write failure is returned with the affected tool agent identifier in its context.
+The binary writer creates missing parent directories, attempts writable-file recovery when creation initially fails, handles a locked Windows file by moving it aside where applicable, writes and flushes the bytes, attempts to synchronize them to disk, closes the file handle, and applies executable permissions. The standard updater therefore delegates filesystem durability and permission handling instead of duplicating it.
 
-The standard strategy returns `None` after a successful write. This indicates that the installation metadata does not need to be replaced with a new `Installation` value; the existing standard installation remains authoritative.
+A successful standard apply returns `Ok(None)`. No new `Installation` value is produced because the installation remains standard.
 
-## Finalize Stage
+### Finalize
 
-`finalize` removes the backup through `cleanup_backup`. Cleanup is best-effort at this layer and is associated with the tool agent identifier for logging.
+`finalize` removes the backup using the shared cleanup helper. If the context indicates that a restart is needed, it logs that the tool will be restarted by the run manager. The method does not itself spawn or perform the restart.
 
-When the context indicates that a restart is required, the updater logs that the tool will be restarted by the run manager. The standard updater does not launch the process itself. Restart orchestration belongs to the surrounding client services, which can apply their normal run-state, locking, and health checks.
+This division keeps process supervision in the client run manager and makes the updater responsible only for replacement state.
 
-## Rollback Stage
+### Rollback
 
-`rollback` resolves the executable path again and calls `restore_from_backup` with the backup path from `UpdateContext`. This preserves the original executable when applying the new binary fails or when the shared update coordinator requests recovery.
-
-Rollback is intentionally separate from cleanup. The restore helper decides whether a usable backup exists and performs the replacement, while the broader update coordinator can determine how to report the failed update and whether another cleanup or restart action is necessary.
+`rollback` resolves the same executable path used by `prepare` and calls the shared restore helper with the backup path. If the backup is absent, the helper receives `None` and owns the resulting behavior. The standard updater returns that helper's result without masking the error.
 
 ```mermaid
 flowchart TD
-    Start["Fetched Binary"] --> Prepare["Stop Tool And Back Up Executable"]
-    Prepare --> Apply["Write New Executable"]
-    Apply --> Decision{{"Write Successful?"}}
-    Decision -->|"Yes"| Finalize["Remove Backup"]
-    Finalize --> Restart["Run Manager Restarts Tool"]
-    Decision -->|"No"| Rollback["Restore Backup"]
-    Rollback --> Failure["Update Reported As Failed"]
+    Start["Update requested"] --> Fetch["Fetch replacement bytes"]
+    Fetch --> Prepare["Stop tool and create backup"]
+    Prepare --> Apply["Write replacement executable"]
+    Apply --> Applied{{"Apply succeeded?"}}
+    Applied -->|"yes"| Finalize["Remove backup"]
+    Applied -->|"no"| Rollback["Restore executable from backup"]
+    Prepare --> Prepared{{"Preparation succeeded?"}}
+    Prepared -->|"no"| Abort["Abort without replacement"]
+    Finalize --> Restart["Run manager restarts tool"]
+    Rollback --> Recovery["Report update failure"]
 ```
 
-## Filesystem And Process Safety
+## File And Process Safety
 
-The standard strategy assumes that replacing a live tool requires process coordination. Stopping the process before backup and write avoids replacing an executable that is still in use, while the backup provides a recovery point.
+The update sequence protects against common replacement hazards:
 
-The implementation also participates in the platform updater's temporary-file conventions:
+- **Running process:** the tool is stopped before the executable is changed.
+- **Previous replacement residue:** an aside binary is cleared before the new backup is created.
+- **Unexpected surviving processes:** survivors are logged after the stop request.
+- **Failed write:** the original executable remains available through the backup context.
+- **Locked or non-writable file:** the binary writer performs platform-specific writable and locked-file recovery.
+- **Executable mode:** the binary writer reapplies executable permissions after writing.
+- **Restart coordination:** the updater records restart intent, while the run manager owns the restart operation.
 
-- `clear_aside_binary` removes stale aside files left by previous replacement attempts.
-- `backup_binary` preserves the current executable before modification.
-- `binary_writer::write_executable` handles directory creation, write recovery, flushing, synchronization, and executable permissions.
-- `cleanup_backup` removes the preserved copy after success.
-- `restore_from_backup` reinstates the preserved copy after failure.
+The implementation does not itself verify the replacement binary's version or content. Those decisions are made by the download configuration, update orchestration, and surrounding tool-management services.
 
-These helpers are shared by updater strategies and are not reimplemented by `StandardToolUpdater`.
+## Dependency Collaboration
 
-## Error And Recovery Behavior
+```mermaid
+flowchart TD
+    Config["Download Configuration"] --> Fetch["Standard Fetch"]
+    Fetch --> Github["GitHub Download Service"]
+    Tool["Installed Tool"] --> Prepare["Standard Prepare"]
+    Prepare --> Kill["Tool Kill Service"]
+    Prepare --> Paths["Directory Manager"]
+    Paths --> Backup["Backup And Restore Helpers"]
+    Apply["Standard Apply"] --> Paths
+    Apply --> Writer["Binary Writer"]
+    Writer --> Permissions["File ACL And Executable Permissions"]
+    Context["Update Context"] --> Finalize["Finalize"]
+    Context --> Rollback["Rollback"]
+    Finalize --> Cleanup["Backup Cleanup"]
+    Rollback --> Restore["Backup Restore"]
+```
 
-Errors are propagated as asynchronous `anyhow::Result` values. The standard strategy adds operation-specific context where the failure would otherwise be difficult to diagnose:
+The important boundary is that the standard updater coordinates these collaborators but does not own their implementations. This allows the same updater contract to support service installations and GUI application bundles with different lifecycle behavior.
 
-- Stop failures include the tool agent identifier.
-- Binary write failures include the tool agent identifier.
-- Download errors retain the download service's error context.
-- Backup and restore errors retain the shared helper's context.
+## Error And Recovery Semantics
 
-A failure during fetch occurs before the tool is stopped. A failure during prepare may occur after process termination, so the shared update coordinator must treat the returned error as a potentially interrupted update. A failure during apply should use the returned update context for rollback. A successful finalize removes the backup and leaves restart responsibility to the run manager.
+Errors are propagated as `anyhow::Result` values. The implementation adds context at the two operations most likely to be diagnosed by operators:
 
-## Integration With The OpenFrame Client
+- stopping the tool includes the tool agent identifier;
+- writing the replacement binary includes the tool agent identifier.
 
-The module runs as part of the OpenFrame client in the `openframe-client-core` portion of the OpenFrame OSS Library. The tenant repository consumes the corresponding client artifact through the OpenFrame client application rather than defining this Rust implementation locally.
+The helper operations used for aside cleanup, survivor logging, backup creation, backup cleanup, and restoration are awaited as part of the lifecycle. Their outcomes determine whether the update proceeds or recovery is attempted.
 
-The surrounding client subsystems provide the runtime context:
+A normal successful path is:
 
-- Installed-tool models identify the tool agent, installation kind, version, assets, and executable metadata.
-- Download configuration models describe the target artifact and platform constraints.
-- Tool operation and run-management services coordinate exclusivity, process shutdown, and restart.
-- Update state and result services can persist or publish the outcome of the shared update workflow.
+1. Artifact fetch succeeds.
+2. Tool stop succeeds.
+3. Backup succeeds.
+4. Binary write succeeds.
+5. Backup cleanup completes.
+6. The run manager restarts the tool.
 
-Those subsystems are adjacent responsibilities. This module should remain focused on standard executable replacement and should not absorb service installation, GUI bundle migration, package-manager updates, or client self-update behavior.
+If preparation fails, the replacement is not applied. If application fails after a backup exists, the shared updater runner can invoke `rollback` with the returned context. Finalization is only appropriate after a successful apply.
 
-## Operational Considerations
+## Platform Behavior
 
-### Restart Expectations
+The standard strategy is intentionally cross-platform at the updater level. Platform-specific behavior is delegated to lower layers:
 
-Every successful standard update returns an update context that requires restart. Operators and maintainers should therefore expect a short interruption while the run manager starts the updated tool.
+- executable path selection is handled by `DirectoryManager` and the installation model;
+- locked-file recovery includes a Windows-specific path in `write_executable`;
+- permission restoration is handled by the binary writer and file ACL helpers;
+- process stopping is handled by the tool-kill service;
+- restart behavior is handled by the client run manager.
 
-### Backup Lifetime
+The updater should therefore be treated as a coordination layer rather than a platform abstraction for every filesystem and process operation.
 
-The backup is required until finalization or rollback completes. Changes to cleanup timing must preserve the rollback window and must account for interrupted processes that may leave temporary artifacts behind.
+## Operational Observability
 
-### Platform Differences
+The implementation emits structured informational messages keyed by `tool_id` for preparation, process stopping, application, finalization, rollback, and restart intent. These messages allow an operator to distinguish:
 
-The updater uses shared platform-aware directory and binary-writing services. It should not assume that executable replacement has identical locking or permission behavior on Windows, macOS, and Linux. Platform-specific recovery belongs in the directory, file ACL, binary writer, or launcher layers.
+- whether the update reached preparation;
+- whether the old process was stopped;
+- whether the binary replacement was attempted;
+- whether cleanup completed;
+- whether the run manager is expected to restart the tool;
+- whether rollback was requested.
 
-### Observability
+The module does not publish a separate status message. Update status persistence and remote reporting are owned by the surrounding client update and result-processing services.
 
-The implementation emits structured log events keyed by `tool_id`. Important events include preparation, process stopping, application, finalization, restart expectation, and rollback. These messages should be correlated with the higher-level update result when investigating failures.
+## Maintenance Guidance
 
-## Extension Guidance
+When changing this module, preserve these invariants:
 
-Implement a separate `ToolUpdater` strategy when an installation cannot follow the standard stop, backup, write, and restart sequence. Examples include:
+1. Do not replace the active executable before `prepare` has stopped the tool and established rollback state.
+2. Keep `fetch` side-effect free with respect to the installed tool.
+3. Resolve the executable path from the current installation model rather than reconstructing paths locally.
+4. Preserve the `UpdateContext` contract so rollback can find the backup created during preparation.
+5. Keep restart execution outside this module unless the shared updater contract changes.
+6. Delegate permission, locking, and durability behavior to `binary_writer`.
+7. Return `None` from `apply` unless a standard update actually changes the installation representation.
 
-- macOS GUI applications that require bundle-aware extraction or migration.
-- Service installations that require service-manager operations.
-- Future installation types that need metadata replacement in addition to binary replacement.
+## Related Runtime Components
 
-When extending the standard strategy, preserve these invariants:
+The module operates within the following verified component set from OpenFrame OSS Library:
 
-1. Fetch must not mutate the running installation.
-2. Prepare must stop the tool before replacing its executable.
-3. Apply must write to the path resolved from the installed installation metadata.
-4. Finalize must not discard the only recovery copy before success is known.
-5. Rollback must use the context created by prepare.
-6. Restart behavior must remain coordinated by the run manager.
+- `platform-tool-updater-core`: defines `ToolUpdater`, `ToolUpdaterDeps`, `UpdateContext`, updater selection, and lifecycle orchestration.
+- `services-github-download`: retrieves and extracts configured artifacts.
+- `platform-directories`: resolves tool executable paths.
+- `platform-binary-writer`: writes executable bytes and restores permissions.
+- `platform-tool-updater-service`: provides the service-installation strategy selected for service tools.
+- `platform-tool-updater-gui-app`: provides the GUI-application strategy where supported.
+- `platform-tool-updater-migration`: handles installation-type migrations separately from ordinary updates.
 
-## Source And Artifact Context
-
-- Implementation source: [`standard.rs`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/platform/tool_updater/standard.rs)
-- Consumed runtime artifact: `openframe_agent_lib`, supplied by the OpenFrame OSS Library
-- OpenFrame OSS Library dependency line recorded for this tenant: `openframe_agent_lib` version `v0.0.5`
-- Tenant-side client artifact: `com.openframe:openframe-client`, version `1.0.0-SNAPSHOT`
-
-The source link points to the exact implementation revision supplied with the documented component and should be preferred when verifying behavior that is not represented by the public component signatures.
+These are component references rather than links because their documentation files were not generated or verified in this run.

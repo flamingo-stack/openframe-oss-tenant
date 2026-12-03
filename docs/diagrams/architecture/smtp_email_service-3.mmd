@@ -1,0 +1,28 @@
+classDiagram
+    class EmailService {
+        <<interface>>
+        +sendInvitationEmail(toEmail, invitationId)
+        +sendPasswordResetEmail(toEmail, resetToken)
+        +sendEmailVerificationEmail(toEmail, verifyToken)
+        +sendOwnershipTransferEmail(toEmail)
+        +sendDownloadLinkEmail(toEmail, downloadId)
+        +sendAccountDeletedEmail(toEmail)
+    }
+    class SmtpEmailService {
+        -JavaMailSender mailSender
+        -String linkTemplate
+        -String resetLinkTemplate
+        +sendInvitationEmail(toEmail, invitationId)
+        +sendPasswordResetEmail(toEmail, resetToken)
+        +sendEmailVerificationEmail(toEmail, verifyToken)
+        +sendOwnershipTransferEmail(toEmail)
+        +sendDownloadLinkEmail(toEmail, downloadId)
+        +sendAccountDeletedEmail(toEmail)
+        -sendPlainText(toEmail, subject, body)
+    }
+    class JavaMailSender {
+        <<Spring Mail API>>
+        +send(SimpleMailMessage)
+    }
+    EmailService <|.. SmtpEmailService
+    SmtpEmailService --> JavaMailSender

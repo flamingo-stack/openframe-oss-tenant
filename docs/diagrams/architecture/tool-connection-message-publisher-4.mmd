@@ -1,7 +1,0 @@
-flowchart TD
-    MachineId["Machine ID"] --> TopicBuilder["Subject Builder"]
-    AgentToolId["Agent Tool ID"] --> MessageBuilder["Message Builder"]
-    ToolType["Tool Type"] --> MessageBuilder
-    TopicBuilder --> PublishCall["NATS Publish Call"]
-    MessageBuilder --> PublishCall
-    PublishCall --> Result["Result<(), anyhow::Error>"]

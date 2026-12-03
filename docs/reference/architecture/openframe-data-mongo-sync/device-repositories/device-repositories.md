@@ -1,131 +1,114 @@
 # Device Repositories
 
-The Device Repositories module is the MongoDB persistence boundary for tenant-scoped machine inventory in OpenFrame. It is supplied by the `openframe-data-mongo-sync` library in the OpenFrame OSS Library and consumed by services that need to search, page, aggregate, reserve, or transition device records.
+## Purpose
 
-The module contains two core components:
+The Device Repositories module provides the MongoDB persistence boundary for tenant-scoped device inventory. It is part of the `openframe-data-mongo-sync` artifact in OpenFrame OSS Library and is consumed by services that search, paginate, facet, schedule work for, monitor, and wipe managed machines.
 
-- [`CustomMachineRepository`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/device/CustomMachineRepository.java), the repository contract.
-- [`CustomMachineRepositoryImpl`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/device/CustomMachineRepositoryImpl.java), the Spring Data MongoDB implementation.
+The module is intentionally narrower than a general-purpose CRUD repository. It combines read-side inventory queries with carefully scoped field-level and state-transition writes. Its implementation bypasses ordinary entity saves for heartbeat, host-fact, and software-reservation updates when those changes must not publish an inventory event.
 
-## Module Scope
+## Source Components
 
-Device Repositories focuses on the `Machine` document and deliberately combines two persistence responsibilities:
+The module contains two components in the upstream OpenFrame OSS Library:
 
-1. **Read-side inventory operations**: filtering, searching, counting, faceting, name matching, distinct machine selection, and cursor-based pagination.
-2. **Atomic device state operations**: heartbeat timestamps, Fleet host-fact markers, software-dispatch reservations, and device-wipe state transitions.
+| Component | Responsibility | Source |
+| --- | --- | --- |
+| `CustomMachineRepository` | Contract for machine search, pagination, facets, scheduling selection, lifecycle writes, wipe transitions, and software reservations. | [CustomMachineRepository.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/device/CustomMachineRepository.java) |
+| `CustomMachineRepositoryImpl` | Spring Data MongoDB implementation using `MongoTemplate`, MongoDB queries, aggregations, keyset cursors, and atomic updates. | [CustomMachineRepositoryImpl.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/device/CustomMachineRepositoryImpl.java) |
 
-The implementation uses `MongoTemplate` directly rather than relying only on generated repository methods. This allows it to express tenant-aware predicates, aggregation pipelines, keyset pagination, conditional updates, and field-level writes that avoid publishing irrelevant inventory events.
+The implementation depends on shared OpenFrame Library types such as `Machine`, `MachineQueryFilter`, `DeviceStatus`, `DeviceWipe`, `DeviceFacetDimension`, `CursorPosition`, `KeysetCursor`, and `ClientVersionThreshold`. Those types define the domain vocabulary; this module defines how that vocabulary is translated into MongoDB operations.
 
-## Architecture Overview
+## Architectural Position
+
+Device Repositories sits between application services and the MongoDB machine collection. Callers provide a tenant identifier and optional filter, search, sort, and cursor inputs. The repository adds tenant isolation, translates filters into MongoDB criteria, and returns domain `Machine` objects or focused projections such as identifiers, counts, facets, and cursors.
 
 ```mermaid
 flowchart LR
-    Consumers["Device and RMM Services"] --> Contract["CustomMachineRepository"]
-    Contract --> Implementation["CustomMachineRepositoryImpl"]
-    Implementation --> Template["Spring Data MongoTemplate"]
-    Template --> Machines[("Machine Documents")]
-    Implementation --> Aggregation["MongoDB Queries and Aggregations"]
-    Aggregation --> Machines
-    Implementation --> Updates["Atomic Field and State Updates"]
-    Updates --> Machines
-    Implementation --> Threshold["ClientVersionThreshold"]
+    Callers["API and RMM Services"] --> Contract["Custom Machine Repository"]
+    Contract --> Impl["Custom Machine Repository Implementation"]
+    Impl --> QueryBuilder["Tenant and Device Query Builder"]
+    Impl --> Pagination["Keyset Pagination and Ranking"]
+    Impl --> Writes["Atomic Field and State Writes"]
+    QueryBuilder --> Mongo["MongoDB Machine Collection"]
+    Pagination --> Mongo
+    Writes --> Mongo
+    Impl -.-> Tags["Device Tags and Tag Assignments"]
+    Impl -.-> Threshold["Client Version Threshold"]
 ```
 
-`CustomMachineRepositoryImpl` is part of the `com.openframe.oss:openframe-data-mongo-sync` artifact, version `7.0.11` in this repository's dependency graph. The implementation depends on the MongoDB document model, cursor types, device filters, package-manager state, tag assignments, and client-version threshold configuration provided by the same library family.
+The repository is an upstream library component rather than a source file owned by this tenant repository. The tenant service pins `com.openframe.oss:openframe-data-mongo-sync` at version `7.0.11`.
 
 ## Repository Contract
 
-The [`CustomMachineRepository`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/device/CustomMachineRepository.java) interface defines the stable persistence API for machine operations.
+`CustomMachineRepository` exposes five functional areas:
 
-### Inventory Queries
-
-The contract supports several query shapes:
-
-- `findMachines` returns machines matching a tenant and `MachineQueryFilter`.
-- `findMachinesAfter` provides simple machine-ID continuation paging.
-- `findMatchingNames` identifies which requested hostnames or visible names exist.
-- `countMachines` counts the filtered result set.
-- `findMachineIds` returns distinct machine identifiers.
-- `findMachineIdsByCriteria` and `countMachinesByCriteria` add an operating-system scope.
-- `facet` returns counts for a requested device facet.
-
-### Cursor-Based Pagination
-
-`findMachinesWithCursor` supports forward and backward keyset pagination. The cursor contains the selected sort field, direction, sort value, and machine identifier. The machine identifier provides a deterministic tie-breaker when multiple devices have the same sort value.
-
-The repository exposes matching cursor builders through:
-
-- `keysetCursor`, for ordinary machine lists.
-- `availableForScheduleKeysetCursor`, for schedule assignment ordering.
-
-### Lifecycle and Scheduling Writes
-
-The contract also exposes targeted writes:
-
-- `updateLastSeen` records a heartbeat timestamp.
-- `markHostFactsChecked` records the last Fleet host-facts check.
-- `startWipe`, `takeBackWipe`, `completeWipe`, and `failWipe` implement guarded wipe transitions.
-- `reserveForSoftwareReconnect` and `reserveForSoftwareAssignments` increment machine versions for software dispatch coordination.
-- `findDueForFleetHostFacts` selects devices requiring host-fact collection.
-
-Finally, `isSortableField` and `getDefaultSortField` keep caller-provided sorting within the implementation's supported field set. The default sort is `_id`.
+1. **Inventory retrieval**: list machines, retrieve identifiers, count results, and find exact-name matches.
+2. **Filtering and aggregation**: apply device, operating-system, organization, directory, package-manager, tag, status, connectivity, and client-version filters.
+3. **Stable pagination**: provide cursor-based traversal over ordinary fields, ranked fields, and scheduling buckets.
+4. **Operational writes**: update heartbeat timestamps, host-fact timestamps, wipe state, and software reservation versions.
+5. **Background selection**: find devices requiring Fleet host facts or eligible for software operations.
 
 ## Query Construction and Tenant Isolation
 
-Every public inventory query builds a device predicate and adds a `tenantId` criterion. The base predicate excludes deleted devices unless the caller explicitly constrains or excludes statuses. This prevents ordinary inventory views from returning logically deleted machines while preserving explicit status queries.
+Every public read path that accepts a tenant identifier builds its query through `buildTenantQuery`. The method:
 
-The filter builder supports:
+- starts with `buildDeviceQuery`, which combines filter and search criteria;
+- adds `tenantId` as a mandatory criterion;
+- resolves device tag filters through tenant-scoped `Tag` and `TagAssignment` queries;
+- adds the resulting machine identifiers to the machine query.
 
-- Device status and excluded status values.
-- Telemetry connectivity.
-- Client version freshness through `ClientVersionThreshold`.
-- Device type and operating system.
-- Organization identifiers.
-- Explicit machine-ID restrictions.
-- Package-manager manageability.
-- Exact hostname, nickname, and display-name matching.
-- Wildcard or literal name patterns.
-- Directory sources and directory-user-link states.
-- Search across hostname, display name, nickname, IP address, serial number, manufacturer, model, and directory username.
-- Device tags, resolved through tenant-scoped `Tag` and `TagAssignment` queries.
+The default behavior excludes devices whose status is `DELETED`. Callers can explicitly constrain statuses or provide excluded statuses, in which case the default exclusion is adjusted to preserve the caller's requested semantics.
 
-Tag filtering is implemented as a two-stage lookup: matching device tags are resolved to machine IDs, then those IDs are added to the machine query. This keeps tag semantics separate from the machine document predicate while preserving tenant scoping.
+Search is case-insensitive and matches the quoted search text against hostname, display name, nickname, IP address, serial number, manufacturer, model, and directory username. Quoting the search term prevents regular-expression metacharacters from becoming unintended patterns.
 
-## Filtering and Search Flow
+### Supported Filter Dimensions
 
-```mermaid
-flowchart TD
-    Request["Tenant and Machine Query Filter"] --> Base["Build Device Predicate"]
-    Base --> Status["Apply Status and Deleted Rules"]
-    Base --> Inventory["Apply Connectivity, OS, Type, and Organization"]
-    Base --> Names["Apply Names and Text Search"]
-    Base --> Directory["Apply Directory Filters"]
-    Base --> Software["Apply Package Manager and Version Rules"]
-    Request --> Tags["Resolve Tenant Device Tags"]
-    Tags --> MachineIds["Constrain Machine IDs"]
-    Status --> Tenant["Add Tenant Criterion"]
-    Inventory --> Tenant
-    Names --> Tenant
-    Directory --> Tenant
-    Software --> Tenant
-    MachineIds --> Tenant
-    Tenant --> Mongo["MongoDB Machine Query"]
-    Mongo --> Result["Machine Results or Counts"]
-```
+The filter builder supports the following criteria when present in `MachineQueryFilter`:
 
-Search terms are quoted before being used in case-insensitive regular expressions. Name patterns support `*` and `?` wildcards; exact name filters use anchored expressions so a requested name must match the complete field value.
+| Dimension | MongoDB behavior |
+| --- | --- |
+| Status | Includes requested statuses or excludes requested statuses. Deleted devices remain hidden by default. |
+| Connectivity | Matches the machine telemetry status. |
+| Client outdated | Compares `agentVersionKey` with the configured minimum supported version. Unknown versions are treated as not outdated. |
+| Device type | Matches the requested device types. |
+| Operating system | Matches one of the requested `OsType` values. |
+| Organization | Matches one of the requested organization identifiers. |
+| Machine restriction | Limits results to a supplied identifier set. An empty restriction matches no machines. |
+| Package manager | Includes machines with no package-manager field or with a requested manager in the `MANAGEABLE` state. |
+| Names | Supports exact hostname, nickname, and display-name matching, or wildcard name patterns using `*` and `?`. |
+| Directory | Filters by directory source and directory user-link state. `NONE` includes missing or null links. |
+| Tags | Resolves tenant-scoped device tags and restricts results to assigned machine identifiers. |
 
-## Facets and Aggregations
+The `excludeField` parameter used by facet queries prevents the facet's own field from narrowing the population it measures. This allows a facet to report all values under the other active filters.
 
-For ordinary facet dimensions, the implementation groups matching machines by the corresponding document field and counts each group. Null grouping keys are omitted from the returned options, which is appropriate for facets such as organization where an absent value is not a selectable organization.
+## Inventory Reads
 
-`CLIENT_OUTDATED` is handled separately. It always returns both `true` and `false` buckets, including zero counts. A device is outdated when its numeric `agentVersionKey` is below the minimum supported key from `ClientVersionThreshold`. Missing or nonnumeric version keys are treated as not outdated.
+### Listing and Counting
 
-Name matching uses an aggregation that evaluates each requested hostname and visible name against the relevant fields. The result is converted into a `MachineNameMatches` value containing only the requested names that were found.
+- `findMachines` returns all matching `Machine` documents for a tenant and filter.
+- `findMachinesAfter` provides a simple machine-ID continuation query, ordered ascending by `machineId`.
+- `countMachines` returns the matching count while preserving the same tenant, filter, and search semantics.
+- `findMachineIds` returns distinct `machineId` values rather than full documents.
+- `findMachineIdsByCriteria` and `countMachinesByCriteria` add an operating-system scope for consumers that need a narrower selection.
 
-## Keyset Pagination and Sorting
+The implementation validates required tenant identifiers and positive page limits on the relevant operations.
 
-The implementation supports the following sortable fields:
+### Name Matching
+
+`findMatchingNames` returns which requested hostnames and visible names exist for the tenant. It uses an aggregation that generates boolean flags for each requested name, performs case-insensitive exact matching, and checks hostname, nickname, and display-name fields as appropriate. If no exact-name filter is supplied, it returns empty match lists without querying for name matches.
+
+### Facets
+
+`facet` groups the filtered machine population by the field represented by `DeviceFacetDimension` and returns a value-to-count map. Null group keys are omitted because they are not selectable facet values.
+
+`CLIENT_OUTDATED` is handled separately so that both `true` and `false` buckets are always returned, including zero-count buckets. A machine is outdated only when its numeric `agentVersionKey` is below `ClientVersionThreshold.getMinSupportedKey()`. Missing or nonnumeric version information is treated as not outdated.
+
+## Keyset Pagination
+
+`findMachinesWithCursor` provides stable forward and backward traversal without offset pagination. The sort direction is normalized from the caller's string value, with `DESC` mapped to descending and all other values mapped to ascending.
+
+### Sortable Fields
+
+The implementation accepts these sort fields:
 
 - `_id`
 - `hostname`
@@ -136,91 +119,128 @@ The implementation supports the following sortable fields:
 - `clientOutdated`
 - `lastSeen`
 
-For ordinary fields, MongoDB sorts by the requested field and then `_id`. Cursor predicates account for null values so that null-valued rows are not silently lost when moving between pages.
+The default sort field is `_id`. Unknown fields are rejected by `isSortableField` before they should reach the query path.
 
-Three logical sorts use computed ranks:
+Ordinary fields use a two-part ordering: the requested field followed by MongoDB `_id` as a deterministic tie-breaker. Cursor values contain the sort field, direction, and machine identifier. Null sort values receive explicit handling so that null rows are neither skipped nor duplicated when traversing pages.
 
-- **Status**: `MANAGED`, `ONLINE`, `OFFLINE`, `PENDING`, `WIPED`, and `PENDING_DELETION` are assigned a stable order; unknown statuses receive the lowest rank.
-- **Connectivity**: online telemetry receives the highest rank and all other telemetry states receive the lower rank.
-- **Client outdated**: versions below the configured threshold receive the outdated rank.
+### Ranked Sorts
 
-The rank is added in an aggregation pipeline, followed by a keyset predicate over the rank and `_id`. Invalid cursor formats, invalid object identifiers, sort mismatches, and unsupported cursor variants raise `InvalidCursorException` rather than returning ambiguous data.
+Three logical sorts are represented by computed integer ranks:
 
-### Schedule Availability Ordering
+| Logical field | Rank behavior for descending order |
+| --- | --- |
+| `status` | `MANAGED`, `ONLINE`, `OFFLINE`, `PENDING`, `WIPED`, and `PENDING_DELETION` receive a defined order. Unknown or null statuses receive rank zero. |
+| `connectivity` | Online telemetry receives the leading rank; every other telemetry state follows. |
+| `clientOutdated` | Outdated clients receive the leading rank; supported and unknown versions follow. |
 
-`findAvailableForScheduleWithCursor` uses a four-bucket ordering derived from two properties:
+For these fields, the implementation adds a computed aggregation field, applies a rank-aware cursor predicate, sorts by rank and `_id`, and converts the aggregation documents back into `Machine` objects.
 
-1. Whether the machine is already assigned.
-2. Whether the machine is online.
+```mermaid
+flowchart TD
+    Request["Page Request"] --> Validate["Validate Sort and Cursor"]
+    Validate --> FieldSort{{"Ranked Sort?"}}
+    FieldSort -->|"No"| FieldQuery["Query Sort Field and _id"]
+    FieldSort -->|"Yes"| RankStage["Add Computed Rank"]
+    RankStage --> RankCursor["Apply Rank and _id Cursor"]
+    FieldQuery --> Fetch["Fetch Limited Page"]
+    RankCursor --> Fetch
+    Fetch --> Cursor["Return Machines and Next Cursor"]
+```
 
-Assigned online machines are prioritized, followed by assigned offline machines, unassigned online machines, and unassigned offline machines. The bucket and machine `_id` form the cursor key. This ordering allows scheduling workflows to page through eligible devices consistently without loading the entire inventory into application memory.
+### Scheduling Availability Pagination
 
-## Atomic Machine Updates
+`findAvailableForScheduleWithCursor` orders devices by a four-bucket value derived from two dimensions:
 
-### Heartbeats and Host Facts
+- assigned machines precede unassigned machines;
+- online machines precede machines that are not online.
 
-`updateLastSeen` changes only `lastSeen`. `markHostFactsChecked` changes only `hostFactsCheckedAt`. Both updates increment the optimistic-lock version by zero. This prevents a background observation from creating a user-edit conflict and avoids invoking a full machine save path.
+The resulting bucket is `(assigned ? 0 : 2) + (online ? 0 : 1)`, producing this order:
 
-The implementation also deliberately bypasses the normal machine writer for these markers. They are not part of the Pinot payload, so heartbeat and host-fact timestamps do not create unnecessary publishing events.
+1. assigned and online;
+2. assigned and not online;
+3. unassigned and online;
+4. unassigned and not online.
 
-### Software Dispatch Reservations
+The cursor is composed of bucket and MongoDB `_id`. The implementation accepts current keyset cursors and a legacy serialized cursor format, but rejects a row-ID cursor for this specialized ordering.
 
-The two reservation methods use `updateMulti` with an aggregation update that increments `version`, treating a missing version as zero. The reconnect operation additionally requires a tenant, machine ID, observed version, and managed status. The assignment operation targets a tenant, a collection of machine IDs, and managed statuses.
+## Operational Writes
 
-The returned modified count tells the caller how many machines were successfully reserved. Because the update is conditional, it provides a lightweight coordination mechanism for preventing stale software assignments.
+### Heartbeat and Host Facts
 
-### Device Wipe State Machine
+`updateLastSeen` updates only `lastSeen`. `markHostFactsChecked` updates only `hostFactsCheckedAt`. Both operations use a direct MongoDB update and increment the optimistic-lock version by zero. This avoids treating background stamps as user edits and avoids triggering the normal save path.
 
-Wipe operations use guarded `findAndModify` or `updateFirst` operations:
+The repository documentation explicitly notes that these writes bypass the Pinot publishing aspect because the changed markers are not part of the Pinot payload. A heartbeat therefore does not produce an unnecessary Kafka inventory message.
+
+### Software Reservation Versions
+
+The two reservation methods use atomic multi-document updates:
+
+- `reserveForSoftwareReconnect` matches one tenant, machine, observed version, and allowed managed statuses.
+- `reserveForSoftwareAssignments` matches one tenant, a set of machine identifiers, and allowed managed statuses.
+
+Both increment the machine `version` using an aggregation update and return the number of modified documents. The operation acts as a reservation guard for software dispatch while deliberately avoiding an inventory publication.
+
+### Fleet Host-Fact Backfill Selection
+
+`findDueForFleetHostFacts` returns live, non-frozen machines with at least one missing or blank Fleet host fact and either no check timestamp or a timestamp older than the supplied cutoff. Results are ordered by check time and machine identifier, then limited to the requested batch size.
+
+A host fact is considered blank when its path is absent, null, or an empty string. The implementation intentionally performs this predicate server-side over the tenant's machines because no single index serves the "any fact is blank" condition.
+
+## Wipe Lifecycle
+
+The repository implements conditional wipe transitions as atomic MongoDB operations:
 
 ```mermaid
 stateDiagram-v2
-    [*] --> Eligible
-    Eligible --> Pending: startWipe
-    Pending --> Previous: takeBackWipe
-    Pending --> Wiped: completeWipe
-    Pending --> Failed: failWipe
-    Failed --> Wiped: completeWipe
+    [*] --> NoPendingWipe
+    NoPendingWipe --> WipePending: startWipe for connected machine
+    WipePending --> PreviousState: takeBackWipe with matching request
+    WipePending --> Wiped: completeWipe within request window
+    WipePending --> Failed: failWipe within request window
+    Failed --> Wiped: completeWipe within request window
     Wiped --> Wiped: repeat matching completion
-    Previous --> Pending: new wipe request
 ```
 
-- `startWipe` accepts only connected machines whose previous wipe is not still in flight. It returns the previous machine document when the reservation succeeds.
-- `takeBackWipe` restores a previous wipe only if the request ID still matches and the current state is pending.
-- `completeWipe` accepts a pending or failed request whose request time is within the caller's cutoff, and also treats an identical already-completed result as idempotent.
-- `failWipe` transitions only pending requests within the cutoff and records the error.
+- `startWipe` applies a pending wipe only to a connected machine when no newer wipe is in flight. It returns the previous machine document when the reservation succeeds.
+- `takeBackWipe` restores a prior wipe only when the machine, request identifier, and pending state still match.
+- `completeWipe` marks a pending or failed wipe as `WIPED`, records the wipe timestamp, and clears any prior error. A matching already-completed wipe is idempotent.
+- `failWipe` changes only a still-pending wipe within the requested time window to `FAILED` and records the error.
 
-Tenant and machine identifiers are included in completion and failure predicates. Update timestamps are maintained for state transitions, and successful completion clears the wipe error.
+Tenant and machine identifiers are included in completion and failure predicates. Request timestamps prevent stale workers from completing or failing a newer wipe request.
 
-## Fleet Host-Fact Backfill
+## Consistency and Eventing Rules
 
-`findDueForFleetHostFacts` selects non-frozen machines that satisfy both conditions:
+The implementation distinguishes between changes that should publish inventory and changes that are internal coordination markers:
 
-1. At least one configured Fleet host fact is absent, null, or empty.
-2. The machine has never been checked or was checked before the supplied cutoff.
+- normal machine persistence and publishing behavior is left to the broader data layer;
+- `lastSeen` and `hostFactsCheckedAt` use direct field updates and avoid publishing;
+- software reservation version increments use direct aggregation updates and avoid publishing;
+- wipe transitions use conditional `findAndModify` or direct updates so the state transition is atomic and guarded by its current document state.
 
-Results are ordered with never-checked machines first through ascending `hostFactsCheckedAt` and `machineId`, then limited to the requested batch size. The implementation notes that the “any fact blank” predicate is evaluated server-side over the tenant's machines for each backfill run rather than relying on a single index for all possible missing facts.
+This separation reduces event volume and prevents background coordination activity from appearing as a user-visible inventory mutation.
 
-## Operational Invariants
+## Error and Input Handling
 
-The module's behavior depends on several invariants:
+The repository uses Spring assertions for required tenant identifiers and positive limits. Cursor parsing is defensive:
 
-- Tenant criteria must be included in all tenant-facing reads and aggregations.
-- Deleted devices are excluded by default, but explicit status filters remain authoritative.
-- Cursor sort metadata must match the requested sort field and direction.
-- Machine `_id` is the deterministic tie-breaker for ordinary and rank-based pagination.
-- Background timestamp markers must not behave like full entity saves.
-- Software reservations must be conditional on the observed machine state.
-- Wipe transitions must be idempotent or guarded by request identity and timestamps.
-- Unsupported sort fields and malformed cursors must fail explicitly.
+- invalid cursor formats raise `InvalidCursorException`;
+- cursor sort fields and directions must match the current request;
+- malformed numeric rank values are rejected;
+- malformed MongoDB object identifiers are rejected;
+- row-ID anchors must resolve to a machine in the requested tenant;
+- unsupported cursor variants are rejected for operations that cannot interpret them.
 
-## Dependency and Runtime Context
+These checks protect both pagination correctness and tenant boundaries.
 
-The Device Repositories module runs inside the OpenFrame OSS Library's synchronous MongoDB data layer and is consumed through the repository artifact used by this tenant service. Its immediate persistence dependency is Spring Data MongoDB's `MongoTemplate`; its domain dependencies include `Machine`, device status and wipe models, query filters, cursor models, tag documents, package-manager state, and client-version policy.
+## Integration Notes
 
-At runtime, the repository stores and queries tenant-partitioned machine inventory in MongoDB. Other OpenFrame services can use the resulting machine records for device management, remote operations, software management, operating-system update workflows, reporting, and scheduling. Those higher-level workflows are outside this module; Device Repositories supplies their query and state-transition primitives.
+Device Repositories is supplied by the OpenFrame OSS Library dependency `com.openframe.oss:openframe-data-mongo-sync:7.0.11`. In the tenant deployment, it works with the application services that expose device inventory, RMM operations, software dispatch, host-fact collection, and wipe workflows. The repository itself does not define HTTP routes, messaging topics, or deployment configuration; those concerns belong to the calling service and the surrounding OpenFrame data and publishing layers.
 
-## Source Components
+When changing this module, preserve the following invariants:
 
-- [CustomMachineRepository.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/device/CustomMachineRepository.java)
-- [CustomMachineRepositoryImpl.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/device/CustomMachineRepositoryImpl.java)
+1. Every tenant-scoped read must retain the tenant predicate.
+2. Every cursor sort must have deterministic `_id` tie-breaking.
+3. Ranked and scheduling cursors must use the same rank calculation as their query sort.
+4. Background marker and reservation updates must not accidentally enter the inventory publication path.
+5. Wipe transitions must remain conditional and idempotent where the current contract requires it.
+6. Facet counts must exclude the facet's own criterion while retaining all other active filters.

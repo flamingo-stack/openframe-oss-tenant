@@ -1,0 +1,12 @@
+flowchart TD
+    Start["Start Background Loop"] --> Calculate["Calculate Report Timeout"]
+    Calculate --> Configure["Configure Interval With Maximum"]
+    Configure --> Wait["Wait For Timer Or Wake Notification"]
+    Wait --> Publish["Run Publisher With Timeout"]
+    Publish --> Outcome{"Publication Outcome"}
+    Outcome --> Success["Continue Loop"]
+    Outcome --> Failure["Log Error And Continue"]
+    Outcome --> Timeout["Log Timeout And Continue"]
+    Success --> Wait
+    Failure --> Wait
+    Timeout --> Wait

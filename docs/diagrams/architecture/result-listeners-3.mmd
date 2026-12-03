@@ -1,0 +1,15 @@
+sequenceDiagram
+    participant Nats as NATS
+    participant Listener as Result Listener
+    participant Extractor as Machine ID Extractor
+    participant Parser as RMM Result Parser
+    participant Service as RMM Result Service
+
+    Nats->>Listener: Deliver result message
+    Listener->>Extractor: Extract machine ID from subject
+    Extractor-->>Listener: Machine ID
+    Listener->>Parser: Parse payload as declared message type
+    Parser-->>Listener: Typed result message
+    Listener->>Service: Process machine ID and typed result
+    Service-->>Listener: Processing completes
+    Listener-->>Nats: Continue receiving messages

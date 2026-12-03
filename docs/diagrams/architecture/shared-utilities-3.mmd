@@ -1,9 +1,0 @@
-flowchart LR
-    Input["Rich notification text"] --> Sanitize["Strip markup"]
-    Sanitize --> Collapse["Collapse whitespace"]
-    Collapse --> Limit{"Apply limit?"}
-    Limit -->|"characters"| CharExcerpt["Code-point-safe character excerpt"]
-    Limit -->|"UTF-8 bytes"| ByteExcerpt["Code-point-safe byte excerpt"]
-    CharExcerpt --> Boundary["Back off word boundary and punctuation"]
-    ByteExcerpt --> Boundary
-    Boundary --> Output["Plain text with ellipsis when truncated"]

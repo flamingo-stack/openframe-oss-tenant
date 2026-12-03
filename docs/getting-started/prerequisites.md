@@ -1,192 +1,191 @@
+---
 # Prerequisites
 
-This page lists what you need installed, configured, and accessible before working with the OpenFrame OSS Tenant repository ([flamingo-stack/openframe-oss-tenant](https://github.com/flamingo-stack/openframe-oss-tenant)). OpenFrame OSS Tenant is a polyglot service repository (bash, Java, Rust) that assembles Spring Boot applications, a Rust client agent, Helm/Argo CD manifests, and release automation for the OpenFrame tenant platform. It builds on shared modules published by [OpenFrame OSS Library](https://github.com/flamingo-stack/openframe-oss-lib) (pinned at version `7.0.11` for Maven artifacts and `v0.0.5` for the Rust `openframe_agent_lib` crate). For the broader system picture, see [Introduction](./introduction.md).
+This page lists what you need installed, provisioned, and configured before working with **OpenFrame OSS Tenant** (`flamingo-stack/openframe-oss-tenant`) — the multi-service, Spring Boot + Rust + Helm tenant platform that assembles the OpenFrame API, authorization server, gateway, client, management, external API, config server, and stream services, together with their Kubernetes/Argo CD deployment manifests.
 
-> **Note on scope:** This repository has no recorded downstream consumers in the code graph (coverage is `partial`, so this is not proof nothing depends on it — just that the indexed graph records none). Treat it as the deployable tenant composition layer sitting on top of OpenFrame OSS Library.
+Read this before [Quick Start](./quick-start.md) or [First Steps](./first-steps.md).
+
+## Who This Is For
+
+- Engineers building or running one or more of the Java services under `openframe/services`.
+- Engineers building the Rust client binary under `clients/openframe-client`.
+- Operators deploying the Helm/Argo CD manifests under `manifests/`.
+
+The three audiences need overlapping but not identical tooling, so the tables below are grouped accordingly.
 
 ## Required Software And Versions
 
-The root [`pom.xml`](https://github.com/flamingo-stack/openframe-oss-tenant/blob/main/pom.xml) pins the JVM toolchain and the Spring ecosystem; [`clients/openframe-client/Cargo.toml`](https://github.com/flamingo-stack/openframe-oss-tenant/blob/main/clients/openframe-client/Cargo.toml) and its [`Makefile`](https://github.com/flamingo-stack/openframe-oss-tenant/blob/main/clients/openframe-client/Makefile) pin the Rust toolchain for the client agent. Dockerfiles across the services (for example [`openframe/services/openframe-api/Dockerfile`](https://github.com/flamingo-stack/openframe-oss-tenant/blob/main/openframe/services/openframe-api/Dockerfile)) confirm the JDK/JRE base image versions used for builds and runtime.
+### Core Toolchain (All Contributors)
 
-| Tool / Runtime | Required Version | Why | Source |
+| Tool | Required Version | Why | Verified In |
 |---|---|---|---|
-| Java (JDK) | 25 | Compiles and runs every Spring Boot service module | `pom.xml` (`<java.version>25</java.version>`) |
-| Maven | Any version compatible with the `spring-boot-starter-parent` 4.1.1 parent POM | Builds the multi-module Java project (`mvn clean package`) | `pom.xml`, service Dockerfiles (`apk add --no-cache maven`) |
-| Rust toolchain (`cargo`) | Edition 2021 | Builds the `openframe-client` Rust binary (thin wrapper over `openframe-agent-lib`) | `clients/openframe-client/Cargo.toml` |
-| Docker (BuildKit-enabled) | Any recent version supporting `--mount=type=secret` | Builds service container images; Dockerfiles use BuildKit secret mounts for `GITHUB_TOKEN` | `openframe/services/*/Dockerfile` |
-| kubectl / Helm | Compatible with Kubernetes manifests under `manifests/` | Deploys platform, datasource, and tenant Helm charts | `manifests/datasources/*/Chart.yaml`, `manifests/platform/*/Chart.yaml`, `manifests/tenant/Chart.yaml` |
-| Argo CD | Compatible with the `argocd_app` definitions | Syncs `manifests/apps` application-of-applications into platform, datasources, and tenant waves | `manifests/apps/values.yaml` |
-| `mongosh` | Compatible with MongoDB 7.0.40 / 8.0.29 | Used by the MongoDB and MeshCentral MongoDB init/readiness scripts | `manifests/datasources/mongodb/scripts/*.sh`, `manifests/datasources/mongodb-meshcentral/scripts/*.sh` |
+| Java (JDK) | 25 | `<java.version>25</java.version>` in the root `pom.xml`; all services build and run against JDK 25 | `pom.xml` |
+| Maven | Any version compatible with the Spring Boot 4.1 parent (the Dockerfiles install it via Alpine's `apk add maven`) | Builds the multi-module Maven project | `pom.xml`, service `Dockerfile`s |
+| Rust toolchain (`cargo`, `rustc`) | Edition 2021-compatible stable toolchain | Builds the `openframe-client` Rust binary and its `openframe-agent-lib` dependency | `clients/openframe-client/Cargo.toml` |
+| Git | Any recent version | Clone the repository; the Rust client pins its library dependency via a Git tag | `clients/openframe-client/Cargo.toml` |
+| Docker | Any recent version with BuildKit support | Builds the service images; Dockerfiles use `--mount=type=secret` (BuildKit-only syntax) | `openframe/services/*/Dockerfile` |
 
-Base runtime images referenced by the service Dockerfiles (for local parity, not something you install directly):
+### Framework And Platform Versions Pinned By The Project
 
-| Image | Version | Used By |
+| Component | Pinned Version | Source |
 |---|---|---|
-| `eclipse-temurin` (JDK, build stage) | `25-jdk-alpine-3.23` | All `openframe-*` Java service Dockerfiles |
-| `eclipse-temurin` (JRE, runtime stage) | `25-jre-alpine-3.23` | All `openframe-*` Java service Dockerfiles |
+| Spring Boot | 4.1.1 | `pom.xml` (`spring-boot-starter-parent`) |
+| Spring Cloud | 2025.1.3 | `pom.xml` (`spring-cloud.version`) |
+| Lombok | 1.18.48 | `pom.xml` |
+| Apache Pinot client | 1.5.1 | `pom.xml` |
+| JJWT | 0.11.5 | `pom.xml` |
+| OpenFrame OSS Library (Maven artifacts) | 7.0.11 | `pom.xml` (`openframe.libs.version`), confirmed by `get_repo_ecosystem` |
+| `openframe_agent_lib` (Cargo, Rust client library) | tag `v0.0.5` | `clients/openframe-client/Cargo.toml`, confirmed by `get_repo_ecosystem` |
+| Container base image (build and runtime) | `eclipse-temurin:25-jdk-alpine-3.23` / `eclipse-temurin:25-jre-alpine-3.23` | service `Dockerfile`s |
 
-Key datastore and messaging versions the platform expects at runtime (you do not install these locally unless running the full stack yourself; they are delivered via the Helm charts under `manifests/datasources/`):
+> **Note:** All nine Maven modules (`openframe-api`, `openframe-authorization-server`, `openframe-client`, `openframe-config`, `openframe-external-api`, `openframe-gateway`, `openframe-management`, `openframe-stream`, `openframe-test`) and the Cargo crate `openframe_client` share the versions above through the root `pom.xml` and `clients/openframe-client/Cargo.toml`. There is no separate per-service version matrix.
 
-| Datastore / Broker | Version | Chart Path |
+### Deployment Tooling (Operators / Platform Engineers)
+
+| Tool | Purpose | Evidence |
 |---|---|---|
-| MongoDB (shared) | `7.0.40` | `manifests/datasources/mongodb/values.yaml` |
-| MongoDB (MeshCentral) | `8.0.29` | `manifests/datasources/mongodb-meshcentral/values.yaml` |
-| MySQL (Fleet MDM) | `8.0.46` | `manifests/datasources/mysql-fleetmdm/values.yaml` |
-| Cassandra | `5.0.5-debian-12-r7` | `manifests/datasources/cassandra/values.yaml` |
-| Kafka | `4.0.0-debian-12-r10` | `manifests/datasources/kafka/values.yaml` |
-| NATS | `2.10-alpine` | `manifests/datasources/nats/values.yaml` |
-| Redis Cluster | `7.4.2-debian-12-r2` | `manifests/datasources/redis-cluster/values.yaml` |
-| Apache Pinot | `1.4.0` | `manifests/datasources/pinot/values.yaml` |
-| Zookeeper | `3.9.3-debian-12-r22` | `manifests/datasources/zookeeper/values.yaml` |
-| Debezium Connect | `3.3.2` | `manifests/datasources/debezium-connect/values.yaml` |
+| `kubectl` | Interact with the target Kubernetes cluster | Required by any Argo CD/Helm-based deployment described in `manifests/` |
+| Helm | Render/install the charts under `manifests/platform`, `manifests/datasources`, and `manifests/tenant` | Chart dependency declarations in `manifests/*/Chart.yaml` |
+| Argo CD | Reconciles the `manifests/apps` application set (platform, datasources, tenant waves) | `manifests/apps/values.yaml`, delivery chain facts from `get_repo_ecosystem` |
+| OCI-capable registry client (Docker/Helm OCI login) | Pull/push images and charts published to `ghcr.io/flamingo-stack/openframe-oss-tenant/*` and the OCI chart `oci://ghcr.io/flamingo-stack/openframe-oss-tenant/app-of-apps` | `.github/workflows/release.yml` facts in the ecosystem graph |
 
-> These datastore versions are declarative facts from the Helm `values.yaml` files, not a local-install checklist — the data tier is expected to run inside the cluster via the charts in `manifests/datasources/`, not on your workstation.
+### OpenFrame CLI (External Tool)
+
+The [OpenFrame CLI](https://github.com/flamingo-stack/openframe-cli) is maintained in its own repository, separate from `openframe-oss-tenant`. If your workflow uses it (for example, to bootstrap a local environment or manage tenant operations), install it per its own [installation instructions](https://github.com/flamingo-stack/openframe-cli#installation) and consult its [documentation](https://github.com/flamingo-stack/openframe-cli/tree/main/docs). It is not part of this repository's build or source tree.
 
 ## System Requirements
 
-- **Architecture:** Dockerfiles use `--platform=$BUILDPLATFORM` multi-stage builds, so builds can run on both amd64 and arm64 hosts.
-- **Disk space:** A full Maven multi-module build (nine service modules under `openframe/services/`) plus Docker image layers for each service requires sufficient local disk for Maven's `.m2` repository cache and Docker image storage.
-- **Memory:** Running the full tenant stack (nine Java services, Kafka, Zookeeper, Cassandra, MongoDB ×2, MySQL, Redis Cluster, NATS, Pinot) is resource-intensive; a single-node Kubernetes cluster intended for this should be sized generously in CPU and RAM before attempting an `argocd_app` sync of `manifests/apps`.
-- **Kubernetes cluster:** A working cluster is required for anything beyond compiling code — the repository's deployment model is Argo CD application-of-applications (`manifests/apps/values.yaml`) driving platform (wave 0), datasources (wave 0), and tenant applications on top of a namespace wave (wave -1).
-- **Ingress:** The platform expects an `ingress-nginx` controller (`manifests/platform/ingress-nginx`) to be installed as part of the platform wave.
+This is a multi-service platform (nine Spring Boot services plus datastores and messaging infrastructure), so plan capacity accordingly:
 
-## Account / Access Requirements
+- **CPU/Memory:** Running the full stack (API, authorization server, gateway, client, management, external API, config server, stream service, plus MongoDB, Redis Cluster, Cassandra, Kafka, ZooKeeper, NATS, Pinot, MySQL, and Debezium Connect) is resource-intensive. A single developer machine should have multiple CPU cores and enough RAM to run a Kubernetes-in-Docker style cluster plus the JVM services, each of which runs on `eclipse-temurin:25-jre-alpine` with no explicit heap caps shown in the repository configuration.
+- **Disk:** Space for Docker/Helm image layers (base JRE/JDK Alpine images, Maven dependency cache, Cargo registry cache), plus persistent volumes for the datasources (MongoDB replica sets, Cassandra, Kafka/ZooKeeper, MySQL for Fleet MDM).
+- **Container runtime:** Docker with BuildKit enabled is required because the service Dockerfiles use `RUN --mount=type=secret,id=GITHUB_TOKEN` to inject a GitHub token during the Maven build stage.
+- **Kubernetes cluster:** Required for anything beyond building individual Java/Rust artifacts — the datasources, platform services, and tenant workloads are all deployed as Argo CD applications across `platform`, `datasources`, and `tenant` namespaces (see `manifests/apps/values.yaml`).
+- **Operating system for the Rust client:** `openframe-client` is a cross-platform agent; `clients/openframe-client/Makefile` supports an optional `TARGET` variable for cross-compilation.
 
-- **GitHub access to `flamingo-stack/openframe-oss-tenant`:** needed to clone the repository and, if contributing, to open branches (the project does not use GitHub Issues or Discussions — see [Guidelines](../development/contributing/guidelines.md)).
-- **GitHub Container Registry (GHCR) read access:** every service image and Helm chart in the delivery chain is published to `ghcr.io/flamingo-stack/...` (for example `ghcr.io/flamingo-stack/openframe-oss-tenant/openframe-api`), and third-party images are mirrored through `ghcr.io/flamingo-stack/registry/...`. Pulling these during local or cluster deployment requires registry access.
-- **`GITHUB_TOKEN` with package/read scope:** the Java Dockerfiles mount this token as a BuildKit secret (`--mount=type=secret,id=GITHUB_TOKEN`) and export it before invoking Maven, which reads `.mvn/settings.xml` to authenticate against GitHub-hosted Maven coordinates for the `com.openframe.oss` artifacts published by OpenFrame OSS Library.
-- **OpenMSP Slack community access:** the project does not use GitHub Issues/Discussions for support or questions; join via [openmsp.ai](https://www.openmsp.ai/) or the [Slack invite link](https://join.slack.com/t/openmsp/shared_invite/zt-36bl7mx0h-3~U2nFH6nqHqoTPXMaHEHA).
-- **OpenFrame CLI (external repository):** if your workflow uses the OpenFrame CLI tooling, it is maintained separately at [flamingo-stack/openframe-cli](https://github.com/flamingo-stack/openframe-cli); follow its own [installation instructions](https://github.com/flamingo-stack/openframe-cli#installation) rather than expecting it inside this repository.
-- **Kubernetes cluster credentials:** a `kubeconfig` with permission to create namespaces, install Argo CD applications, and manage the `platform`, `datasources`, and `tenant` namespaces referenced throughout `manifests/`.
+## Account And Access Requirements
 
-## Environment Variables
+- **GitHub access to `flamingo-stack/openframe-oss-tenant`** to clone the repository: `git clone https://github.com/flamingo-stack/openframe-oss-tenant.git`.
+- **GitHub Container Registry (GHCR) access** — service images are published to `ghcr.io/flamingo-stack/openframe-oss-tenant/*` and the app-of-apps chart to `oci://ghcr.io/flamingo-stack/openframe-oss-tenant/app-of-apps`. Pulling private images/charts requires authenticated access to `ghcr.io`.
+- **A GitHub token for the Maven build (`GITHUB_TOKEN`)** — every service `Dockerfile` mounts a BuildKit secret named `GITHUB_TOKEN` and exports it before running `mvn clean package`, because the Maven settings file (`.mvn/settings.xml`, copied into the build image) authenticates against GitHub to resolve the `com.openframe.oss:*` artifacts published by [OpenFrame OSS Library](https://github.com/flamingo-stack/openframe-oss-lib). You need a GitHub token with permission to read packages from that upstream repository.
+- **Access to the upstream `flamingo-stack/openframe-oss-lib` repository/packages** — this repository pins and consumes 23 Maven artifacts and one Cargo crate from it at version `7.0.11` / tag `v0.0.5` (confirmed by `get_repo_ecosystem`). Your Maven and Cargo credentials must be able to resolve these.
+- **Kubernetes cluster access** (a `kubeconfig` with sufficient RBAC) if you intend to deploy any of the `manifests/` content — platform namespace creation, datasource provisioning, and tenant workload deployment all require cluster-admin-level or namespace-scoped permissions depending on scope.
+- **Argo CD access**, if your deployment flow relies on the Argo CD application set defined in `manifests/apps/values.yaml`, to observe or manage sync waves for the `platform` and `datasources` application groups.
+- **Community support**, not GitHub Issues — this project does not use GitHub Issues or GitHub Discussions. Questions and support happen on the [OpenMSP Slack community](https://www.openmsp.ai/) ([join link](https://join.slack.com/t/openmsp/shared_invite/zt-36bl7mx0h-3~U2nFH6nqHqoTPXMaHEHA)).
 
-Configuration is layered: shared defaults live in [`configs/base/application.yml`](https://github.com/flamingo-stack/openframe-oss-tenant/blob/main/configs/base/application.yml), service-specific overrides live in `configs/base/openframe-*.yml`, and datastore init scripts under `manifests/datasources/*/scripts/` read their own required variables.
+## Environment Variables Needed
 
-### Shared Application Configuration (`configs/base/application.yml`)
+The shared service configuration in `configs/base/application.yml` and the per-service files under `configs/base/` reference the following environment variables. Set these before running services outside of their default in-cluster service-discovery hostnames:
 
-| Variable | Purpose | Default (if any) |
-|---|---|---|
-| `REDIS_CLUSTER_NODES` | Redis Cluster node list for `spring.data.redis.cluster.nodes` | `redis-cluster-0.redis-cluster-headless.datasources.svc.cluster.local:6379,...` (3 nodes) |
-| `SPRING_CONFIG_URL` | Base URL of the Config Server, used both for logging config fetch and `spring.config.import` in each service | `http://openframe-config.platform.svc.cluster.local:8888` (logging) / `http://openframe-config.microservices.svc.cluster.local:8888` (service `spring.config.import`) |
-| `ENCRYPTION_PASSWORD` | Password used for `security.encryption.password` | has an in-repo fallback default — override it for any non-local environment |
-| `ENCRYPTION_SALT` | Salt used for `security.encryption.salt` | has an in-repo fallback default — override it for any non-local environment |
-| `OPENFRAME_CLUSTER_ID` | Logical cluster identifier (`openframe.cluster-id`), also used to suffix the Kafka Streams application ID | `cluster-id` |
-| `RELEASE_VERSION` | Path segment for the Actuator management base path | `v1` |
+| Variable | Used By | Purpose | Default (if any) |
+|---|---|---|---|
+| `REDIS_CLUSTER_NODES` | all services via `configs/base/application.yml` | Overrides the three default Redis Cluster node addresses | `redis-cluster-0.redis-cluster-headless.datasources.svc.cluster.local:6379,...` (two more nodes) |
+| `RELEASE_VERSION` | all services (Actuator base path) | Sets the management-endpoint base-path version segment (`/management/${RELEASE_VERSION:v1}`) | `v1` |
+| `SPRING_CONFIG_URL` | `openframe-api`, `openframe-authorization-server`, `openframe-client` (per-service `application.yml`), and shared logging config | Points each service at the OpenFrame Config Server for `spring.config.import` and logging-config delivery | `http://openframe-config.microservices.svc.cluster.local:8888` (service bootstrap) / `http://openframe-config.platform.svc.cluster.local:8888` (shared logging) |
+| `ENCRYPTION_PASSWORD` | all services (`configs/base/application.yml`) | Password used for the shared OpenFrame encryption utility | `kdCJxik7VWRlG5L8jKHBeJQK5unssi7u1uHOd01b75ilr8n` (placeholder default — override for real environments) |
+| `ENCRYPTION_SALT` | all services (`configs/base/application.yml`) | Salt used for the shared OpenFrame encryption utility | `74f62c51327175b05abe1ad78030565c` (placeholder default — override for real environments) |
+| `OPENFRAME_CLUSTER_ID` | all services (`configs/base/application.yml`) | Identifies the cluster; also namespaces Kafka Streams application IDs | `cluster-id` |
+| `MONGO_INITDB_ROOT_USERNAME` | MongoDB and MeshCentral MongoDB init scripts | Root username for MongoDB replica-set bootstrap | required, no default (script fails with `Required` if unset) |
+| `MONGO_INITDB_ROOT_PASSWORD` | MongoDB and MeshCentral MongoDB init scripts | Root password for MongoDB replica-set bootstrap | required, no default |
+| `MONGO_INITDB_DATABASE` | `manifests/datasources/mongodb/scripts/mongo-init.sh` and readiness script | Target application database name | required, no default |
+| `MONGO_APP_USERNAME` | `manifests/datasources/mongodb/scripts/mongo-init.sh` and readiness script | Application-level MongoDB user created during init | required, no default |
+| `MONGO_APP_PASSWORD` | `manifests/datasources/mongodb/scripts/mongo-init.sh` and readiness script | Password for the application-level MongoDB user | required, no default |
+| `MONGODB_PORT` | MeshCentral MongoDB scripts | MongoDB listen port | `27017` |
+| `SERVICE_NAME` / `NAMESPACE` | `manifests/datasources/mongodb-meshcentral/scripts/meshcentral-mongodb-init.sh` | Build the Kubernetes FQDN for replica-set member registration | `meshcentral-mongodb` / `datasources` |
+| `OPENFRAME_VERSION` | `clients/openframe-client/Makefile` | Consumed by `openframe-agent-lib`'s build script; the build panics if unset when building the Rust client | `0.0.0-dev` (Makefile default) |
+| `GITHUB_TOKEN` | service `Dockerfile`s (via BuildKit secret) | Authenticates Maven dependency resolution against GitHub-hosted OpenFrame OSS Library packages | required, no default |
+| `GITHUB_ACTOR` | service `Dockerfile`s (build arg) | Identifies the GitHub actor for the authenticated Maven build | required for CI builds |
 
-> The shared config file embeds a default MongoDB connection string with inline credentials for local/dev use. Treat this as a non-production default: supply your own MongoDB URI and credentials through your deployment's secret management rather than relying on the value baked into `configs/base/application.yml`.
-
-### MongoDB Init Scripts (`manifests/datasources/mongodb/scripts/`, `manifests/datasources/mongodb-meshcentral/scripts/`)
-
-These are required (the scripts fail fast with `: "${VAR:?Required}"` if unset):
-
-| Variable | Purpose |
-|---|---|
-| `MONGO_INITDB_ROOT_USERNAME` | Root administrator username for MongoDB initialization |
-| `MONGO_INITDB_ROOT_PASSWORD` | Root administrator password for MongoDB initialization |
-| `MONGO_INITDB_DATABASE` | Target database created during initialization |
-| `MONGO_APP_USERNAME` | Application-level MongoDB user created during init (shared `mongodb` datasource only) |
-| `MONGO_APP_PASSWORD` | Password for the application-level MongoDB user |
-
-Optional, with defaults baked into the scripts:
-
-| Variable | Default | Used By |
-|---|---|---|
-| `MONGODB_PORT` | `27017` | `meshcentral-mongodb-init.sh`, `meshcentral-readiness-command.sh` |
-| `SERVICE_NAME` | `meshcentral-mongodb` | `meshcentral-mongodb-init.sh` (Kubernetes FQDN construction) |
-| `NAMESPACE` | `datasources` | `meshcentral-mongodb-init.sh` (Kubernetes FQDN construction) |
-| `MONGODB_HOST` | `127.0.0.1` | `meshcentral-readiness-command.sh` |
-
-### Rust Client Build (`clients/openframe-client/Makefile`)
-
-| Variable | Purpose | Default |
-|---|---|---|
-| `OPENFRAME_VERSION` | Consumed by `openframe-agent-lib`'s build script (`build.rs`); the build **panics if unset** when invoked outside the Makefile's defaults | `0.0.0-dev` (set by the Makefile) |
-| `CARGO` | Override the `cargo` binary used by the Makefile targets | `cargo` |
-| `TARGET` | Optional cross-compilation target triple | unset |
-
-### Docker Build-Time Secrets
-
-| Variable / Secret | Purpose | Where Used |
-|---|---|---|
-| `GITHUB_TOKEN` (BuildKit secret, id `GITHUB_TOKEN`) | Authenticates Maven against GitHub-hosted package coordinates during `mvn clean package` | Every `openframe/services/*/Dockerfile` |
-| `GITHUB_ACTOR` (build arg) | Passed into the build stage for GitHub authentication context | Every `openframe/services/*/Dockerfile` |
+> Secrets such as `ENCRYPTION_PASSWORD`, `ENCRYPTION_SALT`, database credentials, and `GITHUB_TOKEN` must never use the placeholder/default values shown above outside of local experimentation. Refer to your environment configuration for the values appropriate to your deployment.
 
 ## Verification Commands
 
-Run these after installing prerequisites to confirm your toolchain is ready, before attempting a build.
+Run these after installing the prerequisites to confirm your toolchain is ready, before attempting a build or deployment.
+
+### Java And Maven
 
 ```bash
-# Java and Maven
 java -version
-mvn -version
+```
 
-# Rust toolchain
+Expect a JDK reporting major version 25, matching `<java.version>25</java.version>` in `pom.xml`.
+
+```bash
+mvn -version
+```
+
+Confirm Maven is on your `PATH` and resolves to a JDK 25-compatible installation.
+
+### Rust Toolchain
+
+```bash
 cargo --version
 rustc --version
+```
 
-# Docker with BuildKit (required for the --mount=type=secret Dockerfiles)
-docker --version
+Confirm `cargo` is available; it is required by `clients/openframe-client/Makefile` targets (`build`, `test`, `fmt`, `clippy`).
+
+```bash
+cd clients/openframe-client && cargo fmt --all -- --check
+```
+
+A clean exit confirms the Rust toolchain can parse and format the client crate (mirrors the `fmt-check` Makefile target).
+
+### Docker / BuildKit
+
+```bash
+docker version
+```
+
+Confirm the Docker client and daemon versions, and that BuildKit is enabled (required for the `RUN --mount=type=secret` syntax used in every service `Dockerfile`).
+
+```bash
 docker buildx version
+```
 
-# Kubernetes and Helm
+Confirms BuildKit's `buildx` component is available if your Docker installation separates it out.
+
+### Git
+
+```bash
+git --version
+```
+
+### Kubernetes And Helm (Operators Only)
+
+```bash
 kubectl version --client
+```
+
+```bash
 helm version
-
-# Argo CD CLI (if managing the app-of-apps directly)
-argocd version --client
-
-# mongosh (needed to exercise the MongoDB init/readiness scripts manually)
-mongosh --version
 ```
 
-Verify the Java multi-module project resolves and compiles (requires `GITHUB_TOKEN` to be exported so Maven can reach the `com.openframe.oss` coordinates per `.mvn/settings.xml`):
-
-```bash
-export GITHUB_TOKEN=<your-token>
-mvn -U -pl openframe/services/openframe-api -am \
-  --batch-mode --no-transfer-progress \
-  -Dmaven.javadoc.skip=true -Dmaven.test.skip=true \
-  clean package
-```
-
-Verify the Rust client builds (the `Makefile` sets `OPENFRAME_VERSION` for you):
-
-```bash
-cd clients/openframe-client
-make build
-```
-
-Lint the Rust client before submitting changes (also defined in the `Makefile`):
-
-```bash
-cd clients/openframe-client
-make lint
-```
-
-Verify a service Docker image builds locally (example: `openframe-api`), supplying the GitHub token as a BuildKit secret:
-
-```bash
-echo "$GITHUB_TOKEN" > /tmp/gh_token
-DOCKER_BUILDKIT=1 docker build \
-  --secret id=GITHUB_TOKEN,src=/tmp/gh_token \
-  -f openframe/services/openframe-api/Dockerfile .
-```
-
-Verify cluster access and namespaces exist before an Argo CD sync:
+Confirm both are installed before attempting to work with any chart under `manifests/platform`, `manifests/datasources`, or `manifests/tenant`.
 
 ```bash
 kubectl cluster-info
-kubectl get ns platform datasources tenant
 ```
 
-## Important Build Policy To Know Before You Start
+Confirms your `kubeconfig` points at a reachable cluster before applying any Argo CD application from `manifests/apps`.
 
-Two active repository rules affect how you should build against OpenFrame OSS Library while developing locally:
+### GitHub Container Registry Access
 
-- **Local 999-SNAPSHOT handshake (`OFJAVA-036`):** when changing a shared library such as `openframe-oss-lib`, install it locally as `999-SNAPSHOT` (`mvn -pl <modules> -am clean install -DskipTests` in the library repo) and point this repository's `openframe.libs.version` property at `999-SNAPSHOT` for local compilation (`mvn -pl openframe/services/<svc> -am compile -DskipTests`). Do not publish a new snapshot release, rewrite the dependency coordinate, or commit a version bump for this local workflow.
-- **Centralized library versions (`OPENFRAM-004-15`, `OPENFRAM-006-7`, `OPENFRAM-008-16`):** every `com.openframe.oss` artifact version must come from the root `pom.xml`'s `${openframe.libs.version}` property (currently `7.0.11`). Child module POMs under `openframe/services/` must not declare a `<version>` for these coordinates.
+```bash
+docker login ghcr.io
+```
 
-Keep these in mind once you move from "is my environment ready" into actual development; see [Setting Up Your Environment](../development/setup/environment.md) and [Local Development](../development/setup/local-development.md) for the full workflow built on top of these prerequisites.
+Confirms you can authenticate to the registry that hosts this repository's published images (`ghcr.io/flamingo-stack/openframe-oss-tenant/*`) and the OCI `app-of-apps` chart.
 
-[![Getting Started with OpenFrame - Organization Setup Basics](https://img.youtube.com/vi/-_56_qYvMWk/maxresdefault.jpg)](https://www.youtube.com/watch?v=-_56_qYvMWk)
+### Maven Dependency Resolution Against OpenFrame OSS Library
+
+```bash
+export GITHUB_TOKEN=<your-token>
+mvn -U dependency:resolve -pl openframe/services/openframe-api -am
+```
+
+A successful resolution confirms your GitHub token can pull the pinned `com.openframe.oss:*` artifacts (version `7.0.11`) from [OpenFrame OSS Library](https://github.com/flamingo-stack/openframe-oss-lib) that every service module depends on.
+
+---
+
+Once these prerequisites are satisfied, continue to [Quick Start](./quick-start.md) to build and run the services, or to [First Steps](./first-steps.md) for a guided walkthrough. For a deeper look at how the services, datasources, and deployment manifests fit together, see the [architecture overview](../reference/architecture/README.md) and the [ecosystem reference](../reference/architecture/ecosystem.md). Development environment setup details are covered in [the development environment guide](../development/setup/environment.md) and [local development guide](../development/setup/local-development.md).

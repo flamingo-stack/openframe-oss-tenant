@@ -1,6 +1,11 @@
 flowchart LR
-    UpdateService["Client Update Service"] -->|"UpdaterParams"| Launcher["Platform Updater Launcher Windows"]
-    Launcher -->|"staged binary and state paths"| Script["Windows PowerShell Update Script"]
-    Launcher -->|"PowerShell process"| PowerShell["Windows PowerShell"]
-    PowerShell -->|"service stop, swap, restart"| Target["OpenFrame Client Service"]
-    Launcher -->|"LaunchedUpdater"| UpdateService
+    Caller["OpenFrame Client Update Flow"] --> Launcher["Platform Updater Launcher Windows"]
+    Launcher --> Params["UpdaterParams"]
+    Launcher --> Directory["Update Staging Directory"]
+    Launcher --> Script["Windows Update Script"]
+    Launcher --> PowerShell["PowerShell"]
+    PowerShell --> Target["Target Executable"]
+    PowerShell --> State["Update State and Boot Marker"]
+    PowerShell --> Transcript["Transcript and Output Logs"]
+    Launcher --> Result["LaunchedUpdater"]
+    Result --> Watcher["Exit Watch Task"]

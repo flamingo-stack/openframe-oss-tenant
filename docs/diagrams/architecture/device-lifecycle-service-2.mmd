@@ -1,10 +1,6 @@
-flowchart TD
-    Start["Load Pending Machine"] --> Reported{"Heartbeat after registration?"}
-    Reported -->|"No"| StayPending["Remain PENDING"]
-    Reported -->|"Yes"| Required["Load Required Tool Types"]
-    Required --> Filter["Remove OS-Unsupported Tools"]
-    Filter --> Connected["Find CONNECTED Tool Connections"]
-    Connected --> AgentId["Keep Connections with Agent Tool IDs"]
-    AgentId --> Complete{"All Supported Required Types Present?"}
-    Complete -->|"No"| StayPending
-    Complete -->|"Yes"| Promote["Attempt Atomic Promotion"]
+stateDiagram-v2
+    [*] --> Pending
+    Pending --> Pending: "Flag disabled or eligibility check fails"
+    Pending --> Managed: "Heartbeat and required tools verified"
+    Pending --> Managed: "Conditional write succeeds"
+    Managed --> Managed: "Repeated promotion request ignored"

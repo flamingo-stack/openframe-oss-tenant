@@ -1,18 +1,15 @@
 flowchart TD
-    Start["Receive binary path and time limit"] --> Permissions["Set executable permissions"]
-    Permissions --> PermissionCheck{{"Permissions succeeded?"}}
-    PermissionCheck -->|"No"| NonePermission["Warn and return None"]
-    PermissionCheck -->|"Yes"| PlatformCheck{{"Running on Windows?"}}
-    PlatformCheck -->|"Yes"| Unlock["Wait for executable unlock"]
-    PlatformCheck -->|"No"| Build["Build child command"]
-    Unlock --> Build
-    Build --> Run["Run binary with --version"]
-    Run --> TimeoutCheck{{"Completed within limit?"}}
-    TimeoutCheck -->|"No"| NoneTimeout["Warn and return None"]
-    TimeoutCheck -->|"Process error"| NoneStart["Warn and return None"]
-    TimeoutCheck -->|"Yes"| StatusCheck{{"Exit status succeeded?"}}
-    StatusCheck -->|"No"| NoneStatus["Warn and return None"]
-    StatusCheck -->|"Yes"| Parse["Parse first non-empty output line"]
-    Parse --> FormatCheck{{"Name is openframe-client and version parses?"}}
-    FormatCheck -->|"No"| NoneFormat["Warn and return None"]
-    FormatCheck -->|"Yes"| Success["Return Some(Version)"]
+    Start["Caller Provides Binary and Time Limit"] --> Permissions["Set Executable Permissions"]
+    Permissions --> PermissionCheck{{"Permissions Ready?"}}
+    PermissionCheck -->|"No"| PermissionFailure["Warn and Return None"]
+    PermissionCheck -->|"Yes"| WindowsGate["Windows Unlock Wait, When Applicable"]
+    WindowsGate --> Spawn["Spawn Binary with --version"]
+    Spawn --> TimedRun["Capture Process Output Within Limit"]
+    TimedRun --> RunCheck{{"Process Completed?"}}
+    RunCheck -->|"No, Error or Timeout"| RunFailure["Warn and Return None"]
+    RunCheck -->|"Yes"| StatusCheck{{"Exit Status Successful?"}}
+    StatusCheck -->|"No"| StatusFailure["Warn and Return None"]
+    StatusCheck -->|"Yes"| Parse["Parse First Non-Empty Output Line"]
+    Parse --> VersionCheck{{"OpenFrame Client Version?"}}
+    VersionCheck -->|"No"| ParseFailure["Warn and Return None"]
+    VersionCheck -->|"Yes"| Success["Return Some Version"]

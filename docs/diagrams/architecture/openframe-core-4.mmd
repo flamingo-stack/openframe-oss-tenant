@@ -1,6 +1,14 @@
-flowchart TD
-    Payload["Service Payload"] --> Mapper["Spring JsonMapper"]
-    Mapper --> Customizer["Jackson Compatibility Customizer"]
-    Customizer --> Introspector["Prefer No-Args Constructor Introspector"]
-    Introspector --> Bound["Bound Domain Object"]
-    Spring["Spring Boot Jackson Settings"] --> Mapper
+sequenceDiagram
+    participant Caller as "Registration or Invitation"
+    participant Checker as "Disposable Domain Checker"
+    participant HTTP as "Disposable Domain HTTP Client"
+    participant API as "External Domain API"
+
+    Caller->>Checker: Check normalized domain
+    Checker->>HTTP: Request domain status
+    HTTP->>API: GET domain path
+    API-->>HTTP: JSON disposable flag
+    HTTP-->>Checker: Disposable domain response
+    Checker-->>Caller: Block only on positive result
+    API-->>Checker: Timeout or failure
+    Checker-->>Caller: Treat failure as not disposable

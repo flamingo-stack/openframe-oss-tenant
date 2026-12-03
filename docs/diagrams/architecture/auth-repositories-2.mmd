@@ -1,0 +1,10 @@
+sequenceDiagram
+    participant Service as "Authentication Service"
+    participant Repository as "CustomAuthUserRepositoryImpl"
+    participant Mongo as "MongoDB"
+
+    Service->>Repository: updateLastLogin(email, tenantId, timestamp)
+    Repository->>Mongo: Match email and tenantId
+    Repository->>Mongo: Set lastLogin and preserve version
+    Mongo-->>Repository: Update result
+    Repository-->>Service: Return after updateFirst

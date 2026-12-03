@@ -1,0 +1,15 @@
+flowchart TD
+    Input["Candidate Download Configurations"] --> Match["find_config_for_current_os"]
+    Match --> Mode{{"Folder Extraction?"}}
+    Mode -->|"No"| Single["download_and_extract"]
+    Single --> ArchiveCheck["Check Archive Size"]
+    ArchiveCheck --> Format["Dispatch ZIP or tar.gz"]
+    Format --> BinaryCheck["Check Binary Size"]
+    BinaryCheck --> Write["Write Executable"]
+    Mode -->|"Yes"| Folder["download_and_extract_all"]
+    Folder --> FullCheck["Check Archive Size"]
+    FullCheck --> MacFormat["Dispatch macOS tar.gz or DMG"]
+    MacFormat --> Permissions["Set Executable Permissions"]
+    Permissions --> Verify["Verify Expected Path"]
+    Write --> Complete["Installation Result"]
+    Verify --> Complete

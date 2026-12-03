@@ -1,0 +1,5 @@
+flowchart TD
+    Service["ToolConnectionMessagePublisher"] --> Model["ToolConnectionMessage"]
+    Service --> Transport["NatsMessagePublisher"]
+    Transport --> Connection["NATS connection layer"]
+    Connection --> Broker["NATS broker"]

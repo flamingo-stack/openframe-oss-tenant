@@ -1,0 +1,11 @@
+flowchart TD
+    Runtime["OpenFrame Client Process"] --> Session["Services Agent Session"]
+    Runtime --> Auth["Authentication Services"]
+    Runtime --> Registration["Registration Services"]
+    Runtime --> Machine["Machine Identity Services"]
+    Runtime --> Messaging["NATS Messaging Services"]
+    Session --> Correlation["In-process correlation or tracing"]
+    Auth --> Credentials["Access and refresh credentials"]
+    Registration --> DurableIdentity["Agent registration identity"]
+    Machine --> MachineIdentity["Durable machine identity"]
+    Messaging --> Transport["Message transport"]

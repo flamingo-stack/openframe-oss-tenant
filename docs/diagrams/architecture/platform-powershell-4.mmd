@@ -1,6 +1,8 @@
 flowchart LR
-    Build["Client Build"] --> Target{{"Windows Target?"}}
-    Target -->|"Yes"| Include["Compile Platform Powershell"]
-    Target -->|"No"| Exclude["Exclude Windows Resolver"]
-    Include --> Runtime["Windows PowerShell Resolution"]
-    Exclude --> Other["Use Other Platform Implementation"]
+    Input["Relative Executable Path"] --> Join["PathBuf Join"]
+    Environment["WINDIR or SystemRoot"] --> Join
+    Join --> Candidate["Candidate Absolute Path"]
+    Candidate --> Check["Filesystem File Check"]
+    Check -->|"Existing File"| Absolute["Absolute Path Result"]
+    Check -->|"Missing File"| Bare["Bare Name Result"]
+    BareInput["Fallback Name"] --> Bare

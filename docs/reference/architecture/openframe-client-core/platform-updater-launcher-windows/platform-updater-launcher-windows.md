@@ -2,241 +2,220 @@
 
 ## Overview
 
-The Platform Updater Launcher Windows module starts the OpenFrame client updater on Windows after an update payload has been prepared. It is implemented in the OpenFrame OSS Library and executed by the OpenFrame client through the `openframe_agent_lib` artifact.
+The Platform Updater Launcher Windows module starts the detached Windows updater used by the OpenFrame client. It materializes the Windows PowerShell update script in the update staging directory, supplies the staged executable and update-state parameters, and starts PowerShell without opening a console window.
 
-The module has one public operation, `launch_updater`, which creates a temporary PowerShell script in the update staging directory, writes the script with a UTF-8 byte-order mark, launches it without opening a console window, and returns a handle that can observe an early updater exit.
+The launcher does not perform the replacement itself. Instead, it prepares and starts the updater process, then watches that process while the current client remains alive. This lets the client record an early updater exit without assuming that the updater will remain attached for the whole update operation.
 
-Source implementation: [Windows updater launcher](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/platform/updater_launcher/windows.rs).
-
-## Module Context
-
-Platform Updater Launcher Windows is the Windows-specific implementation behind the platform updater launcher abstraction. The abstraction supplies the updater parameters and receives a `LaunchedUpdater` result; this module supplies the Windows process-launching behavior.
-
-The launcher does not download or extract the new client binary. It assumes that the binary referenced by `UpdaterParams.binary_path` is already extracted and ready for the PowerShell update script. It also does not perform the swap itself. Those operations are delegated to `UPDATE_SCRIPT_WINDOWS`.
-
-```mermaid
-flowchart LR
-    UpdateService["Client Update Service"] -->|"UpdaterParams"| Launcher["Platform Updater Launcher Windows"]
-    Launcher -->|"staged binary and state paths"| Script["Windows PowerShell Update Script"]
-    Launcher -->|"PowerShell process"| PowerShell["Windows PowerShell"]
-    PowerShell -->|"service stop, swap, restart"| Target["OpenFrame Client Service"]
-    Launcher -->|"LaunchedUpdater"| UpdateService
-```
+The implementation is provided by the `openframe-oss-lib` repository and consumed at runtime through the `openframe_agent_lib` client artifact. The source definition is [`windows.rs`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/platform/updater_launcher/windows.rs).
 
 ## Responsibilities
 
-The module is responsible for:
+Platform Updater Launcher Windows has five focused responsibilities:
 
-- Ensuring that the update staging directory exists.
-- Creating a uniquely named PowerShell script file for the update attempt.
-- Writing the Windows updater script with a UTF-8 BOM for compatibility with Windows PowerShell 5.1.
-- Resolving the PowerShell executable through the platform PowerShell helper.
-- Redirecting standard output and standard error to an updater output log.
-- Passing update, rollback, service, and boot-validation arguments to the script.
-- Starting PowerShell with no interactive profile and no visible console window.
-- Returning an asynchronous exit watcher through `LaunchedUpdater`.
+1. Resolve and create the update staging directory.
+2. Create a uniquely named PowerShell script beside the staged update files.
+3. Write the Windows update script with a UTF-8 byte-order mark for compatibility with Windows PowerShell 5.1.
+4. Spawn PowerShell with the update context and `CREATE_NO_WINDOW` process creation flag.
+5. Watch the child process and report an exit that occurs before the current client process stops.
 
-The module is not responsible for:
+It deliberately leaves update policy and binary replacement to the generated PowerShell script and to the surrounding updater workflow. The launcher only supplies the execution boundary and lifecycle observation.
 
-- Selecting or downloading an update artifact.
-- Extracting the new executable.
-- Deciding whether an update is allowed.
-- Implementing the executable replacement or rollback algorithm.
-- Waiting for a long-running update to finish after the client service is stopped.
+## Architecture Overview
 
-## Public API
+The module sits between the platform-independent updater-launcher contract and Windows-specific process execution. The shared updater-launcher types provide the input and returned handle, while platform utilities provide the staging directory and PowerShell path. The Windows update script carries out the detached update operation after it has been launched.
+
+```mermaid
+flowchart LR
+    Caller["OpenFrame Client Update Flow"] --> Launcher["Platform Updater Launcher Windows"]
+    Launcher --> Params["UpdaterParams"]
+    Launcher --> Directory["Update Staging Directory"]
+    Launcher --> Script["Windows Update Script"]
+    Launcher --> PowerShell["PowerShell"]
+    PowerShell --> Target["Target Executable"]
+    PowerShell --> State["Update State and Boot Marker"]
+    PowerShell --> Transcript["Transcript and Output Logs"]
+    Launcher --> Result["LaunchedUpdater"]
+    Result --> Watcher["Exit Watch Task"]
+```
+
+## Core API
 
 ### `launch_updater`
 
-```text
-pub async fn launch_updater(params: UpdaterParams) -> Result<LaunchedUpdater>
-```
+`launch_updater` is an asynchronous function that accepts `UpdaterParams` and returns a `LaunchedUpdater` or an error.
 
-`launch_updater` accepts an `UpdaterParams` value from the updater-launcher core and returns a `LaunchedUpdater` containing an optional exit-watch task.
+The input contains the paths and values needed by the updater process:
 
-The operation is asynchronous because it creates the staging directory and script through Tokio file-system APIs and starts an asynchronous child-process watcher. Process creation itself is delegated to `tokio::process::Command`.
+- `binary_path`: path to the already-extracted executable that should be installed.
+- `service_name`: Windows service identity associated with the client.
+- `target_exe`: executable path that the updater will replace or restore.
+- `update_state_path`: persistent update state location.
+- `target_version`: version being installed.
+- `boot_marker_path`: marker used to observe the next boot attempt.
+- `lkg_path`: last-known-good information used by the updater workflow.
+- `transcript_path`: PowerShell transcript destination.
+- `rollback_only`: whether the updater should perform rollback behavior instead of a normal update.
 
-### Updater Parameters
+The exact structure and ownership of `UpdaterParams` and `LaunchedUpdater` belong to the shared updater-launcher core. This module uses those values but does not redefine them.
 
-The launcher forwards the following values from `UpdaterParams` to the PowerShell script:
+### `watch_exit`
 
-| Parameter | Purpose |
-|---|---|
-| `binary_path` | Path to the already-extracted replacement executable. |
-| `service_name` | Name of the Windows service that the updater coordinates during replacement. |
-| `target_exe` | Executable path that the update targets. |
-| `update_state_path` | Persistent update-state location used by the updater workflow. |
-| `target_version` | Version associated with the replacement binary. |
-| `boot_marker_path` | Boot marker used to validate the post-update launch. |
-| `lkg_path` | Last-known-good path used by update or rollback handling. |
-| `transcript_path` | PowerShell transcript destination. |
-| `rollback_only` | When true, adds the `-RollbackOnly` switch. |
+`watch_exit` waits for the spawned PowerShell child. It returns the child's `ExitStatus` when the child exits while the client is still alive. If waiting fails, it logs the tracking failure and returns `None`.
 
-The launcher also supplies `BOOT_MARKER_WAIT_SECS` as `-BootMarkerWaitSecs`. This value controls how long the script waits for the post-update boot marker according to the shared updater configuration.
+After an exit, the watcher reads the updater's `.out.log` file and includes the final 2,048 bytes in a warning. This captures parse errors and output emitted before PowerShell transcript logging begins without making the watch task responsible for interpreting the updater result.
 
 ## Launch Sequence
 
-The launch sequence is deliberately separated into preparation, process creation, and observation phases.
-
-```mermaid
-flowchart TD
-    Start["Receive UpdaterParams"] --> Stage["Create update staging directory"]
-    Stage --> ScriptPath["Generate unique .ps1 path"]
-    ScriptPath --> Write["Write BOM and Windows updater script"]
-    Write --> Resolve["Resolve PowerShell executable"]
-    Resolve --> Output["Create .out.log and clone error handle"]
-    Output --> Build["Build non-interactive PowerShell command"]
-    Build --> Rollback{"Rollback only?"}
-    Rollback -->|"Yes"| AddSwitch["Add RollbackOnly switch"]
-    Rollback -->|"No"| Spawn["Spawn hidden child process"]
-    AddSwitch --> Spawn
-    Spawn --> Watch["Start asynchronous exit watcher"]
-    Watch --> Return["Return LaunchedUpdater"]
-```
-
-### 1. Prepare Staging
-
-The launcher calls `get_update_staging_directory` and creates the directory with `create_dir_all`. This also covers rollback-only launches, where a new binary may not have been staged but the launcher still needs a location for the generated script.
-
-Failure to create the directory returns an error with the context `Failed to create update staging directory`.
-
-### 2. Generate and Write the Script
-
-The script filename is constructed as:
-
-```text
-openframe-updater-{uuid}.ps1
-```
-
-A new UUID prevents concurrent or consecutive update attempts from reusing the same script path. The script contents come from `UPDATE_SCRIPT_WINDOWS`.
-
-The launcher prepends the UTF-8 BOM character before writing the script. This is important for Windows PowerShell 5.1, which may otherwise interpret a UTF-8 script as ANSI. A multi-byte character could then be decoded incorrectly and cause PowerShell parsing failures.
-
-Failure to write the script returns an error with the context `Failed to write PowerShell script`.
-
-### 3. Configure Output Capture
-
-The launcher derives an output path from `params.transcript_path` by replacing its extension with `.out.log`. It creates this file before starting PowerShell and uses a cloned file handle for standard error.
-
-Both standard output and standard error therefore use the same file. This captures parse errors and messages emitted before the PowerShell script begins its transcript. The output is later sampled by the exit watcher when the process exits early.
-
-### 4. Build the PowerShell Command
-
-The command is configured with the resolved PowerShell path and these switches:
-
-```text
--ExecutionPolicy Bypass
--NoProfile
--NonInteractive
--File <generated script>
--NewExePath <binary path>
--ServiceName <service name>
--TargetExe <target executable>
--UpdateStatePath <update state path>
--TargetVersion <target version>
--BootMarkerPath <boot marker path>
--LkgPath <last-known-good path>
--TranscriptPath <transcript path>
--BootMarkerWaitSecs <configured wait seconds>
-```
-
-When `rollback_only` is true, the launcher additionally supplies `-RollbackOnly`.
-
-Standard input is set to `null`, so the updater cannot wait for interactive input. `-NoProfile` avoids user profile scripts changing the update environment, and `-NonInteractive` makes the intended execution mode explicit.
-
-### 5. Start a Hidden Process
-
-The child process is started with Windows creation flag `CREATE_NO_WINDOW` (`0x08000000`). This keeps the updater detached from a visible console window while allowing the client to continue its own lifecycle.
-
-Failure to spawn PowerShell returns an error with the context `Failed to spawn PowerShell updater`.
-
-On success, the launcher logs the child process ID and returns a `LaunchedUpdater` whose `exit_watch` contains a Tokio task running `watch_exit`.
-
-## Exit Observation
-
-The exit watcher has a deliberately narrow purpose: it observes whether the updater exits while the current client process is still alive.
+The normal launch path is asynchronous and fails fast when preparation or process creation cannot be completed.
 
 ```mermaid
 sequenceDiagram
     participant Client as "OpenFrame Client"
     participant Launcher as "Windows Launcher"
-    participant PowerShell as "PowerShell Updater"
-    participant Output as "Updater Output Log"
+    participant FS as "Filesystem"
+    participant PS as "PowerShell"
+    participant Watch as "Exit Watch Task"
 
-    Client->>Launcher: launch_updater(params)
-    Launcher->>Output: Create .out.log
-    Launcher->>PowerShell: Spawn hidden process
-    Launcher-->>Client: LaunchedUpdater with exit watcher
-    PowerShell-->>PowerShell: Stop service and perform update
-    PowerShell-->>Launcher: Exit status if client remains alive
-    Launcher->>Output: Read up to final 2048 bytes
-    Launcher-->>Client: ExitStatus from watcher
+    Client->>Launcher: launch_updater(UpdaterParams)
+    Launcher->>FS: Resolve update staging directory
+    Launcher->>FS: Create staging directory
+    Launcher->>FS: Write BOM-prefixed .ps1 script
+    Launcher->>FS: Create updater output log
+    Launcher->>PS: Spawn with update arguments
+    PS-->>Launcher: Child process handle
+    Launcher->>Watch: Start wait task
+    Launcher-->>Client: LaunchedUpdater with exit watch
+    Watch->>PS: Wait for child exit
+    PS-->>Watch: ExitStatus
+    Watch->>FS: Read output log tail
+    Watch-->>Watch: Log early exit and output tail
 ```
 
-`watch_exit` waits for the child with `Child::wait`. If waiting succeeds, it reads the output file and takes at most the final 2,048 bytes. The tail is logged together with the exit status, which provides useful diagnostics without loading an arbitrarily large output file into memory.
+## Script Materialization
 
-If waiting fails, the watcher logs that it lost track of the updater process and returns `None`. If the process successfully exits while the client remains alive, the watcher returns `Some(ExitStatus)`.
+The launcher obtains the staging directory through `get_update_staging_directory` and creates it with `create_dir_all`. This is done even for rollback-only launches because a reserve rollback may not have staged a binary yet, while the launcher still needs a location for the generated script.
 
-The watcher has no deadline. A cold PowerShell start can exceed a fixed monitoring window, and the updater may intentionally outlive the client after it stops the service. Consequently, the watcher only resolves when the child exits or when process tracking fails.
+The script filename is generated as:
 
-## Error And Lifecycle Behavior
+```text
+openframe-updater-<uuid>.ps1
+```
 
-### Preparation Errors
+A random UUID prevents concurrent or stale script files from colliding. The script contents come from `UPDATE_SCRIPT_WINDOWS`. Before writing, the launcher prepends a UTF-8 BOM. This is significant for Windows PowerShell 5.1, which can otherwise interpret a UTF-8 script as ANSI and misread multi-byte characters, including punctuation used in the script.
 
-Directory creation, script writing, output-file creation, and output-handle cloning are all performed before process creation. These failures prevent a child process from being started and are returned to the caller with contextual error messages.
+Script-write failures are returned with contextual errors. The generated script is not deleted by `launch_updater`; cleanup is therefore owned by the broader update-cleanup workflow or by the updater script's surrounding lifecycle.
 
-### Spawn Errors
+## PowerShell Process Configuration
 
-A failure to start PowerShell is returned immediately. The caller can treat this as a failed launch rather than as an updater exit status.
+The launcher resolves the executable path with `get_powershell_path` and starts PowerShell with the following options:
 
-### Post-Spawn Behavior
+| Option | Purpose |
+| --- | --- |
+| `-ExecutionPolicy Bypass` | Allows the generated updater script to run without changing the machine-wide execution policy. |
+| `-NoProfile` | Avoids user profile code changing the updater environment. |
+| `-NonInteractive` | Prevents prompts that would block a detached update. |
+| `-File` | Selects the generated PowerShell script. |
+| `-NewExePath` | Supplies the already-extracted update binary. |
+| `-ServiceName` | Supplies the client service name. |
+| `-TargetExe` | Identifies the executable to update. |
+| `-UpdateStatePath` | Supplies persistent update-state storage. |
+| `-TargetVersion` | Supplies the requested target version. |
+| `-BootMarkerPath` | Supplies the boot-attempt marker path. |
+| `-LkgPath` | Supplies the last-known-good path. |
+| `-TranscriptPath` | Supplies the PowerShell transcript destination. |
+| `-BootMarkerWaitSecs` | Supplies the shared boot-marker wait constant. |
+| `-RollbackOnly` | Added only when rollback-only mode is requested. |
 
-Once PowerShell has been spawned, the launcher returns successfully even though the update itself may still be running. The returned `LaunchedUpdater.exit_watch` is the observation channel for an early exit.
+Standard input is set to null. Standard output and standard error are redirected to the same output file, derived from `transcript_path` by replacing its extension with `.out.log`. This separate output capture is useful for startup failures and parse errors that occur before `Start-Transcript` can begin.
 
-The updater may stop the client service as part of its work. The source explicitly documents that the watcher resolves only when the updater exits while the current process is still alive. This prevents the launcher from assuming that it can always report a final process status after the service has been stopped.
+The process creation flag `0x08000000` is `CREATE_NO_WINDOW`. It prevents a visible console window while leaving the updater as a separate child process. The child process ID is logged when available; absence of an ID is represented as the default value rather than causing launch failure.
 
-### Rollback-Only Behavior
+## Lifecycle And Exit Observation
 
-A rollback-only request uses the same staging directory, generated script, output capture, and hidden PowerShell process path. Its distinction is the presence of the `-RollbackOnly` switch. The script, rather than the launcher, owns the rollback operation.
+The returned `LaunchedUpdater` contains an optional Tokio join handle for the exit watcher. The watcher has no deadline. A cold PowerShell startup can exceed a fixed polling window, so the launcher waits until the child exits or the process handle can no longer be waited on.
 
-## Integration Boundaries
+The watcher has a deliberately narrow meaning:
 
-The module participates in the following boundaries:
+- A returned `Some(ExitStatus)` means PowerShell exited while the client process was still alive.
+- A returned `None` means the launcher could not continue tracking the process because `child.wait()` failed.
+- Neither result is a complete semantic update outcome. The updater's state files, boot marker, transcript, and exit status must be interpreted by the surrounding update services.
 
-- **Updater launcher core:** Supplies `UpdaterParams` and consumes `LaunchedUpdater`.
-- **Platform directories:** Supplies the update staging directory.
-- **PowerShell platform helper:** Resolves the PowerShell executable path.
-- **Windows update script:** Performs the actual update or rollback workflow.
-- **Update configuration:** Supplies the boot-marker wait constant.
-- **Tokio process and file APIs:** Provide asynchronous process waiting and file operations.
-- **Tracing:** Records launch, path, process, and early-exit diagnostics.
+The output log tail is bounded to the last 2,048 bytes. If the file cannot be read, the watcher uses an empty byte sequence and still logs the exit status.
 
-These boundaries keep Windows process details out of platform-independent update coordination while allowing the shared updater flow to use one launcher contract.
+```mermaid
+stateDiagram-v2
+    [*] --> Preparing
+    Preparing --> ScriptReady: staging and script write succeed
+    Preparing --> Failed: filesystem preparation fails
+    ScriptReady --> Spawned: PowerShell starts
+    ScriptReady --> Failed: process spawn fails
+    Spawned --> Watching: child handle returned
+    Watching --> EarlyExitObserved: child exits while client lives
+    Watching --> TrackingLost: wait fails
+    EarlyExitObserved --> [*]
+    TrackingLost --> [*]
+    Failed --> [*]
+```
+
+## Failure Boundaries
+
+Errors are contextualized at the boundary where they occur:
+
+- Failure to create the staging directory returns `Failed to create update staging directory`.
+- Failure to write the generated script returns `Failed to write PowerShell script`.
+- Failure to create or clone the output log returns a corresponding updater output-file error.
+- Failure to spawn PowerShell returns `Failed to spawn PowerShell updater`.
+- Failure while waiting for the child is logged as a warning and converted into `None` by `watch_exit`.
+
+The function does not treat a non-successful PowerShell exit as a Rust `Result` error at launch time. The process has successfully started in that case, so the exit status is delivered through the watcher and its log message.
+
+## Integration With The Update Workflow
+
+Platform Updater Launcher Windows is the Windows-specific process adapter for the client update path. The surrounding workflow is expected to:
+
+1. Extract or stage the new executable.
+2. Construct `UpdaterParams` with the target, state, marker, last-known-good, and transcript paths.
+3. Call `launch_updater`.
+4. Preserve or await the returned exit-watch handle according to the shared updater lifecycle.
+5. Use update-state and boot-marker data to determine whether the next client start succeeded or requires rollback handling.
+
+The launcher itself does not download artifacts, compare versions, stop services, replace binaries, promote a last-known-good version, or decide whether an update is safe. Those responsibilities belong to the surrounding client update and platform updater components.
 
 ## Operational Considerations
 
-- The generated script is stored beside other update staging data and receives a random filename.
-- The script is encoded with a BOM because compatibility with Windows PowerShell 5.1 is required.
-- PowerShell execution policy is bypassed for this explicitly generated updater invocation; the command remains non-interactive and profile-free.
-- Standard output and standard error are combined in the `.out.log` file derived from the transcript path.
-- The final 2,048 bytes of that output are included in early-exit diagnostics.
-- The process is created without a console window, so operators should use the transcript and output files for troubleshooting.
-- No fixed timeout is imposed on process observation.
+### PowerShell Compatibility
 
-## Failure Diagnosis
+The generated script must remain valid for the PowerShell version resolved by `get_powershell_path`. The BOM is part of the compatibility contract and should not be removed casually.
 
-When a launch fails before PowerShell starts, inspect the contextual error:
+### Detached Execution
 
-| Error context | Likely boundary |
-|---|---|
-| `Failed to create update staging directory` | Staging path unavailable or permissions insufficient. |
-| `Failed to write PowerShell script` | Script path or file-system write failure. |
-| `Failed to create updater output file` | Transcript-derived output path cannot be created. |
-| `Failed to clone updater output handle` | Output handle cannot be duplicated for standard error. |
-| `Failed to spawn PowerShell updater` | Resolved PowerShell executable cannot be started. |
+Because the child is started with no console window and null standard input, the updater must be fully non-interactive. Any required input should be represented by command-line arguments or files before launch.
 
-When PowerShell starts but exits early, inspect both the transcript path and the `.out.log` file. The watcher logs the exit status and the tail of the output file, which is especially useful for parse errors occurring before transcript initialization.
+### Output Diagnostics
+
+There are two output channels for diagnosis:
+
+- The transcript path supplied in `UpdaterParams`, managed by the PowerShell updater after transcript initialization.
+- The `.out.log` path managed by the launcher, which captures redirected standard output and error, including startup and parse failures.
+
+The watcher only logs the tail of the output file. Full diagnostic retention is controlled by the update cleanup and transcript lifecycle outside this module.
+
+### Concurrent Launches
+
+Each generated script uses a UUID-based filename. The module does not itself expose a process-level single-flight lock, so callers must prevent conflicting update launches or rely on the broader update-state and service coordination mechanisms.
+
+## Related Components In The Same Runtime
+
+The module relies directly on these shared client components:
+
+- The updater-launcher core supplies `UpdaterParams` and `LaunchedUpdater`.
+- The platform directories component supplies `get_update_staging_directory`.
+- The platform PowerShell component supplies `get_powershell_path`.
+- The Windows update-script component supplies `UPDATE_SCRIPT_WINDOWS`.
+- The update configuration component supplies `BOOT_MARKER_WAIT_SECS`.
+
+These components are referenced here by responsibility rather than duplicated. Their implementation details should be documented with their respective module pages when those pages are generated.
 
 ## Summary
 
-Platform Updater Launcher Windows is a thin, asynchronous Windows process adapter for OpenFrame client updates. It prepares a compatible PowerShell script, passes the complete update context, launches the updater without a console window, and exposes limited early-exit observation. Update policy, binary preparation, replacement, rollback semantics, and boot validation remain in the surrounding updater components and the Windows PowerShell script.
+Platform Updater Launcher Windows is a small but critical boundary component. It converts shared update parameters into a detached, non-interactive PowerShell process, preserves Windows PowerShell script encoding requirements, captures early process output, and exposes asynchronous exit observation. The actual update and rollback decisions remain in the generated Windows updater and the client services that coordinate the broader update lifecycle.

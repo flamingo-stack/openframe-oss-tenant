@@ -1,0 +1,9 @@
+flowchart TD
+    ConfigMap["Map<String, ClientFeatureFlag>"] --> Entry["Map Entry"]
+    Entry --> Name["Entry Key to name"]
+    Entry --> Flag["Entry Value"]
+    Flag --> Enabled["isEnabled() to enabled"]
+    Flag --> Version["getMinVersion() to minVersion"]
+    Name --> Response["ClientFeatureFlagResponse"]
+    Enabled --> Response
+    Version --> Response

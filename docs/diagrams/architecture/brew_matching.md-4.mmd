@@ -1,9 +1,0 @@
-flowchart LR
-    Tenant["Tenant Context"] --> Provider["TenantIdProvider"]
-    Provider --> Cache["Tenant Cask Cache"]
-    CatalogRepo["PackageCatalogRepository"] --> CatalogData["Package Catalog Entries"]
-    CatalogData --> BrewIndex["BrewCaskIndex"]
-    Cache --> BrewIndex
-    Report["Fleet Software Report"] --> Matchers["Brew Matchers"]
-    BrewIndex --> Matchers
-    Matchers --> Outcome["PackageMatch"]

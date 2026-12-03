@@ -1,12 +1,11 @@
 flowchart TD
-    StartMac["Start macOS Migration"] --> OldPath["Resolve Existing Agent Path"]
-    OldPath --> Exists{"Old Binary Exists?"}
-    Exists -->|"Yes"| Remove["Remove Old Standard Binary"]
-    Exists -->|"No"| DownloadMac["Download And Extract Into Applications"]
-    Remove --> DownloadMac
-    DownloadMac --> Candidate["Build Application Candidate Path"]
-    Candidate --> Bundle{"Application Bundle Found?"}
-    Bundle -->|"Yes"| AppPath["Use Application Bundle Path"]
-    Bundle -->|"No"| Executable["Use Contents/MacOS Executable Path"]
-    AppPath --> GuiResult["Return GUI App Installation"]
-    Executable --> GuiResult
+    Start["Existing Standard Tool"] --> Stop["Stop Running Tool"]
+    Stop --> Path["Resolve Managed Agent Path"]
+    Path --> Download["Download And Write Binary"]
+    Download --> Record["Create GuiApp Installation"]
+    Record --> Resolve["Resolve Command Arguments"]
+    Resolve --> ChatCheck{{"Chat Tool?"}}
+    ChatCheck -->|"Yes"| Background["Append Background Argument"]
+    ChatCheck -->|"No"| Existing["Keep Resolved Arguments"]
+    Background --> Launch["Launch In User Session"]
+    Existing --> Launch

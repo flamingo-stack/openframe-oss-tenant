@@ -1,0 +1,9 @@
+flowchart TD
+    Start["Token Update Requested"] --> Resolve["Resolve Secured Directory"]
+    Resolve --> Build["Build Token File Path"]
+    Build --> Encrypt["Encrypt Token With Shared Key"]
+    Encrypt --> Write["Atomically Write Encrypted Bytes"]
+    Write --> Success["Return Success"]
+    Resolve --> Failure["Return Error"]
+    Encrypt --> Failure
+    Write --> Failure

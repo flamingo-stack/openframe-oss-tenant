@@ -1,10 +1,9 @@
 flowchart TD
-    Operation["Stop or Restart Request"] --> Poll["Poll State"]
-    Poll --> Graceful["Allow Graceful Shutdown"]
-    Graceful -->|"State Reached"| Complete["Complete Operation"]
-    Graceful -->|"Timeout"| ForceKill["Force Kill"]
-    ForceKill --> ExitCheck["Check Process or Service Exit"]
-    ExitCheck -->|"Exited"| Complete
-    ExitCheck -->|"Still Running"| RetryGate{{"Retries Remaining?"}}
-    RetryGate -->|"Yes"| ForceKill
-    RetryGate -->|"No"| Failure["Escalate or Report Failure"]
+    Start["Stop or Restart Requested"] --> Grace["Allow Graceful Shutdown"]
+    Grace -->|"Within 5 seconds"| Exit["Process or Service Exits"]
+    Grace -->|"Still Running"| Force["Attempt Force-Kill"]
+    Force --> Poll["Poll State Every 500 ms"]
+    Poll -->|"Exited"| Exit
+    Poll -->|"Not Exited"| Retry["Retry Up to 3 Times"]
+    Retry -->|"Budget Available"| Force
+    Retry -->|"Budget Exhausted"| Failure["Escalate Failure"]

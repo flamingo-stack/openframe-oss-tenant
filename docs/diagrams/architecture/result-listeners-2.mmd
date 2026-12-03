@@ -1,0 +1,10 @@
+stateDiagram-v2
+    [*] --> WaitingForApplicationReady
+    WaitingForApplicationReady --> DispatcherCreated: Application ready
+    DispatcherCreated --> Subscribed: Subscribe succeeds
+    DispatcherCreated --> StartupFailed: Create or subscribe fails
+    Subscribed --> ReceivingResults
+    ReceivingResults --> ReceivingResults: Message arrives
+    ReceivingResults --> Draining: Application shutdown
+    Draining --> [*]: Drain completes or fails with logged error
+    StartupFailed --> [*]

@@ -1,9 +1,12 @@
 sequenceDiagram
     participant Coordinator
     participant Latch
-    participant SharedState
     participant Observer
+    Coordinator->>Latch: Create default latch
+    Coordinator->>Latch: Create view()
+    Latch-->>Observer: Shared LatchView
+    Observer->>Latch: is_set()
+    Latch-->>Observer: false
     Coordinator->>Latch: set()
-    Latch->>SharedState: Store true
-    Observer->>SharedState: Load state
-    SharedState-->>Observer: true
+    Observer->>Latch: is_set()
+    Latch-->>Observer: true

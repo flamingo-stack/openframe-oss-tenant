@@ -1,8 +1,9 @@
 flowchart LR
-    Service["RMM application service"] --> TitleRepo["Custom software repository"]
-    Service --> DeviceRepo["Device software aggregation repository"]
-    TitleRepo --> Software["Software collection"]
-    DeviceRepo --> DeviceSoftware["Device software collection"]
-    Software --> TitleResult["Paged software titles"]
-    DeviceSoftware --> Rollups["Title and CVE rollups"]
-    DeviceSoftware --> MachineIds["Distinct machine IDs"]
+    ServiceLayer["RMM Services"] --> TitleRepository["Custom Software Repository"]
+    ServiceLayer --> DeviceRepository["Device Software Aggregation Repository"]
+    TitleRepository --> MongoTemplate["Spring MongoTemplate"]
+    DeviceRepository --> MongoTemplate
+    MongoTemplate --> SoftwareCollection["Software Collection"]
+    MongoTemplate --> DeviceSoftwareCollection["Device Software Collection"]
+    TitleRepository --> TitleResults["Paged Software Titles"]
+    DeviceRepository --> Rollups["Title and CVE Rollups"]

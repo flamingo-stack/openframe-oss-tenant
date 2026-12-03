@@ -1,14 +1,9 @@
 flowchart LR
-    ControlPlane["OpenFrame Control Plane"] -->|"NATS execution message"| Nats["NATS Server"]
-    Nats --> Connection["NatsConnectionManager"]
-    Connection --> Listener["ExecutionListener<M>"]
-    Listener --> Parser["ExecutionMessage parser"]
-    Parser --> Requests["ExecutionRequest values"]
-    Requests --> Executor["ExecutionService"]
-    Executor --> Result["RmmResult"]
-    Listener --> Ack["ExecutionAck"]
-    Ack --> Publisher["NatsMessagePublisher"]
-    Result --> Store["ResultStore journal"]
-    Store --> Publisher
-    Publisher --> Nats
-    Config["AgentConfigurationService"] --> Listener
+    ControlPlane["OpenFrame Control Plane"] -->|"NATS execution message"| Nats["NATS Connection"]
+    Nats --> Listener["Execution Listener"]
+    Listener -->|"parse and normalize"| Requests["Execution Requests"]
+    Requests --> Executor["Execution Service"]
+    Executor --> Results["RMM Results"]
+    Results --> Store["Result Store"]
+    Store --> Publisher["NATS Message Publisher"]
+    Publisher -->|"execution acknowledgement and result"| Nats

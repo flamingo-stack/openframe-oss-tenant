@@ -1,9 +1,12 @@
-flowchart TD
-    Start["Notification requested"] --> Select["Select configured HubSpot template"]
-    Select --> Properties["Build custom properties"]
-    Properties --> Payload["Build email payload"]
-    Payload --> Request["POST single-send endpoint"]
-    Request --> Status{{"2xx response?"}}
-    Status -->|"yes"| Success["Release response body and log success"]
-    Status -->|"no"| ErrorBody["Read response body"]
-    ErrorBody --> Failure["Raise IllegalStateException"]
+sequenceDiagram
+    participant App as OpenFrame application
+    participant Mail as EmailService implementation
+    participant Transport as Provider transport
+    participant Provider as External mail provider
+    App->>Mail: Invoke notification operation
+    Mail->>Mail: Resolve template and compose content
+    Mail->>Transport: Submit synchronous send request
+    Transport->>Provider: Deliver through SMTP or HubSpot API
+    Provider-->>Transport: Return provider response
+    Transport-->>Mail: Return or raise transport result
+    Mail-->>App: Return normally or propagate failure

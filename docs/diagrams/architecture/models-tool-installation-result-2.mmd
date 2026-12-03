@@ -1,0 +1,11 @@
+sequenceDiagram
+    participant Command as Installation Command
+    participant Service as Installation Service
+    participant Model as Tool Installation Result
+    participant Handler as Result Handler
+
+    Command->>Service: Request tool installation
+    Service->>Service: Perform installation workflow
+    Service-->>Model: Create result with tool_agent_id
+    Model-->>Handler: Serialize or pass typed result
+    Handler->>Handler: Associate result with tool agent

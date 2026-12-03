@@ -1,0 +1,8 @@
+flowchart LR
+    CommandBus["Command Delivery"] --> Listener["Command Listener"]
+    Listener --> Handler["PackageAdoptHandler"]
+    Handler --> Runner["PackageAdoptRunner"]
+    Runner --> Message["PackageAdoptMessage"]
+    Message --> PackageRef["PackageRef"]
+    Runner --> Manager["Package Manager"]
+    Manager --> Status["Package Adopt Status"]

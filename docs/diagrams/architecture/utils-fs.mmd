@@ -1,12 +1,12 @@
-flowchart LR
-    Services["OpenFrame Client Services"] --> JsonApi["JSON Read APIs"]
-    Services --> WriteApi["Atomic Write API"]
-    JsonApi --> Parser["JSON Parser"]
-    Parser --> Outcome["Parsed, Missing, or Corrupt"]
-    WriteApi --> Temp["Same-Directory Temporary File"]
-    Temp --> Sync["Flush and Sync"]
-    Sync --> Replace["Atomic Replacement"]
-    Replace --> State["Persistent Client State"]
-    Outcome --> Recovery["Service Recovery Decision"]
-    Corrupt["Malformed JSON"] --> Quarantine["Corrupt Sidecar"]
-    Parser --> Corrupt
+flowchart TD
+    ClientService["OpenFrame client service"] --> FsApi["Utils Fs API"]
+    FsApi --> AtomicWrite["atomic_write"]
+    FsApi --> JsonRead["read_json"]
+    FsApi --> QuarantineRead["read_json_or_quarantine"]
+    AtomicWrite --> TempFile["Same-directory temporary file"]
+    TempFile --> Rename["Atomic rename or replacement"]
+    JsonRead --> Deserialize["Serde JSON deserialization"]
+    QuarantineRead --> Deserialize
+    Deserialize --> Parsed["Parsed value"]
+    Deserialize --> Corrupt["CorruptJson diagnostics"]
+    Corrupt --> Quarantine["Rename to .corrupt"]

@@ -1,0 +1,15 @@
+sequenceDiagram
+    participant Registration as Agent Registration
+    participant Transformer as Meshcentral Transformer
+    participant Config as Spring Configuration
+
+    Registration->>Transformer: transform(machineId, agentToolId, lastAttempt)
+    Transformer->>Config: Read injected node ID and mode
+    alt agent ID is blank
+        Transformer-->>Registration: Original blank value
+        Transformer->>Transformer: Write warning log
+    else agent ID is present
+        Transformer->>Transformer: Build scoped or legacy identifier
+        Transformer-->>Registration: Transformed identifier
+        Transformer->>Transformer: Write informational log
+    end

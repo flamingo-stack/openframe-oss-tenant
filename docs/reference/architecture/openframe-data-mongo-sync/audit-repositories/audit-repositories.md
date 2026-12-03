@@ -2,61 +2,47 @@
 
 ## Overview
 
-The Audit Repositories module provides the MongoDB persistence boundary for audit events in OpenFrame. It is implemented by the `AuditEventRepository` interface from the `com.openframe.oss:openframe-data-mongo-sync` library, version `7.0.11` in this repository's dependency set.
+The Audit Repositories module provides the MongoDB persistence boundary for audit events in OpenFrame. It is implemented in the OpenFrame OSS Library's `openframe-data-mongo-sync` artifact and consumed by OpenFrame OSS Tenant through the pinned `com.openframe.oss:openframe-data-mongo-sync` dependency at version `7.0.11`.
 
-The module is intentionally small: it declares a Spring Data MongoDB repository for the `AuditEvent` document and delegates persistence behavior to the Spring Data repository infrastructure. No custom query methods, mapping rules, event transformation, or audit policy logic are declared here.
+The module currently contains one Spring Data repository: `AuditEventRepository`. The repository is deliberately small. It inherits the standard MongoDB repository operations for the `AuditEvent` document and uses the document's `String` identifier type. Domain services and API components can therefore persist, retrieve, update, and delete audit events without coupling themselves to MongoDB templates or driver APIs.
 
-## Responsibilities
+The implementation source is maintained in the upstream library:
 
-The Audit Repositories module is responsible for:
+[AuditEventRepository.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/audit/AuditEventRepository.java)
 
-- Registering an injectable repository bean through Spring's repository scanning.
-- Associating the audit persistence boundary with the `AuditEvent` document type.
-- Using `String` as the entity identifier type.
-- Exposing the standard `MongoRepository` persistence operations inherited by `AuditEventRepository`.
-- Keeping audit storage concerns separate from audit event creation, enrichment, and application workflows.
+## Module Scope
 
-The module does not define the `AuditEvent` document, custom indexes, retention rules, authorization decisions, or audit event construction. Those concerns belong to the corresponding audit document, configuration, service, or application layers.
+The module owns the repository abstraction for audit-event persistence. It does not define the audit-event document, expose an HTTP endpoint, publish an event, or implement custom query behavior.
 
-## Source And Ownership
+| Concern | Responsibility | Evidence |
+| --- | --- | --- |
+| Repository contract | Declares `AuditEventRepository` as a Spring Data MongoDB repository | The interface extends `MongoRepository<AuditEvent, String>` |
+| Document type | Persists `AuditEvent` instances | The repository imports `com.openframe.data.document.audit.AuditEvent` |
+| Identifier type | Uses `String` identifiers | The second generic parameter is `String` |
+| Spring registration | Makes the repository available for dependency injection | The interface is annotated with `@Repository` |
+| Custom persistence logic | None in this module | The interface body is empty |
 
-`AuditEventRepository` is supplied by the OpenFrame OSS Library rather than implemented in this tenant repository. Its source is available in the `openframe-data-mongo-sync` module:
+The document mapping, collection naming, indexes, validation, and tenant-isolation behavior are outside the supplied component. They should be documented from the `AuditEvent` document and MongoDB configuration definitions rather than inferred from this repository interface.
 
-- [AuditEventRepository.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/audit/AuditEventRepository.java)
+## Architecture
 
-The repository graph identifies the interface at lines 7–9 of that file. The current source declares no repository-specific methods, and graph coverage is partial, so an empty caller list should not be interpreted as proof that no runtime component uses the repository.
-
-## Architecture Overview
-
-The repository sits between OpenFrame services that need to persist or retrieve audit events and the MongoDB persistence infrastructure provided by Spring Data and `openframe-data-mongo-sync`.
+`AuditEventRepository` is an adapter between application services and the Spring Data MongoDB infrastructure. Spring generates the concrete implementation at runtime from the repository interface. The application depends on the repository contract, while Spring Data and the MongoDB driver handle query translation, serialization, connection management, and database access.
 
 ```mermaid
 flowchart LR
-    Service["OpenFrame Service"] --> Repository["AuditEventRepository"]
-    Repository --> SpringData["Spring Data MongoRepository"]
-    SpringData --> Mapping["AuditEvent Mapping"]
-    Mapping --> MongoDB["MongoDB"]
+    Service["Application Service"] -->|"AuditEventRepository"| Repository["AuditEventRepository"]
+    Repository -->|"Generated Spring Data Adapter"| MongoTemplate["Spring Data Mongo Infrastructure"]
+    MongoTemplate -->|"MongoDB Operations"| Database["MongoDB"]
+    Document["AuditEvent Document"] -->|"Entity Mapping"| Repository
 ```
 
-### Component Boundary
-
-| Component | Role | Defined By |
-|---|---|---|
-| `AuditEventRepository` | Audit-event persistence interface and Spring bean registration point | OpenFrame OSS Library |
-| `MongoRepository<AuditEvent, String>` | Standard CRUD and repository operations | Spring Data MongoDB |
-| `AuditEvent` | Persisted audit document model | OpenFrame OSS Library, outside the supplied component |
-| MongoDB | Durable document store | Deployment infrastructure |
+The upstream library supplies the repository implementation and its surrounding data-access infrastructure. OpenFrame OSS Tenant assembles that library into its service runtime through the Maven dependency shown in the repository ecosystem metadata.
 
 ## Core Component
 
-### `AuditEventRepository`
+### AuditEventRepository
 
-`AuditEventRepository` is a public Java interface in the `com.openframe.data.repository.audit` package. It has two framework-level characteristics:
-
-1. It is annotated with `@Repository`, allowing Spring to treat it as a repository component.
-2. It extends `MongoRepository<AuditEvent, String>`, binding the generic repository contract to audit events with string identifiers.
-
-The interface body is empty. Consequently, its behavior is inherited from `MongoRepository`; the module adds no derived queries or custom persistence operations.
+`AuditEventRepository` is a repository interface in the `com.openframe.data.repository.audit` package.
 
 ```java
 @Repository
@@ -64,131 +50,121 @@ public interface AuditEventRepository extends MongoRepository<AuditEvent, String
 }
 ```
 
-### Type Contract
+Its contract has three important characteristics:
 
-The generic parameters establish the persistence contract:
+1. **Spring-managed component**: `@Repository` marks the interface as a persistence component eligible for repository scanning and dependency injection.
+2. **MongoDB-backed storage**: Extending `MongoRepository` selects Spring Data MongoDB as the persistence technology.
+3. **Standard CRUD contract**: The empty interface inherits the generic repository methods supplied by Spring Data, including entity lookup, insertion and update through save operations, deletion, existence checks, and collection-oriented queries.
 
-- `AuditEvent`: the document aggregate handled by the repository.
-- `String`: the identifier type used by standard repository methods.
+No custom finder methods are declared. Consequently, this module does not add a repository-specific query language or encode audit filtering rules. Any specialized query must either be added to this contract or implemented in a higher-level service according to the library's persistence conventions.
 
-Because the supplied interface does not declare additional methods, callers should use the standard Spring Data repository contract rather than relying on module-specific operations.
+## Data Model Boundary
 
-## Persistence Flow
+The repository is parameterized with two types:
 
-A typical persistence interaction follows the sequence below. The first step is performed by an application or domain service; the remaining steps are provided by the repository framework and MongoDB integration.
+- `AuditEvent` is the persisted domain document.
+- `String` is the document identifier type.
+
+The repository's generic signature establishes the type boundary but does not reveal the fields stored in an audit event. In particular, the supplied source does not establish the event actor, tenant, action, target, timestamp, metadata, collection name, or index strategy. Those details belong to the `AuditEvent` document mapping and database configuration.
+
+```mermaid
+flowchart TD
+    AuditEvent["AuditEvent"] -->|"Mapped entity"| RepositoryContract["AuditEventRepository"]
+    RepositoryContract -->|"Identifier type: String"| EntityId["Audit event identifier"]
+    RepositoryContract -->|"Inherited CRUD methods"| Persistence["MongoDB persistence"]
+```
+
+## Runtime Request Flow
+
+A typical persistence operation follows the flow below. The first and last application-level participants are conceptual because the supplied component contains only the repository interface; the exact caller must be established from the consuming services.
 
 ```mermaid
 sequenceDiagram
-    participant Service as OpenFrame Service
+    participant Caller as Application Service
     participant Repo as AuditEventRepository
-    participant Data as Spring Data MongoDB
-    participant Store as MongoDB
-    Service->>Repo: Save or query an AuditEvent
-    Repo->>Data: Delegate standard repository operation
-    Data->>Store: Execute MongoDB operation
-    Store-->>Data: Return document or operation result
-    Data-->>Repo: Map result to AuditEvent
-    Repo-->>Service: Return repository result
+    participant Spring as Spring Data MongoDB
+    participant Mongo as MongoDB
+    Caller->>Repo: Invoke inherited repository operation
+    Repo->>Spring: Dispatch generated repository implementation
+    Spring->>Spring: Map AuditEvent to MongoDB operation
+    Spring->>Mongo: Execute query or write
+    Mongo-->>Spring: Return document or operation result
+    Spring-->>Repo: Convert result to AuditEvent or repository result
+    Repo-->>Caller: Return operation result
 ```
 
-## Standard Operations
+For a save operation, Spring Data serializes the `AuditEvent` and chooses insert or update behavior based on the entity identifier and mapping state. For a lookup, it converts the returned MongoDB document into an `AuditEvent`. These mechanics are provided by Spring Data and are not custom behavior in `AuditEventRepository`.
 
-Since `AuditEventRepository` extends `MongoRepository`, it inherits the standard Spring Data repository surface, including operations conceptually equivalent to:
+## Supported Operations
 
-- Saving a new or changed audit event.
-- Finding an audit event by its string identifier.
-- Loading all audit events or checking whether records exist.
-- Counting stored audit events.
-- Deleting an audit event or clearing repository-managed records.
+Because the interface extends `MongoRepository<AuditEvent, String>`, consumers receive the standard Spring Data repository contract. Common operation categories include:
 
-The exact inherited method signatures and transaction behavior are defined by the Spring Data MongoDB version used by the consuming application. No custom method signature is present in the supplied source, so this module should not be documented as providing specialized filtering or reporting queries.
+| Operation category | Typical inherited capability | Module-specific type |
+| --- | --- | --- |
+| Create or update | Save one or more entities | `AuditEvent` |
+| Read | Find by identifier, retrieve all entities, test existence | `String` identifier |
+| Count | Count persisted entities | Audit-event collection |
+| Delete | Delete by entity, identifier, or collection | `AuditEvent` and `String` |
+| Query derivation | Available if finder methods are later declared | Not currently customized |
 
-## Data And Mapping Boundary
+The exact overload set is supplied by the Spring Data version used by the upstream artifact. Consumers should treat the interface as the stable contract and avoid relying on implementation details of the generated proxy.
 
-The repository does not define the document schema itself. Instead, it asks Spring Data MongoDB to persist the `AuditEvent` type. The effective stored shape therefore depends on:
+## Component Interaction
 
-1. The fields and mapping annotations on `AuditEvent`.
-2. Any MongoDB converter or custom conversion configuration enabled by `openframe-data-mongo-sync`.
-3. MongoDB naming, identifier, and serialization conventions.
-4. Deployment-level database and collection configuration.
+The module has a narrow dependency direction:
 
 ```mermaid
 flowchart TD
-    Event["AuditEvent Object"] --> Converter["Spring Data Mapping Converter"]
-    Converter --> Document["MongoDB Document"]
-    Document --> Collection["Audit Event Collection"]
+    App["OpenFrame Application"] --> Repository["AuditEventRepository"]
+    Repository --> Entity["AuditEvent"]
+    Repository --> SpringData["Spring Data MongoRepository"]
+    SpringData --> MongoDriver["MongoDB Driver"]
+    MongoDriver --> Store["MongoDB Store"]
 ```
 
-The supplied component does not identify the collection name, event fields, indexes, or retention policy. Those details must be obtained from the `AuditEvent` document definition and the active MongoDB configuration before making operational or schema-level assumptions.
+The repository depends directly on the `AuditEvent` document type and on Spring Data MongoDB's `MongoRepository`. It does not directly depend on controllers, message brokers, HTTP clients, or the OpenFrame client runtime. Those components may use audit persistence elsewhere in the assembled application, but no such caller is present in the supplied module component.
 
-## Integration With The Wider System
+## Configuration And Infrastructure
 
-Audit Repositories is one repository slice within `openframe-data-mongo-sync`. That library also contains repository groups for devices, users, tickets, notifications, deliveries, RMM data, and other persistence concerns. The Audit Repositories module is isolated from those groups at the interface level: its supplied component imports only `AuditEvent`, `MongoRepository`, and `Repository`.
+`AuditEventRepository` requires the normal Spring Data MongoDB repository infrastructure to be active at runtime. The surrounding application must provide, as appropriate:
 
-The broader runtime composition is therefore:
+- A MongoDB connection and database configuration.
+- Component or repository scanning that includes `com.openframe.data.repository.audit`.
+- MongoDB mapping support for `AuditEvent`.
+- Any tenant-isolation, auditing, conversion, retry, or index configuration required by the broader data layer.
 
-```mermaid
-flowchart TD
-    Application["OpenFrame Application"] --> AuditService["Audit Event Workflow"]
-    AuditService --> AuditRepository["AuditEventRepository"]
-    AuditRepository --> MongoInfrastructure["Mongo Sync Infrastructure"]
-    MongoInfrastructure --> MongoStore["MongoDB"]
-    OtherRepositories["Other Repository Groups"] --> MongoInfrastructure
-```
+None of these settings is declared in the interface itself. Configuration changes should therefore be reviewed against the owning application and the upstream `openframe-data-mongo-sync` module rather than this file alone.
 
-The audit repository should be treated as a persistence dependency of audit workflows, not as an API endpoint or an event transport. Event publication, message delivery, and audit presentation are separate concerns.
+## Error And Consistency Considerations
 
-## Dependency And Configuration Considerations
+The repository exposes the failure behavior of the underlying Spring Data MongoDB stack. Connection failures, serialization failures, duplicate-key errors, timeouts, and transaction or write-concern failures are not caught or transformed here. Callers are responsible for selecting the appropriate retry, error translation, and transaction boundaries.
 
-The repository depends on the following framework capabilities:
+The interface also does not define idempotency rules for audit events. Whether repeated saves create distinct events or overwrite an existing event depends on the `AuditEvent` identifier and persistence semantics. Consumers should establish those rules at the service layer and preserve audit records according to the system's compliance requirements.
 
-- Spring component scanning to discover the `@Repository` interface.
-- Spring Data MongoDB repository proxy generation.
-- MongoDB client and template infrastructure configured by the consuming application.
-- The `AuditEvent` document model and its mapping metadata.
+## Extension Points
 
-The tenant consumes the OpenFrame OSS Library persistence artifacts at version `7.0.11`, including `com.openframe.oss:openframe-data-mongo-sync`. The repository source itself belongs to that library and is assembled into applications that include the library's MongoDB synchronization configuration.
+The current empty interface is an intentional extension point. Future repository-specific behavior could be introduced through:
 
-No repository-local environment variable, endpoint, queue, or scheduled process is declared by the supplied component. Runtime configuration should therefore be investigated in the application that injects the repository and in the shared MongoDB configuration.
+- Derived finder methods for common audit filters.
+- Explicit `@Query` methods for MongoDB queries that cannot be expressed by method naming.
+- Paging or sorting contracts for large audit histories.
+- Custom repository fragments for aggregation or specialized write behavior.
 
-## Error And Consistency Behavior
+Any extension should remain aligned with the `AuditEvent` mapping, tenant boundaries, indexes, and retention policy. Query methods should be added only when their access pattern is required by a verified consumer; the supplied component does not establish any custom query requirement.
 
-The interface does not add error translation, retry handling, optimistic-lock handling, or transactional annotations. Failures therefore originate from the underlying Spring Data MongoDB and MongoDB layers unless an outer service adds policy around repository calls.
+## Operational Summary
 
-Maintainers should consider the following boundaries when changing this module:
+- **Artifact**: `com.openframe.oss:openframe-data-mongo-sync`
+- **Consumed version**: `7.0.11`
+- **Package**: `com.openframe.data.repository.audit`
+- **Component**: `AuditEventRepository`
+- **Persistence technology**: Spring Data MongoDB
+- **Entity**: `AuditEvent`
+- **Identifier**: `String`
+- **Custom methods**: None
+- **Custom implementation**: None shown
+- **Primary responsibility**: Provide standard MongoDB repository access for audit events
 
-- Preserve the `AuditEvent` entity type unless the document model is migrated together with the repository.
-- Preserve the identifier type unless all callers and stored identifiers are migrated.
-- Add custom query methods only when their query semantics and index requirements are explicitly defined.
-- Keep retries and consistency policy in the appropriate service or infrastructure layer rather than hiding them in an otherwise empty repository interface.
+## Limitations Of This Documentation
 
-## Testing And Verification
-
-The code graph identifies imports of `AuditEventRepository` from audit-related tests in the OpenFrame OSS Library, including `AuditEventWriterTest` and `NestedAuditTest`. Those references indicate that the repository participates in audit persistence testing, but the supplied component does not expose the test implementations or their behavioral assertions.
-
-Useful verification areas include:
-
-- Spring context startup discovers the repository bean.
-- An `AuditEvent` can be saved and read back using its string identifier.
-- Standard repository operations map correctly to the configured MongoDB collection.
-- Audit workflows preserve the expected event fields and ordering semantics.
-- MongoDB failures are surfaced or handled according to the owning service's policy.
-
-## Extension Guidelines
-
-When extending Audit Repositories, first determine whether the required behavior belongs in the repository, the `AuditEvent` document, or an audit service. A repository extension is appropriate for a stable persistence query that can be expressed against the document model and supported by suitable indexes.
-
-Before adding a method, document:
-
-- The query inputs and expected result cardinality.
-- The fields used for filtering and sorting.
-- Required indexes and their deployment implications.
-- Tenant isolation or authorization assumptions.
-- Pagination, ordering, and time-zone behavior.
-- Error handling expected by callers.
-
-Avoid adding business decisions, event formatting, transport publication, or authorization policy to this interface. Those responsibilities would make the persistence boundary harder to test and couple storage details to application behavior.
-
-## Summary
-
-Audit Repositories is a deliberately minimal Spring Data MongoDB adapter. `AuditEventRepository` registers a repository bean for `AuditEvent` documents keyed by `String` and inherits all persistence behavior from `MongoRepository`. The module contains no custom queries or business logic; its correctness depends on the audit document mapping, shared MongoDB infrastructure, and the services that use the repository.
+The supplied core component contains only the repository interface. It is sufficient to document the repository contract and its role in the persistence architecture, but it does not verify the `AuditEvent` schema, database collection name, indexes, callers, API routes, retention behavior, or tenant-specific query constraints. Those topics require the corresponding source components and configuration from the upstream library or consuming services.

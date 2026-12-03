@@ -1,213 +1,161 @@
 # Osupdate Parsers
 
-The Osupdate Parsers module converts operating-system update reports received from an OpenFrame client into normalized domain records. It belongs to the `openframe-client-core` artifact in the OpenFrame OSS Library and runs inside this repository's OpenFrame client service.
+## Purpose
 
-The module is intentionally tolerant of agent and platform variation. It preserves tenant and device context, handles Windows-specific and macOS-specific payload shapes, removes duplicate report entries, normalizes enum values, and treats unknown enum values as non-fatal observations rather than processing failures.
+The Osupdate Parsers module converts machine operating-system update reports into normalized OpenFrame data objects. It runs inside the `openframe-client` service and is supplied by the `com.openframe.oss:openframe-client-core` library from OpenFrame OSS Library.
 
-## Source and Runtime Context
+The module accepts `MachineOsUpdatesMessage` payloads received from an agent, applies platform-aware parsing rules, normalizes reported enum values, removes duplicate records, and attaches device identity and report timing metadata. It does not persist records or publish messages itself; those responsibilities belong to the surrounding OS update services.
 
-The implementation is supplied by the OpenFrame OSS Library artifact `com.openframe.oss:openframe-client-core`. The repository consumes that library at version `7.0.11`. The source files documented here are:
+## Module Position
 
-- [DeviceOsPendingUpdateParser](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/service/rmm/osupdate/parser/DeviceOsPendingUpdateParser.java)
-- [DeviceOsStateParser](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/service/rmm/osupdate/parser/DeviceOsStateParser.java)
-- [DeviceOsUpdateHistoryParser](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/service/rmm/osupdate/parser/DeviceOsUpdateHistoryParser.java)
-- [OsUpdateParser](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/service/rmm/osupdate/parser/OsUpdateParser.java)
-- [ReportedEnumParser](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/service/rmm/osupdate/parser/ReportedEnumParser.java)
-- [ReportedPendingUpdatesParser](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/service/rmm/osupdate/parser/ReportedPendingUpdatesParser.java)
-- [ReportingDevice](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/service/rmm/osupdate/parser/ReportingDevice.java)
-
-The parsers consume `MachineOsUpdatesMessage` values from the client's RMM reporting channel and produce OS-update document types from the shared data model. Downstream OS-update services persist and process those normalized documents; this module itself does not perform persistence, scheduling, delivery, or update installation.
-
-## Detailed Sub-Module Documentation
-
-- [Report Context and Enum Normalization](report-context-and-enum-normalization.md) covers the shared report context and forward-compatible enum conversion.
-- [Pending and Update Parsing](pending-and-update-parsing.md) covers readability gating, pending-update normalization, and update metadata extraction.
-- [State and History Parsing](state-and-history-parsing.md) covers machine state snapshots and Windows installation-history normalization.
-
-## Architecture Overview
+The Osupdate Parsers module is a leaf module under the OpenFrame client OS update service area. Its inputs are agent reports and its outputs are document-model objects consumed by OS update services such as state, pending-update, and history handling.
 
 ```mermaid
 flowchart LR
-    Agent["Client OS update report"] --> Message["MachineOsUpdatesMessage"]
-    Message --> PendingGate["ReportedPendingUpdatesParser"]
-    Message --> UpdateParser["OsUpdateParser"]
-    Message --> StateParser["DeviceOsStateParser"]
-    Message --> HistoryParser["DeviceOsUpdateHistoryParser"]
-    Context["ReportingDevice context"] --> PendingParser["DeviceOsPendingUpdateParser"]
-    Context --> UpdateParser
-    Context --> StateParser
-    Context --> HistoryParser
-    PendingGate --> PendingParser
-    PendingParser --> PendingDoc["DeviceOsPendingUpdate records"]
-    UpdateParser --> UpdateDoc["OsUpdate records"]
-    StateParser --> StateDoc["DeviceOsState record"]
-    HistoryParser --> HistoryDoc["DeviceOsUpdateHistoryEntry records"]
-    EnumParser["ReportedEnumParser"] --> PendingParser
-    EnumParser --> UpdateParser
-    EnumParser --> StateParser
-    EnumParser --> HistoryParser
-    EnumMetrics["Device OS report metrics"] --> EnumParser
+    Agent["Agent OS update report"] --> Message["MachineOsUpdatesMessage"]
+    Message --> Pending["Reported Pending Updates Parser"]
+    Message --> Update["OS Update Parser"]
+    Message --> State["Device OS State Parser"]
+    Message --> History["Device OS Update History Parser"]
+    Context["Reporting Device"] --> Pending
+    Context --> Update
+    Context --> State
+    Context --> History
+    Enum["Reported Enum Parser"] --> Pending
+    Enum --> Update
+    Enum --> State
+    Enum --> History
+    Pending --> PendingDocs["DeviceOsPendingUpdate documents"]
+    Update --> UpdateDocs["OsUpdate documents"]
+    State --> StateDocs["DeviceOsState document"]
+    History --> HistoryDocs["DeviceOsUpdateHistoryEntry documents"]
 ```
 
-All seven classes are Spring components except `ReportingDevice`, which is a small value object used to carry report ownership and timing metadata. Constructor injection is generated through Lombok's `@RequiredArgsConstructor` for parser dependencies.
+## Processing Flow
 
-## Responsibilities by Component
+1. A caller receives a `MachineOsUpdatesMessage` and constructs a `ReportingDevice` containing tenant, machine, organization, platform, and receipt-time metadata.
+2. `ReportedPendingUpdatesParser` checks whether the update list is readable and retains one item per identifier.
+3. The item parsers translate common identity fields and platform-specific update fields into document objects.
+4. `ReportedEnumParser` maps agent strings to backend enums. Unknown or absent values become `null`, while unknown-value metrics are recorded.
+5. The surrounding OS update services persist, classify, refresh, or publish the resulting documents.
+
+## Core Components
 
 ### Reporting Device
 
-`ReportingDevice` is the shared parsing context. It contains:
+`ReportingDevice` is the parsing context. It is an immutable Lombok value object with builder support and carries `tenantId`, `machineId`, `organizationId`, `platform`, and `receivedAt`. Every document parser uses this context to preserve ownership and ingestion timing consistently.
 
-- `tenantId`, which identifies the tenant receiving the report.
-- `machineId`, which identifies the reporting machine.
-- `organizationId`, which associates the machine with an organization.
-- `platform`, which records the normalized operating-system platform.
-- `receivedAt`, which records when the service received the report.
-
-The parser classes copy this context into generated documents. This ensures that records derived from nested update items remain attributable even when the source item contains only update-specific fields.
+Source: [ReportingDevice.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/service/rmm/osupdate/parser/ReportingDevice.java)
 
 ### Reported Enum Parser
 
-`ReportedEnumParser` provides the module's compatibility boundary for string-valued enums. It:
+`ReportedEnumParser` provides tolerant enum conversion for all other parsers:
 
-1. Returns `null` for blank or missing values.
-2. Trims the value.
-3. Converts it to upper case using `Locale.ROOT`.
-4. Replaces spaces and hyphens with underscores.
-5. Resolves the normalized name with `Enum.valueOf`.
-6. Logs an unknown value at debug level and records an unknown-value metric.
-7. Returns `null` when the agent reports a value not yet recognized by the backend.
+- Blank values return `null`.
+- Values are trimmed, uppercased with `Locale.ROOT`, and converted from spaces and hyphens to underscores.
+- An unknown value is logged at debug level and recorded through `DeviceOsReportMetrics`.
+- Unknown agent values are not treated as parse failures, allowing newer agents to report values before the backend is upgraded.
 
-This behavior is deliberate: an agent can ship a new enum value before the backend is upgraded. Unknown values therefore reduce field completeness but do not reject the complete OS update report.
+This behavior is important for forward compatibility. Callers must therefore distinguish an intentionally absent value from an unrecognized value when interpreting a parsed document.
+
+Source: [ReportedEnumParser.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/service/rmm/osupdate/parser/ReportedEnumParser.java)
 
 ### Reported Pending Updates Parser
 
-`ReportedPendingUpdatesParser` determines whether a pending-update list is trustworthy and returns a de-duplicated list of update items.
+`ReportedPendingUpdatesParser` determines whether the agent supplied a trustworthy pending-update list. An update set is readable only when it exists, has an item list, and reports `CONFIRMED` confidence. Missing, null, or non-confirmed lists produce an empty result from `parse`.
 
-A list is readable only when:
+When readable, the parser filters null items and items without identifiers, then deduplicates by identifier while preserving first-seen order with a `LinkedHashMap`. An empty but confirmed list consequently means that no updates apply, whereas an absent or unconfirmed list means the device could not provide a usable list.
 
-- the update set exists,
-- its item list exists, and
-- its reported confidence resolves to `CONFIRMED`.
+Source: [ReportedPendingUpdatesParser.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/service/rmm/osupdate/parser/ReportedPendingUpdatesParser.java)
 
-An absent or unreadable list produces an empty result. A readable empty list means that the device reported that no updates apply, while an absent list means that the device could not provide a reliable list. Once readable, items with blank identifiers or null entries are discarded, and the first item for each identifier is retained in insertion order.
+### OS Update Parser
 
-### Os Update Parser
-
-`OsUpdateParser` converts update items into `OsUpdate` records. Every record receives the platform, identifier, display name, display version, and first-seen timestamp from the report context.
+`OsUpdateParser` maps each update item to an `OsUpdate` document. Common fields include the identifier, display name, display version, platform, and first-seen timestamp derived from `ReportingDevice.receivedAt`.
 
 For Windows items, it additionally maps:
 
-- Knowledge-base article identifiers.
-- Microsoft severity.
-- Category names and category identifiers.
-- Update type.
-- CVE identifiers.
-- Publication time.
-- Maximum download size.
-- Reboot behavior.
-- Browse-only status.
+- KB article identifiers and CVE identifiers
+- Microsoft severity
+- Category names and category identifiers
+- Update type
+- Publication time and maximum download size
+- Reboot behavior and browse-only status
 
-Null collections become empty lists. Null Windows details are supported: this is the expected macOS shape, where the item supplies a name and version but Windows-specific metadata remains unset.
+For macOS items, the parser keeps the common name and version fields and leaves Windows-specific fields empty. Null category and identifier lists become empty lists, and null category elements or values are omitted.
+
+Source: [OsUpdateParser.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/service/rmm/osupdate/parser/OsUpdateParser.java)
 
 ### Device OS Pending Update Parser
 
-`DeviceOsPendingUpdateParser` converts each reported pending item into a `DeviceOsPendingUpdate` record. It copies device context and the item's identifier, then records the report receipt time as `discoveredAt`.
+`DeviceOsPendingUpdateParser` converts update items into device-scoped pending-update documents. It copies tenant, machine, organization, platform, and receipt-time metadata from `ReportingDevice`, then records the item identifier.
 
-Windows-specific fields are extracted when Windows details are present:
+Windows-specific values include download completion and reboot-required flags. macOS-specific presence is converted through `ReportedEnumParser` into `MacosUpdatePresence`. A single parser can therefore handle both platform payload shapes without inventing values for fields that the platform does not report.
 
-- Downloaded state.
-- Reboot-required state.
-
-The macOS presence value is converted through `ReportedEnumParser` into `MacosUpdatePresence`. Missing platform-specific sections remain null rather than causing a parsing error.
+Source: [DeviceOsPendingUpdateParser.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/service/rmm/osupdate/parser/DeviceOsPendingUpdateParser.java)
 
 ### Device OS State Parser
 
-`DeviceOsStateParser` converts the report's machine-level status into a single `DeviceOsState` record. It copies operating-system identity and report timestamps, including:
+`DeviceOsStateParser` converts the machine-level report into one `DeviceOsState` document. It preserves operating-system identity and timing fields, including OS version, build, product name, last scan time, reported time, and received time.
 
-- OS version.
-- OS build.
-- OS product name.
-- Scan state and last scan time.
-- Pending-update list confidence.
-- Patch state.
-- Reboot-pending state.
-- Update authorization.
-- Reported and received timestamps.
+It also parses scan state, patch state, reboot status, authorization, pending-list confidence, and manageability. Manageability is represented as a nested object containing a normalized state and a non-null reasons list; a missing reasons list becomes an empty list. The last OS install is emitted only when an install timestamp exists, preventing incomplete install records from entering the document model.
 
-Nested values are handled defensively. Missing update-set data produces a null pending-list confidence. Missing manageability data produces a null manageability object. When manageability exists but its reasons list is absent, the parser uses an empty list. A last-install object is retained only when its installation timestamp exists; otherwise it is treated as absent.
+Source: [DeviceOsStateParser.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/service/rmm/osupdate/parser/DeviceOsStateParser.java)
 
 ### Device OS Update History Parser
 
-`DeviceOsUpdateHistoryParser` parses Windows installation history. macOS history is not represented by the input model, so a null Windows section or null history list produces an empty result.
+`DeviceOsUpdateHistoryParser` handles Windows history only. Null Windows details or a null history list produce an empty list. A history entry is eligible only when it has a non-blank update ID and an installation timestamp.
 
-A history entry is accepted only when it has a non-blank update identifier and an installation timestamp. For accepted entries, the parser:
+For each eligible entry, the parser:
 
-- Builds an identifier in `UpdateID:RevisionNumber` form when a revision is present.
-- Normalizes the operation through `ReportedEnumParser`.
-- Maps the install result.
+- Builds an identifier from `UpdateID` and, when present, `RevisionNumber`.
+- Normalizes the operation enum.
 - Converts a non-zero HRESULT to an unsigned, eight-digit hexadecimal string such as `0x80070005`.
-- Creates an entry key from identifier, installation epoch milliseconds, and normalized operation.
-- Retains the first entry for each entry key in insertion order.
+- Builds an entry key from identifier, installation epoch milliseconds, and normalized operation.
+- Deduplicates repeated reports by entry key while preserving first-seen order.
 
-The entry key makes repeated mentions of the same installation idempotent while still allowing separate operations or installation times for the same update identifier.
+A zero or absent HRESULT is represented as no error code. Operation normalization means values such as `install` and `INSTALL` identify the same logical operation.
 
-## End-to-End Data Flow
+Source: [DeviceOsUpdateHistoryParser.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/service/rmm/osupdate/parser/DeviceOsUpdateHistoryParser.java)
 
-```mermaid
-sequenceDiagram
-    participant Agent as "OpenFrame client agent"
-    participant Report as "OS update report handler"
-    participant Gate as "ReportedPendingUpdatesParser"
-    participant Parsers as "OS update parsers"
-    participant Services as "OS update services"
+## Data Contracts and Invariants
 
-    Agent->>Report: Send MachineOsUpdatesMessage
-    Report->>Report: Build ReportingDevice context
-    Report->>Gate: Check update-set readability
-    Gate-->>Report: Confirmed items, or empty list
-    Report->>Parsers: Parse state, updates, pending items, and history
-    Parsers->>Parsers: Normalize enums and platform-specific fields
-    Parsers->>Parsers: Filter invalid entries and remove duplicates
-    Parsers-->>Report: Normalized OS update documents
-    Report->>Services: Hand documents to OS update processing
-```
+| Area | Invariant |
+| --- | --- |
+| Device identity | Parsed documents inherit tenant, machine, organization, and platform context from `ReportingDevice`. |
+| Timestamps | Receipt time is retained separately from agent-reported times where both exist. |
+| Enum compatibility | Blank and unknown values do not fail the report; they resolve to `null` and unknown values emit a metric. |
+| Pending updates | Only confirmed, identified items are returned, with one item per identifier. |
+| Update lists | Missing source lists become empty lists where a collection is required. |
+| Windows history | Only identified entries with installation timestamps are accepted. |
+| History uniqueness | Entries are deduplicated by identifier, installation time, and normalized operation. |
+| Platform differences | Windows-only detail is not synthesized for macOS reports. |
 
-## Platform Differences
+## Integration Boundaries
 
-| Concern | Windows | macOS |
-|---|---|---|
-| Update metadata | Rich metadata including categories, severity, CVEs, size, and reboot behavior | Usually name and version only in the update item |
-| Pending-update status | Downloaded and reboot-required flags may be reported | Presence is represented through the macOS presence field |
-| Update history | Windows history entries are parsed and de-duplicated | No history block is expected from the parser input |
-| HRESULT | Non-zero values are rendered as unsigned hexadecimal error codes | Not applicable |
-| Missing nested sections | Treated as absent fields | Treated as expected platform variation |
+The parsers depend on the following contracts supplied by the OpenFrame OSS Library:
 
-## Invariants and Error Handling
+- `MachineOsUpdatesMessage` and its nested update, state, manageability, and history structures provide the agent-report input.
+- `com.openframe.data.document.rmm.osupdate` types provide normalized output documents and enum types.
+- `DeviceOsReportMetrics` receives unknown-enum observations.
 
-- Parser methods do not throw for unknown enum values; unknown values become null and increment a metric.
-- Missing nested sections are handled as absent data rather than malformed reports.
-- Pending update items require a non-blank identifier before they are returned.
-- History items require both an identifier and an installation timestamp.
-- De-duplication preserves the first occurrence and the source ordering of distinct records.
-- Collection fields that are naturally list-shaped are normalized to empty lists where the domain model expects a collection.
-- Report ownership and receipt timing come from `ReportingDevice`, not from individual update items.
+The module itself has no persistence, network, scheduling, or message-publication behavior. Those concerns are implemented by the surrounding OS update service layer and by the client runtime that invokes these Spring components.
 
-## Operational Observability
+The library dependency is consumed by this repository at version `7.0.11` as `com.openframe.oss:openframe-client-core`.
 
-Unknown enum values are recorded through the device OS report metrics component injected into `ReportedEnumParser`. This metric is the primary signal that the agent and backend have diverged in their supported enum vocabularies. Debug logs include the target enum type and the original reported value, which helps identify rollout or compatibility issues without failing report ingestion.
+## Operational Considerations
 
-## Scope and Boundaries
+### Forward Compatibility
 
-The Osupdate Parsers module is a pure transformation layer. It does not:
+Agent and backend versions may advance independently. New enum strings are intentionally tolerated, but operators should monitor the unknown-value metric because repeated unknown values can indicate a backend compatibility gap or malformed agent data.
 
-- Query operating-system update providers.
-- Install, approve, or schedule updates.
-- Persist update state or history.
-- Publish messages to NATS or other transports.
-- Decide whether a device is eligible for an operation.
+### Missing Versus Empty Data
 
-Those responsibilities belong to the surrounding OS-update services, reporting pipeline, persistence components, and message-processing layers. The module's contract is to turn an agent report into stable, attributable, and forward-compatible domain values.
+Consumers should not treat every empty collection identically. For pending updates, an empty list from a confirmed update set means no applicable updates. An empty list returned for a missing or unconfirmed update set means the list was not readable and should be interpreted using the associated confidence or state fields.
 
-## Maintenance Guidance
+### Duplicate Reports
 
-When adding a new reported enum value, update the corresponding domain enum and retain the tolerant behavior in `ReportedEnumParser`. When changing the agent payload, preserve null handling for platform-specific sections and add deduplication rules if a new collection can repeat entries. Changes to entry-key construction should be reviewed carefully because the key controls history idempotency. Changes to `ReportingDevice` propagation should also be treated as data-integrity changes because tenant, organization, machine, platform, and receipt-time fields are copied into every derived document.
+The parsers are designed for report replay and repeated delivery. Pending updates are unique by identifier, while history entries are unique by the composite entry key. Ordering is stable because first-seen values are retained.
+
+## Source Attribution
+
+All seven components documented here are implemented in the OpenFrame OSS Library and run by this repository's `openframe/services/openframe-client` service. The source links point to the exact library revision identified by the component metadata.

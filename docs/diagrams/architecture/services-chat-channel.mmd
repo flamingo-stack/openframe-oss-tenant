@@ -1,0 +1,7 @@
+flowchart LR
+    ChatTool["Installed Chat Tool"] -->|"Local caller connection"| Channel["ChatChannelService"]
+    Channel -->|"Validate session and binary"| Platform["Platform Chat Channel"]
+    Channel -->|"Read token and machine ID"| AgentConfig["Agent Configuration Service"]
+    Channel -->|"Read server host"| InitialConfig["Initial Configuration Service"]
+    Channel -->|"Locate installed executable"| Tools["Installed Tools Service"]
+    Channel -->|"Return JSON ChatSettings"| ChatTool

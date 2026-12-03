@@ -1,0 +1,7 @@
+flowchart LR
+    App["OpenFrame Client"] --> Manager["Token Refresh Run Manager"]
+    Manager --> Auth["Agent Auth Service"]
+    Auth --> Token["Agent Token Response"]
+    Auth --> Shared["Encrypted Shared Token State"]
+    Manager --> Deactivation["Deactivation Service"]
+    Manager --> Jwt["JWT Timing Claims"]

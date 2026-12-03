@@ -1,0 +1,12 @@
+flowchart TD
+    Caller["Package Search Caller"] --> Contract["PackageCatalogRepositoryCustom"]
+    Contract --> Implementation["PackageCatalogRepositoryImpl"]
+    Implementation --> Bulk["Unordered Bulk Replace"]
+    Bulk --> Catalog["PackageCatalogEntry Documents"]
+    Implementation --> Pipeline["MongoDB Aggregation Pipeline"]
+    Pipeline --> Filter["Manager Filter"]
+    Filter --> Score["Name Scoring"]
+    Score --> Rank["Deterministic Ranking"]
+    Rank --> Page["Cursor Page And Total"]
+    Page --> Result["Package Catalog Page"]
+    Catalog --> Pipeline

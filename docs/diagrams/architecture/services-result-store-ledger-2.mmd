@@ -1,0 +1,9 @@
+stateDiagram-v2
+    [*] --> InFlight
+    InFlight --> AwaitingRestart: delivery_await_restart
+    InFlight --> Deferred: delivery_defer
+    InFlight --> Settled: restart recovery
+    AwaitingRestart --> Settled: delivery_settle_awaiting_restart
+    Deferred --> Settled: delivery_settle_orphaned
+    InFlight --> Settled: delivery_settle
+    Settled --> [*]

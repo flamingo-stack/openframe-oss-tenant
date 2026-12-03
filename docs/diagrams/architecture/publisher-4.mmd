@@ -1,8 +1,0 @@
-flowchart TD
-    ResultFlow["Command Result Or Event Log"] --> EventContract["EventLogsPublisher"]
-    EventContract --> Selection["Spring Bean Selection"]
-    Selection --> OssImplementation["DefaultEventLogsPublisher"]
-    Selection --> Replacement["Deployment-Specific Publisher"]
-    OssImplementation --> OssProducer["OssTenantRetryingKafkaProducer"]
-    OssProducer --> OutboundTopic["Outbound Logs Events Topic"]
-    Replacement --> AlternateTransport["Alternate Transport Or Kafka Topology"]

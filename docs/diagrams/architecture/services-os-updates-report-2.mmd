@@ -1,0 +1,12 @@
+flowchart TD
+    Start["Receive inventory and manageability"] --> Metadata["Build platform and OS metadata"]
+    Metadata --> Eligible{"Manageable and system facts readable?"}
+    Eligible -->|"No"| NoState["Leave detailed state absent"]
+    Eligible -->|"Yes"| Scan["Classify scan age"]
+    Scan --> Confidence["Classify update-list confidence"]
+    Confidence --> Applicable["Filter applicable updates"]
+    Applicable --> Patch["Determine patch state"]
+    Patch --> History["Build recent history and last OS install"]
+    History --> Details["Attach Windows details"]
+    NoState --> Output["Return Machine OS Updates Message"]
+    Details --> Output

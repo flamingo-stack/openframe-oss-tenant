@@ -1,0 +1,16 @@
+sequenceDiagram
+    participant Service as "OpenFrame Service"
+    participant Context as "Spring Context"
+    participant Provider as "Tenant ID Provider"
+    participant Template as "Tenant Aware Mongo Template"
+    participant Mongo as "MongoDB"
+
+    Service->>Context: Enable MongoDB and tenant isolation
+    Context->>Template: Construct primary mongoTemplate bean
+    Context->>Provider: Keep provider resolution lazy
+    Service->>Template: Execute repository query
+    Template->>Provider: Resolve current tenant
+    Provider-->>Template: Return tenant identifier
+    Template->>Mongo: Execute tenant-scoped operation
+    Mongo-->>Template: Return documents
+    Template-->>Service: Return mapped result

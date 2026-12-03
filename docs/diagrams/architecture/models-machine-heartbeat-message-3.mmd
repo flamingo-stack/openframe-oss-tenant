@@ -1,0 +1,7 @@
+stateDiagram-v2
+    [*] --> Constructed
+    Constructed --> Serialized: Publisher prepares heartbeat
+    Serialized --> Delivered: Transport accepts payload
+    Serialized --> Failed: Transport rejects or fails
+    Delivered --> [*]
+    Failed --> [*]

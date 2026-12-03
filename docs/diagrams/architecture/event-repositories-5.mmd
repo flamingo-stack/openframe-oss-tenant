@@ -1,0 +1,11 @@
+flowchart TD
+    Start["Application Startup"] --> Discover["Discover Repository Interface"]
+    Discover --> Proxy["Create Spring Data Repository Proxy"]
+    Proxy --> Invoke["Caller Invokes Repository Method"]
+    Invoke --> Choose{{"Custom Query or Inherited Operation?"}}
+    Choose -->|"Custom Query"| Build["Derive or Apply Mongo Query"]
+    Choose -->|"Inherited Operation"| Crud["Use MongoRepository Operation"]
+    Build --> Execute["Execute Against MongoDB"]
+    Crud --> Execute
+    Execute --> Map["Map Documents to ExternalApplicationEvent"]
+    Map --> Return["Return Result to Caller"]

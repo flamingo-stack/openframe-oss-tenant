@@ -1,14 +1,11 @@
 flowchart TD
-    Start["GraphQL Operation"] --> Boundary["DGS Datafetcher Boundary"]
-    Boundary --> Valid["Validate Arguments"]
-    Valid --> Decode["Decode Typed Relay IDs"]
-    Decode --> Criteria["Build Service Criteria"]
-    Criteria --> Auth["Apply Principal and Authority Checks"]
-    Auth --> Execute["Invoke Domain Service"]
-    Execute --> Related["Resolve Related Fields with DataLoader"]
-    Execute --> AuditCheck{{"Audited Operation?"}}
-    AuditCheck -->|"Yes"| Audit["Record Audit Context"]
-    AuditCheck -->|"No"| Shape["Map GraphQL Result"]
-    Audit --> Shape
-    Related --> Shape
-    Shape --> End["GraphQL Response"]
+    Root["Api Datafetchers"] --> Domain["Domain Services"]
+    Root --> GraphQL["DGS and GraphQL DTOs"]
+    Root --> Identity["Relay ID Codec"]
+    Root --> Batch["DataLoaders"]
+    Root --> Security["Spring Security Principals"]
+    Root --> Auditing["Audit Runner"]
+    Domain --> Mongo["Mongo Data Services"]
+    Domain --> External["External APIs and Package Managers"]
+    Batch --> Mongo
+    GraphQL --> Connections["Cursor Connections"]

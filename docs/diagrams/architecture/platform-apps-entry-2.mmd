@@ -1,9 +1,14 @@
-flowchart TD
-    Start["Registration requested"] --> OpenRoot["Open HKEY_LOCAL_MACHINE"]
-    OpenRoot --> CreateKey["Create or open uninstall subkey"]
-    CreateKey --> BuildValues["Build product and uninstall values"]
-    BuildValues --> WriteValues["Write each registry value"]
-    WriteValues --> Written{{"All writes succeeded?"}}
-    Written -->|"Yes"| LogSuccess["Log registration success"]
-    Written -->|"No"| ReturnError["Return contextual registry error"]
-    LogSuccess --> Finish["Registration complete"]
+sequenceDiagram
+    participant Client as OpenFrame Client
+    participant Module as Platform Apps Entry
+    participant Registry as Windows Registry
+    participant Windows as Apps and Features
+    Client->>Module: register(install_path)
+    Module->>Module: Read OPENFRAME_VERSION
+    Module->>Module: Resolve PowerShell path
+    Module->>Module: Build display and uninstall values
+    Module->>Registry: Create or open HKLM uninstall key
+    Module->>Registry: Write product metadata
+    Registry-->>Module: Success or registry error
+    Module-->>Client: Result
+    Registry-->>Windows: Expose OpenFrame Client entry

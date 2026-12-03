@@ -1,0 +1,4 @@
+flowchart LR
+    Contract["ToolAgentIdTransformer"] --> ToolType["ToolType"]
+    Implementation["Concrete Transformer"] --> Contract
+    Registration["Agent Registration Services"] --> Implementation

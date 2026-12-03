@@ -1,0 +1,5 @@
+flowchart LR
+    Tenant["OpenFrame OSS Tenant"] --> ApiService["openframe-api service"]
+    ApiService --> Library["OpenFrame OSS Library"]
+    Library --> Artifact["openframe-api-service-core 7.0.11"]
+    Artifact --> Organization["OrganizationSortField"]

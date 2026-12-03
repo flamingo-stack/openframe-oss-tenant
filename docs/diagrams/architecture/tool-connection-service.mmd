@@ -1,9 +1,0 @@
-flowchart LR
-    Caller["Client Service"] --> Service["Tool Connection Service"]
-    Service --> Model["Tool Connection Model"]
-    Service --> Directory["Directory Manager"]
-    Service --> Read["JSON Read And Quarantine Helper"]
-    Service --> Write["Atomic Write Helper"]
-    Directory --> Secured["Secured Application Directory"]
-    Read --> File["tool_connections.json"]
-    Write --> File

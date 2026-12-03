@@ -1,0 +1,12 @@
+stateDiagram-v2
+    [*] --> Queued
+    [*] --> Running
+    Queued --> Running
+    Queued --> Failed
+    Queued --> ScriptError
+    Running --> Success
+    Running --> Failed
+    Running --> ScriptError
+    Success --> [*]
+    Failed --> [*]
+    ScriptError --> [*]

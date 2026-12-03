@@ -1,9 +1,0 @@
-flowchart LR
-    Request["Package Update Request"] --> Orders["Order Store"]
-    Orders --> Runner["Package Update Run Manager"]
-    Runner --> Reporter["Status Reporter"]
-    Reporter --> Event["Package Update Status Message"]
-    Event --> Outbox["Status Outbox"]
-    Outbox --> Nats["NATS Machine Subject"]
-    Outbox --> Results["Result Store"]
-    Results --> Publisher["Result Publication"]

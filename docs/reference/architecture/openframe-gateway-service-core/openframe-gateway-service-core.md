@@ -1,278 +1,258 @@
 # Openframe Gateway Service Core
 
-## Purpose
+## Overview
 
-Openframe Gateway Service Core is the reusable gateway runtime used by the `openframe-gateway` service in OpenFrame OSS Tenant. It is delivered by the `com.openframe.oss:openframe-gateway-service-core` artifact from OpenFrame OSS Library, pinned by this repository at version `7.0.11`.
+Openframe Gateway Service Core is the reusable reactive gateway layer for the OpenFrame Gateway service. It is published by OpenFrame OSS Library as `com.openframe.oss:openframe-gateway-service-core` version `7.0.11` and is assembled by the tenant service's `openframe-gateway` application.
 
-The module combines Spring Cloud Gateway, Spring WebFlux, Reactor Netty, OAuth2 resource-server security, reactive WebSocket proxying, NATS-over-WebSocket policy enforcement, integrated-tool routing, API-key authentication, tenant-aware auditing, and gateway observability. The tenant repository supplies the executable application entry point through `openframe-gateway-app`, whose `GatewayApplication` starts the service.
+The module combines Spring Cloud Gateway, Spring WebFlux, Reactor Netty, Spring Security, WebSocket proxying, tenant-aware upstream resolution, API-key protection, and audit and traffic instrumentation. Its most security-sensitive responsibility is mediating browser, agent, tool, and NATS-over-WebSocket traffic before forwarding it to internal services or integrated tools.
 
-The implementation documented here comes from the OpenFrame OSS Library source. The primary source files are available in the [OpenFrame OSS Library gateway service core](https://github.com/flamingo-stack/openframe-oss-lib/tree/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-gateway-service-core).
+The running application is started by `GatewayApplication` in the tenant repository. Gateway routes are supplied by the service deployment configuration, while the reusable behavior described here comes from the OpenFrame OSS Library source files linked throughout this document.
 
-## Architectural Role
+## Responsibilities
 
-The gateway is the north-south boundary for browser, agent, mobile, tool, and NATS traffic. It authenticates requests, applies tenant and authorization boundaries, selects an upstream, and relays HTTP or WebSocket traffic without making the gateway a domain-service implementation.
+The Openframe Gateway Service Core provides these capabilities:
+
+- Reactive HTTP proxying and integration health checks for configured tools.
+- WebSocket proxying for tool agents, tool APIs, MeshCentral sessions, and NATS clients.
+- JWT authentication with per-issuer discovery, issuer allowlisting, revocation checks, and WebSocket-aware failure metrics.
+- API-key authentication and tenant-scoped rate limiting for external API traffic.
+- Client-version observation and optional minimum-version enforcement.
+- MeshCentral control-channel and Fleet MDM endpoint allowlists.
+- NATS subject, JetStream consumer, and credential validation at the WebSocket boundary.
+- Relay lifecycle monitoring, device-removal disconnects, session cleanup, and remote-session limits.
+- CORS, origin normalization, Netty socket tuning, WebClient timeouts, logging, and audit recording.
+
+## Architecture Overview
 
 ```mermaid
 flowchart LR
-    Client["Browser, agent, mobile client"] --> Gateway["Openframe Gateway"]
-    Gateway --> Security["JWT, API key, CORS, upgrade gates"]
-    Gateway --> Routing["HTTP and WebSocket routing"]
-    Gateway --> Policy["NATS and MeshCentral policy"]
-    Gateway --> Audit["Audit and traffic metrics"]
-    Routing --> Api["OpenFrame API"]
-    Routing --> Tools["Integrated tools"]
-    Routing --> ClientService["OpenFrame client service"]
-    Routing --> Auth["Authorization server"]
-    Policy --> Nats["NATS and JetStream"]
-    Policy --> Mesh["MeshCentral"]
-    Audit --> Data["MongoDB, Redis, metrics"]
+    Client["Browser, Agent, or API Client"] --> Security["Reactive Security and Gateway Filters"]
+    Security --> Routing["HTTP and WebSocket Routing"]
+    Routing --> OpenFrame["OpenFrame APIs and Services"]
+    Routing --> Tools["Integrated Tool Upstreams"]
+    Routing --> Nats["NATS WebSocket"]
+    Security --> Data["MongoDB, Redis, and Tenant Context"]
+    Routing --> Metrics["Audit and Gateway Metrics"]
+    Tools --> Mesh["MeshCentral or Fleet MDM"]
 ```
 
-## Runtime Composition
+The module is a library, not a standalone route manifest. The tenant service supplies the application entry point and deployment configuration; this module supplies the filters, controllers, security chains, resolvers, and WebSocket decorators that execute when those routes are matched.
 
-The tenant service consumes the gateway core as a Maven dependency and provides the application shell. Configuration in the tenant repository determines the gateway routes and upstream destinations; the library supplies the filters, controllers, security chain, resolver strategies, and WebSocket decorators that execute those routes.
+## Request Processing Model
 
-The repository's configured gateway route topology includes:
-
-| Gateway route | Destination | Function |
-|---|---|---|
-| `/sas/**` | Authorization server | Authentication and authorization flows |
-| `/api-docs/**` | External API | OpenAPI and Swagger resources |
-| `/api/**` | OpenFrame API | Main authenticated application API |
-| `/clients/**` | OpenFrame client service | Agent and client-facing operations |
-| `/**` | OpenFrame frontend | SPA fallback and browser delivery |
-
-These route destinations are defined by the tenant deployment configuration rather than by hard-coded upstream URLs in this module.
-
-## Request Processing Pipeline
-
-The filters run before or alongside Spring Security and the gateway route chain. Their order is significant: client-version telemetry runs before upgrade rejection, while API-key authentication is applied to external API requests before they reach the proxied service.
+HTTP requests and WebSocket upgrades pass through several independent controls. Their exact ordering is determined by Spring filter order and route matching, but the logical sequence is:
 
 ```mermaid
 flowchart TD
-    Start["Incoming HTTP or WebSocket request"] --> Origin["Remove unsafe null Origin"]
-    Origin --> ClientMetrics["Record client build metrics"]
-    ClientMetrics --> Upgrade["Apply mobile upgrade gate"]
-    Upgrade --> Security["Resolve JWT and authorities"]
-    Security --> ApiKey["Authenticate external API key when applicable"]
-    ApiKey --> Route["Select gateway route and upstream"]
-    Route --> HttpOrWs{"HTTP or WebSocket?"}
-    HttpOrWs -->|"HTTP"| Proxy["Proxy request"]
-    HttpOrWs -->|"WebSocket"| WsPolicy["Decorate, authorize, and relay session"]
-    Proxy --> Audit["Audit and traffic observations"]
-    WsPolicy --> Audit
-    Audit --> End["Return response or close session"]
+    Start["Incoming Request"] --> Origin["Normalize Unsafe Origin Header"]
+    Origin --> Version["Record Client Version"]
+    Version --> Upgrade["Apply Minimum Client Version Gate"]
+    Upgrade --> Auth["Authenticate JWT or API Key"]
+    Auth --> Tenant["Apply Tenant Context and Limits"]
+    Tenant --> Route["Resolve Upstream and Forward"]
+    Route --> Observe["Record Metrics and Audit"]
+    Upgrade --> Reject["Return Upgrade Required"]
+    Auth --> Unauthorized["Return Unauthorized"]
+    Tenant --> Limited["Return Rate Limit Error"]
 ```
 
-## Security and Authentication
+`OriginSanitizerFilter` removes an `Origin` header whose value is `null`, preventing that browser-origin spelling from affecting downstream CORS or proxy behavior. `ClientVersionMetricsFilter` observes every authenticated request and records the `X-OpenFrame-Client` identity, including clients that will later be rejected. `ClientUpgradeGateFilter` can reject old mobile bundles with HTTP 426 while exempting options requests, WebSocket upgrades, health and actuator paths, OAuth paths, and WebSocket paths.
+
+## HTTP Gateway Surface
+
+### Tool Integration Controller
+
+`IntegrationController` exposes the following controller-level behaviors under `/tools`:
+
+- `GET /tools/{toolId}/health` tests an integration connection.
+- `POST /tools/{toolId}/test` tests the same integration path through an explicit test operation.
+- `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, and `OPTIONS` requests under `/tools/{toolId}/**` are passed to the tool REST API.
+- The equivalent `/tools/agent/{toolId}/**` paths proxy the agent-facing API plane.
+
+The controller delegates connection checks to `IntegrationService` and general forwarding to `RestProxyService`. The route-specific resolver then selects the upstream for the integrated tool.
+
+Source: [IntegrationController](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-gateway-service-core/src/main/java/com/openframe/gateway/controller/IntegrationController.java)
+
+### Internal Authentication Probe
+
+`InternalAuthProbeController` exposes `GET /internal/authz/probe` only when `openframe.gateway.internal.enable` is `true`. It returns an empty successful response and is intended for an upstream authentication or authorization component to probe the gateway.
+
+Source: [InternalAuthProbeController](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-gateway-service-core/src/main/java/com/openframe/gateway/controller/InternalAuthProbeController.java)
+
+## Authentication and Authorization
 
 ### JWT Authentication
 
-`GatewaySecurityConfig` enables reactive OAuth2 resource-server security. JWT roles from the `roles` claim become `ROLE_*` authorities, scopes from the `scope` claim become `SCOPE_*` authorities, and the authenticated principal is taken from the `sub` claim.
+`GatewaySecurityConfig` enables reactive OAuth 2.0 resource-server security. JWT roles are read from the `roles` claim and receive the `ROLE_` prefix; scopes are read from `scope` and receive the `SCOPE_` prefix. The JWT subject is the principal name.
 
-The default authorization policy is role-aware:
+The default authorization policy distinguishes agent and administrator traffic:
 
-- API routes require `ADMIN`.
-- Agent HTTP and WebSocket routes require `AGENT`.
-- NATS WebSocket routes accept either `AGENT` or `ADMIN`.
-- Tool and tool-WebSocket routes require `ADMIN`, except agent-specific routes.
-- Options requests and selected client registration or release-version endpoints are public.
-- A configurable authentication-skip chain can permit paths already authenticated by an upstream proxy.
+- OpenFrame API paths require the `ADMIN` role.
+- Tool-agent and client paths require the `AGENT` role.
+- NATS WebSocket paths accept either `AGENT` or `ADMIN`.
+- Chat and content paths accept either `AGENT` or `ADMIN`.
+- General tool paths require `ADMIN`.
+- Explicit registration, reinstall, uninstall, metrics, release-version, and token paths have targeted anonymous access.
+- CORS, CSRF, HTTP Basic, and form login are disabled in the security chain because this is a reactive bearer-token gateway.
 
-`JwtAuthConfig` resolves JWT authentication managers per issuer. The local issuer uses the configured public key; accepted external issuers use non-blocking issuer discovery and JWKS retrieval with bounded timeouts. Caffeine caches managers and temporarily remembers unreachable issuers so repeated failures do not create an outbound request for every incoming token.
+`JwtAuthConfig` creates a cached reactive authentication manager per accepted issuer. The gateway's own issuer uses a configured public key; other issuers use non-blocking issuer discovery and JWKS retrieval with bounded connection and response timeouts. Unknown issuers are rejected before cache or network access. Short-lived failure caching prevents an unavailable issuer from causing an outbound discovery request on every request.
 
-`DefaultIssuerUrlProvider` is the self-hosted fallback. When no SaaS-specific issuer provider is present, it accepts the issuer formed from the configured issuer base and super-tenant identifier.
+`DefaultIssuerUrlProvider` is the self-hosted fallback. It constructs the single accepted issuer from `openframe.security.jwt.allowed-issuer-base` and `openframe.security.jwt.super-tenant-id` when no deployment-specific issuer provider is present.
 
 ### Token Revocation
 
-`TokenRevocationChecker` optionally checks user, machine, and tenant state after signature validation. It rejects:
+When enabled, `TokenRevocationChecker` checks user, machine, and tenant state in reactive MongoDB repositories. It rejects inactive or deleted subjects, tokens issued before a subject's revocation timestamp, and tokens belonging to blocked or deleted tenants. Results are cached for the configured revocation cache TTL. Missing records and lookup failures are fail-open, so a temporary revocation-store outage does not invalidate every active request.
 
-- Users that are no longer active or whose token was issued before `tokensRevokedAt`.
-- Deleted machines or tokens issued before a machine's revocation timestamp.
-- Tokens belonging to blocked or deleted tenants.
+### WebSocket Authentication Visibility
 
-Lookups are cached for a configurable short period. Unknown subjects and lookup failures are fail-open, preserving availability when the revocation data source is unavailable. The feature is disabled by default unless `openframe.gateway.token-revocation.enabled` is enabled.
-
-### WebSocket Upgrade Observability
-
-`WsAwareAuthenticationEntryPoint` delegates normal failures to Spring's bearer-token entry point but records WebSocket upgrade failures with a low-cardinality reason such as `missing_token`, `expired_token`, or `invalid_token`. It extracts the subject only for correlation after authentication has already failed; the token is not trusted by this logging path.
+`WsAwareAuthenticationEntryPoint` preserves the standard bearer-token 401 response while making rejected WebSocket upgrades observable. It classifies failures as missing, expired, or invalid tokens and records a low-cardinality gateway metric. It can extract a subject for correlation without treating that unverified value as authenticated identity.
 
 ### CORS and Origin Handling
 
-`CorsConfig` binds the standard Spring Cloud Gateway CORS configuration when CORS is enabled. `CorsDisableConfig` supplies a permissive configuration when `openframe.gateway.disable-cors=true`, intended for same-domain SaaS deployment and not for deployments that require origin restrictions. `OriginSanitizerFilter` removes an `Origin` header whose value is the literal `null`, preventing opaque browser origins from being forwarded as meaningful upstream origin data.
+`CorsConfig` binds the configured Spring Cloud Gateway CORS policy to all paths when CORS is enabled. `CorsDisableConfig` is selected when `openframe.gateway.disable-cors=true` and installs a permissive policy intended for same-domain SaaS deployment. The permissive mode allows credentials and all origins, methods, and headers, so it must be selected deliberately.
 
-## HTTP Gateway Features
+## API-Key Protected External API
 
-### API-Key Authentication and Rate Limiting
+`ApiKeyAuthenticationFilter` is a global filter for `/external-api/**`. It skips direct API documentation and Swagger resources, then:
 
-`ApiKeyAuthenticationFilter` is a global filter for `/external-api/**`:
+1. Requires the `X-API-Key` header.
+2. Validates the key through `ApiKeyValidationService`.
+3. Checks the key's tenant-scoped rate limit through `RateLimitService`.
+4. Adds `X-API-Key-Id` and `X-User-Id` context headers.
+5. Removes the raw API key before forwarding.
+6. Adds minute, hour, and day rate-limit headers when configured.
+7. Records successful and failed requests.
 
-1. Swagger and OpenAPI paths are exempted.
-2. The `X-API-Key` header is required for external API paths.
-3. The key is validated through `ApiKeyValidationService`.
-4. Rate limits are checked through `RateLimitService`.
-5. Successful requests receive API-key identity headers and the original secret is removed before proxying.
-6. Success and failure statistics are recorded.
+Failures are written directly as reactive JSON responses because low-level WebFlux filters are outside controller-advice exception handling. Missing or invalid credentials return 401; exhausted limits return 429 with `Retry-After: 60`; unexpected filter failures return 500.
 
-Missing or invalid keys produce a JSON `401`. Rate-limited requests produce `429` with `Retry-After` and, when configured, minute, hour, and day limit headers. In tenant-routing mode, validation, limits, and statistics are scoped with the trusted tenant header.
-
-`ApiKeyStatsService` writes success and failure counters to Redis using atomic repository operations and a configured TTL. Statistics errors are logged and do not fail the user request.
-
-### Client Version Gate and Metrics
-
-`ClientVersionMetricsFilter` parses `X-OpenFrame-Client` and records client kind, shell version, and bundle version. It also records legacy native-shell traffic inferred from the request origin and counts requests without the client header. A bounded 24-hour cache avoids repeating the same client-seen log line for a user and build.
-
-`ClientUpgradeGateFilter` enforces the configured minimum mobile bundle version. Options, WebSocket upgrades, health, actuator, OAuth, and `/ws/` paths are exempt. When enforcement rejects an old client, the filter returns `426 Upgrade Required` with a structured response containing the minimum bundle version and the configured store URL.
-
-### Integration Controller and Tool HTTP Proxying
-
-`IntegrationController` exposes tool-facing HTTP operations under `/tools`:
-
-- `GET /tools/{toolId}/health` tests an integration connection.
-- `POST /tools/{toolId}/test` tests an integration connection.
-- `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, and `OPTIONS` requests under `/tools/{toolId}/...` are sent through the tool REST proxy.
-- The corresponding `/tools/agent/{toolId}/...` paths use the agent proxy plane.
-
-`FleetEndpointAllowlist` adds defense in depth for Fleet MDM browser traffic when shared multi-tenancy is enabled. It permits only configured method-and-path combinations for `fleetmdm-server`; agent traffic and other tools are not filtered by this allowlist.
+`ApiKeyStatsService` performs non-blocking atomic Redis counter updates with a configured TTL. Its statistics updates are deliberately best-effort and do not fail the request when Redis is unavailable.
 
 ## Upstream Resolution
 
 ### MeshCentral
 
-`MeshCentralRoutingProperties` defines separate API and WebSocket upstreams, credentials, ports, and an optional WebSocket path prefix. `MeshCentralUpstreamResolver` routes REST and WebSocket traffic to those configured endpoints and, in tenant-routing mode, applies the tenant namespace and tenant UUID path substitutions.
+`MeshCentralRoutingProperties` defines separate HTTP and WebSocket upstreams, credentials, and an optional path prefix. `MeshCentralUpstreamResolver` uses those configured endpoints for the `meshcentral-server` tool rather than performing a MongoDB lookup per request.
 
-The resolver avoids duplicating a tenant path when a MeshCentral relay URL is already scoped. It also preserves raw query data when rebuilding a URI, which is important for encoded authentication-cookie values.
+In tenant-routing mode, the resolver applies the trusted tenant namespace to the upstream URI and substitutes the tenant UUID in the configured path prefix. It avoids duplicating a prefix when a MeshCentral relay URL is already tenant-scoped. In single-tenant mode, configured host and path values are used verbatim.
 
 ### Fleet MDM
 
-`FleetUpstreamResolver` supports `fleetmdm-server`. When shared multi-tenancy is enabled and the relevant API or WebSocket URL is configured, it routes that plane to the shared Fleet endpoint. If the flag or plane-specific URL is absent, it delegates to the default per-tool resolver. API and WebSocket routing can therefore be rolled out independently.
+`FleetUpstreamResolver` handles the `fleetmdm-server` tool. When shared multi-tenancy is enabled and a plane-specific shared URL is configured, REST and WebSocket traffic route to the shared Fleet service. Otherwise, each plane falls back to the integrated tool's per-tenant URL.
 
-```mermaid
-flowchart TD
-    ToolRequest["Tool HTTP or WebSocket request"] --> ToolId["Resolve tool identifier"]
-    ToolId --> MeshCheck{"MeshCentral?"}
-    MeshCheck -->|"yes"| MeshResolver["Configured MeshCentral resolver"]
-    MeshCheck -->|"no"| FleetCheck{"Fleet shared routing enabled?"}
-    FleetCheck -->|"yes"| FleetResolver["Configured shared Fleet resolver"]
-    FleetCheck -->|"no"| DefaultResolver["Per-tool integrated-tool resolver"]
-    MeshResolver --> Upstream["Resolved upstream URI"]
-    FleetResolver --> Upstream
-    DefaultResolver --> Upstream
-```
+`FleetEndpointAllowlist` adds defense-in-depth for the browser REST proxy in shared multi-tenancy mode. It matches the HTTP method and path after the Fleet tool prefix and blocks endpoints outside the configured allowlist. Agent traffic and non-Fleet tools are not filtered by this component.
 
 ## WebSocket Proxying
 
-WebSocket sessions are represented by `SecuredWebSocket`, which carries the exchange, session, request path, authenticated subject, and debug-path state. `RelayDevice` carries the tenant and machine identity used by relay access checks.
+WebSocket sessions are represented by `SecuredWebSocket`, which carries the exchange, session, path, authenticated subject, and debug-path decision. `RelayDevice` carries the tenant and machine identity associated with a relay.
 
-`NettySocketConfig` configures server, gateway HTTP client, and Reactor Netty WebSocket client sockets with `SO_LINGER=0` and `TCP_NODELAY=true`. `WebClientConfig` provides a shared `WebClient.Builder` with a 30-second connect timeout, response timeout, read timeout, and write timeout, using the OpenFrame Jackson compatibility codec configuration.
+`ToolAgentWebSocketProxyUrlFilter` resolves the tool ID from the agent WebSocket path and uses the shared tool-upstream registry. `ToolApiWebSocketProxyUrlFilter` performs the equivalent API-plane resolution, removes the browser `Origin`, adds tool API-key headers, and adds MeshCentral control authentication where applicable. It also removes credential parameters from MeshCentral control-channel upstream URIs.
 
-`ProxySessionCleanupWebSocketClient` wraps upstream WebSocket connections to:
+`ProxySessionCleanupWebSocketClient` wraps upstream connections to log connection state and close leaked sessions. After relay termination it waits for natural close signaling, then force-closes a still-open session after a short grace period. This avoids duplicate close-frame release while preventing abandoned upstream sessions.
 
-- Correlate connection, relay, and teardown logs with the authenticated subject.
-- Distinguish handshake failures from expected peer-closed relay sessions.
-- Wait briefly for natural closure after a handler completes.
-- Force-close genuinely leaked sessions with `GOING_AWAY`, bounded by a close timeout.
+`RelayAccessWatcher` periodically checks the associated machine. In tenant-routing mode it queries by tenant and machine ID. If the machine becomes frozen, the relay closes with a policy-violation reason indicating that the device was removed. Missing machines and repository failures keep the relay open until a later check, avoiding accidental disconnects during transient data failures.
 
-### Frame Logging
+`RemoteSessionCapProperties` supplies the maximum remote-session duration, defaulting to 14,400 seconds. `CloseReason` provides stable labels for JWT expiry and remote-session-cap closures.
 
-`WebSocketLoggingProperties` controls debug paths, frame logging paths, payload logging, binary logging, and maximum payload size. `LoggingWebSocketSessionDecorator` taps both directions without consuming or releasing the underlying buffer. Text payloads are truncated by character count; binary payloads can be rendered as a bounded printable preview. Logging failures are deliberately non-fatal to the relay.
+## WebSocket Observability and MeshCentral Controls
 
-### MeshCentral Control-Channel Filtering
+`WebSocketLoggingProperties` controls debug-path selection, frame-payload logging, binary previews, and maximum logged payload size. `LoggingWebSocketSessionDecorator` taps both directions without advancing or releasing the underlying Netty buffer. Text frames are truncated by character count; binary frames can be rendered as bounded printable previews. Logging failures are isolated so diagnostics cannot disrupt the relay.
 
-`MeshControlCommandProperties` identifies MeshCentral control paths while excluding byte-tunnel endpoints such as desktop, terminal, file-manager, and agent-transfer paths. Its rollout controls are:
+`MeshControlCommandProperties` identifies MeshCentral control paths while excluding byte-tunnel endpoints such as desktop, terminal, file-manager, and agent-transfer paths. Its rollout switches are:
 
-- `enabled=false`: filtering is inactive.
-- `enabled=true, enforce=false`: disallowed frames are logged but relayed.
-- `enabled=true, enforce=true`: disallowed frames are dropped.
+- `enabled=false`: relay unchanged.
+- `enabled=true` and `enforce=false`: log commands that would be rejected but continue relaying them.
+- `enabled=true` and `enforce=true`: drop commands outside the allowlist.
 
-`MeshControlFilteringWebSocketSessionDecorator` inspects both text and binary command frames, extracts the JSON `action`, and allows the configured actions such as `ping`, `pong`, `authcookie`, `msg`, and power actions. Dropped payload buffers are explicitly released. Responses from MeshCentral are not filtered.
+The default allowed actions are `ping`, `pong`, `authcookie`, `msg`, `poweraction`, `wake`, and `urlargs`. `MeshControlFilteringWebSocketSessionDecorator` inspects both text and binary JSON frames, fails closed for malformed control frames when enforcement is active, and explicitly releases dropped buffers. Responses from MeshCentral are not filtered.
 
-### Relay Access Watching
+## NATS WebSocket Security
 
-`RelayAccessWatcher` periodically checks the device behind a relay session. In tenant-routing mode it queries by tenant and machine ID; otherwise it uses the machine ID alone. Frozen devices cause the session to close with a policy-violation status indicating that the device was removed. Missing devices and repository failures keep the relay open until the next check rather than terminating a live session on uncertain evidence.
+The NATS WebSocket path is treated as a protocol boundary rather than an opaque byte tunnel. `NatsControlLine` preserves the raw control line while exposing the operation, subject, reply subject, payload size, verb, and arguments. `NatsSubjectPattern` compiles tenant- or client-specific subject patterns. Its `*` matches exactly one literal subject token and `>` matches the remaining subject tokens, preventing clients from supplying their own wildcards to broaden access.
 
-`RemoteSessionCapProperties` supplies the maximum remote-session duration, defaulting to 14,400 seconds. `CloseReason` provides stable labels for JWT-expiry and remote-session-cap closures.
+`NatsSubjectFilteringWebSocketSessionDecorator` copies incoming frames before asynchronous validation, assembles complete NATS commands, validates them in order, and relays only permitted bytes. When enforcement is active, refused commands produce NATS permission errors, protocol violations close the session, and undecidable checks are refused. When enforcement is disabled, the validator still reports decisions but preserves traffic. Once a session is intentionally switched to unfiltered mode, subsequent frames are relayed without inspection.
 
-## NATS-over-WebSocket Security
+The validation chain is extensible through `NatsCommandValidator` and ordered rules:
 
-The NATS WebSocket path is treated as a protocol boundary rather than a transparent byte tunnel. `NatsSubjectFilteringWebSocketSessionDecorator` copies inbound frames, assembles complete NATS commands, validates them in order, and relays only approved command bytes. Validation is serialized so an asynchronous authorization lookup cannot allow later commands to overtake it.
-
-When enforcement is enabled, refused commands generate NATS permission errors, protocol violations close the session, and invalid or ambiguous requests are not forwarded. Observation mode reports the decision but preserves client behavior. Once a session has switched to unfiltered mode because filtering is disabled, later frames are relayed without inspection.
-
-### Subject Policy
-
-`NatsSubjectPattern` compiles per-client subject patterns. `{id}` is replaced with the client identity, `*` matches exactly one literal subject token, and `>` matches the remaining subject tokens. This deliberately prevents a client-supplied wildcard from broadening access to another client's inbox or machine subjects.
-
-`NatsSubjectPatternContributor` lets a product add subject patterns for a client kind without changing the OSS defaults. `SubjectPolicyConsumerAuthorizer` rejects unfiltered JetStream consumers and requires every filter subject to be subscribable by the caller.
-
-### Command Validation
-
-Validators are ordered and applied only when their `appliesTo` predicate matches:
-
-| Validator | Protection |
-|---|---|
-| `ConnectCredentialsValidator` | Closes sessions whose `CONNECT` options carry credentials; the gateway connection does not need them. |
-| `SubscribeSubjectValidator` | Limits `SUB` to subjects allowed by the client's read policy. |
-| `PublishSubjectValidator` | Limits `PUB` and `HPUB` destinations and reply subjects. |
-| `JetStreamConsumerCreateValidator` | Rejects ambiguous or durable consumers, checks delivery subjects, authorizes filters, and records approved ephemeral consumers. |
-| `JetStreamConsumerAccessValidator` | Allows consumer info, delete, and message-next operations only for consumers created by the same session. |
-
-`NatsControlLine` preserves the original control-line bytes while exposing operation, subject, reply subject, payload size, verb, and arguments. This enables policy decisions without rewriting permitted protocol traffic.
+- `ConnectCredentialsValidator` closes sessions whose CONNECT options include credentials.
+- `SubscribeSubjectValidator` permits only subjects covered by the client's subscribe policy.
+- `PublishSubjectValidator` checks publish subjects and reply-to subjects.
+- `JetStreamConsumerCreateValidator` rejects ambiguous or durable consumers, checks delivery subjects, asks the stream authorizer, and remembers approved ephemeral consumers.
+- `JetStreamConsumerAccessValidator` permits consumer operations only for consumers created by the same session.
+- `SubjectPolicyConsumerAuthorizer` rejects unfiltered consumers and requires every filter subject to be subscribable by the client.
+- `NatsSubjectPatternContributor` lets a product add subject patterns for a client kind without weakening the common pattern semantics.
 
 ```mermaid
 sequenceDiagram
-    participant Client
-    participant Gateway
-    participant Validator
-    participant Nats
-    Client->>Gateway: WebSocket NATS frame
-    Gateway->>Gateway: Copy frame and assemble commands
-    Gateway->>Validator: Validate command in order
-    alt command allowed
-        Validator-->>Gateway: Allowed
-        Gateway->>Nats: Relay original command bytes
-        Nats-->>Gateway: NATS response
-        Gateway-->>Client: Relay response
-    else command refused
-        Validator-->>Gateway: Refused or protocol violation
-        Gateway-->>Client: Permission error or close
+    participant Client as "NATS WebSocket Client"
+    participant Filter as "NATS Session Filter"
+    participant Validator as "Ordered Validators"
+    participant Nats as "NATS Server"
+    Client->>Filter: "WebSocket frame"
+    Filter->>Filter: "Assemble complete command"
+    Filter->>Validator: "Validate command and session context"
+    alt allowed
+        Validator-->>Filter: "Allowed"
+        Filter->>Nats: "Original command bytes"
+    else refused
+        Validator-->>Filter: "Refused"
+        Filter-->>Client: "NATS permission error"
+    else protocol violation
+        Validator-->>Filter: "Close session"
+        Filter-->>Client: "Policy-violation close"
     end
 ```
 
-## Auditing and Observability
+## Client Upgrade and Traffic Metrics
 
-`ReactiveAuditRecorder` derives an audit actor from the current JWT or API-key headers. It supports user, agent, API-key, and system actors, resolves the served tenant, preserves request metadata, and writes entries through the reactive audit writer. It also supports once-only audit events with a configurable deduplication window.
+`ClientVersionMetricsFilter` records request volume by client kind, shell version, and bundle version. A bounded 24-hour cache prevents duplicate "Client seen" logs for the same tenant, user, and build while preserving aggregate counters.
 
-The gateway's traffic metrics cover client versions, rejected upgrades, and other gateway-level outcomes. Logging is intentionally defensive in request and WebSocket paths: metrics and diagnostic logging should not disrupt a proxied request or relay.
+`ClientUpgradeGateFilter` uses the same client identity to compare mobile bundle versions with the configured minimum. When a client is below the minimum, it returns a structured 426 response containing the required version and store URL. WebSocket upgrades are exempt so that their dedicated authentication and compatibility behavior remains in control.
 
-## Configuration Surface
+## Audit and Tenant Context
 
-The principal configuration prefixes exposed by this module include:
+`ReactiveAuditRecorder` derives an audit caller from the current JWT, API-key headers, or system fallback. It resolves the served tenant from trusted tenant-routing headers when multi-tenant routing is enabled and otherwise uses the deployment's served tenant. It supports normal and once-per-window writes through the reactive audit writer.
 
-| Prefix | Purpose |
-|---|---|
-| `openframe.gateway.websocket.logging` | WebSocket debug paths, frame payload logging, and payload limits |
-| `openframe.tools.meshcentral` | MeshCentral API and WebSocket upstreams and credentials |
-| `openframe.tools.meshcentral.ws.control` | MeshCentral control-path and action allowlist |
-| `openframe.remote-access-approval.session` | Remote-session maximum duration |
-| `openframe.gateway.token-revocation` | Optional token revocation checks and cache settings |
-| `openframe.gateway.internal` | Optional internal authentication probe |
-| `openframe.gateway.tenant-routing` | Tenant-aware routing and lookup behavior |
-| `openframe.fleet.multi-tenancy` | Shared Fleet routing and endpoint allowlisting |
-| `openframe.gateway.disable-cors` | Selects configured or permissive CORS behavior |
-| `openframe.security.jwt.*` | JWT issuer, discovery, cache, and timeout settings |
+Tenant-sensitive operations consistently use the tenant context supplied by the gateway. This includes API-key rate-limit keys, machine relay lookups, MeshCentral URI rewriting, Fleet shared routing, audit attribution, and NATS client policy construction.
 
-Sensitive values, especially MeshCentral credentials and API keys, should be supplied through the deployment secret mechanism rather than committed configuration.
+## Transport Configuration
 
-## Operational Considerations
+`NettySocketConfig` configures the Reactor Netty server, gateway HTTP client, and WebSocket client with `SO_LINGER=0` and `TCP_NODELAY=true`. These settings favor prompt connection teardown and low-latency frame handling.
 
-- Keep WebSocket frame payload logging disabled unless diagnosing a specific path. Binary payload logging can be high volume and may expose sensitive protocol data.
-- Roll out MeshCentral command filtering in observe-only mode before enforcement so frontend actions and tunnel paths can be verified.
-- Configure NATS subject patterns narrowly. A broad `>` pattern can authorize more traffic than intended even though the parser prevents wildcard expansion inside a single-token `*` match.
-- Use the Fleet allowlist as a shared gateway policy and keep the agent proxy plane separate from browser-plane restrictions.
-- Preserve the 30-second WebClient and discovery timeouts unless the deployment has a documented reason to change them.
-- Treat an empty downstream-consumer list in repository ecosystem metadata as inconclusive when graph coverage is partial; the gateway is a runtime service and is delivered through the tenant deployment's container and chart chain.
+`WebClientConfig` provides a shared `WebClient.Builder` with a 30-second connect timeout, response timeout, read timeout, and write timeout. It also installs the OpenFrame Jackson compatibility codec configuration. These bounds prevent an upstream integration from occupying a reactive connection indefinitely.
 
-## Source and Ownership
+## Configuration Areas
 
-The gateway service core is owned by OpenFrame OSS Library and consumed by OpenFrame OSS Tenant. The application entry point in the tenant repository is `openframe-gateway-app`; the reusable gateway implementation remains in the library artifact. Refer to the source headers and the pinned library revision when tracing implementation details or comparing behavior across releases.
+The principal configuration namespaces exposed by this module include:
+
+- `openframe.gateway.internal` for the internal authorization probe.
+- `openframe.gateway.tenant-routing` for tenant-aware routing behavior.
+- `openframe.gateway.websocket.logging` for WebSocket diagnostics.
+- `openframe.tools.meshcentral` for MeshCentral REST and WebSocket upstreams.
+- `openframe.tools.meshcentral.ws.control` for MeshCentral control-channel filtering.
+- `openframe.fleet.multi-tenancy` for shared Fleet routing and endpoint allowlisting.
+- `openframe.remote-access-approval.session` for remote-session duration limits.
+- `openframe.gateway.token-revocation` for revocation checks and cache behavior.
+- `openframe.gateway.disable-cors` and `spring.cloud.gateway.globalcors` for CORS behavior.
+- `openframe.security.jwt` for issuer, discovery, and authentication-manager caching.
+- `openframe.api-key-stats.redis-ttl` for API-key statistics retention.
+
+Configuration should be reviewed together with the tenant deployment files that instantiate the Gateway service. This module supplies the behavior and property bindings; deployment values determine the actual upstream addresses, route definitions, credentials, and enabled security controls.
+
+## Failure and Security Considerations
+
+- Do not enable permissive CORS as a substitute for a correctly scoped cross-origin policy.
+- Treat MeshCentral control filtering and Fleet endpoint allowlisting as defense-in-depth controls around privileged upstream credentials.
+- Roll out MeshCentral filtering in observe mode before enforcement so legitimate frontend actions and tunnel paths are visible.
+- Keep WebSocket payload logging disabled or tightly scoped in production because binary tool traffic can be high volume and may contain sensitive data.
+- Preserve the distinction between authentication failure, peer-closed relay teardown, and upstream connection failure when diagnosing WebSocket sessions.
+- Keep NATS validation ordered and fail closed for malformed or ambiguous commands when enforcement is active.
+- Tenant headers used for routing and rate limiting must be injected by trusted upstream enforcement; clients must not be allowed to choose them directly.
+- Revocation lookup failures are intentionally fail-open, so deployments requiring stronger guarantees should monitor the revocation metrics and repository health.
+
+## Source and Version
+
+The documented implementation is from OpenFrame OSS Library commit `7a569d782b661df3a80986fb78063b66ec1c244b`, consumed by this repository as `com.openframe.oss:openframe-gateway-service-core` version `7.0.11`.
+
+Source repository: [OpenFrame OSS Library](https://github.com/flamingo-stack/openframe-oss-lib)
+
+Runtime entry point: `openframe-gateway` service in [Openframe OSS Tenant](https://github.com/flamingo-stack/openframe-oss-tenant)

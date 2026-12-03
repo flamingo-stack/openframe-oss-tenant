@@ -1,0 +1,7 @@
+flowchart TD
+    Create["Create Configuration"] --> Default["Configuration::default()"]
+    Default --> Logging["Create LoggingConfig"]
+    Logging --> Level["level = info"]
+    Logging --> Json["json = true"]
+    Logging --> Rotation["rotation_size_mb = 10"]
+    Logging --> Retention["max_files = 5"]

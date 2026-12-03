@@ -1,0 +1,16 @@
+flowchart TD
+    Start["Start service"] --> Read["Read pending remote-access mode"]
+    Read -->|"No value"| Noop["Return no task"]
+    Read -->|"Read error"| ReadError["Log error and return no task"]
+    Read -->|"Value present"| Parse["Parse wire name"]
+    Parse -->|"Unknown value"| Drop["Warn, clear value, return no task"]
+    Parse -->|"Valid mode"| Spawn["Spawn background task"]
+    Spawn --> Retry["Retry device-mode update"]
+    Retry --> Outcome{{"Terminal outcome?"}}
+    Outcome -->|"Applied"| Applied["Log success"]
+    Outcome -->|"Not supported"| Unsupported["Warn and drop request"]
+    Outcome -->|"Override exists"| Existing["Warn and preserve backend override"]
+    Applied --> Clear["Clear pending local value"]
+    Unsupported --> Clear
+    Existing --> Clear
+    Clear --> Finish["Background task completes"]

@@ -1,14 +1,8 @@
-sequenceDiagram
-    participant Reader as Windows Reader
-    participant Model as Platform Os Updates Windows Model
-    participant Gate as Manageability Gate
-    participant Report as Update Reporter
-
-    Reader->>Model: Build system and update facts
-    Reader->>Model: Preserve subsystem failures as ReadError
-    Model->>Model: Classify update types and categories
-    Model->>Model: Derive reboot pending state
-    Model->>Gate: Provide management signals
-    Gate-->>Model: Return manageability decision
-    Model->>Report: Provide Windows inventory
-    Report->>Report: Serialize operating-system update message
+flowchart LR
+    Policy["Windows Update Policies"] --> Signals["ManagementSignals"]
+    Enrollment["MDM And Join State"] --> Signals
+    Services["Update Services And Start Types"] --> Signals
+    Security["BitLocker And Write Filter Facts"] --> Signals
+    Signals --> Gate["Manageability Evaluation"]
+    Gate --> Manageable["Manageable"]
+    Gate --> Blocked["Not Manageable With Reasons"]

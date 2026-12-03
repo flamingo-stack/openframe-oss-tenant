@@ -1,7 +1,0 @@
-flowchart LR
-    TestService["OpenFrame Test Service"] --> SlackClient["Slack Integration/Slack Client"]
-    SlackClient --> BotApi["Slack Web API"]
-    SlackClient --> Webhook["Slack Incoming Webhook"]
-    SlackClient --> LocalLog["Application Logs"]
-    TestService --> TestResults["Test Results and Reports"]
-    TestResults --> SlackClient

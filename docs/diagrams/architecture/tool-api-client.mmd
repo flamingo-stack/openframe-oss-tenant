@@ -1,6 +1,8 @@
 flowchart LR
-    Caller["OpenFrame Client Caller"] -->|"get_tool_asset"| ToolApiClient["Tool Api Client"]
-    ToolApiClient -->|"get_access_token"| ConfigService["Agent Configuration Service"]
-    ToolApiClient -->|"HTTP GET with Bearer token"| ToolApi["Tool API"]
-    ToolApi -->|"Asset response bytes"| ToolApiClient
-    ToolApiClient -->|"bytes::Bytes or error"| Caller
+    Workflow["Tool workflow"] --> Client["Tool Api Client"]
+    Client --> Config["Agent configuration service"]
+    Config --> Token["Access token"]
+    Client --> Http["Reqwest HTTP client"]
+    Http --> Api["Tool API"]
+    Api --> Asset["Tool asset bytes"]
+    Asset --> Workflow

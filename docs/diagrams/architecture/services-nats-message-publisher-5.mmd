@@ -1,0 +1,5 @@
+flowchart LR
+    ResultStore["Result Store"] --> Interface["ResultPublisher Interface"]
+    Interface --> Publisher["NatsMessagePublisher"]
+    Publisher --> Core["Core NATS Publish And Flush"]
+    Publisher --> Durable["JetStream Publish And Ack"]

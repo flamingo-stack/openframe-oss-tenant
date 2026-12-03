@@ -1,14 +1,11 @@
-flowchart LR
-    Inventory["Windows Inventory"] --> SystemCheck["Check Edition And Build"]
-    Inventory --> PolicyCheck["Check Update Policies"]
-    Inventory --> ServiceCheck["Check Update Services"]
-    Inventory --> EnrollmentCheck["Check MDM And ConfigMgr"]
-    Inventory --> ProtectionCheck["Check Write Filter And BitLocker"]
-    SystemCheck --> Reasons["Collect Reasons"]
-    PolicyCheck --> Reasons
-    ServiceCheck --> Reasons
-    EnrollmentCheck --> Reasons
-    ProtectionCheck --> Reasons
-    Reasons --> Decision{"Any Reasons?"}
-    Decision -->|"No"| Manageable["Manageable"]
-    Decision -->|"Yes"| NotManageable["Not Manageable With Reasons"]
+sequenceDiagram
+    participant Service as "Client Service"
+    participant Boundary as "Platform Os Updates"
+    participant Reader as "Windows Inventory Reader"
+    participant Evaluator as "Manageability Evaluator"
+    Service->>Boundary: "read()"
+    Boundary->>Reader: "read_inventory()"
+    Reader-->>Boundary: "WindowsInventory"
+    Boundary->>Evaluator: "manageability(inventory)"
+    Evaluator-->>Boundary: "Manageability"
+    Boundary-->>Service: "Some(inventory, manageability)"

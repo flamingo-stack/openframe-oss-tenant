@@ -1,184 +1,220 @@
 # Platform Os Updates
 
-The Platform Os Updates module provides the platform boundary for operating-system update inventory. It exposes one cross-platform entry point, `read`, that collects Windows update facts when the client runs on Windows and returns no inventory on other operating systems.
+## Overview
 
-The implementation is part of the OpenFrame OSS Library's Rust client artifact, `openframe_agent_lib`, which is consumed by the OpenFrame client in this repository. The module is therefore a library-backed capability of the client rather than an independently deployed service.
+The Platform Os Updates module is the platform boundary for collecting operating-system update information from the OpenFrame client. Its current implementation exposes one cross-platform entry point, `read`, that conditionally gathers Windows update inventory and evaluates whether the device can be managed for operating-system updates.
 
-## Purpose And Scope
+The module is intentionally small. It does not perform an update, schedule a reboot, publish a report, or persist inventory. Instead, it provides a platform-neutral result to higher-level client services. On non-Windows systems, it reports that this capability is unavailable by returning `None`.
 
-Platform Os Updates answers two related questions:
+The implementation is supplied by the OpenFrame OSS Library and consumed at runtime by the `openframe-client` application in this repository. The library artifact is pinned by the repository ecosystem to version `7.0.11`; the documented source revision is [`mod.rs` in OpenFrame OSS Library](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/platform/os_updates/mod.rs).
 
-1. What operating-system update state can be observed on the machine?
-2. Is that machine suitable for the update-management workflows supported by the client?
+## Responsibilities
 
-On Windows, the module reads a `WindowsInventory` value and evaluates it into a `Manageability` result. On non-Windows targets, the public function returns `None`, allowing callers to treat unsupported platforms as having no Windows update inventory instead of attempting platform-specific operations.
+The module has three responsibilities:
 
-The module does not install updates itself. Update execution, scheduling, reporting, and message publication are handled by higher-level client services, including the OS updates reporting services and the package-manager update services listed in the client module tree.
+1. Expose a stable `read` function to the rest of the client.
+2. Select the platform-specific implementation at compile time.
+3. Return both the Windows inventory and its manageability assessment when the target is Windows.
 
-## Ownership And Source
-
-The implementation is supplied by the OpenFrame OSS Library at version `7.0.11` through the `openframe_agent_lib` client artifact. The source file containing the public entry point is available at [the OpenFrame OSS Library os updates module](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/platform/os_updates/mod.rs).
-
-The Windows inventory reader and manageability gate are sibling components under the same library module. Their behavior is summarized here because `read` delegates directly to them.
+The module does not own the detailed Windows data model. That responsibility belongs to the Windows model and inventory-reading components represented in the surrounding module tree. It also does not own reporting. Reporting is handled by the client services that transform operating-system information into outbound messages.
 
 ## Architecture Overview
 
 ```mermaid
 flowchart TD
-    ClientCaller["OpenFrame Client Caller"] --> OsUpdatesRead["Platform Os Updates read"]
-    OsUpdatesRead --> PlatformCheck{"Windows Target?"}
-    PlatformCheck -->|"Yes"| InventoryReader["Windows Inventory Reader"]
-    PlatformCheck -->|"No"| NoInventory["No Inventory"]
-    InventoryReader --> WindowsInventory["Windows Inventory"]
-    WindowsInventory --> ManageabilityGate["Manageability Gate"]
-    ManageabilityGate --> ManageabilityResult["Manageability Result"]
-    WindowsInventory --> CallerResult["Inventory And Manageability"]
-    ManageabilityResult --> CallerResult
-    NoInventory --> EmptyResult["None"]
+    ClientService["OpenFrame Client Service"] --> OsUpdates["Platform Os Updates"]
+    OsUpdates --> Read["read()"]
+    Read --> PlatformGate{{"Windows target?"}}
+    PlatformGate -->|"yes"| InventoryReader["Windows Inventory Reader"]
+    InventoryReader --> Inventory["Windows Inventory"]
+    Inventory --> Manageability["Manageability Evaluation"]
+    Manageability --> Result["Inventory and Manageability"]
+    PlatformGate -->|"no"| Unsupported["None"]
 ```
 
-### Public Entry Point
+`read` acts as an adapter. Callers do not need to know whether the current binary was compiled for Windows or how Windows inventory is collected. They only need to handle an optional result.
 
-`openframe-oss-lib.clients.openframe-client.src.platform.os_updates.mod::read` has the platform-specific behavior below:
+## Public Interface
 
-- On Windows, it calls `windows::read_inventory()`.
-- It passes the resulting inventory to `windows::manageability()`.
-- It returns both values as `Some((WindowsInventory, Manageability))`.
-- On non-Windows targets, it returns `None` without invoking Windows readers.
+### `read`
 
-This compile-time branching keeps Windows registry, Windows Update Agent, and CIM access out of non-Windows builds and prevents callers from confusing an unsupported platform with an empty Windows inventory.
+`read` has the following effective Rust signature on every target platform:
 
-## Windows Inventory Collection
-
-The Windows reader constructs a `WindowsInventory` snapshot. Each snapshot records both the facts collected and the timing metadata needed to interpret the result:
-
-| Area | Collected information | Role in the snapshot |
-| --- | --- | --- |
-| System | `SystemFacts` | Windows edition, build, and related system identity used by the manageability gate |
-| Applicable updates | `ApplicableSet` | Updates currently applicable to the machine and input to reboot-pending evaluation |
-| Scan state | `ScanDates` | Last-known update scan timing |
-| Update history | `HistoryWindow` | Recent update installation and operation history |
-| Reboot state | `RebootSignals` and `RebootPending` | Direct and derived indicators that a restart is required or in progress |
-| Management | `ManagementSignals` | Policy, enrollment, service, domain, and management-agent signals |
-| Defender | Optional `DefenderFacts` | Security-product state when available |
-| BitLocker | Optional `BitLockerFacts` | Encryption and pre-boot protector facts |
-| Write filter | Optional `WriteFilterFacts` | Embedded or write-filter state when the related service is present |
-| Timing | `read_at` and `read_duration_ms` | Snapshot timestamp and collection duration |
-
-The reader gathers update-agent data first, then combines it with machine-level signals. Reboot state is derived from update-agent status, registry keys, pending file-rename entries, and applicable updates. Management signals include Windows Update policy keys, automatic-update policy keys, user-experience settings, update policy settings, mobile-device-management policies and enrollments, domain and Entra join state, Configuration Manager presence, service start types, and update-service ownership.
-
-The optional write-filter probe is conditional: the reader checks whether the write-filter service is installed and queries write-filter facts only when it is present. Defender, BitLocker, and write-filter failures remain represented as optional or readable values so the resulting inventory can preserve uncertainty rather than silently fabricating facts.
-
-## Manageability Evaluation
-
-The manageability gate converts inventory facts into either `Manageability::Manageable` or `Manageability::NotManageable` with a deduplicated list of `NotManageableReason` values.
-
-The gate evaluates the following conditions:
-
-- **Windows support:** the edition must map to a supported update channel and the current build must be parseable and supported.
-- **Write filters:** an enabled current or next-boot write filter makes the machine not manageable.
-- **WSUS or managed update services:** an explicit `UseWUServer` setting or a managed update service indicates that another update authority controls the machine.
-- **Group Policy:** update policy values other than the permitted default indicate centrally imposed update behavior.
-- **MDM:** non-empty update policies or a non-built-in enrollment indicate mobile-device management control.
-- **Configuration Manager:** the presence of the Configuration Manager client blocks direct management.
-- **Disabled update services:** an engine service with an unsuitable start type prevents reliable update control.
-- **BitLocker pre-boot input:** a pre-boot input protector can make unattended update and restart workflows unsafe or unsupported.
-
-Unknown readings are tracked through the inventory's readable-value wrappers. When a relevant fact cannot be established, the gate can preserve an unreadable or otherwise indeterminate condition in its reason set rather than treating missing evidence as proof of manageability.
-
-```mermaid
-flowchart LR
-    Inventory["Windows Inventory"] --> SystemCheck["Check Edition And Build"]
-    Inventory --> PolicyCheck["Check Update Policies"]
-    Inventory --> ServiceCheck["Check Update Services"]
-    Inventory --> EnrollmentCheck["Check MDM And ConfigMgr"]
-    Inventory --> ProtectionCheck["Check Write Filter And BitLocker"]
-    SystemCheck --> Reasons["Collect Reasons"]
-    PolicyCheck --> Reasons
-    ServiceCheck --> Reasons
-    EnrollmentCheck --> Reasons
-    ProtectionCheck --> Reasons
-    Reasons --> Decision{"Any Reasons?"}
-    Decision -->|"No"| Manageable["Manageable"]
-    Decision -->|"Yes"| NotManageable["Not Manageable With Reasons"]
+```rust
+pub fn read() -> Option<(WindowsInventory, Manageability)>
 ```
+
+The return value has two layers of meaning:
+
+- `Some((inventory, manageability))` means the target platform supports this collection path and the module produced a Windows inventory together with its manageability assessment.
+- `None` means the target is not Windows and this platform implementation is not applicable.
+
+The function does not expose an error result. Any detailed collection behavior, defaulting, or platform-specific failure handling is therefore encapsulated by the Windows inventory reader and its model layer rather than represented by this boundary function.
+
+## Platform Selection
+
+The implementation uses conditional compilation:
+
+```rust
+#[cfg(target_os = "windows")]
+pub fn read() -> Option<(WindowsInventory, Manageability)> {
+    let inventory = windows::read_inventory();
+    let manageability = windows::manageability(&inventory);
+    Some((inventory, manageability))
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn read() -> Option<(WindowsInventory, Manageability)> {
+    None
+}
+```
+
+This design has two important properties:
+
+- **Compile-time isolation:** Windows-specific collection is selected when the client is compiled for Windows. Non-Windows builds do not execute the Windows reader.
+- **Stable caller contract:** Callers use the same function name and return shape regardless of the target operating system.
+
+The module declares the `windows` submodule for the Windows inventory and manageability implementation. The current file imports `Manageability` and `WindowsInventory` from that submodule so the public signature remains concise.
 
 ## Data Flow
 
 ```mermaid
 sequenceDiagram
-    participant Caller as Client Service
-    participant Read as Platform Os Updates
-    participant Wua as Windows Update Reader
-    participant Machine as Machine Signals
-    participant Cim as CIM Providers
-    participant Gate as Manageability Gate
-
-    Caller->>Read: read()
-    Read->>Wua: read update facts
-    Wua-->>Read: applicable updates, scans, history, services, reboot flag
-    Read->>Machine: read registry, join, enrollment, and service signals
-    Machine-->>Read: management, reboot, and system facts
-    Read->>Cim: read optional protection and filter facts
-    Cim-->>Read: Defender, BitLocker, and write-filter facts
-    Read->>Gate: manageability(inventory)
-    Gate-->>Read: Manageability
-    Read-->>Caller: Some inventory and manageability
+    participant Service as "Client Service"
+    participant Boundary as "Platform Os Updates"
+    participant Reader as "Windows Inventory Reader"
+    participant Evaluator as "Manageability Evaluator"
+    Service->>Boundary: "read()"
+    Boundary->>Reader: "read_inventory()"
+    Reader-->>Boundary: "WindowsInventory"
+    Boundary->>Evaluator: "manageability(inventory)"
+    Evaluator-->>Boundary: "Manageability"
+    Boundary-->>Service: "Some(inventory, manageability)"
 ```
 
-On non-Windows targets, the sequence stops at the platform check and returns `None`. No Windows Update Agent, registry, or CIM access is attempted.
+For a non-Windows build, the flow terminates at the platform gate and returns `None` without invoking a Windows reader:
 
-## Component Relationships
+```mermaid
+flowchart LR
+    Caller["Caller"] --> Boundary["read()"]
+    Boundary --> Gate{{"Non-Windows target?"}}
+    Gate -->|"yes"| NoneValue["None"]
+```
 
-The module is a narrow adapter within the broader client architecture:
+## Result Components
 
-- **Platform Os Updates** owns target selection and the stable `read` return shape.
-- **Windows Update inventory reading** owns collection of Windows update, policy, service, reboot, and protection facts.
-- **Windows update models** define `WindowsInventory`, `Manageability`, update categories, history, reboot signals, management signals, and the supporting value types.
-- **OS updates report services** consume OS update information for scheduled reporting and publication. They are responsible for service lifecycle and delivery, not for changing the platform reader's compile-time behavior.
-- **OS info reporting** provides broader operating-system identity data and should not be treated as a replacement for the update inventory.
-- **Package-manager update services** manage package update orders and status transitions. Their domain is distinct from the Windows platform inventory, although both can participate in the client's overall update experience.
+### Windows Inventory
 
-Because the source component is supplied by the OpenFrame OSS Library, changes to Windows inventory semantics must be coordinated with the library version consumed by the OpenFrame client.
+`WindowsInventory` is the platform-specific snapshot produced by the Windows reader. The module tree associates this model with operating-system update facts such as applicable updates, update history, reboot state, system facts, Windows services, security signals, and scan dates. The boundary module returns the snapshot without reshaping it.
 
-## Operational Behavior
+Because the current implementation delegates construction to `windows::read_inventory`, consumers should treat the inventory schema as owned by the Windows model and reader components. Changes to those components may alter the detail available in the snapshot without changing the role of this module.
 
-### Snapshot Semantics
+### Manageability
 
-Each call creates a fresh inventory snapshot. The `read_at` timestamp identifies when collection completed, while `read_duration_ms` measures the elapsed collection time. Consumers should not assume that the snapshot remains current after the call returns.
+`Manageability` is the assessment derived from the collected inventory. It communicates whether the device is suitable for operating-system update management and, when it is not, the reason or signals behind that decision.
 
-### Unsupported Platforms
+The boundary computes manageability after inventory collection and passes the same inventory reference to the evaluator. This keeps the assessment tied to the exact snapshot returned to the caller.
 
-`None` is the explicit result for non-Windows targets. Consumers should branch on the optional result before attempting to display Windows update state, derive Windows-specific remediation, or publish a Windows inventory report.
+## Integration With the Client
 
-### Uncertain Facts
+The Platform Os Updates module is one layer in a larger client flow:
 
-A readable fact may contain a value, an absent value, or an error state depending on the underlying model. Consumers should preserve this distinction. In particular, an unavailable registry, service, or CIM reading should not automatically be interpreted as a clear machine-management signal.
+```mermaid
+flowchart TD
+    WindowsReader["Windows Inventory Reader"] --> Boundary["Platform Os Updates"]
+    Boundary --> OsReport["Operating-System Update Report Service"]
+    OsReport --> Message["Operating-System Update Message"]
+    Message --> Publisher["Operating-System Update Report Publisher"]
+    Publisher --> Transport["Client Message Transport"]
+```
 
-### Manageability Is A Gate
+The surrounding module tree identifies the following related areas:
 
-A manageable result means that the collected conditions do not identify a supported blocking reason. It does not guarantee that every future update operation will succeed, that network access is available, or that an update is currently applicable. Callers still need to handle update-agent failures, changing policies, restart requirements, and delivery outcomes.
+- **Platform Os Updates Windows Read:** Reads the Windows inventory used by the Windows branch of `read`.
+- **Platform Os Updates Windows Model:** Defines `WindowsInventory`, `Manageability`, and the supporting update, security, reboot, and system facts.
+- **Platform Os Updates Windows Gate:** Provides the Windows manageability decision logic.
+- **Services Os Updates Report:** Converts collected operating-system update information into a report.
+- **Services Os Updates Message:** Defines the message-level representation, including update items, scan state, patch state, history, and Windows details.
+- **Services Os Updates Report Publisher:** Publishes the report to the client transport.
+- **Services Os Updates Report Run Manager:** Coordinates recurring report execution.
 
-## Failure And Safety Considerations
+These areas are separate from this boundary module. Platform Os Updates supplies the platform result; the service and message layers decide when to collect, how to serialize the result, and where to publish it.
 
-The manageability gate is intentionally conservative around external management and system protection. WSUS, Group Policy, MDM, Configuration Manager, write filters, disabled update services, and pre-boot BitLocker input can all interfere with unattended update control, so these signals produce a non-manageable result.
+## Process Behavior
 
-The module reports facts and a decision; it does not remove policies, alter registry state, disable security controls, or force a reboot. Remediation belongs to higher-level workflows and must respect the machine's management authority.
+### Windows Build
+
+1. A caller invokes `read`.
+2. The Windows implementation calls `windows::read_inventory()`.
+3. The returned inventory is passed by reference to `windows::manageability`.
+4. The function returns the inventory and manageability assessment together in `Some`.
+
+### Non-Windows Build
+
+1. A caller invokes `read`.
+2. The non-Windows implementation is selected by conditional compilation.
+3. The function returns `None`.
+4. No Windows inventory collection or manageability evaluation occurs.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Entry
+    Entry --> WindowsCollection: "Windows build"
+    Entry --> Unsupported: "Non-Windows build"
+    WindowsCollection --> Assessed: "Inventory evaluated"
+    Assessed --> Returned: "Some result"
+    Unsupported --> ReturnedNone: "None result"
+    Returned --> [*]
+    ReturnedNone --> [*]
+```
+
+## Failure And Availability Semantics
+
+The optional return type expresses platform availability rather than a detailed operational error contract. In particular:
+
+- `None` is expected for non-Windows targets.
+- `Some` is returned by the Windows branch after the delegated reader and evaluator return values.
+- The current boundary does not distinguish collection warnings, incomplete Windows data, or manageability exclusions. Those details must be represented inside the Windows inventory and manageability models.
+- Callers should avoid interpreting `None` as proof that a device has no updates. It means that this Windows-specific collection path does not apply to the current build target.
+
+## Operational Considerations
+
+### Scheduling
+
+This module has no scheduler or background task. Recurring collection is owned by the operating-system update report run manager and its associated service layer.
+
+### Transport
+
+This module performs no network or message-bus operation. Publishing is owned by the operating-system update report publisher and the client transport services.
+
+### Persistence
+
+This module does not persist inventory or manageability results. Any retention, retry, or delivery guarantees belong to the report, result-store, or publisher layers.
+
+### Permissions
+
+The module itself does not request or validate privileges. Windows collection may depend on platform permissions, but privilege handling is outside the code shown here and should be documented with the Windows reader and gate implementation.
 
 ## Testing Guidance
 
-Tests for this module should cover both compile-time platform behavior and Windows decision logic:
+Tests for this module should verify the platform contract rather than duplicate the Windows inventory logic:
 
-1. Verify that non-Windows builds return `None` and do not require Windows-only providers.
-2. Verify that a complete supported inventory produces `Manageable`.
-3. Verify each blocking reason independently, including unsupported editions, unsupported builds, WSUS, Group Policy, MDM, Configuration Manager, disabled services, write filters, and BitLocker pre-boot input.
-4. Verify that multiple detections are deduplicated and returned as a stable reason collection.
-5. Verify that unreadable readings are not treated as affirmative evidence that the machine is safe to manage.
-6. Verify that reboot signals distinguish direct indicators from the derived `RebootPending` result.
-7. Verify that optional Defender, BitLocker, and write-filter data can be absent without invalidating the inventory shape.
+- On Windows, verify that `read` returns `Some` and that the returned manageability assessment corresponds to the returned inventory.
+- On non-Windows targets, verify that `read` returns `None`.
+- Verify that the non-Windows build does not require execution of Windows-only collection code.
+- Keep detailed inventory parsing, registry interpretation, update-history handling, reboot detection, and manageability rules tested in their respective Windows components.
+- Test service-layer handling of `None` so non-Windows clients do not publish a misleading Windows update report.
 
 ## Maintenance Notes
 
-When extending this module, keep the public platform contract small and preserve the `Option<(WindowsInventory, Manageability)>` shape unless all callers can be migrated together. New Windows signals should be added to the inventory model first, then incorporated into the manageability gate with an explicit reason and tests for known, unknown, and conflicting states.
+When extending this module:
 
-Changes should also be reviewed against the client services that consume OS update reports, the Windows update model definitions, and the pinned OpenFrame OSS Library version. Avoid moving Windows-specific dependencies into the cross-platform entry point; target-specific code should remain behind the Windows compilation boundary.
+1. Preserve the cross-platform `read` contract unless all callers are updated together.
+2. Keep target-specific APIs behind conditional compilation.
+3. Return the inventory used for the manageability decision so callers can correlate facts with the assessment.
+4. Keep reporting and transport concerns in the service and publisher layers.
+5. Update the Windows model and reader documentation when adding new inventory facts or manageability reasons.
+
+## Source Reference
+
+The implementation documented here is maintained in the OpenFrame OSS Library at the source revision identified above. The repository consumes the corresponding client library artifact as part of its OpenFrame client runtime.

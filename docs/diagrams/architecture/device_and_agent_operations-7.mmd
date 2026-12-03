@@ -1,0 +1,9 @@
+flowchart LR
+    External["External API caller"] --> Gateway["API gateway or ingress"]
+    Gateway --> Api["openframe-api"]
+    Api --> DeviceController["DeviceController"]
+    Api --> ForceController["ForceAgentController"]
+    Api --> ConfigController["OpenFrameClientConfigurationController"]
+    DeviceController --> DeviceService["Device service"]
+    ForceController --> ForceService["Force services"]
+    ConfigController --> ConfigService["Configuration query service"]

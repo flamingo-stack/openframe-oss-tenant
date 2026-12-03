@@ -1,0 +1,7 @@
+flowchart TD
+    Start["Incoming Status Update"] --> Bind["Bind Payload to Request"]
+    Bind --> Check{{"Status Present?"}}
+    Check -->|"No"| Reject["Reject Validation"]
+    Check -->|"Yes"| Read["Read InvitationStatus"]
+    Read --> Process["Process Status Change"]
+    Process --> EndState["Return Application Result"]

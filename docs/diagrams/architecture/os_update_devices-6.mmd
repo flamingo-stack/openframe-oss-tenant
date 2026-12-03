@@ -1,0 +1,9 @@
+flowchart LR
+    Update["Os Update"] --> DeviceAssociation["Os Update Devices"]
+    DeviceAssociation --> DeviceView["Affected Device View"]
+    Update --> Catalog["Os Update Catalog"]
+    Catalog --> Definition["Update Definition"]
+    DeviceView --> State["Device Os State"]
+    State --> Current["Current OS Distribution"]
+    DeviceView --> History["Device Os Update History"]
+    History --> Events["Installation History"]

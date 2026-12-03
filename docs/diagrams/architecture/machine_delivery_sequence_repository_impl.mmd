@@ -1,0 +1,8 @@
+sequenceDiagram
+    participant Caller as Delivery Caller
+    participant Repo as Sequence Repository
+    participant Mongo as Tenant-Aware Mongo Template
+    Caller->>Repo: next()
+    Repo->>Mongo: Atomic findAndModify by tenant id
+    Mongo-->>Repo: Updated sequence document
+    Repo-->>Caller: New sequence value

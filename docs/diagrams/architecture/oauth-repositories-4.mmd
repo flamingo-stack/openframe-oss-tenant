@@ -1,10 +1,10 @@
-stateDiagram-v2
-    [*] --> NotPersisted
-    NotPersisted --> Persisted: save OAuthToken
-    Persisted --> Persisted: update OAuthToken
-    Persisted --> Readable: find by access or refresh token
-    Readable --> Persisted: use returned record
-    Persisted --> Removed: delete OAuthToken
-    Removed --> [*]
-    NotPersisted --> NotFound: lookup returns empty
-    NotFound --> [*]
+classDiagram
+    class OAuthTokenRepository {
+        <<interface>>
+        +findByAccessToken(String) Optional~OAuthToken~
+        +findByRefreshToken(String) Optional~OAuthToken~
+    }
+    class OAuthToken {
+        OAuth token document
+    }
+    OAuthTokenRepository --> OAuthToken : manages

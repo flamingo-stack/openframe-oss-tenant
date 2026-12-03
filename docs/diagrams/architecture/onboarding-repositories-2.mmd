@@ -1,7 +1,13 @@
-flowchart TD
-    TenantService["Tenant Onboarding Service"] --> TenantRepository["TenantOnboardingProgressRepository"]
-    UserService["User Onboarding Service"] --> UserRepository["UserOnboardingProgressRepository"]
-    TenantRepository --> TenantMongo["MongoRepository<TenantOnboardingProgress, String>"]
-    UserRepository --> UserMongo["MongoRepository<UserOnboardingProgress, String>"]
-    TenantMongo --> TenantCollection[("Tenant Progress Documents")]
-    UserMongo --> UserCollection[("User Progress Documents")]
+sequenceDiagram
+    participant Service as "Onboarding Service"
+    participant Repo as "Spring Data Repository"
+    participant Mongo as "MongoDB"
+
+    Service->>Repo: Provide tenantId or userId and tenantId
+    Repo->>Mongo: Execute derived onboarding-progress query
+    Mongo-->>Repo: Return matching document or no result
+    Repo-->>Service: Return Optional progress record
+    Service->>Repo: Save changed progress when onboarding advances
+    Repo->>Mongo: Insert or update progress document
+    Mongo-->>Repo: Confirm persistence
+    Repo-->>Service: Return saved progress record

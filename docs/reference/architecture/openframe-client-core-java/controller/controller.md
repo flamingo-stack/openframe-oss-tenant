@@ -1,152 +1,193 @@
 # Controller
 
-The Controller module is the HTTP entry point for the OpenFrame client service. It exposes the client-facing endpoints used to obtain agent tokens, register or reinstall agents, uninstall agents, and retrieve the log-shipping key. The implementation is supplied by the OpenFrame OSS Library artifact `com.openframe.oss:openframe-client-core` and is run by this repository's `openframe-client` service.
+The Controller module is the HTTP boundary for the OpenFrame client service. It exposes endpoints for agent authentication, agent lifecycle operations, and log-key retrieval, then delegates business behavior to application services supplied by the `openframe-client-core` library.
 
-The module contains three Spring MVC controllers:
+The deployed OpenFrame client service assembles this module from `com.openframe.oss:openframe-client-core` version `7.0.11`. The controller classes are implemented in the OpenFrame OSS Library rather than in this repository. Their source is linked below at the exact library revision used by the component inventory.
 
-- `AgentAuthController` handles OAuth-style client token issuance.
-- `AgentController` handles agent registration, reinstallation, and uninstallation.
-- `AgentLogKeyController` returns the agent log key used by the client logging flow.
+## Responsibilities
 
-Source implementations are maintained in the [OpenFrame OSS Library](https://github.com/flamingo-stack/openframe-oss-lib/tree/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/controller).
+The Controller module has three responsibilities:
+
+- Issue client access tokens through the OAuth-compatible token endpoint.
+- Register, reinstall, and uninstall agents through lifecycle endpoints.
+- Retrieve the agent log key through a dedicated read endpoint.
+
+Controllers intentionally remain thin. They validate transport-level input, select the HTTP response status, and delegate domain work to services such as `AgentAuthService`, `AgentRegistrationService`, `AgentUninstallService`, and `AgentLogKeyFetchService`.
 
 ## Architecture Overview
 
-The controllers are deliberately thin adapters. They translate HTTP parameters, headers, and request bodies into service calls, then translate service results and selected exceptions into HTTP responses. Business rules remain in the injected services rather than in the web layer.
-
 ```mermaid
-flowchart LR
-    Client["OpenFrame Client or Installer"] --> Gateway["Client Service HTTP Layer"]
-    Gateway --> Auth["AgentAuthController"]
-    Gateway --> Agent["AgentController"]
-    Gateway --> LogKey["AgentLogKeyController"]
-    Auth --> AuthService["AgentAuthService"]
-    Agent --> Registration["AgentRegistrationService"]
-    Agent --> Uninstall["AgentUninstallService"]
-    LogKey --> KeyService["AgentLogKeyFetchService"]
-    AuthService --> AuthResult["Token Response or Error"]
-    Registration --> RegistrationResult["Registration Response"]
-    Uninstall --> UninstallResult["No Content"]
-    KeyService --> KeyResult["Agent Key Response"]
+flowchart TD
+    Client["OpenFrame Client or Agent"] --> Gateway["OpenFrame Gateway"]
+    Gateway --> AuthController["Agent Auth Controller"]
+    Gateway --> AgentControllerNode["Agent Controller"]
+    Gateway --> LogKeyController["Agent Log Key Controller"]
+    AuthController --> AuthService["Agent Auth Service"]
+    AgentControllerNode --> RegistrationService["Agent Registration Service"]
+    AgentControllerNode --> UninstallService["Agent Uninstall Service"]
+    LogKeyController --> LogKeyService["Agent Log Key Fetch Service"]
+    AuthService --> AuthResponse["Agent Token Response"]
+    RegistrationService --> RegistrationResponse["Agent Registration Response"]
+    LogKeyService --> LogKeyResponse["Agent Key Response"]
 ```
 
-## Request and Response Flow
-
-A request reaches one of the controller mappings through the client service. Spring MVC performs parameter binding and request-body validation before the controller invokes its service dependency. Successful service results are serialized as JSON where the controller returns an object; the uninstall operation explicitly returns an empty `204 No Content` response.
-
-```mermaid
-sequenceDiagram
-    participant Client as "Client or Installer"
-    participant Controller as "Controller Layer"
-    participant Service as "Application Service"
-    participant Result as "HTTP Response"
-
-    Client->>Controller: Send request with headers, parameters, or JSON body
-    Controller->>Service: Invoke validated operation
-    Service-->>Controller: Return domain response or throw exception
-    Controller->>Result: Map result to HTTP status and body
-    Result-->>Client: Return JSON, empty response, or error
-```
+The gateway routes requests to the client service. Within that service, each controller maps a resource-oriented HTTP surface to a focused application service. Response DTOs are returned directly where the operation succeeds; error responses are selected at the authentication boundary for known token and tenant states.
 
 ## Endpoint Surface
 
-| Controller | Method | Route | Inputs | Successful response |
-| --- | --- | --- | --- | --- |
-| `AgentAuthController` | `POST` | `/oauth/token` | Required `grant_type`; optional `refresh_token`, `client_id`, and `client_secret` request parameters | `200 OK` with an `AgentTokenResponse` |
-| `AgentController` | `POST` | `/api/agents/register` | `X-Initial-Key` header and validated `AgentRegistrationRequest` body | `200 OK` with an `AgentRegistrationResponse` |
-| `AgentController` | `POST` | `/api/agents/reinstall` | `X-Initial-Key`, `X-Machine-Id`, and `X-Client-Secret` headers plus a validated registration request | `200 OK` with an `AgentRegistrationResponse` |
-| `AgentController` | `POST` | `/api/agents/uninstall` | `X-Machine-Id` and `X-Client-Secret` headers | `204 No Content` |
-| `AgentLogKeyController` | `GET` | `/agent/log-key` | No request parameters | `200 OK` with an `AgentKeyResponse` |
+| Controller | Method | Path | Purpose | Successful response |
+|---|---|---|---|---|
+| Agent Auth Controller | `POST` | `/oauth/token` | Issue a client token using grant and client credentials | `200 OK` with `AgentTokenResponse` |
+| Agent Controller | `POST` | `/api/agents/register` | Register a new agent | `200 OK` with `AgentRegistrationResponse` |
+| Agent Controller | `POST` | `/api/agents/reinstall` | Reinstall or re-associate an existing agent | `200 OK` with `AgentRegistrationResponse` |
+| Agent Controller | `POST` | `/api/agents/uninstall` | Remove an agent association | `204 No Content` |
+| Agent Log Key Controller | `GET` | `/agent/log-key` | Fetch the agent log key | `200 OK` with `AgentKeyResponse` |
 
-## Authentication and Token Issuance
+The effective externally visible paths may also include a gateway prefix or deployment-specific host configuration. The paths listed here are the controller-level Spring mappings shown by the source code.
 
-`AgentAuthController` is mapped beneath `/oauth` and exposes `POST /oauth/token`. It accepts the OAuth-style `grant_type` parameter and forwards the optional refresh and client credentials to `AgentAuthService.issueClientToken`.
-
-The controller uses explicit status mappings so callers can distinguish lifecycle and authorization failures:
-
-| Condition | Status | Body |
-| --- | --- | --- |
-| Token issued successfully | `200 OK` | Serialized `AgentTokenResponse` |
-| Machine was deleted | `410 Gone` | Object containing `message` |
-| Tenant is blocked | `403 Forbidden` | Object containing `message` |
-| Invalid token request or credentials represented by `IllegalArgumentException` | `401 Unauthorized` | Object containing `message` |
-| Unexpected processing failure | `400 Bad Request` | `error: server_error` and a generic `error_description` |
-
-The unexpected-error response intentionally avoids exposing the underlying exception. The exception is logged server-side with the request context, while the client receives a stable generic error contract.
-
-## Agent Lifecycle Operations
-
-`AgentController` is mapped beneath `/api/agents`. It coordinates the agent lifecycle without implementing registration policy itself.
-
-### Registration
-
-`POST /api/agents/register` requires the `X-Initial-Key` header and a validated `AgentRegistrationRequest`. The request is passed to `AgentRegistrationService.register`, which returns an `AgentRegistrationResponse` describing the newly registered agent.
-
-### Reinstallation
-
-`POST /api/agents/reinstall` requires the initial key, machine identity, and existing client secret:
-
-- `X-Initial-Key` identifies the authorization context used for registration.
-- `X-Machine-Id` identifies the machine being reinstalled.
-- `X-Client-Secret` authenticates the existing client installation.
-
-The validated request is passed to `AgentRegistrationService.reinstall` with all three credentials and registration details.
-
-### Uninstallation
-
-`POST /api/agents/uninstall` requires `X-Machine-Id` and `X-Client-Secret`. `AgentUninstallService.uninstall` performs the operation, after which the controller returns `204 No Content`. No response body is produced for a successful uninstall.
-
-## Log-Key Retrieval
-
-`AgentLogKeyController` exposes `GET /agent/log-key`. It delegates to `AgentLogKeyFetchService.fetch` and returns the resulting `AgentKeyResponse`. This endpoint keeps log-key acquisition separate from token issuance and agent lifecycle operations, allowing the logging subsystem to obtain its credential through a focused contract.
-
-## Validation and Dependency Boundaries
-
-The Controller module has the following boundary responsibilities:
-
-- Spring MVC maps routes and binds request parameters, headers, and bodies.
-- Jakarta Bean Validation applies to registration request bodies through `@Valid`.
-- Constructor injection, generated by Lombok's `@RequiredArgsConstructor`, supplies service dependencies.
-- Service classes perform authentication, registration, uninstallation, and key-fetching decisions.
-- Response serialization is handled by Spring's HTTP message conversion layer.
-
-The controllers do not directly access persistence, messaging, operating-system integrations, or external RMM systems. Those concerns are hidden behind the injected services and their downstream dependencies.
-
-## Security Considerations
-
-The endpoint contracts carry credentials in different parts of the request according to their operation:
-
-- Token issuance accepts client credentials as request parameters when supplied.
-- Registration uses the initial key in `X-Initial-Key`.
-- Reinstallation and uninstallation use machine identity and client secret headers.
-- Log-key retrieval has no explicit controller-level parameter or header requirement in the provided implementation; deployment-level security and service-level authorization should therefore be reviewed when exposing this route.
-
-Sensitive values should not be placed in ordinary request logs. `AgentAuthController` logs the client identifier at debug level, while token issuance failures are logged with the exception server-side. Production logging configuration should ensure that debug logs and exception messages do not disclose credentials or tokens.
-
-## Component Responsibilities
-
-### AgentAuthController
-
-`AgentAuthController` is the OAuth-facing adapter. It validates the presence of the required grant type through Spring request binding, delegates token issuance, and converts known machine, tenant, and argument failures into stable HTTP responses.
+## Agent Authentication Controller
 
 Source: [AgentAuthController.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/controller/AgentAuthController.java)
 
-### AgentController
+`AgentAuthController` is a Spring REST controller rooted at `/oauth`. Its `POST /token` operation accepts OAuth-style request parameters:
 
-`AgentController` is the agent lifecycle adapter. It exposes registration, reinstallation, and uninstallation routes and forwards the supplied credentials and validated request model to the appropriate service.
+- `grant_type`, required.
+- `refresh_token`, optional.
+- `client_id`, optional.
+- `client_secret`, optional.
+
+The controller logs the requested client identifier at debug level and delegates token issuance to `AgentAuthService.issueClientToken(...)`. It produces JSON and returns the service-produced `AgentTokenResponse` on success.
+
+### Authentication Response Mapping
+
+```mermaid
+flowchart TD
+    TokenRequest["POST /oauth/token"] --> TokenService["Issue client token"]
+    TokenService --> Success["Token issued"]
+    TokenService --> Deleted["Machine deleted"]
+    TokenService --> Blocked["Tenant blocked"]
+    TokenService --> Invalid["Invalid argument"]
+    TokenService --> Unexpected["Unexpected failure"]
+    Success --> Ok["200 OK with token response"]
+    Deleted --> Gone["410 GONE with message"]
+    Blocked --> Forbidden["403 FORBIDDEN with message"]
+    Invalid --> Unauthorized["401 with message"]
+    Unexpected --> BadRequest["400 with server error description"]
+```
+
+Known failures are translated as follows:
+
+| Condition | Status | Body |
+|---|---:|---|
+| `MachineDeletedException` | `410 Gone` | Object containing `message` |
+| `TenantBlockedException` | `403 Forbidden` | Object containing `message` |
+| `IllegalArgumentException` | `401 Unauthorized` | Object containing `message` |
+| Any other exception | `400 Bad Request` | `error=server_error` and a generic `error_description` |
+
+Unexpected failures are logged with the exception and a generic response is returned, preventing internal exception details from reaching the caller. The implementation uses `ResponseEntity<?>` because the successful token DTO and the error maps have different shapes.
+
+## Agent Controller
 
 Source: [AgentController.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/controller/AgentController.java)
 
-### AgentLogKeyController
+`AgentController` is rooted at `/api/agents` and coordinates agent lifecycle operations. Request bodies are annotated with `@Valid`, so Jakarta Bean Validation is applied before the registration service receives the request.
 
-`AgentLogKeyController` is the logging credential adapter. It exposes a single read operation and returns the `AgentKeyResponse` supplied by `AgentLogKeyFetchService`.
+### Register
+
+`POST /api/agents/register` requires the `X-Initial-Key` header and an `AgentRegistrationRequest` body. The controller delegates to `AgentRegistrationService.register(initialKey, request)` and returns the resulting `AgentRegistrationResponse`.
+
+This operation is intended for initial enrollment. The initial key provides the bootstrap credential, while the request body carries the agent registration data.
+
+### Reinstall
+
+`POST /api/agents/reinstall` requires three headers:
+
+- `X-Initial-Key`
+- `X-Machine-Id`
+- `X-Client-Secret`
+
+It also accepts a validated `AgentRegistrationRequest`. The controller delegates to `AgentRegistrationService.reinstall(initialKey, machineId, clientSecret, request)`. Supplying both the machine identity and client secret allows the service layer to distinguish reinstallation from first-time registration and to authorize the existing machine.
+
+### Uninstall
+
+`POST /api/agents/uninstall` requires `X-Machine-Id` and `X-Client-Secret`. It delegates to `AgentUninstallService.uninstall(machineId, clientSecret)` and returns an empty `204 No Content` response after the service completes.
+
+The controller does not construct a response body for uninstall. Validation, authorization, persistence, and any domain-specific failure behavior remain in `AgentUninstallService` and the surrounding exception handling configuration.
+
+## Agent Log Key Controller
 
 Source: [AgentLogKeyController.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/controller/AgentLogKeyController.java)
 
-## Operational Notes
+`AgentLogKeyController` is rooted at `/agent/log-key` and exposes `GET /`. It delegates to `AgentLogKeyFetchService.fetch()` and returns the resulting `AgentKeyResponse`.
 
-- The controllers are part of the client service assembled from `com.openframe.oss:openframe-client-core` version `7.0.11`.
-- Route availability depends on the `openframe-client` service being deployed and configured with its service-layer dependencies.
-- Request validation failures for `@Valid` registration bodies are handled by the surrounding Spring application configuration; no custom validation response handler is defined in the provided controller code.
-- Token endpoint failures are intentionally more granular than the lifecycle endpoints because `AgentAuthController` explicitly maps known exceptions.
-- The source files are owned by the upstream OpenFrame OSS Library, so changes to controller behavior should be coordinated with that artifact rather than treated as tenant-local implementation.
+The endpoint has no request parameters or request body. Authentication and authorization are therefore expected to be provided by the service security configuration or the request security chain rather than by explicit controller arguments.
+
+## Request Flow
+
+```mermaid
+sequenceDiagram
+    participant Caller as "Caller"
+    participant Gateway as "Gateway"
+    participant Controller as "Controller"
+    participant Service as "Application Service"
+    participant Store as "Domain and Data Services"
+
+    Caller->>Gateway: Send HTTP request
+    Gateway->>Controller: Route by path and method
+    Controller->>Controller: Bind headers, parameters, and body
+    Controller->>Service: Delegate validated operation
+    Service->>Store: Authenticate, persist, or retrieve data
+    Store-->>Service: Return domain result
+    Service-->>Controller: Return response DTO or raise exception
+    Controller-->>Gateway: Build HTTP response
+    Gateway-->>Caller: Return status and JSON or empty body
+```
+
+## Validation And Error Boundaries
+
+The controllers establish the transport boundary but do not contain domain rules:
+
+- Spring MVC binds request parameters, headers, and JSON bodies.
+- `@Valid` is applied to agent registration and reinstall request bodies.
+- Authentication-specific known exceptions are converted to explicit HTTP statuses by `AgentAuthController`.
+- Agent lifecycle and log-key failures are allowed to propagate to the service application's common exception and security handling unless the surrounding application configures a more specific handler.
+- The token controller intentionally uses a generic response for unexpected failures and logs the underlying exception server-side.
+
+## Security Considerations
+
+The endpoint contracts carry credentials in headers or request parameters. Deployments should therefore use TLS and avoid exposing request logs containing secrets. In particular:
+
+- Treat `X-Initial-Key` and `X-Client-Secret` as sensitive credentials.
+- Avoid enabling request-body or header logging at a level that would disclose authentication material.
+- Protect `/oauth/token`, `/api/agents/*`, and `/agent/log-key` with the service's configured authentication and authorization chain.
+- Preserve the distinction between `410`, `403`, and `401` responses because clients may use those statuses to decide whether to stop, reauthorize, or retry.
+
+## Runtime And Dependency Context
+
+This module is part of the `openframe-client` service published and assembled by OpenFrame OSS Tenant. The controller implementation comes from the pinned `com.openframe.oss:openframe-client-core:7.0.11` library. The service's broader runtime also uses the tenant's shared configuration, gateway routing, and supporting messaging and data services, but those concerns are outside the controller classes themselves.
+
+The relevant application-level path is:
+
+```mermaid
+flowchart LR
+    Tenant["OpenFrame OSS Tenant"] --> ClientService["openframe-client service"]
+    ClientService --> Library["openframe-client-core 7.0.11"]
+    Library --> Controllers["Controller module"]
+    Controllers --> Services["Agent authentication and lifecycle services"]
+    Services --> Runtime["Configured security, data, and messaging runtime"]
+```
+
+## Maintenance Guidance
+
+When changing this module:
+
+1. Preserve the public path and HTTP method unless all clients and gateway routes are updated together.
+2. Keep controller methods focused on binding, validation, delegation, and response mapping.
+3. Add or update request and response DTO validation in the DTO and service layers rather than duplicating domain rules in controllers.
+4. Review security implications whenever a header, request parameter, or response body changes.
+5. Keep error payloads stable for clients that depend on `message`, `error`, or `error_description` fields.
+6. Update the corresponding source documentation in the OpenFrame OSS Library when the implementation changes, because this repository consumes the controller through the pinned library artifact.
+
+## Summary
+
+The Controller module provides the OpenFrame client service's narrow HTTP API for token issuance, agent enrollment and removal, and log-key retrieval. `AgentAuthController` owns explicit token error mapping, `AgentController` exposes validated agent lifecycle commands, and `AgentLogKeyController` provides a small read endpoint. Business behavior remains in injected services, allowing the HTTP boundary to stay predictable and straightforward to integrate with the gateway and agent clients.

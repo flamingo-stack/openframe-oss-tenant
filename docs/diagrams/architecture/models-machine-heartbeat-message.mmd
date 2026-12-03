@@ -1,0 +1,5 @@
+flowchart LR
+    SessionService["Agent Session Service"] -->|"session_id()"| MessageModel["MachineHeartbeatMessage"]
+    MessageModel -->|"Serialize as sessionId"| HeartbeatPublisher["Machine Heartbeat Publisher"]
+    HeartbeatRunManager["Machine Heartbeat Run Manager"] -->|"Schedules publish"| HeartbeatPublisher
+    HeartbeatPublisher -->|"Uses client messaging infrastructure"| MessageTransport["Message Transport"]

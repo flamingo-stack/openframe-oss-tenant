@@ -1,243 +1,182 @@
 # Platform Process Snapshot
 
-The Platform Process Snapshot module provides a small, cross-platform process-inspection boundary for the OpenFrame client. It captures the currently running processes that expose a readable executable image, enriches each record with parent-process information, identifies Windows service processes, and optionally reports the Windows session associated with each process.
+The Platform Process Snapshot module provides a small, cross-platform process-inspection boundary for the OpenFrame client. It captures processes that expose a readable executable image, enriches each record with parent-image, service, and session information, and offers a point-in-time check for whether selected process IDs are still running.
 
-The module is implemented in the OpenFrame OSS Library Rust client and consumed at runtime by the OpenFrame client shipped by OpenFrame OSS Tenant. Its implementation is provided by the `openframe_agent_lib` artifact. Source: [process_snapshot.rs](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/platform/process_snapshot.rs).
+The implementation is supplied by the `openframe_agent_lib` artifact from the OpenFrame OSS Library and is used by the OpenFrame client runtime. Source: [process_snapshot.rs](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/platform/process_snapshot.rs).
 
 ## Purpose And Scope
 
-Platform Process Snapshot answers two related questions:
+Platform Process Snapshot has two public operations:
 
-- Which processes are running and what executable image started each process?
-- Which selected process identifiers are still running at a later point in time?
+- `snapshot` enumerates readable processes and returns normalized `RunningProcess` records.
+- `alive` evaluates a list of process IDs against a fresh snapshot and returns the IDs that are still present.
 
-It deliberately returns normalized records rather than exposing the `sysinfo` process objects. This keeps platform-specific process enumeration, parent lookup, Windows service detection, and session lookup behind a stable client-facing API.
+The module intentionally performs observation rather than process control. It does not start, stop, signal, or otherwise modify processes. Consumers can use its results for process-state checks, service-versus-user-process decisions, update coordination, or cleanup safeguards elsewhere in the client.
 
-The module does not start, stop, or modify processes. It also does not guarantee that every operating-system process appears in the result: processes without a readable executable image are excluded.
+## Architecture Overview
 
-## Module Position
-
-Platform Process Snapshot is a child of the OpenFrame Client Core platform layer. It sits alongside other platform adapters that provide filesystem, permissions, service, update, and operating-system functionality. The implementation belongs to the upstream OpenFrame OSS Library rather than to the tenant repository itself.
+The module sits at the platform boundary. The client asks for a snapshot, the module delegates process enumeration and executable-path refreshes to `sysinfo`, and the platform-specific session helper supplies Windows session data when available.
 
 ```mermaid
 flowchart LR
-    TenantClient["OpenFrame OSS Tenant Client"] --> ClientCore["OpenFrame Client Core"]
-    ClientCore --> ProcessSnapshot["Platform Process Snapshot"]
-    ProcessSnapshot --> Sysinfo["sysinfo Process Enumeration"]
-    ProcessSnapshot --> WindowsApi["Windows Session API"]
+    Client["OpenFrame Client"] --> Snapshot["Process Snapshot API"]
+    Snapshot --> Sysinfo["sysinfo Process Table"]
+    Sysinfo --> Image["Executable Image"]
+    Sysinfo --> Parent["Parent Process Image"]
+    Snapshot --> Session["Session Resolver"]
+    Session --> Windows["Windows ProcessIdToSessionId"]
+    Snapshot --> Records["RunningProcess Records"]
 ```
 
-At the dependency level, the tenant consumes the upstream library artifact at the pinned version recorded for this repository:
+### Runtime Responsibilities
 
-- Maven dependencies use OpenFrame OSS Library version `7.0.11`.
-- The Rust client artifact is `openframe_agent_lib`, published by OpenFrame OSS Library at version `v0.0.5`.
+| Component | Responsibility |
+| --- | --- |
+| `RunningProcess` | Represents the observable process identity and platform metadata. |
+| `snapshot` | Builds a fresh process table, retains processes with readable executable paths, and constructs records. |
+| `alive` | Reuses `snapshot` and filters the caller's process IDs to those currently observed. |
+| `session_of` | Resolves a Windows session ID or returns no session on non-Windows platforms. |
+| `sysinfo` | Provides process enumeration, parent relationships, process IDs, and executable paths. |
 
-The source file documented here is part of that Rust client artifact.
+## Data Model
 
-## Public Components
+### RunningProcess
 
-### Running Process
-
-`RunningProcess` is the normalized process record returned by `snapshot`.
+`RunningProcess` is a clonable, comparable value object with the following fields:
 
 | Field | Type | Meaning |
 | --- | --- | --- |
 | `pid` | `u32` | Operating-system process identifier. |
 | `image` | `PathBuf` | Readable executable image path for the process. |
-| `parent_image` | `Option<PathBuf>` | The parent executable image when the parent still exists and its image is readable. |
-| `is_service` | `bool` | `true` on Windows when the parent executable is `services.exe`; always `false` on non-Windows platforms. |
-| `session` | `Option<u32>` | Windows session identifier when it can be read; `None` on non-Windows platforms or when the lookup fails. |
+| `parent_image` | `Option<PathBuf>` | Readable executable image path of the parent process. It is absent when the parent has exited, cannot be found in the refreshed process table, or has no readable image. |
+| `is_service` | `bool` | `true` on Windows when the immediate parent image is named `services.exe`, ignoring case. Always `false` on non-Windows platforms. |
+| `session` | `Option<u32>` | Windows session identifier when it can be read. It is absent on non-Windows platforms or when Windows cannot resolve the session. |
 
-The structure derives `Debug`, `Clone`, `PartialEq`, and `Eq`, making records suitable for diagnostics, copying, and deterministic comparisons in tests.
+The type derives `Debug`, `Clone`, `PartialEq`, and `Eq`, allowing callers and tests to log, copy, and compare complete observations.
 
-### Snapshot
-
-`snapshot() -> Vec<RunningProcess>` enumerates the current process table and returns one record for every process whose executable image can be read.
-
-The function refreshes process data with executable-image information enabled. For each process it then:
-
-1. Reads the process executable path.
-2. Skips the process if the executable path is unavailable.
-3. Resolves the parent process from the same refreshed process table.
-4. Reads the parent executable path when the parent is present and readable.
-5. Determines whether the process is a Windows service child of `services.exe`.
-6. Resolves a platform-specific session value.
-7. Builds a `RunningProcess` record.
-
-The returned vector is a point-in-time view. It is not a live subscription and may become stale immediately after collection.
-
-### Alive
-
-`alive(pids: &[u32]) -> Vec<u32>` checks a caller-provided list of process identifiers against a newly collected snapshot. It returns the input identifiers that still have a matching process record.
-
-The function preserves the order and duplicate behavior of the input slice because it filters the original iterator rather than constructing a set. A PID is considered alive only when it appears in `snapshot`; therefore, a process that is running but has an unreadable executable image is not reported by this function.
-
-## Architecture
-
-The module has four logical layers:
+## Snapshot Processing Flow
 
 ```mermaid
 flowchart TD
-    Caller["OpenFrame Client Caller"] --> PublicApi["snapshot() or alive()"]
-    PublicApi --> Refresh["Refresh Process Executable Details"]
-    Refresh --> ProcessTable["sysinfo Process Table"]
-    ProcessTable --> Image["Readable Process Image"]
-    ProcessTable --> Parent["Parent Process Lookup"]
-    Parent --> ParentImage["Optional Parent Image"]
-    Image --> Record["RunningProcess"]
-    ParentImage --> Record
-    Record --> Service["Windows Service Classification"]
-    Record --> Session["Platform Session Lookup"]
-    Service --> Result["Process Snapshot Result"]
-    Session --> Result
+    Start["Call snapshot"] --> Create["Create sysinfo System"]
+    Create --> Refresh["Refresh process data and executable paths"]
+    Refresh --> Iterate["Iterate over process table"]
+    Iterate --> ReadImage{{"Readable executable image?"}}
+    ReadImage -->|"No"| Skip["Discard process"]
+    ReadImage -->|"Yes"| ParentLookup["Look up parent process image"]
+    ParentLookup --> ServiceCheck["Detect Windows services.exe parent"]
+    ServiceCheck --> SessionLookup["Resolve platform session"]
+    SessionLookup --> Record["Create RunningProcess"]
+    Skip --> More{{"More processes?"}}
+    Record --> More
+    More -->|"Yes"| Iterate
+    More -->|"No"| Return["Return process records"]
 ```
 
-### Process Enumeration Layer
+`snapshot` performs the following steps:
 
-`sysinfo::System` owns the operating-system process view. The module creates a fresh `System` value for each `snapshot` call and requests process-specific refresh data with executable paths always updated through `ProcessRefreshKind` and `UpdateKind::Always`.
+1. Creates a new `sysinfo::System` instance.
+2. Refreshes process-specific data with executable paths requested using `UpdateKind::Always`.
+3. Iterates through the refreshed process table.
+4. Drops entries for which `process.exe()` does not return a path.
+5. Resolves the parent process from the same refreshed table and reads its executable path when possible.
+6. Detects service ownership on Windows by checking whether the parent image filename is `services.exe`.
+7. Resolves the process session through the platform-specific helper.
+8. Returns one `RunningProcess` record for every retained process.
 
-Using a fresh system instance makes each operation self-contained. The implementation does not depend on a long-lived process cache maintained elsewhere in the client.
+Because the process table and parent lookup belong to the same refresh, parent metadata reflects the same observation window as the child record. A process can still exit immediately after the snapshot is collected; the result is not a lock or a guarantee of continued existence.
 
-### Normalization Layer
+## Liveness Checks
 
-The implementation converts each `sysinfo` process entry into `RunningProcess`. This prevents consumers from depending on `sysinfo` identifiers, platform-specific process handles, or library refresh mechanics.
-
-A process is included only after `process.exe()` returns a path. The executable path is copied into an owned `PathBuf`, so the returned record does not borrow the temporary system process table.
-
-### Parent Relationship Layer
-
-Parent lookup uses the PID relationship reported by `sysinfo` and searches the same process map used for the current snapshot. The parent path is therefore optional for two independent reasons:
-
-- The process does not expose a parent identifier.
-- The parent identifier exists, but the parent is absent from the refreshed table or its executable path is unreadable.
-
-The module documents this behavior on `RunningProcess::parent_image`: `None` does not necessarily mean that the process has no parent.
-
-### Platform Enrichment Layer
-
-Two enrichments are platform-aware:
-
-- Service detection is enabled only on Windows and checks whether the parent image filename is `services.exe`, case-insensitively.
-- Session lookup calls the Windows `ProcessIdToSessionId` API on Windows. Non-Windows builds use a no-op implementation that returns `None`.
-
-## Snapshot Data Flow
+`alive` accepts a borrowed slice of process IDs and returns a new vector containing the IDs found in a fresh snapshot.
 
 ```mermaid
 sequenceDiagram
-    participant Caller as Client Caller
-    participant Snapshot as Process Snapshot
-    participant System as sysinfo System
+    participant Caller as Client Consumer
+    participant Alive as alive
+    participant Snapshot as snapshot
     participant OS as Operating System
-
-    Caller->>Snapshot: snapshot()
-    Snapshot->>System: Create process view
-    Snapshot->>System: Refresh executable details
-    System-->>Snapshot: Process table
-    loop Each process
-        Snapshot->>System: Read executable image
-        alt Image is readable
-            Snapshot->>System: Resolve parent and parent image
-            Snapshot->>OS: Resolve session when supported
-            OS-->>Snapshot: Optional session identifier
-            Snapshot-->>Snapshot: Build RunningProcess
-        else Image is unavailable
-            Snapshot-->>Snapshot: Exclude process
-        end
-    end
-    Snapshot-->>Caller: Vec<RunningProcess>
+    Caller->>Alive: Provide process IDs
+    Alive->>Snapshot: Request fresh process snapshot
+    Snapshot->>OS: Enumerate readable processes
+    OS-->>Snapshot: Process records
+    Snapshot-->>Alive: RunningProcess list
+    Alive-->>Caller: IDs present in the list
 ```
 
-## Alive Check Flow
+The operation has these observable properties:
 
-`alive` is intentionally implemented as a snapshot-based check rather than as a direct per-PID operating-system query. This gives it the same visibility and filtering semantics as `snapshot`.
-
-```mermaid
-flowchart TD
-    Input["PID Slice"] --> Collect["Collect Fresh Snapshot"]
-    Collect --> Iterate["Inspect Each Input PID"]
-    Iterate --> Match{{"Matching Snapshot Record?"}}
-    Match -->|"yes"| Keep["Keep PID"]
-    Match -->|"no"| Drop["Drop PID"]
-    Keep --> More{{"More PIDs?"}}
-    Drop --> More
-    More -->|"yes"| Iterate
-    More -->|"no"| Output["Return Vec<u32>"]
-```
-
-Because `alive` checks records returned by `snapshot`, its result means “still running and represented by a readable executable image,” not merely “the operating system accepted this PID.” This distinction is important for callers that use the function to verify child tools or service processes.
+- Input order is preserved because `alive` iterates over the supplied IDs and filters them individually.
+- Duplicate input IDs remain duplicated when the ID is observed as running.
+- IDs that are absent from the snapshot are omitted.
+- The result contains only IDs, not process metadata.
+- The check uses the same readable-image criterion as `snapshot`; a running process whose executable image cannot be read is not considered alive by this API.
+- The result is point-in-time data and may become stale as soon as it is returned.
 
 ## Platform Behavior
 
 ### Windows
 
-On Windows, each record may include:
+On Windows, `session_of` calls `ProcessIdToSessionId` for each retained process. A successful call produces `Some(session_id)`; a failed call produces `None`.
 
-- `session`, obtained with `ProcessIdToSessionId`.
-- `is_service = true` when the process parent image filename is `services.exe`.
-
-The service check is based on the parent image name, not on a separate service-manager query. A process whose parent cannot be resolved cannot be classified as a service by this module.
+A process is marked as a service when its parent process is found and the parent executable filename equals `services.exe` without regard to case. This is a narrow classification based on the immediate parent relationship, not a general Windows service-management query.
 
 ### Non-Windows Platforms
 
-On non-Windows builds:
+On non-Windows platforms, the session helper is compiled as a function that ignores the process ID and returns `None`. The `is_service` flag is also always `false`. Parent-image information remains available when the operating system and `sysinfo` expose a readable parent executable path, but the module does not infer service ownership from that relationship.
 
-- `session` is always `None`.
-- `is_service` is always `false`.
-- Parent-image lookup still occurs, but parent relationships are not treated as service-manager evidence. The source explicitly notes that parent information tells nothing about service ownership off Windows.
+## Dependency And Integration Boundaries
 
-The common `RunningProcess` shape allows callers to remain cross-platform while handling unavailable fields explicitly.
+Platform Process Snapshot is a leaf-like utility within the client platform layer:
 
-## Error And Availability Semantics
+- It depends on standard path types from Rust's standard library.
+- It depends on `sysinfo` for process enumeration, process identifiers, parent relationships, and executable paths.
+- Its Windows-only session lookup depends on the Windows API binding used by the OpenFrame client.
+- It returns owned Rust values, so callers do not retain references into the `sysinfo` process table.
 
-The public functions do not return a `Result`. Availability is represented in the data instead:
-
-- Unreadable process images cause a process to be omitted.
-- Missing or unreadable parent images produce `parent_image = None`.
-- Unsupported or failed session lookups produce `session = None`.
-- A PID absent from the normalized snapshot is omitted by `alive`.
-
-This design favors best-effort inventory over failing the entire snapshot because one inaccessible process should not prevent callers from inspecting the remaining processes.
+The module does not connect to the OpenFrame gateway, publish NATS messages, read client configuration, or persist state. Higher-level client services are responsible for deciding why a process snapshot is needed and how to act on its result.
 
 ## Operational Considerations
 
-### Point-In-Time Consistency
-
-A snapshot reflects the process table observed during one refresh operation. Processes may start or exit while the vector is being built. Consumers that need confirmation should call `alive` again or collect another snapshot rather than assuming that a returned PID remains valid.
-
 ### Permissions And Visibility
 
-Operating-system permissions can affect executable-image and parent-image readability. The module handles those cases by omission or optional fields instead of surfacing an error. Callers should treat missing records as “not observable through this snapshot,” not as proof that a process does not exist.
+Process visibility and executable-path readability depend on operating-system permissions and process state. The API treats an unreadable executable path as an unobservable process and excludes it from `snapshot` and `alive` results. Consumers should therefore interpret absence as “not observed by this snapshot,” not necessarily as proof that the operating-system process does not exist.
 
-### Identifier Reuse
+### Races And Staleness
 
-PIDs can be reused by the operating system. A PID from an earlier snapshot must not be treated as the same process without additional identity checks outside this module.
+Process enumeration is inherently subject to races. A process can start after enumeration, exit before the caller examines the result, or be replaced while its numeric process ID is reused. Consumers that make safety-sensitive decisions should combine this information with additional validation appropriate to the operation.
 
-### Allocation And Refresh Cost
+### Cost Of Refreshing
 
-Every public operation creates and refreshes a process view. `alive` therefore has a process-enumeration cost even when the caller supplies only one PID. Callers should avoid polling it more frequently than their operational use case requires.
+Both public functions perform a complete process snapshot. Repeated calls can therefore incur operating-system enumeration and executable-path lookup costs. Callers that need several decisions at one point in time should call `snapshot` once and reuse the returned records rather than repeatedly calling `alive`.
 
-## Integration Guidance
+## API Usage Pattern
 
-Use `snapshot` when a caller needs process metadata such as executable paths, parent relationships, service classification, or session identifiers. Use `alive` when a caller already has a set of PIDs and needs a current liveness filter using the same visibility rules.
+The following example illustrates the intended read-only usage pattern. It does not assume that a process remains alive after the check.
 
-Consumers should:
+```rust
+use openframe_agent_lib::platform::process_snapshot::{alive, snapshot};
 
-- Treat `parent_image`, `session`, and service classification as optional or platform-dependent data.
-- Avoid assuming that the result contains every process visible to the operating system.
-- Avoid retaining a snapshot as a long-term process registry.
-- Re-check liveness before acting on a process that may have exited.
-- Keep process control operations separate from this read-only module.
+let processes = snapshot();
+for process in &processes {
+    println!("{} {:?}", process.pid, process.image);
+}
 
-## Testing Surface
+let still_running = alive(&[1000, 1001, 1002]);
+```
 
-The source declares a colocated test module at `process_snapshot_tests.rs`. The public types derive equality traits, which supports direct assertions over normalized records. The most important behavioral cases for tests are:
+The exact import path may vary with the consuming crate's public module re-exports. The behavioral contract is defined by `RunningProcess`, `snapshot`, and `alive` in the OpenFrame OSS Library source.
 
-- Processes without readable executable images are excluded.
-- Parent images are populated only when the parent is present and readable.
-- Windows service detection is case-insensitive for `services.exe`.
-- Non-Windows builds return `None` for sessions and `false` for service classification.
-- `alive` returns only PIDs represented in a fresh snapshot.
+## Testing Implications
+
+The source file includes a test module in `process_snapshot_tests.rs`. Tests should account for platform differences and environmental variability:
+
+- Assert structural properties rather than a fixed global process count.
+- Use the current process or another test-controlled process when checking liveness.
+- Treat `parent_image`, `session`, and `is_service` as platform- and permission-dependent.
+- Verify that unreadable executable paths are excluded when that condition can be simulated.
+- Account for process exit races when testing `alive`.
 
 ## Summary
 
-Platform Process Snapshot is the OpenFrame client’s read-only process inventory adapter. It turns a refreshed `sysinfo` process table into portable `RunningProcess` records, adds best-effort parent and platform metadata, and provides a consistent PID liveness filter. Its intentionally tolerant API makes partial visibility explicit through omitted records and optional fields while keeping callers independent of operating-system-specific process APIs.
+Platform Process Snapshot gives the OpenFrame client a consistent, read-only view of currently observable processes. `snapshot` normalizes process identity, executable paths, parent metadata, Windows service ancestry, and session information into `RunningProcess` values. `alive` provides a focused liveness query by applying the same snapshot semantics to selected process IDs. The design keeps platform-specific behavior isolated while making process observations straightforward for higher-level client services to consume.

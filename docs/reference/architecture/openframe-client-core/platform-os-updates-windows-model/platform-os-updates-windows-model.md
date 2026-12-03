@@ -1,294 +1,287 @@
 # Platform Os Updates Windows Model
 
-The Platform Os Updates Windows Model module defines the typed inventory model used by the Windows operating-system update pipeline in the OpenFrame client. It represents Windows system facts, applicable updates, update history, reboot evidence, management signals, security posture, and write-filter state in serializable Rust data structures.
+## Overview
 
-The module is implemented in the OpenFrame OSS Library and consumed at runtime by this repository's `openframe-client` through the `openframe_agent_lib` artifact. The source version represented here is [model.rs in OpenFrame OSS Library](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/platform/os_updates/windows/model.rs).
+The Platform Os Updates Windows Model module defines the Windows operating-system update inventory schema used by the OpenFrame client. It is implemented in the OpenFrame OSS Library and assembled into the client runtime consumed by OpenFrame OSS Tenant through the `openframe_agent_lib` artifact.
 
-## Purpose and Scope
+The module does not perform the Windows update scan itself. Instead, it provides the typed data model, wire-format serialization, code-to-enum conversions, classification helpers, and derived decisions needed by the Windows inventory reader and OS-update reporting services.
 
-Platform Os Updates Windows Model is a data and classification layer rather than an inventory reader. It provides the structures that a Windows reader can populate and the downstream reporting and policy code can serialize, inspect, and classify.
+The model covers:
 
-Its responsibilities are to:
+- Windows system identity and architecture.
+- Applicable updates and their metadata.
+- Windows Update search and installation history.
+- Reboot-required detection from several independent signals.
+- Windows Update management and enrollment signals.
+- Microsoft Defender, BitLocker, and write-filter facts.
+- Manageability classification and explicit reasons why a device cannot be managed.
+- Partial-read errors that preserve the failing step and Windows error information.
 
-- Represent a complete Windows update inventory through `WindowsInventory`.
-- Preserve partial-read failures with the generic `Reading<T>` and `ReadError` types.
-- Model applicable Windows updates and classify definition updates and operating-system upgrades.
-- Normalize Windows registry architecture and Windows Update numeric codes into typed enums.
-- Combine Windows Update Agent, registry, component-based servicing, and pending-file evidence into a reboot status.
-- Capture Windows Update policy, MDM, domain, Entra, Configuration Manager, service, Defender, BitLocker, and write-filter signals.
-- Express whether the device is manageable and, when it is not, retain explicit reasons.
+## Source And Runtime Context
 
-The module does not itself query Windows Update, the registry, services, BitLocker, Defender, or management providers. Those acquisition operations belong to the surrounding Windows update reader and gate components. This module defines the stable model and the pure classification helpers used after acquisition.
+The implementation is provided by the OpenFrame OSS Library at version 7.0.11 for the Java-side library set and as the `openframe_agent_lib` Cargo artifact at version `v0.0.5` in the repository ecosystem. The source file documented here is [`model.rs`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/platform/os_updates/windows/model.rs).
 
-## Architectural Position
+Within the client module tree, the model is adjacent to the Windows inventory reader and manageability gate:
 
-The module sits between platform-specific Windows inventory collection and the client services that publish operating-system update information. The reader supplies raw observations, this model normalizes them, and the reporting path consumes the resulting inventory.
+- `platform-os-updates-windows-read` reads Windows state and populates `WindowsInventory`.
+- `platform-os-updates-windows-gate` evaluates management signals and produces a manageability decision.
+- `platform-os-updates` exposes the platform-level OS-update read operation.
+- `services-os-updates-message` maps collected inventory into the client-to-platform reporting message.
+- `services-os-updates-report` and `services-os-updates-report-publisher` consume the resulting report flow.
+
+These relationships describe the supplied module tree; this document does not assume that any of those modules share this file's serialization format beyond the fields defined here.
+
+## Architectural Role
+
+The module is the contract boundary between Windows-specific collection and platform-neutral reporting. Windows APIs, registry reads, service inspection, and file-system checks can each fail independently. The model therefore uses `Reading<T>` for many collected sections instead of making one failed read invalidate the entire inventory.
 
 ```mermaid
 flowchart LR
     Reader["Windows Inventory Reader"] --> Model["Platform Os Updates Windows Model"]
-    Registry["Windows Registry"] --> Reader
-    Wua["Windows Update Agent"] --> Reader
-    Services["Windows Services"] --> Reader
-    Security["Defender and BitLocker"] --> Reader
-    Model --> Gate["Windows Manageability Gate"]
-    Model --> Report["Operating-System Update Report"]
-    Report --> Publisher["Operating-System Update Publisher"]
+    Model --> Inventory["WindowsInventory"]
+    Inventory --> Gate["Windows Manageability Gate"]
+    Inventory --> Report["OS Updates Report"]
+    Report --> Message["OS Updates Message"]
+    Message --> Publisher["OS Updates Report Publisher"]
+    Model --> Serialization["Camel-Case JSON Serialization"]
 ```
 
-The model is part of the `openframe-client-core` client library supplied by OpenFrame OSS Library. In this repository, the relevant runtime boundary is the client process that gathers Windows state and publishes an operating-system update message to the OpenFrame platform.
+## Core Data Model
 
-## Inventory Composition
+### Windows Inventory
 
-`WindowsInventory` is the top-level serialized document. Its fields deliberately distinguish between observations that may fail independently and signals that are always represented as a structured value.
+`WindowsInventory` is the aggregate snapshot. It records `read_at` and `read_duration_ms`, then groups the collected data into independently readable sections:
 
-| Field | Type | Meaning |
+| Field | Type | Purpose |
 | --- | --- | --- |
-| `readAt` | timestamp | UTC time at which collection completed or was recorded. |
-| `readDurationMs` | unsigned integer | Duration of the inventory read in milliseconds. |
-| `system` | `Reading<SystemFacts>` | Windows identity, version, architecture, and machine-role facts. |
+| `system` | `Reading<SystemFacts>` | Windows identity, build, installation, product, and architecture facts. |
 | `applicable` | `Reading<ApplicableSet>` | Updates currently returned by the Windows Update search. |
-| `lastScan` | `Reading<ScanDates>` | Last successful search and installation timestamps. |
-| `history` | `Reading<HistoryWindow>` | A bounded view of update installation and removal history. |
-| `reboot` | `RebootSignals` | Individual reboot evidence sources, each with its own read result. |
-| `rebootPending` | `RebootPending` | Consolidated `YES`, `NO`, or `UNKNOWN` result. |
-| `management` | `ManagementSignals` | Policy, enrollment, domain, service, and management-provider evidence. |
-| `defender` | `Reading<Option<DefenderFacts>>` | Defender facts when available, absent when not applicable, or failed when unreadable. |
-| `bitlocker` | `Reading<Option<BitLockerFacts>>` | BitLocker facts when available. |
-| `writeFilter` | `Reading<Option<WriteFilterFacts>>` | Embedded write-filter state when available. |
+| `last_scan` | `Reading<ScanDates>` | Last successful search and installation timestamps. |
+| `history` | `Reading<HistoryWindow>` | A bounded or filtered view of update history. |
+| `reboot` | `RebootSignals` | Individual reboot indicators and their read results. |
+| `reboot_pending` | `RebootPending` | Derived `YES`, `NO`, or `UNKNOWN` state. |
+| `management` | `ManagementSignals` | Policy, enrollment, service, and join-state evidence. |
+| `defender` | `Reading<Option<DefenderFacts>>` | Optional Microsoft Defender facts, with read failure preserved. |
+| `bitlocker` | `Reading<Option<BitLockerFacts>>` | Optional BitLocker facts, with read failure preserved. |
+| `write_filter` | `Reading<Option<WriteFilterFacts>>` | Optional write-filter facts, with read failure preserved. |
 
-### Partial Reads and Errors
+`Reading<T>` is an alias for `Result<T, ReadError>`. A successful optional read can therefore distinguish “not present” from “could not read.” `ReadError` contains a static `step`, an optional HRESULT, and a human-readable `message`; its serialized field names are `step`, `hresult`, and `message`.
 
-`Reading<T>` is an alias for `Result<T, ReadError>`. A `ReadError` contains:
+### System Facts
 
-- `step`, a static identifier for the collection step that failed.
-- `hresult`, an optional Windows HRESULT associated with the failure.
-- `message`, a human-readable explanation.
+`SystemFacts` captures the operating-system identity needed for update applicability and reporting:
 
-This design allows one unavailable Windows subsystem to be reported without discarding the rest of the inventory. For example, a device may have valid system and applicable-update data even if Defender facts cannot be read.
+- `product_name`, `edition_id`, and `composition_edition_id` identify the Windows product and edition.
+- `display_version`, `release_id`, `current_build`, and `ubr` describe the installed release.
+- `installation_type` and `product_type` distinguish installation roles.
+- `native_architecture` is represented by `Architecture`.
+- `cluster_node` identifies cluster participation.
 
-All public structures use Serde serialization. Struct fields use camelCase JSON names, while enum values generally use `SCREAMING_SNAKE_CASE`. `RegValue` is untagged so registry values retain their primitive representation without an additional discriminator.
+`is_domain_controller` compares `product_type` with the Windows `LanmanNT` marker. `os_name` normalizes product naming for newer builds: a product name beginning with `Windows 10` and a numeric build at or above `22000` is reported as `Windows 11` while retaining the suffix. If the build cannot be parsed, the original product name is returned. If `product_name` is absent, the method returns no name.
 
-## System Facts and Operating-System Identity
+### Applicable Updates
 
-`SystemFacts` describes the installed Windows product and the machine characteristics relevant to update policy:
+`ApplicableSet` records whether the search succeeded, how long it took, and the resulting `WindowsUpdate` values. Each update includes:
 
-- `productName`, `editionId`, and `compositionEditionId` identify the Windows product and edition.
-- `displayVersion` and `releaseId` provide user-facing and legacy release identifiers.
-- `currentBuild` and `ubr` identify the installed build and update build revision.
-- `installationType` and `productType` describe the installation and product role.
-- `nativeArchitecture` is an `Architecture` value when the registry architecture is recognized.
-- `clusterNode` identifies a clustered installation.
+- Identity: `update_id`, `revision`, `title`, and Knowledge Base article IDs.
+- Classification: MSRC severity, categories, and optional `UpdateType`.
+- Deployment metadata: deployment action, browse-only status, web-site auto-selection, EULA state, user-input capability, and uninstallability.
+- Download metadata: downloaded state and optional maximum download size.
+- Installation behavior: optional `RebootBehavior`, exclusive-install requirement, and reboot-required state.
+- Timing and security references: last deployment change and CVE IDs.
 
-`isDomainController` checks whether `productType` equals the Windows `LanmanNT` domain-controller marker.
-
-`osName` returns the product name, with one compatibility normalization: a product name beginning with `Windows 10` is reported as Windows 11 when the parsed build is at least `22000`. If the build cannot be parsed, the original product name is retained. If `productName` is absent, the function returns no name.
-
-`Architecture::from_registry` maps the Windows registry values `AMD64` and `ARM64` to `X86_64` and `ARM64`. Unknown values are rejected rather than guessed.
-
-## Applicable Updates
-
-`ApplicableSet` contains the result of an update search:
-
-- `searchSucceeded` records whether the search completed successfully.
-- `searchDurationMs` records search duration.
-- `updates` contains the normalized `WindowsUpdate` entries returned by the search.
-
-Each `WindowsUpdate` preserves identity, classification, installation behavior, and security metadata:
-
-| Group | Fields |
-| --- | --- |
-| Identity | `updateId`, `revision`, `title`, `kbArticleIds` |
-| Classification | `msrcSeverity`, `categories`, `updateType`, `deploymentAction` |
-| Selection and interaction | `browseOnly`, `autoSelectOnWebSites`, `eulaAccepted`, `canRequestUserInput` |
-| Installation | `isUninstallable`, `isDownloaded`, `maxDownloadBytes`, `requiresExclusiveInstall` |
-| Restart behavior | `rebootBehavior`, `rebootRequired` |
-| Timing and security | `lastDeploymentChange`, `cveIds` |
-
-`UpdateType::from_code` maps Windows numeric update types `1` and `2` to `SOFTWARE` and `DRIVER`. `RebootBehavior::from_code` maps `0`, `1`, and `2` to `NEVER`, `ALWAYS`, and `MAY_REQUIRE`. Unknown codes become `None`, preserving forward compatibility.
+`UpdateType::from_code` maps Windows codes `1` and `2` to `SOFTWARE` and `DRIVER`. Unknown codes produce no value. `RebootBehavior::from_code` maps `0`, `1`, and `2` to `NEVER`, `ALWAYS`, and `MAY_REQUIRE` respectively.
 
 ### Update Classification
 
-`WindowsUpdate::isDefinition` checks both the category identifier for definition updates and the known Defender definition and Defender platform KB identifiers. This avoids relying on only one classification source. `WindowsUpdate::isUpgrade` checks the Windows upgrade category identifier.
+`WindowsUpdate::is_definition` identifies definition updates when either the Windows Update category ID is the definition-update identifier or the update contains one of the known Defender KBs:
 
-The model defines these known identifiers:
+- Defender definitions: `2267602`.
+- Defender platform: `4052623`.
 
-- Defender definitions KB `2267602`.
-- Defender platform KB `4052623`.
-- Malicious Software Removal Tool KB `890830`.
-- Definition-update category `e0789628-ce08-4437-be74-2495b842f43b`.
-- Upgrade category `3689bdc8-b205-4af4-8d4a-a63924c5e9d5`.
+`WindowsUpdate::is_upgrade` checks the update category against the Windows feature-upgrade category identifier. Category matching is case-insensitive. These helpers allow consumers to separate ordinary software and driver updates from definition updates and operating-system upgrades without duplicating category logic.
 
-Category matching is case-insensitive. The malicious software removal KB is exposed as a known constant but is not used by `isDefinition` in this model implementation.
+`UpdateCategory` retains the category `id`, display `name`, and `kind`. Its fields serialize in camel case, while enum values such as `SOFTWARE` and `DRIVER` use screaming snake case.
+
+## History And Scan State
+
+`ScanDates` stores the last successful Windows Update search and installation timestamps. Both values are optional because a machine may have no successful operation or because the source did not expose a date.
+
+`HistoryWindow` describes the history query itself:
+
+- `total_count` is the source-reported total.
+- `scanned` records how many entries were inspected.
+- `dropped_definition_updates` records definition entries excluded from the reported history set.
+- `entries` contains `HistoryEntry` values.
+
+Each `HistoryEntry` contains an optional date, optional `HistoryOperation`, optional `HistoryResult`, HRESULT, update identity, revision, title, and client application ID. `HistoryOperation::from_code` recognizes install code `1` and uninstall code `2`. `HistoryResult::from_code` recognizes succeeded `2`, succeeded with errors `3`, failed `4`, and aborted `5`; unknown values remain unmapped.
 
 ```mermaid
 flowchart TD
-    Update["Windows Update"] --> Category["Inspect Category Identifiers"]
-    Update --> Kb["Inspect KB Article Identifiers"]
-    Category --> DefinitionCategory{{"Definition Category?"}}
-    Kb --> DefenderKb{{"Known Defender KB?"}}
-    DefinitionCategory -->|"yes"| Definition["Definition Update"]
-    DefenderKb -->|"yes"| Definition
-    DefinitionCategory -->|"no"| Other["Other Update"]
-    DefenderKb -->|"no"| Other
-    Category --> Upgrade{{"Upgrade Category?"}}
-    Upgrade -->|"yes"| FeatureUpgrade["Operating-System Upgrade"]
+    Search["Windows Update Search"] --> Applicable["ApplicableSet"]
+    Search --> Scan["ScanDates"]
+    HistoryRead["Windows Update History Read"] --> History["HistoryWindow"]
+    Applicable --> Classification["Definition And Upgrade Classification"]
+    History --> Filter["History Filtering"]
+    Classification --> Inventory["WindowsInventory"]
+    Filter --> Inventory
 ```
 
-## Update History
+## Reboot Detection
 
-`HistoryWindow` represents a bounded history read rather than assuming that all Windows Update history is available. It contains:
+`RebootSignals` preserves five separate readings:
 
-- `totalCount`, the total count reported by the update source.
-- `scanned`, the number of entries examined.
-- `droppedDefinitionUpdates`, the number of definition updates omitted from the returned window.
-- `entries`, the retained `HistoryEntry` values.
-
-A `HistoryEntry` stores the optional date, operation, result, HRESULT, update identity, revision, title, and originating client application identifier. `HistoryOperation::from_code` maps `1` to installation and `2` to uninstallation. `HistoryResult::from_code` maps `2`, `3`, `4`, and `5` to succeeded, succeeded with errors, failed, and aborted. Unknown numeric values remain absent.
-
-## Reboot Determination
-
-`RebootSignals` preserves five independent evidence sources:
-
-- Windows Update Agent reports that a reboot is required.
+- Windows Update Agent says a reboot is required.
 - The Windows Update reboot-required registry key is present.
-- Component-Based Servicing reports a reboot pending.
+- Component-Based Servicing reports a pending reboot.
 - Component-Based Servicing reports a reboot in progress.
-- Pending file rename entries exist.
+- Pending file-rename entries exist.
 
-`RebootPending::fromSignals` combines the first four boolean sources with applicable-update metadata. It returns `YES` when an applicable update explicitly requires a reboot or any of the four operating-system signals is `true`. It returns `NO` only when all four operating-system signals were successfully read and all are `false`. Otherwise it returns `UNKNOWN`.
+`RebootPending::from_signals` derives the aggregate state using conservative rules:
 
-Pending file rename entries are retained as evidence but are not included in the positive or negative decision in this implementation. This distinction is important when interpreting a serialized inventory: a nonzero pending-file count does not alone produce `YES`.
+1. Return `YES` if any applicable update explicitly requires a reboot.
+2. Return `YES` if any of the four Boolean operating-system signals reads `true`.
+3. Return `NO` only when all four operating-system Boolean signals read successfully as `false`.
+4. Otherwise return `UNKNOWN`.
+
+The pending file-rename count is retained as diagnostic evidence but is not itself used by this derived decision. This prevents an unreadable signal from being silently interpreted as “no reboot pending.”
 
 ```mermaid
 flowchart TD
-    Applicable["Applicable Updates"] --> Required{{"Update Requires Reboot?"}}
-    Wua["WUA Signal"] --> Signals["Reboot Evidence"]
-    WuKey["WU Registry Signal"] --> Signals
-    CbsPending["CBS Pending Signal"] --> Signals
-    CbsProgress["CBS In-Progress Signal"] --> Signals
-    Required -->|"yes"| Yes["YES"]
-    Signals --> AnyTrue{{"Any Signal True?"}}
-    AnyTrue -->|"yes"| Yes
-    Signals --> AllFalse{{"All Four Signals Read False?"}}
-    AllFalse -->|"yes"| No["NO"]
-    AllFalse -->|"no"| Unknown["UNKNOWN"]
+    Signals["Reboot Signals"] --> UpdateWait["Applicable Update Requires Reboot"]
+    Signals --> Agent["WUA Or Registry Signal"]
+    Signals --> Cbs["CBS Pending Or In Progress"]
+    Applicable["Applicable Updates"] --> UpdateWait
+    UpdateWait --> Decision["Aggregate Decision"]
+    Agent --> Decision
+    Cbs --> Decision
+    Decision --> Yes["YES"]
+    Decision --> No["NO"]
+    Decision --> Unknown["UNKNOWN"]
 ```
 
-## Management and Security Signals
+## Management And Manageability
 
-`ManagementSignals` records the evidence needed to decide whether Windows updates can be managed by the client:
+`ManagementSignals` collects evidence used to determine whether Windows Update can be managed safely. The evidence includes:
 
-- `wuPolicy`, `wuAuPolicy`, and `wuUxSettings` contain Windows Update policy registry values.
-- `updatePolicySettings` and `mdmUpdatePolicies` contain newer policy sources.
-- `mdmEnrollments` lists MDM provider identifiers and optional enrollment and state codes.
-- `domainJoined` and `entraJoined` identify directory-management relationships.
-- `configMgrClient` identifies Configuration Manager participation.
-- `serviceStartTypes` records configured start types for relevant update services.
-- `updateServices` describes registered update services and their Windows Update Agent roles.
+- Windows Update policy, automatic-update policy, user-experience settings, and update-policy settings.
+- MDM update policies and MDM enrollment records.
+- Domain-joined and Entra-joined state.
+- Configuration Manager client presence.
+- Service start types for relevant services.
+- Windows Update service registrations and automatic-update relationships.
 
-`RegValue` supports unsigned numbers, one string, a list of strings, and raw bytes. `RegValues` is a sorted map from registry-value name to value, which gives serialized registry observations deterministic key ordering.
+Registry values use the untagged `RegValue` enum. A value can be a `Number`, `Text`, a vector of `Texts`, or raw `Bytes`. Registry maps are represented as `BTreeMap<String, RegValue>`, giving deterministic key ordering when serialized.
 
-`UpdateService` distinguishes whether a service is managed, registered with Automatic Updates, and the default Automatic Updates service. These properties allow policy code to distinguish a normal Windows Update configuration from WSUS or another managed update source.
+`MdmEnrollment` records the provider ID and optional enrollment type and state. `UpdateService` records a service ID and name, plus whether the service is managed, registered with Automatic Updates, or the default Automatic Updates service.
 
-Security and persistence facts are modeled independently:
+`Manageability` is a tagged serialized enum:
 
-- `DefenderFacts` contains signature and engine versions, signature update time, passive-mode state, and service start configuration.
-- `BitLockerFacts` contains the mount point, protection status, and protector type codes.
-- `WriteFilterFacts` records whether the write filter is currently enabled and whether it will be enabled after restart.
+- `{"state":"MANAGEABLE"}` represents a manageable device.
+- `{"state":"NOT_MANAGEABLE","reasons":[...]}` represents a device blocked for one or more reasons.
 
-Each optional subsystem is represented as `Reading<Option<T>>`, allowing the result to distinguish unavailable, readable-but-not-applicable, and present states.
+`NotManageableReason` supports the following serialized reasons:
 
-## Manageability Model
-
-`Manageability` is the final manageability classification:
-
-- `Manageable` indicates that no blocking reason was recorded.
-- `NotManageable` contains one or more `NotManageableReason` values.
-
-The reason enum identifies specific blockers:
-
-| Reason | Interpretation |
+| Reason | Meaning |
 | --- | --- |
-| `UNREADABLE` | Required Windows inventory could not be read. |
+| `UNREADABLE` | Required management evidence could not be read. |
 | `UNSUPPORTED_EDITION` | The Windows edition is outside the supported set. |
 | `UNSUPPORTED_VERSION` | The Windows version is outside the supported set. |
-| `WRITE_FILTER` | A write filter can prevent update persistence. |
-| `WSUS` | Windows Server Update Services policy or service configuration controls updates. |
-| `GROUP_POLICY` | Group Policy controls update behavior in a conflicting way. |
-| `MDM` | MDM policy or enrollment prevents direct management. |
-| `CONFIG_MGR` | Configuration Manager controls update behavior. |
+| `WRITE_FILTER` | A write filter prevents durable update changes. |
+| `WSUS` | Windows Server Update Services policy or registration controls updates. |
+| `GROUP_POLICY` | Group Policy controls update behavior incompatibly. |
+| `MDM` | Mobile-device management policy or enrollment blocks management. |
+| `CONFIG_MGR` | Configuration Manager controls the client. |
 | `UPDATE_SERVICE_DISABLED` | A required update service is disabled. |
-| `BITLOCKER_PRE_BOOT_INPUT` | BitLocker pre-boot input creates an unattended-update constraint. |
+| `BITLOCKER_PRE_BOOT_INPUT` | BitLocker pre-boot interaction prevents unattended management. |
 
-`ManagementSignals` is the evidence collection, while `Manageability` is the decision result. Keeping these separate allows diagnostics and reporting to explain why a device was classified as not manageable.
+The model only defines the result types and evidence shape. The policy that combines these signals is supplied by the Windows manageability gate.
 
-## Data Flow
+```mermaid
+flowchart LR
+    Policy["Windows Update Policies"] --> Signals["ManagementSignals"]
+    Enrollment["MDM And Join State"] --> Signals
+    Services["Update Services And Start Types"] --> Signals
+    Security["BitLocker And Write Filter Facts"] --> Signals
+    Signals --> Gate["Manageability Evaluation"]
+    Gate --> Manageable["Manageable"]
+    Gate --> Blocked["Not Manageable With Reasons"]
+```
+
+## Security And Platform Facts
+
+### Defender Facts
+
+`DefenderFacts` reports optional signature and engine versions, the last signature update timestamp, passive-mode state, and service start configuration. It is wrapped in `Reading<Option<DefenderFacts>>` so a missing Defender installation is different from a failed Defender query.
+
+### BitLocker Facts
+
+`BitLockerFacts` records a mount point, numeric protection status, and protector-type codes. It derives both `Serialize` and `Deserialize`, allowing it to be used in persisted or exchanged representations.
+
+### Write Filter Facts
+
+`WriteFilterFacts` records whether the write filter is currently enabled and whether it will be enabled after the next transition. Like BitLocker facts, it supports serialization and deserialization.
+
+## Serialization Contract
+
+The structs use camel-case field names for the wire representation. Examples include `readAt`, `readDurationMs`, `rebootPending`, `currentBuild`, and `mdmEnrollments`. Most enums use screaming snake case, such as `X86_64`, `ARM64`, `MAY_REQUIRE`, `SUCCEEDED_WITH_ERRORS`, and `NOT_MANAGEABLE`.
+
+The model intentionally preserves optionality and read failures:
+
+- `Option<T>` means the source has no applicable value.
+- `Reading<T>::Err` means the source operation failed and includes diagnostics.
+- `Reading<Option<T>>` can distinguish absent platform capability from an unsuccessful read.
+- `UNKNOWN` is used for the aggregate reboot result when available evidence is incomplete.
+
+## Data Flow During An Inventory Read
 
 ```mermaid
 sequenceDiagram
-    participant Reader as Windows Reader
-    participant Model as Platform Os Updates Windows Model
+    participant Reader as Windows Inventory Reader
+    participant OS as Windows APIs And Registry
+    participant Model as Windows Model
     participant Gate as Manageability Gate
-    participant Report as Update Reporter
-
-    Reader->>Model: Build system and update facts
-    Reader->>Model: Preserve subsystem failures as ReadError
-    Model->>Model: Classify update types and categories
+    participant Publisher as Report Publisher
+    Reader->>OS: Read system and update facts
+    OS-->>Reader: Return values or read errors
+    Reader->>Model: Construct WindowsInventory
+    Model->>Model: Classify definitions and upgrades
     Model->>Model: Derive reboot pending state
-    Model->>Gate: Provide management signals
-    Gate-->>Model: Return manageability decision
-    Model->>Report: Provide Windows inventory
-    Report->>Report: Serialize operating-system update message
+    Model-->>Gate: Provide management evidence
+    Gate-->>Reader: Provide manageability result
+    Reader-->>Publisher: Provide inventory for OS update report
 ```
 
-## Serialization and Compatibility
+## Failure Handling And Observability
 
-The model is designed for transport across the client reporting boundary:
+The model is designed for diagnostic completeness rather than all-or-nothing collection. A caller can publish an inventory containing successful system facts while separately reporting that history, Defender, or registry policy reads failed. The `step` field identifies the collection stage, and `hresult` preserves the Windows-native error code when one exists.
 
-- Struct fields serialize in camelCase, such as `readAt`, `rebootPending`, and `mdmEnrollments`.
-- Enum values serialize in uppercase names such as `SOFTWARE`, `MAY_REQUIRE`, and `NOT_MANAGEABLE`.
-- `Manageability` uses a tagged representation with a `state` field. A not-manageable value also carries a `reasons` array.
-- Optional fields remain optional when Windows does not expose a value or when a numeric code is unknown.
-- Read failures carry structured diagnostics instead of being flattened into an empty value.
+Consumers should:
 
-The model uses `Serialize` broadly and adds `Deserialize` to `BitLockerFacts` and `WriteFilterFacts`, indicating that those facts may also be restored or consumed from serialized state in addition to being reported.
+1. Check each `Reading<T>` before using its value.
+2. Treat `RebootPending::UNKNOWN` as uncertainty, not as confirmation that no reboot is required.
+3. Preserve `ReadError` details in reports or logs when diagnosing fleet-wide collection failures.
+4. Use the classification helpers instead of matching category identifiers in multiple services.
+5. Keep `NotManageableReason` values visible to operators so a blocked device can be remediated.
 
-## Operational Considerations
+## Responsibilities And Boundaries
 
-When diagnosing a Windows update report, inspect the data in this order:
+| Responsibility | Owned By This Module | Owned Elsewhere |
+| --- | --- | --- |
+| Define Windows inventory structures | Yes |  |
+| Serialize inventory fields and enum values | Yes |  |
+| Convert known numeric Windows codes | Yes |  |
+| Classify definition updates and upgrades | Yes |  |
+| Derive aggregate reboot state | Yes |  |
+| Read Windows APIs, registry, and services | No | Windows inventory reader |
+| Decide the full manageability policy | No | Windows manageability gate |
+| Schedule inventory collection | No | OS update report run manager |
+| Publish fleet reports | No | OS update report publisher |
 
-1. Check `system` to confirm that the product, build, edition, architecture, and domain-controller status were read correctly.
-2. Check `applicable` and its `searchSucceeded` value before interpreting an empty update list.
-3. Check `rebootPending` together with the individual `reboot` readings to distinguish `NO` from `UNKNOWN`.
-4. Check `management` for policy, enrollment, directory, service, and Configuration Manager evidence.
-5. Check `defender`, `bitlocker`, and `writeFilter` for security or persistence constraints.
-6. Use `history.scanned` and `history.droppedDefinitionUpdates` to determine whether the returned history is complete enough for the intended view.
-7. Treat unknown numeric codes and failed readings as compatibility or environment signals, not as affirmative absence.
+## Related Module Responsibilities
 
-## Relationship to Adjacent Components
+The surrounding module tree separates concerns around this model. The Windows reader is responsible for obtaining raw facts, the Windows gate is responsible for policy evaluation, and the OS-update service modules are responsible for scheduling, transforming, and publishing reports. Keeping those responsibilities separate lets this module remain a stable data contract while collection and reporting implementations evolve.
 
-The surrounding OpenFrame client components use this model in distinct roles:
+## Summary
 
-- The Windows update reader collects platform observations and populates `WindowsInventory`.
-- The Windows manageability gate evaluates `ManagementSignals` and related facts before allowing update operations.
-- The operating-system update report converts inventory into the client message contract.
-- The report publisher sends the resulting update state to the platform.
-
-Those components are separate from this module. Platform Os Updates Windows Model should remain focused on representation, normalization, and deterministic classification rather than acquiring external state or performing update operations.
-
-## Testing Surface
-
-The source includes a dedicated `model_tests.rs` test module. The most important behaviors to preserve in tests are:
-
-- Windows 10 to Windows 11 name normalization at build `22000`.
-- Registry architecture conversion and rejection of unknown architecture names.
-- Numeric conversion for update types, reboot behavior, history operations, and history results.
-- Definition and upgrade classification by category and KB identifiers.
-- Reboot aggregation for positive, negative, and indeterminate evidence.
-- Serialization shape for camelCase fields, uppercase enum values, and tagged manageability states.
-- Preservation of independent read failures in a partially populated inventory.
-
-## Source and Version Context
-
-This documentation describes the Rust source supplied by OpenFrame OSS Library at the source revision linked near the beginning of this document. In this repository, the client consumes the `openframe_agent_lib` artifact from OpenFrame OSS Library. The repository ecosystem records that the corresponding upstream library dependency is pinned to version `v0.0.5` for the Cargo client artifact.
+Platform Os Updates Windows Model is the typed Windows update inventory contract for the OpenFrame client. Its most important design properties are partial-read preservation through `Reading<T>`, explicit update classification, conservative reboot derivation, rich management evidence, and serialized reason codes for manageability failures. Together, these types let the client report actionable Windows update state without hiding uncertainty or platform-specific diagnostics.

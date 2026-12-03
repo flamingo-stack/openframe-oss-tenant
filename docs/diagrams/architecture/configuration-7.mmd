@@ -1,0 +1,11 @@
+flowchart TD
+    Kafka["Kafka Cluster"] --> Deserializers["Event Deserializers"]
+    Config["Configuration Module"] --> Runtime["Kafka Streams Runtime"]
+    Config --> Header["MessageType Header Converter"]
+    Runtime --> Listeners["Stream Listeners"]
+    Deserializers --> Handlers["Message Handlers"]
+    Listeners --> Handlers
+    Header --> Handlers
+    Handlers --> Enrichment["Enrichment Services"]
+    Enrichment --> Results["Processed Events and Results"]
+    Outcome["ExecutionOutcomeClassifier"] --> Handlers

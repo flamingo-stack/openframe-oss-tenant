@@ -1,235 +1,225 @@
 # Platform Chat Channel Macos
 
-The Platform Chat Channel Macos module provides the macOS local inter-process communication channel used by the OpenFrame client to communicate with the graphical chat application. It combines a filesystem-backed Unix domain socket with macOS audit-token inspection, login-session checks, and code-signature validation.
+Platform Chat Channel Macos provides the macOS-specific local communication channel used by the OpenFrame client to exchange data with the signed OpenFrame Chat application. It exposes a Unix domain socket, authenticates the peer through macOS audit-token and code-signing APIs, verifies that the peer is running in a graphical session, and writes a bounded response before closing the connection.
 
-The implementation is supplied by the `openframe_agent_lib` artifact from the OpenFrame OSS Library and runs as part of the OpenFrame client. The source implementation is [macos.rs](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/platform/chat_channel/macos.rs).
+The implementation is supplied by the OpenFrame OSS Library and consumed by this repository through the `openframe_agent_lib` artifact. The documented source is [`macos.rs`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/platform/chat_channel/macos.rs).
 
-## Purpose And Scope
+## Responsibilities
 
-Platform Chat Channel Macos is responsible for four related concerns:
+Platform Chat Channel Macos is responsible for four concerns:
 
-- Creating a predictable Unix socket endpoint for the agent.
-- Accepting local chat connections asynchronously.
-- Identifying the connecting process through its macOS audit token.
-- Verifying that the caller has a graphical session and is the signed OpenFrame chat application before the agent trusts the connection.
+- Creating and preparing the Unix socket endpoint.
+- Accepting local connections asynchronously.
+- Identifying the connecting process using its audit token.
+- Authorizing the peer by checking its graphical session and Apple code signature.
+- Returning a byte payload and explicitly shutting down the response stream.
 
-The module transports opaque byte payloads. It does not define a chat message schema, persist messages, or implement application-level routing. Higher-level client services determine the endpoint and payload semantics.
+It does not implement chat message semantics, persistence, network transport, or application-level routing. Those responsibilities belong to the caller that supplies the socket endpoint and interprets the payload.
 
-## Architectural Position
+## Position in the Client
 
-The module is a platform adapter below the client’s chat-channel service. The service starts the channel and consumes accepted connections, while this module supplies macOS-specific transport and identity checks. The Windows chat-channel implementation is a separate platform adapter and is not used by this module.
-
-```mermaid
-flowchart TD
-    ChatService["Chat Channel Service"] -->|"starts and uses"| MacosChannel["Platform Chat Channel Macos"]
-    MacosChannel -->|"binds and accepts"| UnixSocket["macOS Unix Domain Socket"]
-    MacosChannel -->|"reads peer identity"| AuditToken["Peer Audit Token"]
-    AuditToken --> Session["Graphical Session Check"]
-    AuditToken --> Signature["Chat Code-Signature Check"]
-    Session --> Decision{{"Caller trusted?"}}
-    Signature --> Decision
-    Decision -->|"yes"| Payload["Read or Write Payload"]
-    Decision -->|"no"| Reject["Return Validation Error"]
-```
-
-## Core Components
-
-### Listener
-
-`Listener` wraps Tokio’s `UnixListener` and exposes the server side of the channel.
-
-- `bind(endpoint: &str) -> Result<Listener>` prepares the endpoint directory, removes a stale socket file, binds a new Unix listener, and sets the socket mode to `0666`.
-- `accept(&mut self) -> Result<Connection>` waits asynchronously for one client connection and wraps it in `Connection`.
-
-`Listener` is not listed as a requested public core component, but it is the transport object used by the public `bind` and `accept` operations.
-
-### `bind`
-
-`bind` performs endpoint preparation in a deliberate order:
-
-1. Treats the supplied endpoint as a filesystem path.
-2. Requires the path to have a parent directory.
-3. Creates the parent directory with mode `0755` when needed.
-4. Verifies that the parent is a directory owned by the effective agent user.
-5. Resets the parent directory mode to `0755`.
-6. Removes a previous socket file, ignoring only a missing-file error.
-7. Creates the Unix listener.
-8. Sets the socket mode to `0666` so local users can connect.
-
-The ownership check is important because the agent normally runs as root. It prevents the agent from placing a broadly accessible socket in a directory controlled by another owner.
-
-### `accept`
-
-`accept` awaits the next Unix socket connection and returns a `Connection`. Transport-level acceptance is intentionally separate from caller validation: a connection can be accepted before its audit token, session, and signature are checked.
-
-### Connection And `caller`
-
-`Connection::caller` obtains the peer’s `LOCAL_PEERTOKEN` socket option with `getsockopt`. It stores the resulting `audit_token_t` representation in `Caller`.
-
-The audit token is the bridge between the Unix socket connection and macOS security APIs. It supplies:
-
-- The peer process identifier for diagnostics.
-- The audit session identifier for graphical-session checks.
-- The peer identity used by Security.framework for signature validation.
-
-`Caller` implements `Display` as `pid <process-id>`, which gives validation and operational errors a stable process-oriented description.
-
-### `check_session`
-
-`check_session` converts the audit token to an audit-session identifier with `audit_token_to_asid`, then calls the macOS `SessionGetInfo` API. Validation succeeds only when:
-
-- `SessionGetInfo` returns status `0`.
-- The returned attributes contain `SESSION_HAS_GRAPHIC_ACCESS` (`0x10`).
-
-This prevents a background or non-graphical process from using the graphical chat channel merely because it can reach the Unix socket.
-
-### `check_binary`
-
-`check_binary` validates the peer process asynchronously from the Tokio runtime’s perspective. It moves the audit token into `spawn_blocking`, where `check_signature` performs the Security.framework work.
-
-The method accepts an `_installed_chat` future for interface compatibility, but the future is deliberately not read. The module identifies the chat application by its signature, regardless of where the application is installed.
-
-The signature requirement is:
-
-- Identifier: `com.openframe.chat`.
-- Apple generic anchor.
-- Required OpenFrame chat certificate marker.
-- Required leaf certificate marker.
-- Team identifier: `F7LDSU8JPJ`.
-
-The requirement therefore checks the signed identity of the running peer rather than trusting an installation path or filename.
-
-### `answer`
-
-`Connection::answer` writes the complete response payload with Tokio’s `write_all`, then shuts down the stream. The shutdown is significant: it marks the end of the answer even if a child process inherited the socket file descriptor and would otherwise keep the connection open.
-
-## Interaction Sequence
-
-The expected server-side interaction is to accept a connection, derive its caller, validate the caller, and then return a response or an error. The module itself exposes the operations needed for that sequence but does not prescribe the caller’s policy for handling failed validation.
-
-```mermaid
-sequenceDiagram
-    participant Agent as Agent
-    participant Channel as Platform Chat Channel Macos
-    participant Chat as Chat Application
-    participant Sec as macOS Security APIs
-
-    Agent->>Channel: bind(endpoint)
-    Channel->>Channel: Prepare owned directory
-    Channel->>Channel: Remove stale socket and bind listener
-    Chat->>Channel: Connect to Unix socket
-    Agent->>Channel: accept()
-    Channel-->>Agent: Connection
-    Agent->>Channel: caller()
-    Channel->>Sec: Read LOCAL_PEERTOKEN
-    Sec-->>Channel: Audit token
-    Channel-->>Agent: Caller
-    Agent->>Channel: check_session()
-    Channel->>Sec: SessionGetInfo(audit session)
-    Sec-->>Channel: Graphical-session attributes
-    Agent->>Channel: check_binary()
-    Channel->>Sec: Validate peer code signature
-    Sec-->>Channel: Signature result
-    Agent->>Channel: answer(payload)
-    Channel-->>Chat: Response bytes
-    Channel->>Chat: Shutdown write stream
-```
-
-## Data And Trust Flow
+The module is a platform adapter under the Rust OpenFrame client. The client artifact is published as `openframe_agent_lib` version `0.0.5` in the repository ecosystem, while this module is assembled from the OpenFrame OSS Library source.
 
 ```mermaid
 flowchart LR
-    Endpoint["Endpoint Path"] --> Directory["Owned 0755 Parent Directory"]
-    Directory --> Socket["Unix Socket 0666"]
-    Socket --> Peer["Connected Peer"]
-    Peer --> Token["Audit Token"]
-    Token --> Pid["Peer PID"]
-    Token --> SessionId["Audit Session ID"]
-    Token --> GuestCode["Guest SecCode"]
-    SessionId --> Graphic["Graphic Access Attribute"]
-    GuestCode --> Requirement["CHAT_REQUIREMENT"]
-    Graphic --> Trust["Caller Validation"]
-    Requirement --> Trust
-    Trust --> Payload["Answer Payload"]
+    ChatApp["OpenFrame Chat"] -->|"Unix domain socket"| Listener["Platform Chat Channel Macos"]
+    Listener --> Connection["Accepted Connection"]
+    Connection --> Caller["Peer Identity"]
+    Caller --> Session["Graphical Session Check"]
+    Caller --> Signature["Code Signature Check"]
+    Connection --> Answer["Payload Response"]
+    Answer --> ChatApp
 ```
 
-## Security Model
+The macOS implementation is intentionally separate from the Windows chat-channel implementation. The two platform adapters expose comparable concepts—binding, accepting, identifying a caller, validating it, and answering—but use operating-system-specific IPC and security APIs.
 
-### Filesystem Boundary
+## Core Components
 
-The parent directory must be owned by the effective user of the agent and must be a real directory. The module rejects a missing parent, a non-directory path, or a directory owned by another user. It also normalizes the directory mode to `0755`.
+### `bind`
 
-The socket itself is set to `0666`, which permits local users to initiate connections. This is an intentional design choice: authorization is performed after connection using macOS process identity and session information rather than by socket mode alone.
+`bind(endpoint: &str) -> Result<Listener>` creates a `Listener` around a Tokio `UnixListener`.
 
-### Peer Identity
+The operation performs these steps:
 
-The peer identity comes from the kernel-provided audit token returned for the connected socket. The module does not accept a caller-supplied PID, executable path, or application path as proof of identity.
+1. Treats `endpoint` as a filesystem path and requires it to have a parent directory.
+2. Creates the parent directory if necessary with mode `0755`.
+3. Confirms that the parent is a directory owned by the agent's effective user ID. The implementation expects the agent to run as root.
+4. Resets the parent directory permissions to `0755`.
+5. Removes a stale socket file left by an earlier agent process.
+6. Binds a new Unix listener.
+7. Sets the socket permissions to `0666`, allowing local users to connect.
 
-### Graphical-Session Requirement
+The broad socket mode is paired with peer authorization. A successful filesystem connection is not, by itself, evidence that the peer is trusted; callers must run the `check_session` and `check_binary` checks before accepting application work.
 
-A valid OpenFrame chat signature is insufficient by itself. The audit session must also advertise graphical access. This separates the desktop chat channel from headless or background execution contexts.
+### `accept`
 
-### Code-Signature Requirement
+Although `accept` is implemented on `Listener` rather than listed as a standalone core component, it is the receive-side operation for the module. It asynchronously waits for Tokio to accept a Unix-stream connection and wraps the stream in a `Connection`.
 
-`SecCode::copy_guest_with_attribues` constructs a Security.framework representation of the connected process. `check_validity` then evaluates the process against `CHAT_REQUIREMENT`. Any inability to read the code signature or any mismatch is returned as an error.
+An accept failure is returned with the context `cannot accept a connection`.
 
-The certificate requirement includes both application identity and the OpenFrame team identifier. The source comment notes that the team organizational unit alone can match Apple Development certificates, so the complete requirement includes certificate markers as well.
+### `caller`
+
+`Connection::caller() -> Result<Caller>` reads the peer's audit token with `getsockopt` using `SOL_LOCAL` and `LOCAL_PEERTOKEN`. The token is stored in a `Caller` value and is later used for both session and signature checks.
+
+The audit token also provides the process ID used by `Caller`'s display implementation. This makes diagnostic output identify the peer as `pid <number>` without trusting a process-supplied name.
+
+### `check_session`
+
+`Caller::check_session() -> Result<()>` converts the audit token into an audit session ID and calls macOS `SessionGetInfo`. It requires both of the following:
+
+- The session information call succeeds.
+- The session includes `SESSION_HAS_GRAPHIC_ACCESS`.
+
+This prevents a background or non-interactive session from being treated as the graphical chat client. A failure identifies either the inability to read the audit session or the absence of graphical access.
+
+### `check_binary`
+
+`Caller::check_binary` performs the code-signing check on a blocking thread through `tokio::task::spawn_blocking`. Its installed-chat path parameter is intentionally unused: the signature identifies the application regardless of where it is installed.
+
+The check creates a `SecRequirement` from the module's fixed requirement and asks Security.framework to:
+
+1. Resolve the code object associated with the peer audit token.
+2. Validate that code object against the requirement.
+
+The requirement binds the peer to the `com.openframe.chat` identifier, Apple's generic anchor, the expected certificate characteristics, and team identifier `F7LDSU8JPJ`. This is stronger than checking only a path or process name, both of which can change when an application is relocated or replaced.
+
+### `answer`
+
+`Connection::answer(payload: &[u8]) -> Result<()>` writes the complete response with Tokio's `write_all` and then shuts down the stream.
+
+The explicit shutdown is important because a child process started while the connection is open may inherit the socket. Closing the write side ensures that the client observes the end of the answer even if another process retains a file descriptor referring to the same socket.
+
+## Connection Lifecycle
+
+The normal lifecycle is:
+
+```mermaid
+sequenceDiagram
+    participant Agent as OpenFrame Agent
+    participant Socket as Unix Socket
+    participant Chat as OpenFrame Chat
+    participant Security as macOS Security APIs
+    Agent->>Socket: bind endpoint
+    Chat->>Socket: connect
+    Socket-->>Agent: accepted UnixStream
+    Agent->>Security: read peer audit token
+    Security-->>Agent: audit token
+    Agent->>Security: check audit session
+    Security-->>Agent: graphical access result
+    Agent->>Security: validate peer code signature
+    Security-->>Agent: signature result
+    Agent->>Chat: write response payload
+    Agent->>Socket: shutdown stream
+    Socket-->>Chat: end of response
+```
+
+Authorization should be treated as a gate between connection acceptance and application processing:
+
+```mermaid
+flowchart TD
+    Start["Connection Accepted"] --> Identity["Read Peer Audit Token"]
+    Identity --> Session{"Graphical Session?"}
+    Session -->|"No"| RejectSession["Reject Connection"]
+    Session -->|"Yes"| Signature{"Expected Code Signature?"}
+    Signature -->|"No"| RejectSignature["Reject Connection"]
+    Signature -->|"Yes"| Process["Process Request"]
+    Process --> Respond["Write Payload and Shutdown"]
+```
+
+The diagram describes the security sequence implemented by the exposed methods. The module itself returns errors for failed checks; the surrounding service decides how those errors are logged and whether the client may retry.
+
+## Filesystem And Socket Security
+
+### Parent Directory
+
+`prepare_directory` protects the socket's containing directory as follows:
+
+- Creation uses mode `0755`.
+- Existing paths must be directories.
+- Ownership must match the agent's effective user ID.
+- Permissions are reset to `0755` on every bind attempt.
+
+The ownership check prevents the agent from binding inside a directory that has been substituted or is controlled by another user.
+
+### Stale Endpoint Replacement
+
+The bind operation removes an existing socket path before creating the listener. A missing path is normal. Other removal failures stop the operation and retain the original error context, so permission errors and unexpected filesystem conditions are not silently ignored.
+
+### Socket Permissions
+
+The socket itself is set to mode `0666` because connecting requires write permission. Consequently, socket mode is not the trust boundary. The trust boundary is the combination of audit-token acquisition, graphical-session validation, and code-signature validation.
+
+## macOS Security Model
+
+The module uses three identity signals from macOS:
+
+| Signal | Mechanism | Purpose |
+| --- | --- | --- |
+| Process identity | `LOCAL_PEERTOKEN` audit token | Obtains an OS-issued identity for the connected process |
+| Session state | `SessionGetInfo` and `SESSION_HAS_GRAPHIC_ACCESS` | Confirms that the peer belongs to a graphical login session |
+| Application identity | Security.framework `SecCode` and `SecRequirement` | Confirms the peer is the signed OpenFrame Chat application |
+
+The signature requirement is embedded in the client and is not derived from the installed path. This allows the chat application to be installed in different locations while preserving the same authorization rule.
 
 ## Error Handling
 
-The module uses `anyhow::Result` and adds context at system boundaries. Important failure categories include:
+The implementation adds operation-specific context to failures, including:
 
-| Operation | Failure Examples |
-| --- | --- |
-| `bind` | Endpoint has no parent, directory creation fails, ownership is wrong, stale socket cannot be removed, listener cannot bind, or permissions cannot be set |
-| `accept` | Tokio cannot accept the Unix socket connection |
-| `caller` | The peer audit token cannot be read from the socket |
-| `check_session` | The audit session cannot be queried or lacks graphical access |
-| `check_binary` | Blocking task fails, signature requirement is invalid, peer code cannot be read, or signature validation fails |
-| `answer` | Payload cannot be written or the stream cannot be shut down |
+- Missing socket parent directories.
+- Failure to create, inspect, or chmod the parent directory.
+- Failure to remove a stale endpoint.
+- Failure to bind or accept the Unix socket.
+- Failure to read the peer audit token.
+- Failure to read the audit session or detect graphical access.
+- Failure to parse or apply the signature requirement.
+- Failure to complete the blocking signature task.
+- Failure to write or close the response.
 
-Errors retain operation-specific context, which is especially useful for diagnosing endpoint permissions and macOS Security.framework failures.
+The functions return `anyhow::Result`, so higher-level client services can preserve this context while applying their own retry, logging, or user-facing behavior.
 
 ## Concurrency And Runtime Behavior
 
-The transport uses Tokio for asynchronous socket acceptance and response writes. Signature validation is dispatched through `tokio::task::spawn_blocking`, keeping potentially blocking Security.framework work away from Tokio’s asynchronous executor.
+Socket acceptance and response writing are asynchronous Tokio operations. Code-signature validation is moved to `spawn_blocking` so Security.framework work does not occupy an asynchronous executor worker while the operating-system check completes.
 
-The implementation is single-connection oriented at the API boundary: `accept` returns one `Connection`, and the caller decides whether to process connections sequentially or spawn independent tasks. Each `Connection` owns its `UnixStream`, which also makes response finalization explicit through `answer`.
+The module does not maintain a connection pool or shared request state. Each accepted Unix stream is wrapped in a `Connection`, converted into a `Caller` for authorization, and then used to send the response. This keeps peer identity associated with the individual connection.
 
-## Platform Dependencies
+## Operational Considerations
 
-Platform Chat Channel Macos is macOS-specific and depends on native facilities exposed through:
+- The agent must have permission to create and own the socket's parent directory.
+- The agent's effective user ID must match the directory owner expected by `prepare_directory`.
+- The chat application must be signed with the identity described by `CHAT_REQUIREMENT`.
+- The chat process must run in a session with graphical access.
+- The caller should perform both `check_session` and `check_binary` before processing a request.
+- A stale socket is expected to be replaced during startup, but unrelated filesystem errors should be investigated.
+- The endpoint is local IPC; network reachability is not part of this module's design.
 
-- `Security.framework` for `SecCode`, `SecRequirement`, guest attributes, and `SessionGetInfo`.
-- The BSD Security Module interfaces in `bsm` for converting audit tokens to process and session identifiers.
-- Unix file-descriptor and permission APIs for peer-token retrieval and endpoint protection.
-- Tokio for asynchronous Unix sockets and blocking-task isolation.
+## Testing Surface
 
-The module is assembled into the OpenFrame client from the `openframe_agent_lib` Cargo artifact. In the repository ecosystem, that artifact is consumed from the OpenFrame OSS Library at version `v0.0.5`; the surrounding client also consumes the OpenFrame OSS Library’s Maven artifacts at version `7.0.11` for other services, but those Java artifacts are not part of this Rust implementation.
+The source declares a platform-local test module through `macos_tests.rs`, but the provided component listing does not include its test cases. The implementation's observable test surface should cover:
 
-## Operational Invariants
+- Directory creation, ownership, and permission handling.
+- Replacement of a stale socket.
+- Successful and failed socket acceptance.
+- Audit-token retrieval failures.
+- Graphical-session acceptance and rejection.
+- Signature acceptance and rejection.
+- Complete payload writes followed by stream shutdown.
 
-Maintainers should preserve these invariants when changing the module:
+These are test concerns inferred from the module's explicit branches and system boundaries; exact test names and fixtures should be taken from the upstream test file when available.
 
-1. A stale socket may be replaced, but unrelated filesystem errors must not be ignored.
-2. The socket parent must remain an owned directory before the listener is created.
-3. Caller identity must come from the connected socket’s audit token.
-4. Graphical-session validation and code-signature validation are separate checks and should both remain available to the caller.
-5. Signature validation must not depend on the installation path of the chat application.
-6. Responses must shut down the stream after writing so inherited descriptors cannot keep the protocol open indefinitely.
-7. Blocking Security.framework work must not run directly on the asynchronous executor.
+## API Summary
 
-## Testing Considerations
+| Component | Role | Execution Model |
+| --- | --- | --- |
+| `bind` | Prepare the endpoint and create a listener | Synchronous setup around Tokio listener creation |
+| `accept` | Wait for a local peer | Asynchronous |
+| `caller` | Capture the peer audit token | Synchronous system call on the connection |
+| `check_session` | Require graphical session access | Synchronous macOS Security/AuthSession call |
+| `check_binary` | Validate the signed chat application | Blocking system-security work spawned from async code |
+| `answer` | Send and terminate a response | Asynchronous |
 
-The source includes a platform-specific test module through `macos_tests.rs`, but the supplied component code does not expose the individual test cases. Changes should therefore be evaluated against the observable boundaries rather than only helper behavior:
+## Source And Ownership
 
-- Binding into a new directory and replacing a stale socket.
-- Rejecting a parent directory with the wrong owner or type.
-- Accepting a local connection and obtaining a caller.
-- Rejecting a caller without graphical access.
-- Rejecting a caller whose code signature does not satisfy `CHAT_REQUIREMENT`.
-- Writing a response and confirming that the stream reaches end-of-answer state.
+Platform Chat Channel Macos is not implemented in this repository's application source. It comes from the OpenFrame OSS Library dependency and is assembled into the OpenFrame client artifact used by this repository. Refer to the verified upstream source for implementation changes, platform API details, and the macOS-specific test module:
 
-## Summary
-
-Platform Chat Channel Macos is a narrowly focused security boundary for desktop chat communication. It provides a local Unix socket, identifies peers with kernel-issued audit tokens, requires a graphical login session, and validates the signed OpenFrame chat binary. The surrounding client owns lifecycle and message semantics, while this module ensures that the macOS transport is available only to the intended graphical application.
+- [OpenFrame OSS Library `macos.rs`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/platform/chat_channel/macos.rs)

@@ -1,38 +1,51 @@
 # Http Client Factory
 
-The Http Client Factory module creates the shared HTTP client used by the OpenFrame client agent. Its single public operation, `build_agent_http_client`, centralizes request timeout, machine identity headers, TLS certificate behavior, proxy bypass, and connection-pool policy.
+The Http Client Factory module creates the outbound HTTP client used by the OpenFrame client agent. Its single public operation, `build_agent_http_client`, centralizes request timeout, machine identity propagation, TLS certificate behavior, proxy bypassing, and connection-pool policy.
 
-The module is implemented in the `openframe_agent_lib` client code supplied by the OpenFrame OSS Library. In this repository, it is consumed as part of the OpenFrame client runtime rather than implemented locally.
+The implementation is part of the `openframe_agent_lib` artifact from OpenFrame OSS Library. In this tenant, the artifact is consumed by the OpenFrame client runtime at version `v0.0.5`.
 
-## Purpose and Scope
+## Purpose And Scope
 
-The Http Client Factory provides a consistent `reqwest::Client` configuration for agent-to-server HTTP requests. It is responsible for construction-time transport policy, not for request-specific payloads, authentication flows, retries, or response decoding.
+The Http Client Factory is a narrow construction boundary rather than a request-processing layer. It does not send requests, serialize domain payloads, refresh credentials, or interpret responses. Instead, it returns a configured `reqwest::Client` so the surrounding client modules can perform HTTP operations consistently.
 
 Its responsibilities are:
 
-- Attach the agent machine identifier to every request through the shared `MACHINE_ID_HEADER` header name.
-- Reject malformed machine identifiers before the client is returned.
-- Apply a caller-provided request timeout.
-- Allow callers to explicitly choose whether invalid TLS certificates are accepted.
-- Disable proxy use for the constructed client.
-- Disable idle connection reuse so requests perform fresh DNS resolution instead of relying on an idle per-host connection.
-- Return construction failures using `anyhow::Result` with context for invalid header values.
+- Validate and install the machine identifier as a default request header.
+- Apply one request timeout to the constructed client.
+- Select whether invalid TLS certificates are accepted.
+- Disable proxy use for this client.
+- Disable idle connection reuse so later requests perform fresh DNS resolution.
+- Convert configuration and client-builder failures into `anyhow::Result` errors with context where applicable.
 
-## Position in the Client Runtime
+## Module Location And Ownership
 
-The module is a low-level transport factory below higher-level client modules such as authentication, registration, remote access, and tool API clients. Those clients can use the returned `reqwest::Client` to communicate with OpenFrame services while inheriting the same machine identity and transport behavior.
+| Item | Value |
+| --- | --- |
+| Source module | `openframe-oss-lib.clients.openframe-client.src.clients.http_client_factory` |
+| Public operation | `build_agent_http_client` |
+| Source file | `clients/openframe-client/src/clients/http_client_factory.rs` |
+| Owning artifact | `openframe_agent_lib` |
+| Runtime consumer | OpenFrame client |
+| Source revision | `7a569d782b661df3a80986fb78063b66ec1c244b` |
+
+The verified implementation is available in [OpenFrame OSS Library](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/clients/http_client_factory.rs).
+
+## Architecture Overview
+
+The factory sits between client configuration and the HTTP transport. The caller supplies values that represent agent identity, request-duration policy, and TLS policy. The factory translates those values into a reusable `reqwest::Client`.
 
 ```mermaid
-flowchart TD
-    AgentServices["OpenFrame Client Services"] --> ClientModules["Authentication, Registration, Remote Access, and Tool API Clients"]
-    ClientModules --> Factory["Http Client Factory"]
-    Factory --> Reqwest["reqwest HTTP Client"]
-    Reqwest --> OpenFrame["OpenFrame Server Endpoints"]
-    Factory --> Identity["Machine ID Header"]
-    Factory --> Transport["Timeout, TLS, Proxy, and Pool Policy"]
+flowchart LR
+    Config["Agent HTTP Configuration"] --> Factory["Http Client Factory"]
+    Identity["Machine Identity"] --> Factory
+    Factory --> Client["Configured reqwest Client"]
+    Client --> Transport["Outbound Agent Requests"]
+    Header["Default Machine ID Header"] -.-> Client
+    TLS["TLS Certificate Policy"] -.-> Client
+    Network["Proxy and DNS Policy"] -.-> Client
 ```
 
-The factory is part of the `openframe-client-core` client library supplied by the upstream OpenFrame OSS Library. The consuming application receives the behavior through the pinned `openframe_agent_lib` dependency.
+The module is used alongside the broader OpenFrame client-core runtime. Authentication, registration, tool API, and remote-access clients may use the resulting transport, but the provided component code does not establish which of those modules call the factory directly. Their domain behavior remains outside this module.
 
 ## Public API
 
@@ -46,178 +59,173 @@ pub fn build_agent_http_client(
 ) -> Result<Client>
 ```
 
-| Parameter | Type | Meaning |
-|---|---|---|
-| `machine_id` | `&str` | Value inserted into the shared machine identity header on every request. |
-| `timeout` | `Duration` | Total request timeout configured on the `reqwest` client. |
-| `accept_invalid_certs` | `bool` | Whether the underlying TLS configuration accepts invalid certificates. |
+The function accepts three inputs:
 
-The function returns a configured `reqwest::Client` on success. It returns an error when the machine identifier cannot be represented as a valid HTTP header value or when `reqwest` cannot build the client.
+| Parameter | Meaning | Applied To |
+| --- | --- | --- |
+| `machine_id` | Agent machine identity inserted into the default headers | Every request created from the returned client |
+| `timeout` | Request timeout supplied to the HTTP builder | The `reqwest::Client` timeout policy |
+| `accept_invalid_certs` | Whether certificate validation errors are ignored | The client TLS policy |
+
+On success, the function returns a fully built `reqwest::Client`. On failure, it returns an `anyhow::Error` through `anyhow::Result<Client>`.
 
 ## Construction Flow
 
-The function performs configuration in a deliberate order:
+The implementation performs construction in a deterministic sequence:
 
 1. Create an empty `HeaderMap`.
-2. Convert `machine_id` to a `HeaderValue`.
-3. Add that value under `MACHINE_ID_HEADER`.
-4. Create a `reqwest::ClientBuilder`.
-5. Set the timeout and default headers.
-6. Apply the invalid-certificate flag.
-7. Disable proxy handling.
-8. Set the maximum number of idle connections per host to zero.
-9. Build and return the client.
+2. Convert `machine_id` into a `HeaderValue`.
+3. Insert that value under the shared `MACHINE_ID_HEADER` constant.
+4. Start a `reqwest::Client::builder()`.
+5. Apply the supplied timeout.
+6. Install the header map as the builder's default headers.
+7. Apply the requested invalid-certificate policy.
+8. Disable proxy handling with `no_proxy()`.
+9. Set the maximum number of idle connections per host to zero.
+10. Build and return the client.
+
+```mermaid
+flowchart TD
+    Start["Receive machine ID, timeout, and TLS policy"] --> Headers["Create Header Map"]
+    Headers --> Convert["Convert Machine ID to Header Value"]
+    Convert --> Valid{{"Header Value Valid?"}}
+    Valid -->|"No"| HeaderError["Return Invalid Machine ID Error"]
+    Valid -->|"Yes"| Insert["Insert Machine ID Header"]
+    Insert --> Builder["Create reqwest Client Builder"]
+    Builder --> Policies["Apply Timeout, TLS, Proxy, and Pool Policies"]
+    Policies --> Build["Build Client"]
+    Build --> Result{{"Build Successful?"}}
+    Result -->|"No"| BuildError["Return Builder Error"]
+    Result -->|"Yes"| Done["Return Configured Client"]
+```
+
+## Header Propagation
+
+The machine identifier is converted with `HeaderValue::from_str`. If the value is not valid for an HTTP header, conversion fails and the function returns immediately with the context message `Invalid machine ID for header`.
+
+When conversion succeeds, the header is installed as a default header on the client. This means callers do not need to add the machine identity separately for each request made through the returned client. The exact wire header name is defined by the shared `MACHINE_ID_HEADER` constant in the OpenFrame client services module; this factory imports and uses that constant rather than duplicating the name.
 
 ```mermaid
 sequenceDiagram
     participant Caller as Client Module
     participant Factory as Http Client Factory
     participant Headers as Header Map
-    participant Builder as reqwest Client Builder
-    participant Server as OpenFrame Server
-    Caller->>Factory: build_agent_http_client(machine_id, timeout, TLS flag)
-    Factory->>Headers: Convert machine ID to HeaderValue
-    alt Machine ID is invalid
-        Headers-->>Factory: Header conversion error
-        Factory-->>Caller: Err with invalid header context
-    else Machine ID is valid
-        Headers-->>Factory: Header map with machine identity
-        Factory->>Builder: Apply timeout and default headers
-        Factory->>Builder: Apply TLS, proxy, and pool policy
-        Builder-->>Factory: Built HTTP client
-        Factory-->>Caller: Ok(Client)
-        Caller->>Server: Send request with default machine header
-        Server-->>Caller: Return HTTP response
+    participant Http as reqwest Client
+
+    Caller->>Factory: build_agent_http_client(machine_id, timeout, tls_policy)
+    Factory->>Headers: Convert machine_id to HeaderValue
+    alt Invalid header value
+        Headers-->>Factory: Conversion error
+        Factory-->>Caller: anyhow error with context
+    else Valid header value
+        Headers-->>Factory: Header value
+        Factory->>Http: Set default machine identity header
+        Http-->>Factory: Built client
+        Factory-->>Caller: Configured client
     end
 ```
 
-## Transport Configuration
-
-### Default Machine Identity Header
-
-The factory inserts the machine identifier into the header named by `MACHINE_ID_HEADER`. Because the header map is configured as the client's default headers, every request sent through the returned client receives that identity unless a request-specific header changes the behavior according to `reqwest` header semantics.
-
-Header conversion is fallible. Values that contain characters forbidden in HTTP header values cause the factory to return an error instead of creating a client with an invalid default header.
+## Transport Policies
 
 ### Request Timeout
 
-The supplied `Duration` is passed directly to `reqwest::ClientBuilder::timeout`. This gives each request a bounded lifetime at the HTTP client layer. The factory does not choose a default timeout and does not implement retries or backoff, so callers are responsible for selecting a duration appropriate to the operation.
+The supplied `Duration` is passed directly to `ClientBuilder::timeout`. The factory does not calculate, override, or vary the timeout by endpoint. Endpoint-specific behavior, if required, must be implemented by the caller or by a different client configuration boundary.
 
-### Invalid TLS Certificates
+### TLS Certificate Validation
 
-The `accept_invalid_certs` flag is passed to `danger_accept_invalid_certs`:
+The `accept_invalid_certs` boolean is passed directly to `danger_accept_invalid_certs`.
 
-- `false` preserves normal certificate validation.
-- `true` permits invalid server certificates.
+- `false` preserves normal certificate validation behavior.
+- `true` permits certificates that the standard validation process would reject.
 
-Accepting invalid certificates weakens server identity verification and should be limited to environments where that behavior is explicitly required, such as controlled local deployments with a private or self-signed certificate. The factory does not infer this setting from the environment; the caller must opt into it.
+Because accepting invalid certificates weakens TLS server authentication, callers should enable it only for an intentional, controlled environment such as a local or explicitly configured deployment. The factory exposes this decision but does not determine when it is appropriate.
 
 ### Proxy Bypass
 
-The call to `no_proxy()` disables proxy use for this client. HTTP requests therefore connect directly to their target rather than inheriting proxy configuration from the process environment or other proxy sources recognized by `reqwest`.
+Calling `no_proxy()` disables proxy use for the constructed client. Requests made through this client therefore use direct network connections rather than environment or system proxy configuration handled by the builder.
 
-This is a material deployment constraint. Network access, firewall rules, and DNS must permit direct connectivity from the agent to the target service.
+This policy is applied uniformly at construction time. The function does not expose a per-request proxy override.
 
-### Connection Pooling and DNS Freshness
+### Connection Pooling And DNS Refresh
 
-The factory sets `pool_max_idle_per_host(0)`. The accompanying implementation comment explains the intent: disable idle connection pooling so each request can perform a fresh DNS lookup.
+The factory sets `pool_max_idle_per_host(0)`. The source comment explains the intent: disable idle connection pooling so each request is forced to perform a fresh DNS lookup.
 
-This policy favors endpoint and address freshness over connection reuse. It can help environments where service addresses change during the agent's lifetime, but it may increase connection setup overhead and latency compared with a client that reuses idle connections.
+This policy favors endpoint re-resolution over connection reuse. It can be important when the agent communicates with infrastructure whose service address may change, but it can also increase connection setup overhead. The factory deliberately makes this trade-off centrally for all clients it creates.
+
+## Error Behavior
+
+The function has two observable error paths:
+
+| Failure Point | Cause | Result |
+| --- | --- | --- |
+| Header conversion | `machine_id` cannot be represented as an HTTP header value | An `anyhow` error with `Invalid machine ID for header` context |
+| Client construction | `reqwest` rejects the configured builder | The builder error is propagated through `anyhow::Result` |
+
+There is no retry, fallback client, logging, or error suppression in this module. Consumers receive the construction failure and decide whether to abort initialization, report diagnostics, or retry at a higher level.
+
+## Component Dependencies
+
+```mermaid
+flowchart TD
+    Factory["build_agent_http_client"] --> Anyhow["anyhow Result and Context"]
+    Factory --> Reqwest["reqwest Client Builder"]
+    Factory --> Headers["reqwest HeaderMap and HeaderValue"]
+    Factory --> Duration["std Duration"]
+    Factory --> MachineHeader["MACHINE_ID_HEADER"]
+```
+
+The dependencies have distinct roles:
+
+- `anyhow` supplies the result type and adds human-readable context to machine ID conversion failures.
+- `reqwest` supplies the HTTP client, header types, and builder policies.
+- `std::time::Duration` represents the caller-selected timeout.
+- `MACHINE_ID_HEADER` supplies the shared protocol header identity used by the OpenFrame client.
+
+## Runtime Data Flow
+
+Once created, the client carries the default machine identity and transport policies into each request. The factory itself is not involved in subsequent request execution.
 
 ```mermaid
 flowchart LR
-    Request["HTTP Request"] --> Client["Configured reqwest Client"]
-    Client --> Header["Add Machine ID Header"]
-    Header --> Timeout["Enforce Request Timeout"]
-    Timeout --> Proxy["Bypass Proxy"]
-    Proxy --> DNS["Resolve Target for Request"]
-    DNS --> TLS["Apply Certificate Policy"]
-    TLS --> Endpoint["Connect to OpenFrame Endpoint"]
+    Caller["OpenFrame Client Caller"] --> Request["HTTP Request"]
+    Request --> Defaults["Default Headers and Client Policies"]
+    Defaults --> Direct["Direct Network Connection"]
+    Direct --> Server["OpenFrame Service Endpoint"]
+    Server --> Response["HTTP Response"]
+    Response --> Caller
 ```
 
-## Error Handling
-
-The function has two observable failure categories:
-
-1. **Invalid machine ID header value**: `HeaderValue::from_str` fails, and the error is enriched with the context `Invalid machine ID for header`.
-2. **HTTP client construction failure**: `ClientBuilder::build` fails and is propagated through the returned `anyhow::Result`.
-
-No network connection is attempted while constructing the client. DNS resolution, TLS negotiation, and request-level failures occur later when a caller sends a request.
+The data flow should be understood as transport-level behavior only. Authentication tokens, registration payloads, tool assets, remote-access commands, and response models belong to their respective client modules and are not assembled by this factory.
 
 ## Security Considerations
 
-- Treat `machine_id` as an identity value. It is propagated to every request and should not contain secrets or uncontrolled header syntax.
-- Keep `accept_invalid_certs` disabled in production unless certificate validation is intentionally replaced by another trusted mechanism.
-- Remember that `no_proxy()` bypasses organizational proxy controls, inspection, and routing. Direct connectivity should be an explicit deployment decision.
-- The factory does not add authentication credentials. Authentication clients and services remain responsible for obtaining and applying access tokens or other credentials.
-- The machine identifier is transmitted as a request header. Operators should account for its visibility in server access logs, diagnostics, and network observability systems.
+- Treat `machine_id` as protocol identity data. Invalid values are rejected instead of being silently rewritten.
+- Keep certificate validation enabled unless an explicitly justified deployment requirement calls for the relaxed mode.
+- Review the consequences of `no_proxy()` in networks that require outbound traffic to pass through a controlled proxy.
+- Ensure that any request credentials added by callers are handled by the relevant authentication module and are not confused with the machine identity header.
+- Consider the operational cost of disabled idle pooling when changing this module: fresh DNS resolution improves address agility but may increase latency and connection churn.
 
-## Component Interaction
+## Operational Guidance
 
-The module has a narrow dependency surface:
+When diagnosing client connectivity, inspect the values supplied to the factory and the resulting environment in this order:
 
-| Component | Role |
-|---|---|
-| `anyhow` | Supplies the context-aware result and error propagation model. |
-| `reqwest::Client` | Provides the reusable asynchronous HTTP client returned by the factory. |
-| `reqwest::header::HeaderMap` | Stores default headers for all requests. |
-| `reqwest::header::HeaderValue` | Validates and represents the machine identifier as an HTTP header value. |
-| `std::time::Duration` | Represents the caller-selected request timeout. |
-| `crate::services::MACHINE_ID_HEADER` | Defines the shared header name used to identify the agent machine. |
+1. Confirm that the machine identifier is present and valid as an HTTP header value.
+2. Confirm that the timeout is appropriate for the target operation.
+3. Confirm whether invalid certificate acceptance is intentionally enabled.
+4. Confirm that direct connectivity is expected because proxy handling is disabled.
+5. Account for fresh DNS resolution and connection establishment on each request when evaluating latency.
+6. Handle the returned construction error at the client initialization boundary; this module does not provide a recovery strategy.
 
-```mermaid
-classDiagram
-    class HttpClientFactory {
-        +build_agent_http_client(machine_id, timeout, accept_invalid_certs) Result~Client~
-    }
-    class ClientBuilder {
-        +timeout(Duration)
-        +default_headers(HeaderMap)
-        +danger_accept_invalid_certs(bool)
-        +no_proxy()
-        +pool_max_idle_per_host(usize)
-        +build() Result~Client~
-    }
-    class Client {
-        +send(Request)
-    }
-    class HeaderMap {
-        +insert(header_name, HeaderValue)
-    }
-    class MachineIdentity {
-        +MACHINE_ID_HEADER
-        +machine_id: String
-    }
-    HttpClientFactory --> HeaderMap : creates
-    HttpClientFactory --> ClientBuilder : configures
-    ClientBuilder --> Client : builds
-    HeaderMap --> MachineIdentity : contains
-```
+## Design Characteristics
 
-## Operational Behavior
+The Http Client Factory is intentionally small and policy-focused:
 
-The module does not own lifecycle management for the returned client. A caller should normally construct one client for the relevant service or operation scope and reuse it for requests that share the same transport policy. Constructing a new client for every individual request would repeat builder setup and may obscure connection and timeout behavior.
+- **Centralized:** transport defaults are applied once instead of being repeated across client implementations.
+- **Explicit:** identity, timeout, and TLS behavior are passed as parameters.
+- **Fail-fast:** invalid header data and builder failures prevent creation of a partially configured client.
+- **Reusable:** the returned `reqwest::Client` can be shared by higher-level operations.
+- **Environment-aware by policy:** proxy bypass and DNS refresh are deliberate defaults, not accidental side effects.
 
-Because idle pooling is explicitly disabled, reusing the client does not imply reuse of idle per-host connections. The client remains the configuration boundary for headers, timeout, TLS behavior, and proxy policy, while connection freshness is intentionally prioritized.
+## Source Reference
 
-## Testing and Verification Guidance
-
-Tests for this module should verify behavior at the construction boundary and, where practical, with a local HTTP or HTTPS test server:
-
-- A valid machine identifier produces a client successfully.
-- An invalid header value returns an error containing `Invalid machine ID for header`.
-- Requests sent through the client include the machine identity header.
-- The configured timeout bounds a request that does not complete.
-- The invalid-certificate flag distinguishes strict TLS validation from explicitly permissive behavior.
-- Proxy settings do not redirect requests because proxy handling is disabled.
-- Idle connection configuration remains set to zero to preserve the fresh-DNS design intent.
-
-Tests should avoid relying on external network services. TLS tests should use controlled certificates, and timeout tests should use a deterministic server that deliberately delays its response.
-
-## Source and Version Context
-
-The implementation is supplied by the OpenFrame OSS Library and is published in the `openframe_agent_lib` Cargo artifact consumed by the OpenFrame client. The repository ecosystem records the upstream library dependency at version `v0.0.5`; the source file used for this module is available at the pinned upstream commit:
-
-[Http Client Factory source](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/clients/http_client_factory.rs)
-
-The module's behavior should be reviewed together with the caller's timeout, TLS, machine identity, and endpoint configuration. Those caller-specific choices are outside the factory itself.
+The implementation documented here is defined in the OpenFrame OSS Library source file [http_client_factory.rs](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/clients/http_client_factory.rs).

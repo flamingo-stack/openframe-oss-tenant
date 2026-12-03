@@ -1,0 +1,9 @@
+flowchart TD
+    Request["Tool Installation Or Update Request"] --> Identify["Identify Canonical Tool Key"]
+    Identify --> Lookup["Call lookup(tool_key)"]
+    Lookup --> HasOverride{{"Override Available?"}}
+    HasOverride -->|"Yes"| Pinned["Use Embedded Version"]
+    HasOverride -->|"No"| Normal["Use Normal Version Selection"]
+    Pinned --> Asset["Resolve Tool Asset"]
+    Normal --> Asset
+    Asset --> Install["Download Or Install Tool"]

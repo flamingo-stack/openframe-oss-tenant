@@ -1,14 +1,14 @@
-sequenceDiagram
-    participant Caller
-    participant Manager as DirectoryManager
-    participant FS as Filesystem
-    participant Perm as Permission Layer
-    Caller->>Manager: perform_health_check()
-    Manager->>Manager: ensure_directories()
-    Manager->>FS: Create logs and application directories
-    Manager->>Perm: Apply ordinary directory permissions
-    Manager->>FS: Create secured directory
-    Manager->>Perm: Apply secured permissions
-    Manager->>Manager: validate_permissions()
-    Manager->>FS: Check metadata and temporary write access
-    Manager-->>Caller: Success or DirectoryError
+flowchart TD
+    Ensure["Ensure Secured Directory"] --> Development{{"Development Mode?"}}
+    Development -->|"Yes"| Regular["Apply Regular Directory Permissions"]
+    Development -->|"No"| Production["Apply Secured Permissions"]
+    Production --> OperatingSystem{{"Operating System"}}
+    OperatingSystem -->|"Linux"| LinuxSecure["Mode 700, Attempt root:root"]
+    OperatingSystem -->|"macOS"| MacSecure["Root-Owned Directory Policy"]
+    OperatingSystem -->|"Windows"| WindowsSecure["Administrator-Created Native Permissions"]
+    Regular --> WriteCheck["Verify Write Access"]
+    LinuxSecure --> Validate["Validate Ownership And Mode"]
+    MacSecure --> Validate
+    WindowsSecure --> Validate
+    WriteCheck --> Complete["Directory Ready"]
+    Validate --> Complete

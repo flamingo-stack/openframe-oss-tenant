@@ -1,0 +1,20 @@
+flowchart TD
+    Start["Receive Debezium message"] --> Payload{"Payload present?"}
+    Payload -->|"No"| Ignore["Ignore event"]
+    Payload -->|"Yes"| Row["Select before for delete, otherwise after"]
+    Row --> Host{"host_id present and not skipped?"}
+    Host -->|"No"| Ignore
+    Host -->|"Yes"| Noise{"Only untracked columns changed?"}
+    Noise --> Suppress{"Recently reconciled or unresolved?"}
+    Suppress -->|"Yes"| Ignore
+    Suppress -->|"No"| Snapshot{"Snapshot event already reconciled?"}
+    Noise -->|"No"| Snapshot
+    Snapshot -->|"Yes"| Ignore
+    Snapshot -->|"No"| Commit{"Source commit already reconciled?"}
+    Commit -->|"Yes"| Ignore
+    Commit -->|"No"| Resolve{"Fleet host resolvable?"}
+    Resolve -->|"No"| Mark["Mark eligible snapshot or noise host unresolved"]
+    Resolve -->|"Yes"| Membership{"Machine is active and in Fleet?"}
+    Membership -->|"No"| IgnoreMembership["Log and skip"]
+    Membership -->|"Yes"| Reconcile["Fetch and reconcile full inventory"]
+    Reconcile --> MarkCaches["Record reconciliation cache keys"]

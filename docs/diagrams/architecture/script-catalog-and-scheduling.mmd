@@ -1,0 +1,11 @@
+flowchart LR
+    Caller["RMM Service Or API Caller"] --> ScriptRepo["Custom Script Repository"]
+    Caller --> ScheduleRepo["Custom Script Schedule Repository"]
+    ScriptRepo --> ScriptImpl["Custom Script Repository Implementation"]
+    ScheduleRepo --> ScheduleImpl["Custom Script Schedule Repository Implementation"]
+    ScriptImpl --> Mongo["MongoTemplate"]
+    ScheduleImpl --> Mongo
+    Mongo --> Scripts["Scripts Collection"]
+    Mongo --> Schedules["Script Schedules Collection"]
+    Mongo --> Tags["Tag Assignments Collection"]
+    Mongo --> Assignments["Schedule Machine Assignments Collection"]

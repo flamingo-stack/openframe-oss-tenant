@@ -1,0 +1,9 @@
+flowchart LR
+    Input["Version text"] --> Parse["FromStr parser"]
+    Parse --> Validation["Syntax and numeric validation"]
+    Validation --> Value["OsVersionNumber"]
+    Value --> Text["Trimmed source text"]
+    Value --> Parts["Normalized numeric parts"]
+    Parts --> Compare["Equality and ordering"]
+    Text --> Display["Display and String conversion"]
+    Text --> Serde["Serde string representation"]

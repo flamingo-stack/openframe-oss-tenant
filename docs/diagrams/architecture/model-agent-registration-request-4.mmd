@@ -1,7 +1,0 @@
-flowchart TD
-    Start["Registration Trigger"] --> Gather["Gather Client Facts"]
-    Gather --> Build["Build Request Model"]
-    Build --> Encode["Encode As camelCase"]
-    Encode --> Submit["Submit Through Registration Client"]
-    Submit --> Result["Process Registration Result"]
-    Result --> Persist["Persist Credentials Or State"]

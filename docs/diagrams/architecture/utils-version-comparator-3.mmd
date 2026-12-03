@@ -1,15 +1,16 @@
 sequenceDiagram
-    participant Caller
-    participant Comparator
-    participant Semver
+    participant Caller as Client Update Logic
+    participant Comparator as Utils Version Comparator
+    participant Parser as semver Parser
     Caller->>Comparator: compare_versions(from, to)
-    Comparator->>Comparator: trim and remove one v or V prefix
-    Comparator->>Semver: parse from and to
-    alt either value is invalid
-        Semver-->>Comparator: parse failure
+    Comparator->>Comparator: Normalize source and target strings
+    Comparator->>Parser: Parse normalized target
+    Parser-->>Comparator: Version or parse failure
+    Comparator->>Parser: Parse normalized source
+    Parser-->>Comparator: Version or parse failure
+    alt Either value is invalid
         Comparator-->>Caller: None
-    else both values are valid
-        Semver-->>Comparator: Version values
-        Comparator->>Comparator: compare to against from
+    else Both values are valid
+        Comparator->>Comparator: Apply semantic precedence
         Comparator-->>Caller: Ordering
     end

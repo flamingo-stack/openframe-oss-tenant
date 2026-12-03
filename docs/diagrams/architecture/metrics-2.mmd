@@ -1,8 +1,16 @@
-flowchart TD
-    Start["Scheduled Refresh"] --> Query["Count NEW Dispatch Records"]
-    Query --> Repository["Device Online Dispatch Repository"]
-    Repository --> Count["Pending Record Count"]
-    Count --> AtomicValue["Atomic Pending Value"]
-    AtomicValue --> PendingGauge["openframe.rmm.device_online.pending"]
-    PendingGauge --> Registry["Micrometer Meter Registry"]
-    Registry --> Monitoring["Monitoring Backend"]
+sequenceDiagram
+    participant Scheduler as Spring scheduler
+    participant Metrics as DeviceOnlineDispatchMetrics
+    participant Repository as Dispatch repository
+    participant Gauge as Pending gauge
+    participant Log as Application log
+    Scheduler->>Metrics: Invoke refreshPending after fixed delay
+    Metrics->>Repository: Count records with status NEW
+    alt Repository query succeeds
+        Repository-->>Metrics: Pending count
+        Metrics->>Gauge: Replace AtomicLong value
+    else Repository query fails
+        Repository-->>Metrics: Exception
+        Metrics->>Log: Warn that pending gauge refresh failed
+        Note over Gauge: Retain the last successful value
+    end

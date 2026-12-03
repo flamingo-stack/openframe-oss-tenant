@@ -1,9 +1,13 @@
 flowchart TD
-    Start["CommandListener::start"] --> Spawn["Spawn Tokio task"]
+    Start["CommandListener start"] --> Spawn["Spawn asynchronous listener task"]
     Spawn --> Recover["Recover interrupted deliveries once"]
     Recover --> RestartReport["Report restart completion"]
-    RestartReport --> Orphaned["Fail orphaned deferred deliveries"]
-    Orphaned --> Listen["Bind and listen on NATS"]
-    Listen -->|"Listener ends"| Delay["Wait reconnection delay"]
+    RestartReport --> Orphans["Fail orphaned deferred deliveries"]
+    Orphans --> Listen["Subscribe and listen on NATS"]
+    Listen --> Dispatch["Deserialize and dispatch command"]
+    Dispatch --> Outcome["Produce command outcome"]
+    Outcome --> Publish["Publish or defer delivery result"]
+    Publish --> Listen
+    Listen --> Error["Subscription or listener error"]
+    Error --> Delay["Wait configured reconnection delay"]
     Delay --> Listen
-    Listen -->|"Agent shutdown"| Stop["Stop with service lifecycle"]

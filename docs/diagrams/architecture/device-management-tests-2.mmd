@@ -1,7 +1,0 @@
-flowchart TD
-    Start["Start device log suite"] --> Default["Read tenant-wide default page"]
-    Default --> Pin["Pin a bounded time window"]
-    Pin --> Filter["Apply level and text filters"]
-    Filter --> Paging["Read consecutive cursor pages"]
-    Paging --> Invalid["Check rejected arguments"]
-    Invalid --> Device["Read seeded Windows device logs"]

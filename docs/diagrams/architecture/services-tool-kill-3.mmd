@@ -1,0 +1,14 @@
+sequenceDiagram
+    participant Request as Caller
+    participant Kill as ToolKillService
+    participant System as Process table
+    participant Process as Target process
+    Request->>Kill: stop_tool, stop_asset, or stop_tool_by_path
+    Kill->>System: Refresh executable and command data
+    System-->>Kill: Candidate processes
+    Kill->>Kill: Normalize targets and exclude own PID
+    Kill->>Kill: Match absolute, relative, and aside paths
+    Kill->>Process: Request termination
+    Kill->>System: Poll for process exit
+    System-->>Kill: Exited or still present
+    Kill-->>Request: Success or retry-limit error

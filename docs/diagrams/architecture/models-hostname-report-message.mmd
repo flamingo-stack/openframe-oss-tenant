@@ -1,0 +1,5 @@
+flowchart LR
+    Collector["Device Data Fetcher"] --> Builder["Hostname Report Message"]
+    Builder --> Serializer["Serde Serialization"]
+    Serializer --> Publisher["Hostname Report Publisher"]
+    Publisher --> Transport["Client Message Transport"]

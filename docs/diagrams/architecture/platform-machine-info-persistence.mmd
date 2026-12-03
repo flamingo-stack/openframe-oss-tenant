@@ -1,5 +1,8 @@
 flowchart LR
-    Registration["Agent Registration Service"] -->|"Persist registration identity"| Persistence["Platform Machine Info Persistence"]
-    MachineId["Machine ID Service"] -->|"Read reusable identity"| Persistence
-    Persistence -->|"Platform-specific protected record"| Store["Windows Registry, macOS plist, or Linux file"]
-    Persistence -->|"Machine ID and client secret"| Reinstall["Reinstall or Recovery Flow"]
+    Install["Client Installation Or Registration"] --> MachineService["Machine Identity Service"]
+    Reinstall["Reinstall Or Startup"] --> MachineService
+    MachineService --> Persistence["Platform Machine Info Persistence"]
+    Persistence --> Windows["Windows Registry"]
+    Persistence --> MacOS["macOS Preferences Plist"]
+    Persistence --> Linux["Linux Protected JSON File"]
+    MachineService --> Auth["Registration And Authentication Flow"]

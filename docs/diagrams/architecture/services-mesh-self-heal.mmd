@@ -1,0 +1,15 @@
+flowchart LR
+    Client["OpenFrame Client"] --> Heal["MeshSelfHealService"]
+    Heal --> Log["MeshCentral Agent Log"]
+    Heal --> Health["Health Detection"]
+    Health --> HealDecision["Heal Decision"]
+    HealDecision --> Config["InitialConfigurationService"]
+    HealDecision --> Token["AgentConfigurationService"]
+    HealDecision --> Server["OpenFrame Server /generate-msh"]
+    HealDecision --> Restart["ToolRestartService"]
+    Restart --> Kill["ToolKillService Fallback"]
+    Heal --> Registry["InstalledToolsService"]
+    Heal --> Busy["ToolOps"]
+    Heal --> Deactivation["DeactivationService"]
+    Server --> Msh["MeshCentral .msh"]
+    Msh --> Restart

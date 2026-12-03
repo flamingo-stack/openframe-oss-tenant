@@ -1,0 +1,9 @@
+flowchart TD
+    AgentEvent["Agent Lifecycle Or Log Event"] --> ApplicationService["Application Service"]
+    ApplicationService --> Existence["Check Whether A Log Key Exists"]
+    ApplicationService --> Latest["Load Latest Log Key"]
+    ApplicationService --> Persist["Save Or Update AgentLogKey"]
+    Existence --> AgentRepository["AgentLogKeyRepository"]
+    Latest --> AgentRepository
+    Persist --> AgentRepository
+    AgentRepository --> MongoStore["MongoDB"]

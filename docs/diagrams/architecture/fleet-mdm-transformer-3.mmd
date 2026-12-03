@@ -1,0 +1,22 @@
+sequenceDiagram
+    participant Registration as Registration Flow
+    participant Transformer as Fleet Mdm Transformer
+    participant Clients as Fleet MDM Client Provider
+    participant Fleet as Fleet MDM API
+    participant Writer as Fleet Host Facts Writer
+
+    Registration->>Transformer: transform(machineId, reportedIdentifier, lastAttempt)
+    Transformer->>Clients: client()
+    Clients-->>Transformer: Fleet MDM client
+    Transformer->>Fleet: searchHosts(identifier, 0, 2)
+    Fleet-->>Transformer: Candidate hosts
+    alt Valid UUID match exists
+        Transformer->>Transformer: Select newest enrolled valid host
+    else No UUID match
+        Transformer->>Fleet: getHostByIdentifier(identifier)
+        Fleet-->>Transformer: Host or not found
+        Transformer->>Transformer: Validate osquery host ID and host state
+    end
+    Transformer->>Writer: fill(machineId, host)
+    Writer-->>Transformer: Success or exception handled locally
+    Transformer-->>Registration: Canonical numeric host ID

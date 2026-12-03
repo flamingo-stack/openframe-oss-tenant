@@ -1,10 +1,8 @@
-flowchart TD
-    ChatService["Chat Channel Service"] -->|"starts and uses"| MacosChannel["Platform Chat Channel Macos"]
-    MacosChannel -->|"binds and accepts"| UnixSocket["macOS Unix Domain Socket"]
-    MacosChannel -->|"reads peer identity"| AuditToken["Peer Audit Token"]
-    AuditToken --> Session["Graphical Session Check"]
-    AuditToken --> Signature["Chat Code-Signature Check"]
-    Session --> Decision{{"Caller trusted?"}}
-    Signature --> Decision
-    Decision -->|"yes"| Payload["Read or Write Payload"]
-    Decision -->|"no"| Reject["Return Validation Error"]
+flowchart LR
+    ChatApp["OpenFrame Chat"] -->|"Unix domain socket"| Listener["Platform Chat Channel Macos"]
+    Listener --> Connection["Accepted Connection"]
+    Connection --> Caller["Peer Identity"]
+    Caller --> Session["Graphical Session Check"]
+    Caller --> Signature["Code Signature Check"]
+    Connection --> Answer["Payload Response"]
+    Answer --> ChatApp

@@ -1,0 +1,11 @@
+sequenceDiagram
+    participant Caller as RMM Caller
+    participant Repo as Script Repository
+    participant Tags as Tag Assignments
+    participant Mongo as MongoDB
+    Caller->>Repo: Request tenant page with filters
+    Repo->>Tags: Resolve SCRIPT tag assignments when tagIds are supplied
+    Tags-->>Repo: Matching script IDs
+    Repo->>Mongo: Find scripts with tenant, filters, cursor, sort, and limit
+    Mongo-->>Repo: Script rows
+    Repo-->>Caller: Page rows and keyset boundary

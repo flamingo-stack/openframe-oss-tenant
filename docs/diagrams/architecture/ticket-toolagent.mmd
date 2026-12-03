@@ -1,9 +1,0 @@
-flowchart LR
-    Tenant["OpenFrame OSS Tenant"] -->|"Maven dependency 7.0.11"| Library["OpenFrame OSS Library"]
-    Library -->|"openframe-data-mongo-common"| Module["Ticket Toolagent"]
-    Module --> Ticket["Ticket document model"]
-    Module --> Agent["Tool-agent document model"]
-    Module --> Rmm["RMM update model"]
-    Ticket --> Persistence["MongoDB persistence and services"]
-    Agent --> Persistence
-    Rmm --> Persistence

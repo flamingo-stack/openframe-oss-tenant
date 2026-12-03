@@ -1,7 +1,0 @@
-flowchart LR
-    Request["Package Update Request"] --> Runner["Package Update Runner"]
-    Runner --> Model["Package Update Status Message"]
-    Model --> Subject["Machine Status Subject"]
-    Subject --> Consumers["Status Consumers"]
-    Model --> Package["Package Reference"]
-    Model --> Source["Update Source"]

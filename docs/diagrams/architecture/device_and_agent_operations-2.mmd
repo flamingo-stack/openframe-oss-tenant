@@ -1,0 +1,6 @@
+flowchart TD
+    Tenant["OpenFrame OSS Tenant"] --> ApiService["openframe-api service"]
+    ApiService --> Library["openframe-api-service-core 7.0.11"]
+    Library --> Controllers["Device And Agent Operations controllers"]
+    Controllers --> Services["Application services"]
+    Services --> Runtime["Device, client, and tool-agent runtime"]

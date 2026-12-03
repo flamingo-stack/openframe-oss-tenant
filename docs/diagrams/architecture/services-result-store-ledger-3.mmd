@@ -1,0 +1,8 @@
+flowchart TD
+    Start["Client Starts"] --> Enabled{{"Result Store Enabled?"}}
+    Enabled -->|"no"| Done["Return zero recovered deliveries"]
+    Enabled -->|"yes"| Scan["Scan delivery_ledger"]
+    Scan --> Select["Select InFlight records"]
+    Select --> Settle["Create failed result"]
+    Settle --> Queue["Write settled row and outbox entry"]
+    Queue --> Count["Return recovered count"]

@@ -1,0 +1,9 @@
+sequenceDiagram
+    participant Probe as Health Probe
+    participant Api as OpenFrame API
+    participant Controller as Health Controller
+    Probe->>Api: GET /health
+    Api->>Controller: Dispatch request
+    Controller->>Controller: Log health check
+    Controller-->>Api: 200 OK with body OK
+    Api-->>Probe: Health response

@@ -1,0 +1,9 @@
+flowchart TD
+    Update["Operating-System Update"] --> CatalogData["Catalog Definition"]
+    Update --> DeviceData["Device Association"]
+    Update --> CurrentState["Current Device State"]
+    Update --> HistoricalState["Update History"]
+    CatalogData --> CatalogStore["Os Update Catalog"]
+    DeviceData --> DeviceStore["Os Update Devices"]
+    CurrentState --> StateStore["Device Os State"]
+    HistoricalState --> HistoryStore["Device Os Update History"]

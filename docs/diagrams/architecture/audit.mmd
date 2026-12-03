@@ -1,0 +1,9 @@
+flowchart LR
+    Client["GraphQL Client"] --> Binding["GraphQL Request Binding"]
+    Binding --> Filter["LogFilterInput"]
+    Binding --> Sort["LogSortInput"]
+    Sort --> Field["LogSortField"]
+    Sort --> Direction["SortDirection"]
+    Filter --> Query["Log Query Processing"]
+    Sort --> Query
+    Query --> Results["Log Results"]

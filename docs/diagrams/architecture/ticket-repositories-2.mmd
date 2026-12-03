@@ -1,10 +1,10 @@
 flowchart TD
-    Request["Ticket Query Request"] --> Filters["Ticket Filters and Search"]
-    Filters --> Scope["Tenant and Owner Scope"]
-    Scope --> Query["MongoDB Query"]
-    Query --> Page["Keyset Pagination"]
-    Query --> Count["Counts and Resolution Metrics"]
-    Query --> Mutation["Status, Name, Title, or Activity Update"]
-    Page --> Result["Ticket Results"]
-    Count --> Metrics["Ticket Metrics"]
-    Mutation --> Document["Updated Ticket Document"]
+    Filter["TicketQueryFilter"] --> Basic["Basic field criteria"]
+    Filter --> Activity["Activity criteria"]
+    Filter --> Scope["ClientOwnerScope"]
+    Search["Optional search text"] --> SearchFields["Title, device, organization, assignee"]
+    Basic --> Combined["Combined MongoDB query"]
+    Activity --> Combined
+    Scope --> Combined
+    SearchFields --> Combined
+    Combined --> Execute["Tenant-scoped execution"]

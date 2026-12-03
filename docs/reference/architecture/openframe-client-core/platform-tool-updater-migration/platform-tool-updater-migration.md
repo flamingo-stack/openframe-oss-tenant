@@ -1,231 +1,209 @@
 # Platform Tool Updater Migration
 
-The Platform Tool Updater Migration module coordinates changes between installation formats for managed tools. It sits beneath the OpenFrame client tool-updater workflow and provides a platform-aware strategy for converting an existing installation into the format required by a target update.
+The Platform Tool Updater Migration module coordinates changes to an installed tool's installation format when the desired format differs from the current one. It is part of the Rust-based OpenFrame client supplied by the `openframe_agent_lib` artifact from OpenFrame OSS Library.
 
-The module is implemented by the `openframe_agent_lib` artifact from the OpenFrame OSS Library. Its source is [migration/mod.rs](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/platform/tool_updater/migration/mod.rs).
+The module is deliberately narrow: it selects a platform-supported migrator, runs a prepare–migrate–finalize lifecycle, and requests rollback when the migration phase fails. The current implementation exposes one concrete migration path on macOS and Windows: a standard installation to a GUI application installation.
 
-## Purpose And Scope
+Source implementation: [Platform Tool Updater Migration source](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/platform/tool_updater/migration/mod.rs).
 
-The module answers two related questions:
+## Purpose and Scope
 
-- Does an installed tool need an installation-format migration?
-- If so, which migrator can prepare, execute, finalize, and potentially roll back that change?
+Platform Tool Updater Migration answers two related questions:
 
-An installation-format migration is different from a normal version update. A normal update replaces or refreshes an artifact while preserving its installation model. A migration changes the model itself, such as converting a standard executable installation into a GUI application bundle.
+1. **Is migration required?** `needs_migration` compares the installation's runtime variant with the requested `InstallationType`.
+2. **How should the migration run?** `create_migrator` maps a supported source and target pair to a `ToolMigrator` implementation, while `run_migration` drives that implementation through its lifecycle.
 
-The current implementation supports one migration path on supported platforms:
+The module does not download tool assets itself. It receives a `DownloadConfiguration` and delegates the actual migration work to the selected migrator. It also does not define a general graph of every possible installation conversion: unsupported paths fail explicitly.
 
-| Source Format | Target Format | Availability |
-| --- | --- | --- |
-| `Standard` | `GuiApp` | macOS and Windows builds |
+## Position in the Tool Update Architecture
 
-The module recognizes `Standard`, `GuiApp`, and `Service` installation types. Recognition does not imply that every pair is migratable. Unsupported pairs return an error from `create_migrator`.
-
-## Position In The Tool-Updater Workflow
-
-The parent tool-updater module invokes `run_migration` when the requested target installation type differs from the type recorded on the installed tool. The migration module then selects a concrete strategy and executes it in phases.
-
-```mermaid
-flowchart LR
-    ToolUpdater["Tool Updater"] --> MigrationRunner["run_migration"]
-    MigrationRunner --> Factory["create_migrator"]
-    Factory --> Decision{{"Installation Types Differ?"}}
-    Decision -->|"No"| NoMigration["No Migrator"]
-    Decision -->|"Yes"| Strategy["Concrete ToolMigrator"]
-    Strategy --> Prepare["prepare"]
-    Prepare --> Migrate["migrate"]
-    Migrate --> Finalize["finalize"]
-    Migrate -->|"Failure"| Rollback["rollback"]
-```
-
-The parent updater supplies the migration with a `ToolUpdaterDeps` value. That dependency bundle contains the services needed by concrete strategies: download access, process termination, filesystem and directory management, and command-parameter resolution.
-
-## Architecture Overview
-
-The module has a small policy layer and a pluggable execution layer.
+The migration module sits beneath the broader tool updater. The updater decides whether an operation is a normal update or a migration and supplies `ToolUpdaterDeps`, the installed tool, the target download configuration, and the target installation type.
 
 ```mermaid
 flowchart TD
-    InstalledTool["Installed Tool"] --> TypeMapper["Installation Type Mapper"]
-    TargetType["Target Installation Type"] --> Factory["Migrator Factory"]
-    TypeMapper --> Factory
-    Dependencies["Tool Updater Dependencies"] --> Factory
-    Factory --> Migrator["Tool Migrator"]
-    Migrator --> MigrationContext["Migration Context"]
-    Migrator --> NewInstallation["New Installation"]
-    DownloadConfig["Download Configuration"] --> Migrator
-    Migrator --> PlatformOperations["Platform Operations"]
-    PlatformOperations --> Filesystem["Directories And Artifacts"]
-    PlatformOperations --> Processes["Tool Processes"]
+    ToolUpdater["Tool Updater"] --> Decision["Compare Current and Target Installation Types"]
+    Decision -->|"Same type"| NormalUpdate["Normal Tool Update"]
+    Decision -->|"Different type"| Migration["Platform Tool Updater Migration"]
+    Migration --> Factory["create_migrator"]
+    Factory --> Migrator["ToolMigrator"]
+    Migrator --> Preparation["prepare"]
+    Migrator --> Conversion["migrate"]
+    Migrator --> Completion["finalize"]
 ```
 
-### Policy Layer
-
-The policy layer consists of `needs_migration`, `create_migrator`, and the private installation-type mapping function.
-
-- `needs_migration` compares the current installation variant with the target `InstallationType`.
-- `create_migrator` maps the current and target variants to a concrete `ToolMigrator` implementation.
-- The installation-type mapper converts the `Installation` enum into `Standard`, `GuiApp`, or `Service`.
-
-The factory returns an `Arc`-wrapped trait object so callers do not need to know which platform-specific implementation was selected.
-
-### Execution Layer
-
-`ToolMigrator` defines the lifecycle shared by all migration strategies:
-
-1. `prepare` performs pre-migration work and returns a `MigrationContext`.
-2. `migrate` performs the format conversion and returns the new `Installation` value.
-3. `finalize` completes post-migration work after the new installation has been created.
-4. `rollback` is attempted when `migrate` fails.
-
-The default `rollback` implementation logs that rollback is not implemented and returns success. Concrete migrators can override it when they can safely restore the prior state.
+The migration module is supplied by the OpenFrame OSS Library dependency pinned by this repository at version `7.0.11`. The application layer runs the library's client code as part of the OpenFrame client service.
 
 ## Core Components
 
-### `MigrationContext`
+### Migration Context
 
-`MigrationContext` is a compact hand-off object between migration phases. It currently contains:
+`MigrationContext` is the state passed from preparation to the migration and finalization phases. It currently contains two flags:
 
-| Field | Meaning |
-| --- | --- |
-| `old_cleaned` | Indicates whether cleanup of the old installation has occurred. |
-| `needs_start` | Indicates whether the migrated tool must be started as part of completion. |
+- `old_cleaned`: indicates whether the prior installation was cleaned during preparation.
+- `needs_start`: indicates whether the migrated installation needs to be started as part of subsequent handling.
 
-The context is deliberately separate from `InstalledTool`: it records transient facts created during one migration attempt and avoids putting migration-only state into the persistent installed-tool model.
+The structure derives `Debug`, `Clone`, and `Default`, allowing a migrator to create an empty context and carry phase results forward without exposing platform-specific state through the factory API.
 
-### `ToolMigrator`
+### Tool Migrator
 
-`ToolMigrator` is an asynchronous, thread-safe strategy interface. Its type and lifecycle methods are:
+`ToolMigrator` is an asynchronous, thread-safe abstraction for one installation-format conversion. Each implementation declares:
 
-| Method | Responsibility |
-| --- | --- |
-| `from_type` | Reports the installation type accepted by the strategy. |
-| `to_type` | Reports the installation type produced by the strategy. |
-| `prepare` | Establishes preconditions and captures transient migration state. |
-| `migrate` | Performs the conversion using the installed tool and download configuration. |
-| `finalize` | Completes cleanup, activation, or state transitions. |
-| `rollback` | Attempts recovery after a migration failure. |
+- `from_type`: the source `InstallationType`.
+- `to_type`: the destination `InstallationType`.
+- `prepare`: performs pre-migration work and returns a `MigrationContext`.
+- `migrate`: creates the new `Installation` using the installed tool, download configuration, and context.
+- `finalize`: completes post-migration work after a new installation is available.
+- `rollback`: attempts recovery after migration failure.
 
-The `Send + Sync` bounds allow the strategy to be shared safely across asynchronous client services. The methods return `anyhow::Result`, allowing platform operations and service failures to retain contextual error information.
+The trait is bounded by `Send + Sync`, and its asynchronous methods are enabled with `async_trait`. This allows the updater to hold implementations behind `Arc<dyn ToolMigrator>` and execute them in the client's asynchronous runtime.
 
-### `create_migrator`
+The default `rollback` implementation logs that rollback is not implemented for the selected conversion and returns success. A concrete migrator can override it when it can restore the previous installation safely.
 
-`create_migrator` accepts the current `Installation`, the desired `InstallationType`, and `ToolUpdaterDeps`.
+### Migrator Factory
 
-Its behavior is:
+`create_migrator` converts the source `Installation` into an `InstallationType`, compares it with the requested destination, and returns one of three outcomes:
 
-- Return `Ok(None)` when the current and target types are identical.
-- Construct a standard-to-GUI-app migrator for `Standard` to `GuiApp` on macOS and Windows.
-- Return an error for unsupported migration pairs.
+- `Ok(None)` when both types are equal and no migration is needed.
+- `Ok(Some(...))` when a supported conversion has a concrete migrator.
+- An error when the conversion is unsupported.
 
-The function logs a required migration before selecting the strategy. Platform conditional compilation means the standard-to-GUI-app implementation is not included in builds outside macOS and Windows.
+The factory currently constructs `StandardToGuiAppMigrator` for the `Standard` to `GuiApp` path on macOS and Windows. The constructor receives `ToolUpdaterDeps`, which gives the platform-specific migrator access to the dependencies owned by the broader updater.
 
-### `needs_migration`
+### Migration Predicate
 
-`needs_migration` is the lightweight preflight predicate. It compares only installation types and does not inspect versions, files, process state, or download metadata. A `true` result means that the caller should use the migration workflow rather than assuming that a regular update is sufficient.
+`needs_migration` is a side-effect-free convenience function. It maps the current installation variant to `Standard`, `GuiApp`, or `Service`, then returns whether that value differs from the target type.
 
-## Standard-To-GUI-App Migration
+## Installation Type Mapping
 
-The platform-specific `standard_to_gui_app` implementation is selected for the supported `Standard` to `GuiApp` path. Its constructor receives the same `ToolUpdaterDeps` bundle used by the factory, allowing the strategy to coordinate artifact retrieval, process shutdown, directory operations, and command configuration without taking direct dependencies on unrelated application services.
+The factory derives the installation type from the `Installation` enum rather than trusting a separate field. This keeps the decision coupled to the persisted installation representation.
 
-The migration is conceptually divided into these responsibilities:
+```mermaid
+flowchart LR
+    StandardInstallation["Installation::Standard"] --> StandardType["InstallationType::Standard"]
+    GuiInstallation["Installation::GuiApp"] --> GuiType["InstallationType::GuiApp"]
+    ServiceInstallation["Installation::Service"] --> ServiceType["InstallationType::Service"]
+```
+
+The installation variants carry different platform metadata:
+
+| Installation variant | Derived type | Relevant metadata |
+|---|---|---|
+| `Standard` | `Standard` | Optional executable path |
+| `GuiApp` | `GuiApp` | Required executable path and optional bundle identifier |
+| `Service` | `Service` | Required service name and optional executable path |
+
+The target is represented independently as `InstallationType`, which supports `Standard`, `GuiApp`, and `Service`. A matching source and target is not a migration; it should be handled by the normal update path.
+
+## Supported Migration Matrix
+
+The supported matrix is intentionally explicit.
+
+```mermaid
+flowchart TD
+    Standard["Standard"] -->|"macOS or Windows"| GuiApp["GuiApp"]
+    Standard -->|"Other paths"| Unsupported["Unsupported Migration Error"]
+    GuiApp --> Unsupported
+    Service["Service"] --> Unsupported
+```
+
+The `Standard` to `GuiApp` implementation is compiled only for macOS and Windows. On other targets, the factory has no concrete migrator for that pair and returns an unsupported-path error. The same explicit failure behavior applies to all source and target combinations that are not matched by the factory.
+
+## Migration Lifecycle
+
+`run_migration` in the surrounding tool updater core owns the lifecycle and adds phase-specific context to errors. The sequence is:
+
+1. Call `create_migrator` with the current installation, target type, and updater dependencies.
+2. Reject a `None` result because `run_migration` was invoked without an actual type change.
+3. Log and execute `prepare`.
+4. Log and execute `migrate`.
+5. If migration succeeds, log and execute `finalize`.
+6. If migration fails, request `rollback`, log rollback failures, and return the original migration error with tool context.
 
 ```mermaid
 sequenceDiagram
-    participant Runner as Migration Runner
-    participant Strategy as Standard To GUI App Strategy
-    participant Tool as Installed Tool
-    participant Services as Platform Services
-    Runner->>Strategy: prepare(tool)
-    Strategy->>Services: Inspect and prepare installation
-    Services-->>Strategy: MigrationContext
-    Runner->>Strategy: migrate(tool, config, context)
-    Strategy->>Tool: Stop or detach old installation as required
-    Strategy->>Services: Obtain and place GUI-app artifacts
-    Services-->>Strategy: New Installation
-    Runner->>Strategy: finalize(tool, new installation, context)
-    Strategy->>Services: Complete cleanup and activation
-    Services-->>Runner: Success or error
+    participant U as Tool Updater
+    participant F as Migrator Factory
+    participant M as Tool Migrator
+    participant T as Installed Tool
+    U->>F: create_migrator(current installation, target type, dependencies)
+    F-->>U: migrator or unsupported-path error
+    U->>M: prepare(tool)
+    M-->>U: MigrationContext
+    U->>M: migrate(tool, download configuration, context)
+    alt Migration succeeds
+        M-->>U: New Installation
+        U->>M: finalize(tool, new installation, context)
+        M-->>U: Success
+    else Migration fails
+        M-->>U: Error
+        U->>M: rollback(tool, context)
+        M-->>U: Recovery result
+        U-->>T: Return migration error
+    end
 ```
 
-The exact artifact layout and platform-specific file operations belong to the strategy implementation. The parent module should therefore treat `ToolMigrator` as the stable contract and avoid depending on internal migration steps.
+### Preparation Phase
 
-## Migration State Machine
+Preparation establishes the conditions required for conversion and records state in `MigrationContext`. The lifecycle does not assume that preparation is reversible by itself; rollback receives the context so an implementation can use the recorded flags when recovery is possible.
 
-```mermaid
-stateDiagram-v2
-    [*] --> TypeCheck
-    TypeCheck --> NoMigration: Same installation type
-    TypeCheck --> FactorySelection: Different installation type
-    FactorySelection --> Preparation: Supported path
-    FactorySelection --> Failed: Unsupported path
-    Preparation --> Migrating
-    Migrating --> Finalizing: New installation created
-    Migrating --> Rollback: Migration error
-    Rollback --> Failed
-    Finalizing --> Completed
-    NoMigration --> [*]
-    Failed --> [*]
-    Completed --> [*]
-```
+### Migration Phase
 
-## Data And Error Flow
+Migration receives the complete `InstalledTool`, the target `DownloadConfiguration`, and the prepared context. It returns the new `Installation` rather than mutating the type in place. This makes the successful result explicit and gives finalization a concrete representation of the replacement installation.
 
-`run_migration` is the orchestration boundary used by the broader tool-updater workflow. It performs the following sequence:
+### Finalization Phase
 
-1. Calls `create_migrator` with the current installation and target type.
-2. Rejects a missing migrator as a no-migration condition when the runner was incorrectly invoked for equal types.
-3. Logs the preparation phase and calls `prepare`.
-4. Logs the migration phase and calls `migrate` with `InstalledTool`, `DownloadConfiguration`, and `MigrationContext`.
-5. On success, logs and calls `finalize`.
-6. On migration failure, logs the error, attempts `rollback`, and returns the original migration error with tool context.
-7. If rollback itself fails, logs the rollback failure without replacing the original error.
+Finalization runs only after `migrate` returns successfully. It receives both the original tool and the new installation, allowing the implementation to complete cleanup, metadata, or startup work that should occur after the replacement exists.
 
-This ordering gives finalization a clear success boundary: it runs only after `migrate` has produced a new installation. Rollback is attempted only for a failure from `migrate`; a failure from `finalize` is returned with context but does not trigger a second rollback through this runner.
+### Rollback Phase
 
-## Inputs And Outputs
+Rollback is attempted only when `migrate` fails. A rollback failure is logged separately, but the migration error remains the operation's returned failure. If no concrete rollback is implemented, the default trait method logs a warning and returns success; this should be interpreted as "no rollback action was available," not as proof that the original installation was restored.
 
-| Item | Role |
-| --- | --- |
-| `InstalledTool` | Describes the current tool, including its installation variant and tool identifier. |
-| `Installation` | Represents the current or newly created installation details. |
-| `InstallationType` | Selects the desired installation model. |
-| `DownloadConfiguration` | Supplies artifact and platform selection information to the migration strategy. |
-| `ToolUpdaterDeps` | Supplies shared download, process, directory, and command-resolution services. |
-| `MigrationContext` | Carries transient state from preparation into migration and finalization. |
-| `Result<Installation>` | Reports the completed installation or a contextual failure. |
+## Error and Logging Behavior
 
-## Platform And Compatibility Behavior
+The module uses `anyhow::Result` for fallible operations and `tracing` for operational visibility.
 
-- macOS and Windows compile the standard-to-GUI-app strategy.
-- Other platforms still have the type abstraction, but the standard-to-GUI-app match arm is excluded at compile time.
-- `Service` is recognized as an installation type but has no migration path in the shown factory.
-- An equal source and target type is not a migration and produces no strategy.
-- A different but unsupported pair fails explicitly rather than silently falling back to a normal update.
+- The factory logs a migration requirement when source and target types differ.
+- Unsupported source and target pairs fail with an error identifying both types.
+- The updater logs the start of each lifecycle phase.
+- Preparation and finalization errors are enriched with the tool agent identifier.
+- Migration failures trigger a rollback attempt.
+- Rollback failures are logged without replacing the original migration error.
 
-These constraints are important for callers that calculate target formats dynamically. They should check `needs_migration`, select a supported target for the current platform, and surface unsupported migrations as operational errors.
+This behavior gives operators a phase boundary for diagnosing failures while preserving the primary cause returned to the caller.
+
+## Platform and Dependency Boundaries
+
+The module itself is platform-neutral at the trait and factory level, but the currently registered concrete migrator is conditionally compiled for macOS and Windows. The platform-specific implementation is therefore selected at compile time rather than by a runtime operating-system branch in `create_migrator`.
+
+The module depends on the following conceptual inputs:
+
+- `InstalledTool` for the tool identity and current installation.
+- `Installation` for the current concrete installation variant.
+- `InstallationType` for the requested destination format.
+- `DownloadConfiguration` for target asset and installation configuration.
+- `ToolUpdaterDeps` for dependencies needed by concrete migrators.
+
+It returns either a new `Installation` through the lifecycle or an error describing why the requested conversion could not be completed.
 
 ## Operational Invariants
 
-- Migration selection is based on installation type, not merely on version.
-- Concrete strategies must honor the `prepare` → `migrate` → `finalize` lifecycle.
-- The `MigrationContext` returned by `prepare` must be passed unchanged, or intentionally transformed according to the strategy contract, to later phases.
-- A migration strategy must return the resulting `Installation` from `migrate`; finalization receives that value rather than reconstructing it.
-- Rollback is best effort under the default trait implementation and must not obscure the original migration error.
-- Dependencies are injected through `ToolUpdaterDeps`, which keeps platform operations testable and separates strategy selection from service construction.
+Maintainers should preserve these invariants when adding migration paths:
 
-## Relationship To Neighboring Tool-Updater Components
+1. Equal source and target types must not create a migrator.
+2. Every supported conversion must be represented explicitly in `create_migrator`.
+3. A migrator must report the same source and destination types that the factory used to select it.
+4. `finalize` must not run after a failed `migrate` call.
+5. Migration failure must attempt `rollback` before returning.
+6. A rollback failure must not hide the original migration failure.
+7. Platform-specific implementations must remain behind the appropriate conditional compilation gates.
+8. The returned `Installation` must describe the destination representation, not merely the requested `InstallationType`.
 
-The Platform Tool Updater Migration module is part of the `platform-tool-updater` family in the OpenFrame client. The surrounding components have distinct responsibilities:
+## Extension Guidance
 
-- The tool-updater core owns update orchestration and invokes migration when the installation type changes.
-- Standard, service, and GUI-app updater implementations handle ordinary updates for their respective installation models.
-- The GUI-app tool-updater component represents GUI application update behavior; it is not itself the migration selector.
-- Tool installation, process, directory, and download services provide the operations consumed by migration strategies.
-- Installed-tool and download-configuration models provide the persistent installation description and target artifact configuration.
+To add another conversion, implement `ToolMigrator` in a platform-appropriate module, then register it in `create_migrator` under an explicit `(from_type, to_type)` match. The implementation should define preparation, conversion, finalization, and—where safe—rollback behavior. It should also account for how `MigrationContext` flags are populated and consumed.
 
-Keeping these responsibilities separate prevents a format conversion from being mistaken for a binary replacement and makes unsupported transitions explicit.
+Avoid treating an unsupported path as a normal update. The factory's explicit error is a safeguard against silently changing installation semantics, especially for service and GUI application variants that carry different metadata and lifecycle requirements.
 
-## Source And Version Context
+## Summary
 
-This module is supplied at runtime by the `openframe_agent_lib` artifact from the OpenFrame OSS Library. The tenant repository consumes the OpenFrame OSS Library artifacts at version `7.0.11`; the source link above identifies the exact library revision represented by the provided component code.
+Platform Tool Updater Migration is the conversion boundary between installation formats in the OpenFrame client. It derives the current format from the persisted installation enum, selects a platform-supported asynchronous migrator, and executes a three-phase lifecycle with best-effort rollback on migration failure. At the current implementation boundary, only standard-to-GUI-application migration is registered, and only on macOS and Windows.

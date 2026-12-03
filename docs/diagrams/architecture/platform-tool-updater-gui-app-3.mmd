@@ -1,7 +1,13 @@
 flowchart TD
-    Start["Fetched archive"] --> Type{"Installation is GuiApp?"}
-    Type -->|"No"| TypeError["Return installation type error"]
-    Type -->|"Yes"| Extract["Extract archive into /Applications"]
-    Extract --> Exists{"Expected app path exists?"}
-    Exists -->|"No"| PathError["Return missing bundle error"]
-    Exists -->|"Yes"| Result["Return updated GuiApp installation"]
+    Start["Existing executable path"] --> Resolve["Resolve enclosing .app bundle"]
+    Resolve --> Found{{"Bundle resolved?"}}
+    Found -->|"No"| NoBackup["Continue without backup"]
+    Found -->|"Yes"| Exists{{"Bundle exists?"}}
+    Exists -->|"No"| BackupExists{{"Backup exists?"}}
+    BackupExists -->|"Yes"| Adopt["Adopt interrupted-update backup"]
+    BackupExists -->|"No"| NoBackup
+    Exists -->|"Yes"| RemoveOld["Remove stale backup if present"]
+    RemoveOld --> Move["Rename bundle to .update-backup"]
+    Move --> Prepared["Return backup path"]
+    Adopt --> Prepared
+    NoBackup --> Prepared

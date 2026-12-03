@@ -1,0 +1,14 @@
+flowchart TD
+    Start["Heartbeat interval fires"] --> ReadId["Read machine identifier"]
+    ReadId --> IdOk{"Identifier available?"}
+    IdOk -->|"No"| ReadFailure["Return configuration error"]
+    IdOk -->|"Yes"| Build["Build session heartbeat message"]
+    Build --> Encode["Serialize JSON"]
+    Encode --> EncodeOk{"Serialization succeeds?"}
+    EncodeOk -->|"No"| EncodeFailure["Return serialization error"]
+    EncodeOk -->|"Yes"| Publish["Publish and flush through NATS"]
+    Publish --> PublishOk{"NATS operation succeeds?"}
+    PublishOk -->|"No"| PublishFailure["Return NATS error"]
+    PublishOk -->|"Yes"| Count["Increment successful-send counter"]
+    Count --> Log["Write informational or debug log"]
+    Log --> Done["Heartbeat complete"]

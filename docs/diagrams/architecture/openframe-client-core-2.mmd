@@ -1,13 +1,16 @@
-flowchart TD
-    Config["Initial and Agent Configuration"] --> Auth["Agent Auth Service"]
-    Auth --> Token["Shared Token and Token Refresh Services"]
-    Token --> Nats["NATS Connection Manager"]
-    Nats --> Publisher["NATS Message Publisher"]
-    Nats --> Listeners["Execution and Command Listeners"]
-    Listeners --> Handlers["Command Handlers"]
-    Handlers --> Tools["Tool Installation and Update Services"]
-    Handlers --> Packages["Package Manager Services"]
-    Listeners --> Execution["Execution Service"]
-    Execution --> Executor["Unix or Windows Executor"]
-    Services["Client Services"] --> Platform["Platform Services"]
-    Platform --> Host["Operating System"]
+sequenceDiagram
+    participant Server as OpenFrame Backend
+    participant Nats as NATS Connection Manager
+    participant Listener as Command Listener
+    participant Handler as Command Handler
+    participant Service as Client Service
+    participant Publisher as Result Publisher
+
+    Server->>Nats: Deliver machine command
+    Nats->>Listener: Receive message
+    Listener->>Handler: Dispatch typed command
+    Handler->>Service: Execute client operation
+    Service-->>Handler: Return outcome
+    Handler->>Publisher: Create delivery result
+    Publisher-->>Nats: Publish result
+    Nats-->>Server: Deliver outcome

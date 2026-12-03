@@ -1,10 +1,12 @@
 flowchart TD
-    Start["Service Starts"] --> Load["Load JwtConfig"]
-    Load --> Parse["Resolve RSA Key Material"]
-    Parse --> Beans["Register JwtEncoder and JwtDecoder"]
-    Beans --> Request["Receive Authenticated Request"]
-    Request --> Verify["Verify JWT with RSA Public Key"]
-    Verify --> Allowed{"Authorization Allowed?"}
-    Allowed -->|"yes"| Continue["Continue to Service Handler"]
-    Allowed -->|"no"| Denied["Raise AccessDeniedException"]
-    Denied --> Notify["Invoke AccessDeniedObserver When Registered"]
+    Library["OpenFrame OSS Library"] --> Artifact["openframe-security-core 7.0.11"]
+    Artifact --> Api["OpenFrame API"]
+    Artifact --> Auth["Authorization Server"]
+    Artifact --> Gateway["OpenFrame Gateway"]
+    Artifact --> Client["OpenFrame Client"]
+    Artifact --> External["External API"]
+    Api --> Runtime["Tenant Runtime"]
+    Auth --> Runtime
+    Gateway --> Runtime
+    Client --> Runtime
+    External --> Runtime

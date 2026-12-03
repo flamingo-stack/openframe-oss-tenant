@@ -1,8 +1,7 @@
 flowchart LR
-    FleetMdm["Fleet MDM JSON"] --> Jackson["Jackson Deserialization"]
-    Jackson --> Host["AssignedHost"]
-    Jackson --> Table["OsqueryTableSchema"]
+    Tenant["OpenFrame OSS Tenant"] -->|"Maven dependency 7.0.11"| FleetSdk["Fleet MDM SDK"]
+    FleetSdk --> Assigned["AssignedHost"]
+    FleetSdk --> Table["OsqueryTableSchema"]
     Table --> Column["OsqueryColumnSchema"]
-    Host --> Consumers["OpenFrame Consuming Services"]
-    Table --> Consumers
-    Column --> Consumers
+    FleetMdm["Fleet MDM API"] -->|"JSON payloads"| Tenant
+    Tenant -->|"Jackson mapping"| FleetSdk

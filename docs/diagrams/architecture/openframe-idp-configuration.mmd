@@ -1,7 +1,9 @@
 flowchart LR
-    ManagementApp["OpenFrame Management Service"] --> Scheduler["IdpConfigurationScheduler"]
+    Management["OpenFrame Management Service"] --> Scheduler["IdpConfigurationScheduler"]
     Scheduler --> Repository["RegisteredClientMongoRepository"]
-    Repository --> Mongo["MongoDB OAuth Client Store"]
+    Repository --> Mongo["MongoDB Registered Client Record"]
     Scheduler --> Encoder["PasswordEncoder"]
-    Gateway["OpenFrame Gateway"] -->|"OAuth client credentials"| Idp["Authorization Server"]
-    Idp --> Mongo
+    Encoder --> Mongo
+    Gateway["OpenFrame Gateway"] --> AuthServer["Authorization Server"]
+    AuthServer --> Mongo
+    Gateway -->|"Configured client credentials"| AuthServer

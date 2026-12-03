@@ -1,0 +1,8 @@
+flowchart TD
+    Construct["Construct Service"] --> Ensure["Ensure Secured Directory"]
+    Ensure --> SaveConfig["Save Complete InitialConfiguration"]
+    SaveConfig --> Ready["is_configured Returns True When Server Host Is Usable"]
+    Ready --> InitialAuth["Initial Authentication Uses Initial Key"]
+    InitialAuth --> SaveLog["Save Log Key If Obtained"]
+    SaveLog --> ClearKey["Clear Initial Key When No Longer Needed"]
+    ClearKey --> Running["Client Continues With Persisted Runtime Configuration"]

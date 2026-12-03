@@ -1,0 +1,13 @@
+sequenceDiagram
+    participant Update as Update Handler
+    participant Client as Updated Client
+    participant Cleanup as Update Cleanup Service
+    participant FS as File System
+    Update->>Client: Start replacement binary
+    Client->>Client: Verify boot and promote update
+    Client->>Cleanup: Remove pre-swap copy
+    Cleanup->>FS: Delete executable.prev
+    Update->>Cleanup: Run routine cleanup
+    Cleanup->>FS: Remove old backups
+    Cleanup->>FS: Remove stale temp and staging artifacts
+    Cleanup-->>Update: Log cleanup outcome

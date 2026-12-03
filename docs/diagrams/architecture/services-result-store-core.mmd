@@ -1,0 +1,11 @@
+flowchart LR
+    Producer["Execution Service"] -->|"journal batch"| Store["Result Store"]
+    Store --> Journal["Journal Table"]
+    Store --> Outbox["Outbox Metadata And Payload Tables"]
+    Store --> Ledger["Delivery Ledger"]
+    Store --> Publisher["Result Publisher"]
+    Publisher --> Transport["NATS Result Subject"]
+    Restart["Client Restart"] --> Recover["Recovery"]
+    Recover --> Journal
+    Recover --> Outbox
+    Recover --> Ledger

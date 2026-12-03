@@ -1,0 +1,14 @@
+sequenceDiagram
+    participant Gateway as "WebFlux Gateway"
+    participant TenantRepo as "Tenant Repository"
+    participant UserRepo as "User Repository"
+    participant Mongo as "MongoDB"
+
+    Gateway->>TenantRepo: Query with tenantId
+    TenantRepo->>Mongo: Find tenant onboarding progress
+    Mongo-->>TenantRepo: Emit record or empty result
+    TenantRepo-->>Gateway: Return Mono
+    Gateway->>UserRepo: Query with userId and tenantId
+    UserRepo->>Mongo: Find user onboarding progress
+    Mongo-->>UserRepo: Emit record or empty result
+    UserRepo-->>Gateway: Return Mono

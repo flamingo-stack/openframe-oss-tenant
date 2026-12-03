@@ -1,6 +1,15 @@
-flowchart TD
-    Start["Start inventory read"] --> Check["Check UWF service key"]
-    Check -->|"Installed"| Read["Read UWF facts through CIM"]
-    Check -->|"Not installed"| Empty["Set write_filter to None"]
-    Read --> Result["Include optional write-filter facts"]
-    Empty --> Result
+flowchart LR
+    Entry["read_inventory"] --> Start["Start Collection Timer"]
+    Start --> Update["Read Windows Update Agent"]
+    Start --> Reboot["Read Reboot Signals"]
+    Start --> Manage["Read Management Signals"]
+    Start --> Optional["Read Optional Platform Facts"]
+    Update --> Reboot
+    Update --> Manage
+    Reboot --> Derive["Derive Reboot Pending"]
+    Update --> Assemble["Assemble Windows Inventory"]
+    Derive --> Assemble
+    Manage --> Assemble
+    Optional --> Assemble
+    Assemble --> Stamp["Stamp UTC Time And Duration"]
+    Stamp --> Result["WindowsInventory"]

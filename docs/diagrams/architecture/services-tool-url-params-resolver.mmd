@@ -1,0 +1,5 @@
+flowchart LR
+    Config["Initial Configuration Service"] --> Resolver["Services Tool Url Params Resolver"]
+    Input["URL Path With Placeholder"] --> Resolver
+    Resolver --> Output["Resolved URL Path"]
+    Resolver -.-> Error["Configuration Lookup Error"]

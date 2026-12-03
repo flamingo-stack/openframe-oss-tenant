@@ -1,0 +1,10 @@
+stateDiagram-v2
+    [*] --> Idle
+    Idle --> Queued: submit
+    Queued --> Running: worker claims FIFO job
+    Running --> Reporting: adoption returns
+    Reporting --> Handled: status published and delivery recorded
+    Reporting --> Handled: status published, result recording fails
+    Handled --> Idle: running marker cleared
+    Queued --> Queued: additional jobs wait
+    Running --> Running: one job owns the worker

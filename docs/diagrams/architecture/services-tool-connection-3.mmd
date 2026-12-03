@@ -1,0 +1,13 @@
+flowchart TD
+    Start["Mutation Requested"] --> Lock["Acquire Shared Writer Lock"]
+    Lock --> Read["Read JSON Store"]
+    Read --> Valid{{"Read Successful?"}}
+    Valid -->|"No"| Fail["Return Contextual Error"]
+    Valid -->|"Yes"| Change["Upsert Or Remove Record"]
+    Change --> Encode["Serialize Complete List"]
+    Encode --> Encoded{{"Serialization Successful?"}}
+    Encoded -->|"No"| Fail
+    Encoded -->|"Yes"| Atomic["Atomically Write JSON"]
+    Atomic --> Written{{"Write Successful?"}}
+    Written -->|"No"| Fail
+    Written -->|"Yes"| Done["Return Success"]

@@ -1,15 +1,9 @@
-sequenceDiagram
-    participant Client as "GraphQL Client"
-    participant Relay as "GraphQL Relay"
-    participant Loader as "NodeLoader"
-    participant Service as "Domain Service"
-    participant Store as "Repository or Data Service"
-
-    Client->>Relay: Request node by type and ID
-    Relay->>Loader: Resolve raw ID
-    Loader->>Service: Invoke entity lookup
-    Service->>Store: Read entity or response data
-    Store-->>Service: Return result or no result
-    Service-->>Loader: Return Optional value
-    Loader-->>Relay: Return resolved node
-    Relay-->>Client: Return GraphQL node
+flowchart TD
+    GraphQL["GraphQL Schema"] --> RelayNodes["Relay Node Lookup"]
+    GraphQL --> Assignable["AssignableTarget Interface"]
+    RelayNodes --> NodeConfig["ApiNodeLoaderConfiguration"]
+    Assignable --> TypeResolver["AssignableTargetTypeResolver"]
+    NodeConfig --> ApiServices["API Domain Services"]
+    NodeConfig --> OptionalRepo["Optional Tenant Repository"]
+    TypeResolver --> DomainTypes["Domain Concrete Types"]
+    ApiServices --> Persistence["Persistence and External Service Adapters"]

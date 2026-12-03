@@ -1,10 +1,9 @@
-flowchart TD
-    App["Openframe Config Server Application"] --> Config["ConfigServerConfiguration"]
-    Config --> Cloud["Spring Cloud Config Server"]
-    Cloud --> Git["Git-backed configuration repository"]
-    Startup["Application startup"] --> Repair["ConfigGitCacheRepair"]
-    Repair --> Cache["Persistent JGit cache"]
-    Cache --> Cloud
-    Client["Configuration client"] --> Logging["LoggingConfigController"]
-    Logging --> Resource["Classpath logging XML"]
-    Logging --> Client
+flowchart LR
+    Client["OpenFrame Service"] -->|"Requests configuration"| ConfigServer["Spring Cloud Config Server"]
+    ConfigServer -->|"Reads configuration"| GitCache["Local Git Configuration Cache"]
+    GitCache -->|"Backed by"| GitRepo["Configuration Git Repository"]
+    Startup["Service Startup"] --> Repair["Config Git Cache Repair"]
+    Repair -->|"Cleans or wipes"| GitCache
+    Client -->|"GET /logging/{filename}"| Logging["Logging Config Controller"]
+    Logging -->|"Reads packaged XML"| Resources["Classpath logging resources"]
+    Logging -->|"Rewrites includes"| Client

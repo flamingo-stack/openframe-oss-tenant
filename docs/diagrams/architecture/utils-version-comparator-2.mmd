@@ -1,12 +1,8 @@
 flowchart TD
-    RawInput["Raw Version Strings"] --> ParseFrom["Parse from Version"]
-    RawInput --> ParseTo["Parse to Version"]
-    ParseFrom --> ParsedFrom["Parsed from Version"]
-    ParseTo --> ParsedTo["Parsed to Version"]
-    ParsedFrom --> Compare["Compare Versions"]
-    ParsedTo --> Compare
-    Compare --> Precedence["Semantic Precedence"]
-    Precedence --> Ordering["Ordering"]
-    ParseFrom --> Invalid["Invalid Input"]
-    ParseTo --> Invalid
-    Invalid --> NoneResult["No Result"]
+    Start["Source and Target Strings"] --> Normalize["Trim Whitespace and Remove One v Prefix"]
+    Normalize --> Parse["Parse Both Values as Semantic Versions"]
+    Parse --> Valid{"Both Values Valid?"}
+    Valid -->|"No"| Invalid["Return None"]
+    Valid -->|"Yes"| Fields["Compare Major, Minor, Patch, and Pre-release"]
+    Fields --> Build["Ignore Build Metadata"]
+    Build --> Order["Return Ordering"]

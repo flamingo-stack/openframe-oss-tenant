@@ -1,0 +1,6 @@
+flowchart TD
+    Keys["Input identifiers"] --> Filter["Remove null keys"]
+    Filter --> Query["Batch repository or service query"]
+    Query --> Index["Index records by identifier"]
+    Index --> Restore["Restore original order"]
+    Restore --> Values["Entity values or null"]

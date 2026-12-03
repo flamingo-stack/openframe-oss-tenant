@@ -1,0 +1,12 @@
+flowchart LR
+    Caller["Package Management Workflow"] --> Gate["is_supported(ManagerId)"]
+    Gate --> Cache["Cached OsSpec"]
+    Cache --> Detect["Platform Detection"]
+    Gate --> Brew["Brew Rules"]
+    Gate --> Winget["Winget Rules"]
+    Gate --> Choco["Choco Rule"]
+    Brew --> Verdict["Supported or Unsupported"]
+    Winget --> Verdict
+    Choco --> Verdict
+    Verdict --> Caller
+    Cache --> Log["One-Time Capability Log"]

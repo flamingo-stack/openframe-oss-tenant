@@ -1,6 +1,7 @@
-flowchart TD
-    Args["InstallArgs"] --> Copy["Clone Parsed Values"]
-    Copy --> Params["InstallConfigParams"]
-    Params --> InstallFlow["Installation Or Authentication Flow"]
-    Tags["Repeated --tag Options"] --> Params
-    Mode["Remote Access Mode"] --> Params
+flowchart LR
+    Args["InstallArgs"] --> Convert["InstallArgs::to_params()"]
+    Convert --> Params["InstallConfigParams"]
+    Params --> Install["Installation Configuration Service"]
+    Params --> Auth["Authentication Flow"]
+    Tags["Repeated --tag values"] --> Args
+    Mode["RemoteAccessMode"] --> Args

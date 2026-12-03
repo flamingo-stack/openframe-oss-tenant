@@ -1,8 +1,10 @@
 flowchart TD
-    Start["Feature Flag Read"] --> Context["Resolve Current Tenant Context"]
-    Context --> Query["Invoke findFirstBy()"]
-    Query --> Filter["Tenant Aspect Adds Tenant Criterion"]
-    Filter --> Store["Read FeFeatureFlags From MongoDB"]
-    Store --> Found{{"Document Found?"}}
-    Found -->|"Yes"| Overrides["Return Optional With Overrides"]
-    Found -->|"No"| Empty["Return Empty Optional"]
+    Request["Feature Flag Read Request"] --> Service["Application Service"]
+    Service --> Query["findFirstBy()"]
+    Query --> Scope["Apply Current Tenant Scope"]
+    Scope --> Database["MongoDB Query"]
+    Database --> Result{{"Document Found?"}}
+    Result -->|"Yes"| Present["Return FeFeatureFlags"]
+    Result -->|"No"| Empty["Return Empty Optional"]
+    Present --> Service
+    Empty --> Service

@@ -1,0 +1,17 @@
+flowchart TD
+    Loop["Supervisor Loop"] --> Stop{{"Shutdown Signalled?"}}
+    Stop -->|"Yes"| Exit["Remove Tool From Supervision and Exit"]
+    Stop -->|"No"| Update{{"Tool Operation Busy?"}}
+    Update -->|"Yes"| Wait["Wait and Recheck"]
+    Wait --> Update
+    Update -->|"No"| Refresh["Refresh Tool Metadata"]
+    Refresh --> Leftover["Stop Leftover Processes"]
+    Leftover --> Resolve["Resolve Command Parameters"]
+    Resolve --> Launch["Launch Tool"]
+    Launch --> Window["Observe Startup Window"]
+    Window --> Running{{"Stayed Up for 60 Seconds?"}}
+    Running -->|"Yes"| Monitor["Wait for Process Exit"]
+    Running -->|"No"| Failed["Record Failed Start"]
+    Monitor --> Restart["Schedule Restart"]
+    Failed --> Restart
+    Restart --> Loop

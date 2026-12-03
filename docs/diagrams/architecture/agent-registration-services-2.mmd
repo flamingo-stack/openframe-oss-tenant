@@ -1,17 +1,20 @@
 sequenceDiagram
-    participant Orchestrator as "Registration Orchestrator"
+    participant Client as "OpenFrame Client"
+    participant Registration as "Registration Flow"
     participant Identity as "Identity Services"
-    participant Rollouts as "Rollout Services"
-    participant Tools as "Tool Installation Service"
-    participant Tags as "Tag Assignment Service"
-    participant Router as "Delivery Router"
+    participant Delivery as "Delivery Services"
+    participant Tools as "Tool Installation"
+    participant Tags as "Tag Assignment"
 
-    Orchestrator->>Identity: Generate or resolve registration identity
-    Identity-->>Orchestrator: Machine ID, secret, organization ID
-    Orchestrator->>Rollouts: Process current client rollouts
-    Rollouts->>Router: Dispatch feature flags and client update seeds
-    Router-->>Rollouts: Delivery accepted or failure observed
-    Orchestrator->>Tools: Start enabled tool installation
-    Tools-->>Orchestrator: Return without waiting for installation
-    Orchestrator->>Tags: Assign requested device tags
-    Tags-->>Orchestrator: Return assigned tag keys
+    Client->>Registration: Register machine
+    Registration->>Identity: Generate machine ID and secret
+    Identity-->>Registration: Registration identity
+    Registration->>Identity: Resolve organization ID
+    Identity-->>Registration: Organization ID
+    Registration->>Delivery: Process feature flags and client update
+    Delivery-->>Registration: Dispatch accepted or failure logged
+    Registration->>Tools: Start asynchronous tool installation
+    Tools-->>Registration: Work scheduled with audit context
+    Registration->>Tags: Validate and assign requested tags
+    Tags-->>Registration: Assigned tag keys
+    Registration-->>Client: Registration response

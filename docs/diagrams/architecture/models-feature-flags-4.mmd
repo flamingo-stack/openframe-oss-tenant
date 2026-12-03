@@ -1,0 +1,11 @@
+flowchart TD
+    Incoming["Incoming Feature Flag Update"] --> Service["Feature Flags Service"]
+    Service --> State["Load or Update FeatureFlagsState"]
+    State --> Resolve["Resolve Against Running Version"]
+    Resolve --> Runtime["Resolved FeatureFlags"]
+    Runtime --> Delivery["Delivery Operations"]
+    Runtime --> Package["Package Update Operations"]
+    Runtime --> OsReport["OS Update Reporting"]
+    State --> Restart{{"Restart Required?"}}
+    Restart -->|"Yes"| Pending["Record awaiting_restart"]
+    Restart -->|"No"| Applied["Keep Applied State"]

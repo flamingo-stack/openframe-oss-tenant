@@ -1,0 +1,12 @@
+flowchart TD
+    normalized["Deserialized Message"] --> valid{"Visible and Tenant Valid?"}
+    valid -->|"No"| dropped["Drop or Skip"]
+    valid -->|"Yes"| mapper["Log Event Mapper"]
+    mapper --> lokiHandler["Loki Log Handler"]
+    mapper --> kafkaHandler["Kafka and Pinot Handler"]
+    normalized --> rmmHandler["RMM Result Handler"]
+    normalized --> softwareHandler["Device Software Handler"]
+    lokiHandler --> lokiStore["Loki"]
+    kafkaHandler --> eventTopic["Integrated Tool Events Topic"]
+    rmmHandler --> history["Command or Script History"]
+    softwareHandler --> softwareStore["Device Software Projection"]

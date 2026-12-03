@@ -1,285 +1,269 @@
 # Utils Failure Log Backoff
 
-The Utils Failure Log Backoff module is a small, stateful Rust utility from the OpenFrame client core library. It reduces repetitive failure-log volume while leaving the caller's retry cadence unchanged. The module emits every failure at the beginning of a failure streak, throttles logging to once every two minutes after five failures, and slows long-running failure logging to once per hour after one hour of continuous failure.
+## Overview
 
-The implementation is supplied by the OpenFrame OSS Library's `openframe_agent_lib` artifact and runs as part of the OpenFrame client used by OpenFrame OSS Tenant. Its source is available in [failure_log_backoff.rs](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/utils/failure_log_backoff.rs).
+The Utils Failure Log Backoff module provides a small, in-memory policy for reducing repetitive failure logs while preserving the caller's existing retry cadence. It is implemented by the `FailureLogBackoff` type in the OpenFrame client library and is consumed at runtime by the OpenFrame client distributed with OpenFrame OSS Tenant.
 
-## Purpose And Scope
+The policy has three phases:
 
-Utils Failure Log Backoff separates two concerns:
+1. Log each failure during the first four failures.
+2. Once the streak reaches five failures, emit at most one failure log every two minutes for up to one hour.
+3. After the streak has lasted one hour, emit at most one failure log every hour.
 
-- **Attempt scheduling:** owned by the caller and unaffected by this utility.
-- **Failure-log emission:** controlled by `should_log` so repeated failures do not flood logs.
+A successful attempt immediately ends the failure streak. The success itself is not throttled: `record_success` returns the completed streak so the caller can report recovery immediately.
 
-The utility is intended for a retrying or polling operation that can call `should_log` before an attempt, then call `record_failure` after a failed attempt and `record_success` after recovery. It tracks only the current in-memory failure streak; it does not persist state across process restarts.
+The implementation source is maintained in [OpenFrame OSS Library](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/utils/failure_log_backoff.rs). In this repository, the implementation is supplied by the `openframe_agent_lib` Cargo dependency, pinned in the repository ecosystem at version `v0.0.5`.
 
-## Ownership And Runtime Context
+## Responsibilities
 
-The module belongs to the `openframe-client-core` module in the OpenFrame OSS Library. OpenFrame OSS Tenant consumes the client library at the pinned `openframe_agent_lib` version `v0.0.5`, as recorded in the repository ecosystem metadata.
+Utils Failure Log Backoff is deliberately narrower than a retry mechanism. It does not schedule attempts, delay network calls, cancel work, or alter service availability. Its responsibilities are limited to:
 
-At runtime, the utility is infrastructure for client services that need to report failures without changing their operational retry behavior. It is not an HTTP client, message publisher, scheduler, or persistence layer. It makes a local decision about whether a failure should be logged.
+- Tracking the length of the current consecutive failure streak.
+- Recording when the streak began.
+- Recording when a failure was last actually logged.
+- Deciding whether logs for the next attempt should be emitted.
+- Returning the completed streak duration when recovery occurs.
+- Resetting all state after success.
 
-```mermaid
-flowchart LR
-    Caller["Retrying Client Operation"] --> Decision["FailureLogBackoff::should_log"]
-    Decision --> Attempt["Caller Performs Attempt"]
-    Attempt --> Failure["Failure"]
-    Attempt --> Success["Success"]
-    Failure --> RecordFailure["record_failure(logged)"]
-    RecordFailure --> Decision
-    Success --> RecordSuccess["record_success()"]
-    RecordSuccess --> Reset["Reset Failure Streak"]
-```
+The caller owns the operation's retry loop and calls `should_log` before an attempt. After the attempt, it calls either `record_failure` or `record_success`.
 
 ## Architecture Overview
 
-Utils Failure Log Backoff has one public state object and four public operations:
-
-| Component | Responsibility |
-| --- | --- |
-| `FailureLogBackoff` | Stores the current consecutive-failure state. |
-| `new` | Creates an empty backoff state. |
-| `should_log` | Decides whether the next attempt's failure log may be emitted. |
-| `record_failure` | Extends the failure streak and records whether a log was emitted. |
-| `record_success` | Reports and clears a completed failure streak. |
-
-The private `log_interval` function converts the failure count and elapsed failure duration into a logging policy. It returns no interval while failures are still being logged individually, a two-minute interval during a shorter ongoing failure, or a one-hour interval during a long-standing failure.
-
-```mermaid
-flowchart TD
-    State["FailureLogBackoff state"] --> Count["failures"]
-    State --> First["first_failure"]
-    State --> Last["last_logged"]
-    Count --> Policy["log_interval policy"]
-    First --> Duration["Elapsed failure duration"]
-    Duration --> Policy
-    Last --> Decision["should_log decision"]
-    Policy --> Decision
-    Decision --> Emit["Emit failure log"]
-    Decision --> Suppress["Suppress duplicate log"]
-```
-
-## State Model
-
-The state consists of three fields:
-
-- `failures: u64` counts consecutive failures in the current streak.
-- `first_failure: Option<Instant>` records when the current streak began.
-- `last_logged: Option<Instant>` records when the most recent failure log was emitted.
-
-`Instant` is used instead of wall-clock time, so elapsed-time comparisons are monotonic and are not affected by system clock adjustments. The state is reset by `record_success` and is initially empty after `new` or `Default::default`.
-
-### State Invariants
-
-The implementation maintains these practical invariants:
-
-1. A zero-failure state has no failure start time and no last-log time.
-2. Once a failure is recorded, `first_failure` remains set until success resets the object.
-3. `last_logged` is updated only when the caller says the failure was actually logged.
-4. A suppressed failure still increments `failures` and contributes to the duration of the streak.
-5. A success always clears the complete state, whether or not a failure log was recently emitted.
-
-## Logging Policy
-
-The policy is defined by four constants:
-
-| Condition | Logging behavior |
-| --- | --- |
-| Fewer than five consecutive failures | Log every failure. |
-| At least five failures and failing for less than one hour | Log at most once every two minutes. |
-| At least five failures and failing for one hour or longer | Log at most once every hour. |
-| Any successful attempt | Report recovery immediately through the caller's success handling, then reset the policy. |
-
-The threshold is based on the number of consecutive failures and the long-running threshold is based on elapsed time since the first failure. The hourly phase does not require a separate counter: once the failure duration reaches one hour, `log_interval` returns the one-hour interval.
-
-```mermaid
-flowchart TD
-    Start["Evaluate next attempt"] --> Early{{"Fewer than five failures?"}}
-    Early -->|"Yes"| Every["Log every failure"]
-    Early -->|"No"| Long{{"Failing for at least one hour?"}}
-    Long -->|"No"| TwoMinutes["Log only every two minutes"]
-    Long -->|"Yes"| Hourly["Log only every hour"]
-```
-
-## Operation Lifecycle
-
-A caller should make the logging decision before the attempt, as required by the `should_log` contract. After the attempt completes, the caller supplies the result to the appropriate state transition.
-
-### Failure Path
-
-1. Call `should_log` before attempting the operation.
-2. Use the returned Boolean to decide whether the failure message is emitted if the attempt fails.
-3. Call `record_failure` with `logged` set to the actual emission result.
-4. Use the returned `u64` streak length for diagnostics, metrics, or contextual messages if needed.
-
-The `logged` argument must describe what happened, not what the caller intended to happen. Passing `true` advances `last_logged`; passing `false` preserves the previous log timestamp while still advancing the failure count.
-
-### Recovery Path
-
-When an attempt succeeds, call `record_success`. The method returns `Some((failures, duration))` when a failure streak existed. The tuple contains the number of consecutive failures and the total duration from the first failure to recovery. It returns `None` when the operation was already healthy and there was no streak to close.
-
-After producing the optional result, `record_success` replaces the object with a new empty state. The next failure therefore begins a fresh logging policy.
-
-```mermaid
-sequenceDiagram
-    participant Caller as Client Operation
-    participant Backoff as FailureLogBackoff
-    participant Logger as Log Sink
-    Caller->>Backoff: should_log()
-    Backoff-->>Caller: true or false
-    Caller->>Caller: Perform attempt
-    alt Attempt fails
-        Caller->>Logger: Emit failure when permitted
-        Caller->>Backoff: record_failure(logged)
-        Backoff-->>Caller: Current streak length
-    else Attempt succeeds
-        Caller->>Backoff: record_success()
-        Backoff-->>Caller: Optional streak summary
-        Backoff->>Backoff: Reset state
-    end
-```
-
-## Public API Reference
-
-### `FailureLogBackoff::new`
-
-Creates a new backoff controller with no recorded failures. The failure count is zero and both timestamps are unset.
-
-### `FailureLogBackoff::should_log`
-
-Returns `true` when the current attempt's failure log should be emitted and `false` when the attempt falls inside the active throttle interval.
-
-The method is intentionally read-only. It does not increment the failure count and does not update `last_logged`. This allows the caller to decide before an attempt and lets `record_failure` record the actual outcome afterward.
-
-For an uninitialized state, or before a first failure has established both timestamps, the method returns `true`. This ensures the first observable failure is not silently suppressed.
-
-### `FailureLogBackoff::record_failure`
-
-Accepts `logged: bool` and returns the new consecutive-failure count.
-
-The method always increments the streak and initializes `first_failure` when necessary. It updates `last_logged` only if `logged` is `true`. Consequently, suppressed failures do not postpone the next permitted log.
-
-### `FailureLogBackoff::record_success`
-
-Returns `Some((failure_count, failing_duration))` when success closes a failure streak, otherwise `None`. It then resets the object to the same state produced by `new`.
-
-The duration is measured with `Instant::elapsed`, so it represents monotonic elapsed time rather than a wall-clock timestamp.
-
-### `Default`
-
-`Default` delegates to `new`, allowing the utility to be constructed through standard Rust defaulting patterns without changing its initial behavior.
-
-## Example Integration Pattern
-
-The following example illustrates the intended call order. The retry delay itself is deliberately outside the utility.
-
-```rust
-let mut backoff = FailureLogBackoff::new();
-
-loop {
-    let may_log_failure = backoff.should_log();
-    let result = perform_operation();
-
-    match result {
-        Ok(value) => {
-            if let Some((failures, duration)) = backoff.record_success() {
-                report_recovery(failures, duration);
-            }
-            use_value(value);
-        }
-        Err(error) => {
-            if may_log_failure {
-                log_failure(&error);
-            }
-            let streak = backoff.record_failure(may_log_failure);
-            record_failure_count(streak);
-        }
-    }
-
-    wait_for_next_retry();
-}
-```
-
-The example is a usage pattern rather than a repository route or configuration contract. The actual caller determines how attempts are made, how retries are delayed, and how logs are formatted.
-
-## Data Flow And Timing Semantics
-
-The timing decision depends on two elapsed durations:
-
-- `first_failure.elapsed()` determines whether the streak has reached the one-hour slow phase.
-- `last_logged.elapsed()` determines whether the current two-minute or one-hour interval has expired.
-
-A failure that is suppressed does not update `last_logged`. If the caller continues attempting rapidly, the next permitted log occurs when the interval measured from the last emitted log expires. Once an allowed log is emitted and recorded, the interval starts again from that emission.
+The module is a stateful utility at the boundary between an attempt loop and the logging system. It has no direct dependency on a logger, network client, persistence layer, or timer service. Time is measured with monotonic `Instant` values, so wall-clock adjustments do not change the backoff decision.
 
 ```mermaid
 flowchart LR
-    FailureEvent["Failure event"] --> FailureCount["Increment failure count"]
-    FailureCount --> FirstClock["Measure from first failure"]
-    FailureCount --> LastClock["Measure from last emitted log"]
-    FirstClock --> Phase["Select policy phase"]
-    LastClock --> Interval["Check active interval"]
-    Phase --> Interval
-    Interval --> Allowed{{"Interval expired?"}}
-    Allowed -->|"Yes"| Logged["Emit and record log"]
-    Allowed -->|"No"| Deferred["Suppress this failure log"]
+    AttemptLoop["Caller Retry Loop"] -->|"should_log before attempt"| Backoff["FailureLogBackoff"]
+    Backoff -->|"true or false"| AttemptLoop
+    AttemptLoop -->|"failure and emitted flag"| RecordFailure["record_failure"]
+    RecordFailure --> Backoff
+    AttemptLoop -->|"success"| RecordSuccess["record_success"]
+    RecordSuccess -->|"streak summary or none"| RecoveryLog["Immediate Recovery Log"]
+    Backoff -->|"policy decision"| LogSink["Caller Logging"]
 ```
 
-## Integration Considerations
+### Runtime Ownership
 
-### Logging Behavior
+The type is provided by the upstream OpenFrame OSS Library rather than reimplemented in this repository. OpenFrame OSS Tenant packages the OpenFrame client as one of its runtime services, so the module's behavior is part of the client artifact's operational behavior. The module itself is not a standalone process or deployed service.
 
-The utility throttles log emission only. It does not store error details, format messages, publish telemetry, or retry the failed operation. Callers remain responsible for retaining enough context to make a throttled log useful.
+## State Model
 
-### Recovery Reporting
+`FailureLogBackoff` contains three fields:
 
-Recovery is represented by the `Some` result from `record_success`. A caller can use the streak count and duration to emit a recovery message, metric, or event immediately. Calling `record_success` is also required to prevent a resolved incident from affecting a future, unrelated failure streak.
+| Field | Meaning |
+| --- | --- |
+| `failures` | Number of consecutive failures in the current streak. |
+| `first_failure` | Monotonic timestamp of the first failure in the current streak. It is absent when no streak is active. |
+| `last_logged` | Monotonic timestamp of the most recent failure for which the caller actually emitted a log. It is absent until a failure is logged. |
 
-### Concurrency
+The state starts empty. A failure creates a streak and records its start time. A success returns the active streak summary, if one exists, and replaces the state with a new empty instance.
 
-`FailureLogBackoff` uses ordinary mutable fields and exposes `&mut self` for state-changing methods. It is designed to be owned by one operation or protected by the caller when shared across execution contexts. The type itself does not provide synchronization.
+```mermaid
+stateDiagram-v2
+    [*] --> Healthy
+    Healthy --> Failing: record_failure
+    Failing --> Failing: record_failure
+    Failing --> Healthy: record_success
+    Healthy --> Healthy: record_success returns none
+```
 
-### Process Lifetime
+The state machine does not represent whether an individual operation is currently running. `should_log` is a read-only decision about the next attempt's failure output, and `record_failure` must be told whether output was actually emitted.
 
-Because timestamps are held as `Instant` values and no persistence methods exist, the policy begins from an empty state after process restart. This is appropriate for suppressing duplicate logs during a live failure streak, not for enforcing a cross-process or cross-restart rate limit.
+## Logging Policy
 
-### Boundary Conditions
+The policy is defined by four constants in the implementation:
 
-The comparisons are intentionally precise:
+| Policy Constant | Value | Effect |
+| --- | ---: | --- |
+| `LOG_EVERY_FAILURES` | `5` | Failures below five are eligible for logging on every attempt. |
+| `THROTTLED_INTERVAL` | `2 minutes` | Interval used after the streak reaches five failures and before one hour has elapsed. |
+| `SLOW_AFTER` | `1 hour` | Duration at which the long-standing failure policy begins. |
+| `SLOW_INTERVAL` | `1 hour` | Interval used after the failure streak has lasted at least one hour. |
 
-- Failure counts `0` through `4` use per-failure logging.
-- Failure count `5` activates throttling, subject to elapsed failure duration.
-- A failure duration below one hour uses the two-minute interval.
-- A duration of one hour or more uses the hourly interval.
-- An interval is considered available when elapsed time is greater than or equal to the configured interval.
+The internal `log_interval` function maps the failure count and elapsed streak duration to an optional interval:
 
-## Testing And Verification Focus
+```mermaid
+flowchart TD
+    Start["Evaluate failure logging"] --> Count{"At least five failures?"}
+    Count -->|"No"| Every["Log this failure"]
+    Count -->|"Yes"| Duration{"Failure streak at least one hour?"}
+    Duration -->|"No"| TwoMinutes["Require two minutes since last log"]
+    Duration -->|"Yes"| OneHour["Require one hour since last log"]
+```
 
-The source includes a colocated test module at `failure_log_backoff_tests.rs`. Tests for this module should verify behavior rather than implementation details, especially:
+An absent interval means every failure is eligible for logging. A present interval means the caller should log only when the elapsed time since `last_logged` is greater than or equal to that interval.
 
-- The initial state logs.
-- The first four failures are eligible for logging.
-- The fifth failure begins throttling.
-- A suppressed failure does not update the last-emitted timestamp.
-- A logged failure restarts the active throttle interval.
-- The policy changes from two minutes to one hour after one hour of continuous failure.
-- `record_success` returns the completed streak and resets the state.
-- `record_success` returns `None` when no failure has occurred.
-- The default constructor matches `new`.
+## Component Reference
 
-## Failure Modes And Operational Guidance
+### FailureLogBackoff
 
-Utils Failure Log Backoff is intentionally conservative at the start of a failure streak: early failures remain visible. During a persistent outage, operators should expect fewer repeated messages rather than fewer attempts by the client. A missing failure log after throttling is therefore not evidence that the caller stopped trying.
+`FailureLogBackoff` is the complete policy object. It is public, has no generic parameters, and stores only the current streak and monotonic timestamps. It implements `Default` by delegating to `new`.
 
-When diagnosing behavior, inspect both the caller's retry loop and its `logged` argument. If the caller passes `false` even after emitting a message, `last_logged` will not advance and the next decision may allow another log earlier than expected. Conversely, if the caller passes `true` without emitting, the utility will delay subsequent logs based on a log that did not actually reach the sink.
+The type is suitable for a single logical failure stream. Separate independent operations should use separate instances if their failures must not influence each other's logging cadence.
+
+### new
+
+`new` constructs an empty policy object:
+
+- `failures` is zero.
+- `first_failure` is absent.
+- `last_logged` is absent.
+
+Because the type also implements `Default`, callers can use either `FailureLogBackoff::new()` or the default-construction form supported by their context.
+
+### should_log
+
+`should_log` answers whether the current attempt's failure logs should be emitted. It should be called before the attempt, not after it.
+
+Its behavior is:
+
+- Return `true` when no failure streak exists.
+- Return `true` while fewer than five failures have been recorded.
+- Return `true` after the throttling threshold when no failure has yet been logged.
+- After a logged failure, return `true` only when the applicable interval has elapsed since `last_logged`.
+
+The method does not mutate state and does not itself record a log. This separation is important: the caller must pass the actual emission result to `record_failure` so failed or suppressed logging does not incorrectly advance the log clock.
+
+### record_failure
+
+`record_failure(logged: bool)` adds one failure to the current streak and returns the new streak length.
+
+The method also:
+
+1. Sets `first_failure` to the current monotonic time only if the streak did not already exist.
+2. Updates `last_logged` only when `logged` is `true`.
+3. Leaves `last_logged` unchanged when the failure was intentionally suppressed.
+
+The `logged` argument describes what happened, not what `should_log` predicted. A caller that decides not to emit a log should pass `false`; a caller that emits a log should pass `true`.
+
+### record_success
+
+`record_success` ends the current failure streak and returns one of two results:
+
+- `Some((failures, duration))` when at least one failure was active. The tuple contains the completed streak length and the elapsed time since the first failure.
+- `None` when the policy was already healthy.
+
+After calculating the result, the method resets the object to the same state produced by `new`. This makes the next failure a new streak and restores immediate logging eligibility.
+
+## Failure And Recovery Flow
+
+A typical caller sequence is shown below. The retry operation remains under the caller's control throughout the process.
+
+```mermaid
+sequenceDiagram
+    participant Attempt as Attempt Loop
+    participant Policy as FailureLogBackoff
+    participant Logger as Log Sink
+    Attempt->>Policy: should_log()
+    Policy-->>Attempt: true or false
+    Attempt->>Attempt: Execute operation
+    alt operation fails
+        Attempt->>Logger: Emit failure when decision allows
+        Attempt->>Policy: record_failure(logged)
+        Policy-->>Attempt: Current streak length
+    else operation succeeds
+        Attempt->>Policy: record_success()
+        Policy-->>Attempt: Completed streak summary or none
+        Attempt->>Logger: Emit recovery immediately when a streak ended
+    end
+```
+
+### Example Timeline
+
+Assume the caller logs the first five failures and the failures occur close together:
+
+| Attempt | Failure count before attempt | `should_log` expectation | After attempt |
+| ---: | ---: | --- | --- |
+| 1 | 0 | `true` | Record failure, usually logged. |
+| 2 | 1 | `true` | Record failure, usually logged. |
+| 3 | 2 | `true` | Record failure, usually logged. |
+| 4 | 3 | `true` | Record failure, usually logged. |
+| 5 | 4 | `true` | Record fifth failure, usually logged. |
+| 6 | 5 | `false` until two minutes pass | Record failure with `logged = false` if suppressed. |
+| Later | 5 or more | `true` at each two-minute boundary | Record the actual emission decision. |
+| After one hour | 5 or more | `true` at each one-hour boundary | Use the hourly interval for the continuing streak. |
+| Recovery | Any active count | Not applicable | `record_success` returns the streak and resets state. |
+
+The threshold is evaluated using the state at the time `should_log` is called. Therefore, the fifth failure is still eligible for logging, and throttling affects subsequent attempts once the fifth failure has been recorded.
+
+## Integration Contract
+
+The caller should follow this ordering:
+
+1. Call `should_log` before executing the operation.
+2. Execute the operation using the caller's normal retry and timeout rules.
+3. If the operation fails, emit a log only according to the decision and pass the actual result to `record_failure`.
+4. If the operation succeeds, call `record_success`.
+5. When `record_success` returns a tuple, report recovery using the returned count and duration.
+
+```rust
+let emit_failure = backoff.should_log();
+let result = perform_operation();
+
+match result {
+    Ok(value) => {
+        if let Some((failures, failing_for)) = backoff.record_success() {
+            report_recovery(failures, failing_for);
+        }
+        use_value(value);
+    }
+    Err(error) => {
+        if emit_failure {
+            log_failure(&error);
+        }
+        backoff.record_failure(emit_failure);
+    }
+}
+```
+
+The example is illustrative: `perform_operation`, `report_recovery`, `log_failure`, and `use_value` are caller-defined and are not supplied by this module.
+
+## Operational Characteristics
+
+### Retry Independence
+
+The module changes only logging frequency. It never sleeps and never returns a retry delay. A caller can continue retrying at the same cadence while reducing duplicate log volume.
+
+### Recovery Visibility
+
+Recovery is not throttled. The caller receives the completed streak from `record_success` immediately, which supports a clear recovery event containing both the number of failures and the total failing duration.
+
+### Monotonic Time
+
+The implementation uses `Instant`, not a wall-clock timestamp. This avoids incorrect intervals caused by clock synchronization, manual clock changes, or daylight-saving transitions. The stored timestamps are process-local and are not intended for serialization.
+
+### Memory And Concurrency
+
+The state is constant-sized: it stores one integer and two optional timestamps. The type does not provide synchronization or persistence. If accessed from multiple threads, the caller must provide synchronization; normally, one instance should be owned by the task or service loop that owns the associated failure stream.
+
+### Process Restart
+
+Because the policy is in memory, a process restart discards the failure streak and its timestamps. The next operation is consequently eligible for logging. This is appropriate for a log-throttling utility because it avoids suppressing diagnostics after a fresh process start.
+
+## Edge Cases
+
+- A newly constructed instance returns `true` from `should_log`.
+- Calling `record_success` without an active streak returns `None` and leaves the policy healthy.
+- If a failure is suppressed, `last_logged` is not advanced. The next eligible log is measured from the last failure that was actually logged.
+- If the first failure was not logged, `should_log` continues to return `true` until a logged failure establishes `last_logged`; this prevents the policy from suppressing a streak that has not produced an initial diagnostic.
+- A success after any active streak resets both the count and elapsed-time origin, even if the caller does not emit a recovery log.
+- The one-hour transition is based on elapsed time since `first_failure`, not time since the most recent logged failure.
+
+## Testing Considerations
+
+Tests for callers integrating this module should verify behavior at policy boundaries rather than relying on exact wall-clock timestamps:
+
+- The first four failures are log-eligible.
+- The fifth failure is log-eligible and establishes the throttled phase for later attempts.
+- A subsequent attempt is suppressed before two minutes have elapsed since the last logged failure.
+- A failure becomes eligible at the two-minute boundary.
+- A continuing streak uses the hourly interval after one hour.
+- `record_success` returns the completed count and duration and resets the policy.
+- A healthy `record_success` returns `None`.
+- Passing `logged = false` does not move the last-logged timestamp.
+
+The upstream source contains the module's unit-test declaration in the same Rust module. Integration tests in OpenFrame OSS Tenant should treat the upstream implementation as the source of truth and avoid depending on private helper details such as `log_interval`.
 
 ## Summary
 
-Utils Failure Log Backoff provides a focused, in-memory policy for reducing repeated failure logs:
-
-- Every early failure is eligible for logging.
-- Five or more failures switch the streak to a two-minute logging interval.
-- A failure lasting at least one hour switches to an hourly interval.
-- Retry timing remains the caller's responsibility.
-- Success reports the completed streak and immediately resets the state.
-
-This small utility supports reliable client diagnostics without allowing a persistent failure to overwhelm operational logs.
+Utils Failure Log Backoff is a focused diagnostic-volume control used by the OpenFrame client. It records consecutive failures, logs every early failure, then applies two-minute and hourly intervals as the failure persists. It never changes retry timing, uses monotonic elapsed time, reports recovery immediately, and resets cleanly after success. Its runtime implementation comes from the OpenFrame OSS Library's `openframe_agent_lib` artifact rather than from tenant-specific service code.

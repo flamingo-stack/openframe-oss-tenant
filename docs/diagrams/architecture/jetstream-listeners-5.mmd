@@ -1,0 +1,7 @@
+flowchart TD
+    Start["Execution acknowledgement delivered"] --> Decode["Decode UTF-8 payload"]
+    Decode --> Parse["Deserialize acknowledgement"]
+    Parse --> Process["Process through acknowledgement service"]
+    Process --> Result{{"Processing succeeded?"}}
+    Result -->|"Yes"| Ack["Acknowledge message"]
+    Result -->|"No"| Error["Log error and leave unacknowledged"]

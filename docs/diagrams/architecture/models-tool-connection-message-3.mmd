@@ -1,0 +1,10 @@
+flowchart TD
+    Start["Newly Installed Tool"] --> Validate{{"Tool Type Present?"}}
+    Validate -->|"No"| Skip["Skip Connection Publish"]
+    Validate -->|"Yes"| Coordinate["Coordinate Processing"]
+    Coordinate --> Build["Build Tool Connection Message"]
+    Build --> Serialize["Serialize as camelCase JSON"]
+    Serialize --> Publish["Publish through NATS"]
+    Publish --> Result{{"Publish Succeeds?"}}
+    Result -->|"Yes"| Complete["Return Success"]
+    Result -->|"No"| Error["Return Error with Topic Context"]

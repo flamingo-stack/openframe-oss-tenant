@@ -1,0 +1,14 @@
+sequenceDiagram
+    participant Caller
+    participant Service as ExecutionService
+    participant Counter
+    participant Executor
+    participant Observer as RunningScripts
+    Caller->>Service: execute(request, machine_id)
+    Service->>Counter: increment active count
+    Service->>Executor: execute ScriptParams
+    Observer->>Counter: any()
+    Counter-->>Observer: true while execution is active
+    Executor-->>Service: process result
+    Service->>Counter: decrement via Running drop
+    Service-->>Caller: RmmResult

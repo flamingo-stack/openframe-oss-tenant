@@ -1,7 +1,0 @@
-flowchart TD
-    Request["Read Inventory"] --> Load["Call read_json"]
-    Load --> Present{{"JSON Value Present?"}}
-    Present -->|"Yes"| Decode["Deserialize InstalledTool Array"]
-    Present -->|"No"| Empty["Use Empty Array"]
-    Decode --> Result["Return Inventory"]
-    Empty --> Result

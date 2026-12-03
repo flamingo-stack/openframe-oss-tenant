@@ -1,21 +1,15 @@
-classDiagram
-    class LockingProcess {
-        +u32 pid
-        +String name
-        +Display display()
-    }
-    class LockHolder {
-        +u32 pid
-        +String app_name
-        +i32 app_type
-        +u32 ts_session_id
-        +bool restartable
-        +Option~String~ service_short_name
-    }
-    class RestartManager {
-        +register_resources(paths)
-        +get_process_list()
-        +end_session()
-    }
-    RestartManager --> LockHolder : produces
-    LockHolder --> LockingProcess : reduced for file query
+sequenceDiagram
+    participant Client as Caller
+    participant Module as Platform File Lock
+    participant RM as Restart Manager
+    Client->>Module: Query file or directory locks
+    Module->>RM: RmStartSession
+    RM-->>Module: Session handle and session key
+    Module->>RM: RmRegisterResources(paths)
+    RM-->>Module: Registration result
+    Module->>RM: RmGetList with no output buffer
+    RM-->>Module: Required holder count
+    Module->>RM: RmGetList with allocated RM_PROCESS_INFO buffer
+    RM-->>Module: Holder records
+    Module-->>Client: Mapped lock-holder result
+    Module->>RM: RmEndSession via SessionGuard

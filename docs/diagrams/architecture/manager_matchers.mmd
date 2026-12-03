@@ -1,8 +1,0 @@
-flowchart LR
-    Programs["Installed Programs"] --> Contract["PackageMatcher"]
-    Contract --> Direct["Winget Installed Matcher"]
-    Contract --> Winget["Winget Program Matcher"]
-    Contract --> Choco["Chocolatey Adoption Matcher"]
-    Direct --> Catalog["Package Catalog"]
-    Winget --> Correlator["Program Package Correlator"]
-    Choco --> Correlator

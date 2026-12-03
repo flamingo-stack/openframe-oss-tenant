@@ -1,0 +1,13 @@
+flowchart LR
+    Input["Deserialized Debezium Message"] --> Validation["Validation"]
+    Validation --> Mapping["Log Event Mapping"]
+    Mapping --> Integrated["IntegratedToolEvent"]
+    Mapping --> LokiModel["LokiLogEvent"]
+    Integrated --> KafkaWrite["Retrying Kafka Publish"]
+    LokiModel --> LokiWrite["Retrying Loki Save"]
+    Input --> Command["Command Result Correlation"]
+    Input --> Script["Script Result Correlation"]
+    Command --> CommandRow["CommandExecution Row"]
+    Script --> ScriptRow["ScriptExecution Row"]
+    CommandRow --> CommandMetrics["Command Completion Metrics"]
+    ScriptRow --> ScriptMetrics["Script Completion Metrics"]

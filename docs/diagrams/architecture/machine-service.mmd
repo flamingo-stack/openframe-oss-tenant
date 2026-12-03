@@ -1,5 +1,6 @@
 flowchart LR
-    ClientReport["Client-reported version"] --> VersionUtility["Machine Service: AgentVersion"]
-    CompatibilityPolicy["Minimum-version policy"] --> VersionUtility
-    VersionUtility --> AdmissionResult["Compatibility decision"]
-    VersionUtility -.-> DeliveryDecision["Delivery or routing policy"]
+    Caller["Machine or agent workflow"] --> Gate["AgentVersion.isAtLeast()"]
+    Gate --> Result["Version gate result"]
+    Result --> Allowed["Continue when compatible"]
+    Result --> Blocked["Handle unsupported or missing version"]
+    Gate -.-> Dependency["Spring StringUtils.hasText"]

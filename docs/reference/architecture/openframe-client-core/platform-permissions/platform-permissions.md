@@ -1,261 +1,225 @@
 # Platform Permissions
 
-The Platform Permissions module provides cross-platform permission and privilege utilities for the OpenFrame client. It combines filesystem mode management with process privilege checks, capability checks, administrator elevation attempts, and command execution. The implementation is supplied by the `openframe_agent_lib` client library used by OpenFrame OSS Tenant.
+The Platform Permissions module provides cross-platform permission management for the OpenFrame client. It combines filesystem permission helpers with administrator or root privilege detection, elevation requests, command execution, and capability checks.
 
-The source of truth for this module is [`permissions.rs`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/platform/permissions.rs) in OpenFrame OSS Library.
+The module is implemented in the OpenFrame OSS Library and is consumed at runtime by the OpenFrame client included in OpenFrame OSS Tenant. Its source is [`permissions.rs`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/platform/permissions.rs).
 
 ## Purpose And Scope
 
 Platform Permissions addresses two related concerns:
 
-- **Filesystem permissions:** represent, apply, verify, and read Unix-style permission modes for files and directories.
-- **Privilege management:** determine whether the process is running as root or an elevated Windows process, request elevation where supported, run commands, and report coarse-grained capabilities.
+- **Path permissions:** Create, apply, verify, and inspect Unix-style permission modes, with a reduced read-only or writable interpretation on Windows and other non-Unix platforms.
+- **Process privileges:** Determine whether the current process is elevated, request elevation using the host operating system, run commands after elevation, and report missing operational capabilities.
 
-The module is platform-aware. Unix implementations use file mode bits and effective user and group IDs. Windows uses the standard read-only attribute for filesystem checks and invokes the Windows `runas` shell verb for elevation. macOS uses `osascript`, while Linux tries `pkexec` and then `sudo`.
+The module does not permanently change the client process identity. Its elevation helpers invoke a short privileged probe and remember that the privilege request succeeded for the lifetime of the process. Callers remain responsible for choosing the command to run and handling failures.
 
-## Architecture Overview
+## Architectural Position
 
-The module is intentionally self-contained. `Permissions` handles path-level state, while `PermissionUtils` handles process-level privilege state and operating-system integration. `Capability` provides the vocabulary used by callers to ask whether a privileged operation is available.
+Platform Permissions is a low-level platform service in `openframe-client-core`. It supports installation, update, service-management, directory, logging, and command-execution paths that may need elevated access. The module is part of the `openframe_agent_lib` artifact supplied by OpenFrame OSS Library, pinned by OpenFrame OSS Tenant at version `v0.0.5` for the Rust client library.
 
 ```mermaid
 flowchart LR
-    Caller["OpenFrame Client Caller"] --> Permissions["Permissions"]
-    Caller --> Utils["PermissionUtils"]
-    Permissions --> Filesystem["Filesystem Metadata"]
-    Utils --> Admin["Admin Or Root Check"]
-    Utils --> Elevation["Platform Elevation"]
-    Utils --> Commands["Command Execution"]
-    Utils --> Capability["Capability Checks"]
-    Admin --> Unix["Unix"]
-    Admin --> Windows["Windows"]
-    Elevation --> Linux["Linux pkexec Or sudo"]
-    Elevation --> Macos["macOS osascript"]
-    Elevation --> Windows
+    Tenant["OpenFrame OSS Tenant"] --> Client["OpenFrame Client"]
+    Client --> Permissions["Platform Permissions"]
+    Permissions --> Filesystem["Filesystem Metadata And Permissions"]
+    Permissions --> Unix["Unix Root And Group Checks"]
+    Permissions --> Windows["Windows UAC ShellExecute"]
+    Permissions --> MacOS["macOS osascript"]
+    Permissions --> Linux["Linux pkexec Or sudo"]
 ```
 
 ## Core Types
 
-### Permissions
+### `Permissions`
 
-`Permissions` stores a single public `mode` field of type `u32`. Its constructors provide the module's standard modes:
+`Permissions` is a small value object containing a public numeric `mode` field.
 
-- `Permissions::directory()` returns mode `0o755`.
-- `Permissions::file()` returns mode `0o644`.
+| Constructor or method | Responsibility |
+|---|---|
+| `directory()` | Creates the standard directory mode `0o755`. |
+| `file()` | Creates the standard file mode `0o644`. |
+| `apply(path)` | Applies the configured mode to a path on Unix, or ensures writability where supported on non-Unix systems. |
+| `verify(path)` | Checks whether a path matches the configured mode, or whether its writable state is compatible on Windows. |
+| `from_path(path)` | Reads the current path permissions and creates a `Permissions` value. |
 
-On Unix, these values are applied and verified as the complete `0o777` permission mask. The implementation does not set ownership even though the constructor documentation describes the conventional `root:admin` ownership; ownership remains the responsibility of the caller or another platform service.
+On Unix, `apply` uses `std::fs::set_permissions`, and `verify` compares the path's permission bits masked to `0o777`. On Windows, numeric modes are not applied directly; the implementation uses the readonly flag to represent whether write access is needed. Other non-Unix platforms use the available fallback behavior.
 
-On Windows and other non-Unix targets, numeric modes are only approximated. A mode with the owner-write bit set causes the module to clear a read-only attribute when the path exists. Verification checks whether a Windows path is read-only rather than comparing Unix mode bits.
+### `PermissionUtils`
 
-### PermissionUtils
+`PermissionUtils` is a stateless utility type for privilege and capability operations.
 
-`PermissionUtils` is a stateless utility type. Its methods coordinate process privilege checks and platform commands. A process-wide `AtomicBool` records whether this process has successfully completed one of the module's elevation probes. Once set, later calls treat the process as having obtained administrator privileges.
+| Method | Responsibility |
+|---|---|
+| `is_admin()` | Checks the cached privilege state or detects root on Unix and elevation on Windows. |
+| `ensure_admin()` | Requests administrative access using the platform-specific mechanism when needed. |
+| `run_as_admin(command, args)` | Ensures administrative access and then runs the command. |
+| `run_command(command, args)` | Runs a command without requesting elevation and logs its output. |
+| `require_admin()` | Terminates the process with a message if it is not already elevated. |
+| `has_capability(capability)` | Maps a capability to the current process's privilege and filesystem-log access. |
+| `warn_missing_capabilities()` | Checks the standard capability set and logs warnings for unavailable capabilities. |
 
-The cached flag is an optimization and a process-local assertion. It is not a durable credential, does not survive process restart, and does not itself change the operating system identity of the current process.
+### `Capability`
 
-### Capability
+`Capability` describes an operational permission needed by the client:
 
-`Capability` defines four operation classes:
+- `ManageServices`: requires administrative or root privileges.
+- `WriteSystemDirectories`: requires administrative or root privileges.
+- `ReadSystemLogs`: checks platform-specific access to system log locations or facilities.
+- `WriteSystemLogs`: requires administrative or root privileges.
 
-- `ManageServices`
-- `WriteSystemDirectories`
-- `ReadSystemLogs`
-- `WriteSystemLogs`
+### `PermissionError`
 
-The capability model is deliberately coarse. Service management, system-directory writes, and system-log writes require `is_admin()`. System-log reads use platform-specific access checks.
+The module exposes structured failures for I/O errors, invalid modes or paths, failed administrator checks, unsupported elevation, and non-zero command exit codes. `std::io::Error` is converted into `PermissionError::Io`, allowing callers to use one error type for filesystem and process operations.
 
-### PermissionError
+## Privilege Detection And Elevation
 
-Operations return `PermissionError` when they cannot complete. The variants distinguish I/O failures, invalid modes or paths, failed administrator checks, unsupported elevation, and non-zero command exit codes:
-
-- `Io(io::Error)` wraps filesystem and process-launch errors.
-- `InvalidMode(String)` and `InvalidPath(String)` reserve explicit validation failures.
-- `AdminCheckFailed(String)` reports unsupported or failed privilege checks.
-- `ElevationRequired` identifies platforms without an elevation implementation.
-- `CommandFailed(i32)` carries a process exit code, using `-1` when no code is available.
-
-`PermissionError` implements `Display`, `Error`, and conversion from `io::Error`, so callers can propagate filesystem and process-launch failures without losing their category.
-
-## Filesystem Permission Flow
-
-The normal path for managing a file or directory is to construct a standard permission value, apply it, and optionally verify it. Existing metadata can also be converted back into a `Permissions` value.
+The module uses a process-wide atomic flag, `ADMIN_PRIVILEGES_GRANTED`, to remember a successful elevation probe. The flag is checked before performing platform detection, so subsequent operations can avoid repeating the privilege request. The flag is not persisted and does not itself change the process token, user ID, or group membership.
 
 ```mermaid
 flowchart TD
-    Start["Path Provided"] --> Kind{{"Standard Or Existing Mode?"}}
-    Kind -->|"Standard"| Construct["Create File Or Directory Permissions"]
-    Kind -->|"Existing"| Read["Read Filesystem Metadata"]
-    Construct --> Apply["Apply Permissions"]
-    Read --> FromPath["Build Permissions From Path"]
-    Apply --> Verify["Optionally Verify"]
-    FromPath --> Verify
-    Verify --> Result["Return Success Or PermissionError"]
+    Start["Privilege Operation"] --> Cached{{"Cached Privilege Granted?"}}
+    Cached -->|"Yes"| Continue["Continue With Operation"]
+    Cached -->|"No"| Detect["Detect Current Privilege"]
+    Detect --> Elevated{{"Already Elevated?"}}
+    Elevated -->|"Yes"| Continue
+    Elevated -->|"No"| Request["Request Platform Elevation"]
+    Request --> Result{{"Elevation Probe Succeeded?"}}
+    Result -->|"Yes"| Remember["Set Process-Local Granted Flag"]
+    Remember --> Continue
+    Result -->|"No"| Failure["Return PermissionError"]
 ```
 
-### Applying Permissions
+### Unix And Linux
 
-`Permissions::apply` behaves as follows:
+On Unix systems, `is_admin` checks the effective user ID with `geteuid() == 0`. On Linux, `ensure_admin` first tries `pkexec` and falls back to `sudo` if the first probe fails. The probe runs `echo` and records success; it does not execute the caller's target command.
 
-1. On Unix, convert `mode` with `PermissionsExt::from_mode`.
-2. Call `fs::set_permissions` on the target path.
-3. Convert any filesystem failure to `PermissionError::Io`.
-4. On Windows, if the requested mode indicates writability and the path exists, clear the read-only attribute.
-5. On other non-Unix targets, perform no numeric-mode operation and return success.
+### macOS
 
-The non-Unix behavior means a successful result does not prove that an exact Unix-style mode exists on the target platform.
+On macOS, `ensure_admin` runs `osascript` with an AppleScript administrator prompt. A successful script status sets the process-local granted flag. A declined prompt or failed `osascript` invocation becomes a command or I/O error.
 
-### Verifying Permissions
+### Windows
 
-`Permissions::verify` first reads metadata. On Unix it compares the path's permission bits, masked with `0o777`, to `self.mode`. On Windows it returns true when the requested mode does not require writing or when the path is not read-only. Other non-Unix platforms return true after metadata is read.
+On Windows, `is_admin` delegates to the elevation check supplied by `is_elevated`. `ensure_admin` invokes `ShellExecuteW` with the `runas` verb and checks whether the returned value indicates success. The implementation uses `cmd.exe` for the probe and records success for later operations.
 
-### Reading Existing Permissions
+### Unsupported Platforms
 
-`Permissions::from_path` reads metadata and creates a new value. Unix preserves the path's mode bits. Windows maps read-only paths to `0o444` and writable paths to `0o644`; unsupported non-Unix platforms use `0o644` as a default.
+Platforms other than Windows, macOS, Linux, and the supported Unix paths return `ElevationRequired` or `AdminCheckFailed` rather than attempting an unknown elevation mechanism.
 
-## Privilege And Elevation Flow
-
-`PermissionUtils::is_admin` checks the cached elevation flag first. If the flag is not set:
-
-- Unix checks whether the effective user ID is `0`.
-- Windows delegates to `is_elevated::is_elevated()`.
-- Other platforms report false.
-
-`ensure_admin` returns immediately when the process is already privileged or the cached flag is set. Otherwise it runs a platform-specific probe that requests administrator authorization.
+## Filesystem Permission Flow
 
 ```mermaid
 sequenceDiagram
     participant Caller
-    participant Utils as PermissionUtils
-    participant OS as Operating System
-    participant Command as Privileged Helper
-    Caller->>Utils: ensure_admin()
-    Utils->>Utils: Check cached flag and current privilege
-    alt Already privileged
-        Utils-->>Caller: Ok
-    else Needs elevation
-        Utils->>OS: Request administrator authorization
-        OS->>Command: Run elevation probe
-        Command-->>OS: Exit status
-        alt Probe succeeds
-            Utils->>Utils: Set process-local granted flag
-            Utils-->>Caller: Ok
-        else Probe fails
-            Utils-->>Caller: PermissionError
-        end
-    end
+    participant Permissions
+    participant Filesystem
+    Caller->>Permissions: Create mode with directory() or file()
+    Caller->>Permissions: apply(path)
+    Permissions->>Filesystem: Read metadata or set permissions
+    Filesystem-->>Permissions: Success or I/O error
+    Permissions-->>Caller: Result
+    Caller->>Permissions: verify(path)
+    Permissions->>Filesystem: Read metadata
+    Filesystem-->>Permissions: Permission metadata
+    Permissions-->>Caller: Boolean or error
 ```
 
-### Platform Elevation Behavior
+### Applying Modes
 
-- **Windows:** invokes `cmd.exe` through `ShellExecuteW` with the `runas` verb. A return value greater than `32` is treated as success.
-- **macOS:** invokes `osascript` with an AppleScript administrator prompt that runs a harmless shell command.
-- **Linux:** tries `pkexec` first, then falls back to `sudo` if the first probe fails.
-- **Other platforms:** returns `PermissionError::ElevationRequired`.
+`Permissions::apply` behaves differently by target:
 
-The elevation probes establish that an authorization request succeeded and then set the process-local flag. They do not re-exec the OpenFrame client under a new identity. Callers should therefore validate the behavior they require after elevation, especially when a later operation depends on the current process being root or elevated.
+- **Unix:** Converts the numeric mode with `PermissionsExt::from_mode` and applies it directly.
+- **Windows:** Does not interpret all Unix mode bits. If the configured mode requests write access and the path exists, it clears the readonly flag.
+- **Other non-Unix targets:** Performs the available existence and writability handling and otherwise returns success.
 
-## Running Commands
+The caller should ensure that the path exists when using `apply`, particularly on non-Unix platforms where the implementation only changes existing metadata.
 
-`run_command` executes a command directly with `std::process::Command`, captures output, and logs non-empty standard output at info level and standard error at error level. A zero exit status returns `Ok(())`; a non-zero status returns `PermissionError::CommandFailed`.
+### Verifying Modes
 
-`run_as_admin` follows this decision path:
+On Unix, verification requires an exact match between the configured mode and the path's permission bits after masking to `0o777`. On Windows, verification primarily answers whether a path that should be writable is not readonly. The fallback for other non-Unix platforms returns success after metadata access.
 
-1. If the cached flag is set, run the command directly.
-2. Otherwise, if `is_admin()` is true, run it directly.
-3. Otherwise, call `ensure_admin()`.
-4. If elevation succeeds on Windows, Linux, or macOS, run the command directly.
-5. Return `AdminCheckFailed` on unsupported platforms.
+### Reading Existing Modes
 
-Arguments are passed as separate argument strings, which avoids requiring callers to construct a shell command line. The command name and arguments are included in an informational log before the elevation path begins; callers should avoid passing secrets in those values.
+`Permissions::from_path` reads metadata and returns the current Unix mode. On Windows, readonly paths map to `0o444` and writable paths map to `0o644`; this is a compatibility representation rather than a complete Windows ACL model.
+
+## Command Execution Behavior
+
+`run_command` invokes `std::process::Command` with the supplied command and argument slice. It captures output, logs non-empty standard output at info level, logs non-empty standard error at error level, and returns `CommandFailed` when the process exits unsuccessfully or without a usable exit code.
+
+`run_as_admin` follows this sequence:
+
+1. Use the command directly if the process-local elevation flag is set.
+2. Use the command directly if `is_admin()` reports that the process is already elevated.
+3. Call `ensure_admin()` for supported operating systems.
+4. Run the requested command through `run_command`.
+
+The command and arguments are passed as separate values, which avoids requiring callers to construct a shell command line. The method does not provide shell parsing, quoting, pipelines, or redirection.
 
 ## Capability Checks
 
-`has_capability` maps capabilities to checks as shown below.
+`has_capability` is intentionally conservative for privileged operations. Service management, writes to system directories, and writes to system logs require `is_admin()`. System-log read access has platform-specific checks:
 
-| Capability | Check | Main Platform Behavior |
-|---|---|---|
-| `ManageServices` | `is_admin()` | Requires root or administrator status |
-| `WriteSystemDirectories` | `is_admin()` | Requires root or administrator status |
-| `ReadSystemLogs` | `can_read_system_logs()` | Uses root, group, directory, or Windows event-log availability checks |
-| `WriteSystemLogs` | `is_admin()` | Requires root or administrator status |
+- **Root on Unix:** granted immediately.
+- **macOS:** checks membership in the configured administrative group identifier.
+- **Linux:** inspects `/var/log` metadata and accepts readable access for others, the effective user, or one of the current user's groups.
+- **Windows:** requires the Windows event-log directory to exist and the process to be elevated.
+- **Other platforms:** returns false.
 
-`warn_missing_capabilities` evaluates all four capabilities and writes a warning for each unavailable capability. It is diagnostic only; it does not request elevation and does not stop execution.
+`warn_missing_capabilities` checks all four standard capabilities and emits one warning for each unavailable capability. It does not attempt to remediate or elevate the process.
 
-### System-Log Read Checks
+## Integration With the Client
 
-The private `can_read_system_logs` implementation is platform-specific:
+The module is most relevant to client operations that touch protected resources:
 
-- On Unix, root succeeds immediately.
-- On macOS, membership in group ID `80` is accepted as an administrator-group signal.
-- On Linux, the module inspects `/var/log` and accepts publicly readable access, owner-readable access for the effective user, or group-readable access for one of the current user's groups.
-- On Windows, the event-log directory must exist and `is_admin()` must be true.
-- Other platforms return false.
+- **Installation and initial configuration:** creating secured directories and writing protected configuration or machine state.
+- **Service management:** installing, starting, stopping, or removing a system service.
+- **Client and tool updates:** replacing executables, changing executable permissions, and cleaning installation locations.
+- **Logging:** reading or writing system log locations and shipping collected logs.
+- **Execution:** running scripts or platform commands that require administrator access.
+- **Health checks:** diagnosing missing privileges and reporting remediation requirements.
 
-The Linux check is an access heuristic based on directory metadata, not an attempt to open a particular log file. A true result therefore indicates likely access rather than guaranteed access to every system log.
-
-## Administrative Guardrails
-
-`require_admin` is a hard guard for command-line or startup paths. If `is_admin()` is false, it prints an instruction to run with administrator or root privileges and terminates the process with exit code `1`. It does not attempt elevation and should only be used where process termination is an intentional contract.
-
-For reusable services and libraries, prefer `is_admin`, `has_capability`, or a fallible operation that returns `PermissionError` so the caller can decide how to recover.
-
-## Integration With The OpenFrame Client
-
-Platform Permissions supports client operations that may touch protected resources, including service management, installation directories, system logs, executable replacement, and privileged helper commands. The broader client library supplies the surrounding platform abstractions, while this module centralizes the low-level checks and command pathways.
-
-A typical integration pattern is:
+These consumers are represented by neighboring platform, executor, service, logging, installation, and doctor components in the OpenFrame client core. Platform Permissions supplies the primitive checks and operations; it does not own the higher-level update, service, logging, or diagnostic workflows.
 
 ```mermaid
 flowchart TD
-    Operation["Protected Client Operation"] --> CapabilityCheck["Check Required Capability"]
-    CapabilityCheck -->|"Available"| FilesystemOrCommand["Update Filesystem Or Run Command"]
-    CapabilityCheck -->|"Unavailable"| Elevate["Request Elevation Or Report Failure"]
-    Elevate -->|"Granted"| FilesystemOrCommand
-    Elevate -->|"Denied"| Diagnostics["Log Warning Or Return PermissionError"]
-    FilesystemOrCommand --> VerifyResult["Verify Result"]
-    VerifyResult --> Complete["Complete Operation"]
+    Operation["Client Operation"] --> Check["Check Required Capability"]
+    Check --> Allowed{{"Capability Available?"}}
+    Allowed -->|"Yes"| Perform["Perform Filesystem Or Process Operation"]
+    Allowed -->|"No"| Elevate["Request Elevation Or Report Remediation"]
+    Elevate --> Elevated{{"Elevation Successful?"}}
+    Elevated -->|"Yes"| Perform
+    Elevated -->|"No"| Report["Return Error Or Log Warning"]
+    Perform --> Verify["Optionally Verify Result"]
 ```
 
-The module does not define service-specific policy, ownership changes, ACLs, Windows access tokens, or persistent authorization. Those concerns remain with the caller and the operating system.
+## Platform Considerations
 
-## Error Handling And Observability
+- Numeric permission modes are authoritative on Unix only. Do not treat the Windows mappings as an ACL or ownership model.
+- The module checks effective user identity, not merely the configured login account.
+- A successful probe sets an in-memory flag. It should not be interpreted as proof that every subsequent resource is accessible.
+- `require_admin` exits the process instead of returning an error, so it is appropriate only at a deliberate process boundary.
+- Command output is logged. Callers should avoid passing secrets or sensitive values as command arguments when using these helpers.
+- Elevation prompts are user-visible on Windows, macOS, and Linux environments that provide the selected elevation tools. Headless environments may return command failures.
+- Capability checks are advisory for some platform-specific resources. The final filesystem or process operation can still fail with an I/O or command error.
 
-Permission and process failures are explicit in the return type, while operational details are logged through `tracing`:
+## Operational Failure Modes
 
-- Informational logs describe elevation attempts and command standard output.
-- Warning logs identify missing capabilities.
-- Error logs record failed elevation attempts, command standard error, and command failures.
-- Filesystem and process-launch errors preserve their underlying `io::Error` through `PermissionError::Io`.
+| Situation | Observable result |
+|---|---|
+| Target path does not exist or metadata cannot be read | `PermissionError::Io` |
+| Permission update fails | `PermissionError::Io` from `apply` |
+| Current process is not elevated and the platform cannot elevate | `ElevationRequired`, `AdminCheckFailed`, or a command failure |
+| User declines an elevation prompt | `PermissionError::CommandFailed` with the platform exit code where available |
+| Target command cannot be started | `PermissionError::Io` |
+| Target command exits unsuccessfully | `PermissionError::CommandFailed` |
+| Capability is unavailable during a warning scan | Warning log; no exception or elevation attempt |
 
-Callers should distinguish authorization denial from a missing executable, inaccessible path, or non-zero command result. Treating every error as an elevation problem can lead to repeated prompts and obscure the actual failure.
+## Design Summary
 
-## Security Considerations
+Platform Permissions provides a narrow abstraction over operating-system privilege and filesystem behavior while preserving platform-specific implementation details behind conditional compilation. Its principal design boundaries are:
 
-- Use `run_command` with structured arguments rather than invoking a shell interpreter unless shell behavior is explicitly required.
-- Do not include tokens, passwords, or other secrets in command arguments because the command line is logged before execution.
-- Treat the cached administrator flag as process-local state, not as proof that every protected operation will succeed.
-- Verify permissions after applying them when an exact Unix mode is required.
-- Remember that Windows and generic non-Unix implementations do not provide Unix-equivalent mode semantics.
-- Avoid `require_admin` in reusable code paths because it terminates the entire process.
-- Consider the result of `has_capability` advisory: access may change between the check and the operation.
+1. `Permissions` handles path metadata and write modes.
+2. `PermissionUtils` handles privilege detection, elevation, command execution, and capability reporting.
+3. `Capability` gives higher-level client services a stable vocabulary for access requirements.
+4. `PermissionError` gives callers a common error surface across operating systems.
 
-## Platform Behavior Matrix
-
-| Operation | Unix | Windows | Other Non-Unix Targets |
-|---|---|---|---|
-| Check administrator status | Effective user ID is root | `is_elevated` check | False |
-| Apply numeric mode | Exact mode bits | Read-only approximation | No numeric operation |
-| Verify mode | Exact `0o777` comparison | Writable/read-only check | Metadata read then true |
-| Request elevation | Linux `pkexec` or `sudo`, macOS `osascript` | `ShellExecuteW` with `runas` | `ElevationRequired` |
-| Read system-log capability | Root, groups, or `/var/log` metadata | Event-log directory plus admin | False |
-| Run elevated command | Probe then direct execution | Probe then direct execution | Unsupported |
-
-## Maintenance Notes
-
-The module has conditional compilation branches for Unix, Windows, macOS, Linux, and unsupported targets. Changes should preserve compilation for each supported target and should be tested at the boundary between authorization probing and the operation that needs authorization. In particular, maintainers should keep the distinction between:
-
-- checking current privileges,
-- requesting authorization,
-- caching a successful probe, and
-- actually executing a protected operation.
-
-That distinction is central to interpreting `ensure_admin`, `run_as_admin`, and the capability helpers correctly.
+This separation lets the rest of the OpenFrame client request the access it needs without duplicating Unix, Windows, and macOS permission logic.

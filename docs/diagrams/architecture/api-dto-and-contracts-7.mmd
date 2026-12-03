@@ -1,6 +1,0 @@
-flowchart LR
-    Discovery["OpenIDConfiguration"] --> Provider["Identity Provider Metadata"]
-    Provider --> Authorization["Authorization Endpoint"]
-    Authorization --> Token["Token Endpoint"]
-    Token --> UserInfo["UserInfo Endpoint"]
-    UserInfo --> Response["UserInfo"]

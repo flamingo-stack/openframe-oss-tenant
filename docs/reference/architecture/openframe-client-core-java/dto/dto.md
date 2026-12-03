@@ -1,145 +1,134 @@
 # Dto
 
-The Dto module defines the small set of data-transfer objects used by the OpenFrame client service for client provisioning and metrics publication. It belongs to the `openframe-client-core` library supplied by OpenFrame OSS Library and is executed by this repository's `openframe-client` service.
+The Dto module contains the small Java data-transfer objects used by the OpenFrame client service to exchange structured data across client-management and metrics flows. It is delivered by the `com.openframe.oss:openframe-client-core` library at version `7.0.11` and is run by this repository's `openframe/services/openframe-client` service.
 
-The module contains two Lombok-backed Java DTOs:
+The module currently defines two Lombok-backed mutable DTOs:
 
-- `CreateClientRequest`, which carries OAuth client grant types and scopes during client creation.
-- `MetricsMessage`, which carries machine telemetry and its observation time for metrics processing.
+- `CreateClientRequest`, which carries client authorization grant types and scopes.
+- `MetricsMessage`, which carries machine telemetry and its collection time.
 
-## Module Purpose
-
-Dto provides stable, serialization-friendly message shapes at service boundaries. The classes deliberately contain fields and accessors rather than business logic, allowing controllers, publishers, and downstream consumers to exchange typed data without coupling those components to transport-specific implementations.
-
-The module is consumed at runtime through the pinned `com.openframe.oss:openframe-client-core` dependency from OpenFrame OSS Library, version `7.0.11`.
+The classes are intentionally lightweight. They contain fields only and rely on Lombok `@Data` to provide accessors, mutators, equality, hash-code, and string representation methods.
 
 ## Architecture Overview
 
-Dto is a boundary model layer. Client provisioning data enters through the client-facing service path, while telemetry data is produced from machine observations and passed to metrics or messaging infrastructure.
+Dto sits at the boundary between service logic and serialized messages or request payloads. Callers construct a DTO, populate its fields, and pass it to the relevant client or messaging component. Serialization and transport are provided by the surrounding OpenFrame client service rather than by the DTO classes themselves.
 
 ```mermaid
 flowchart LR
-    Provisioning["Client Provisioning Flow"] --> CreateRequest["CreateClientRequest"]
-    CreateRequest --> ClientService["OpenFrame Client Service"]
-    Machine["Machine Telemetry"] --> MetricsMessage["MetricsMessage"]
-    MetricsMessage --> MetricsPipeline["Metrics or Message Pipeline"]
-    ClientService --> ClientCore["openframe-client-core"]
-    MetricsPipeline --> ClientCore
+    Caller["Client Service Caller"] -->|"creates or receives"| Dto["Dto Module"]
+    Dto --> Request["CreateClientRequest"]
+    Dto --> Metrics["MetricsMessage"]
+    Request -->|"client request payload"| ClientFlow["Client Management Flow"]
+    Metrics -->|"telemetry message"| MetricsFlow["Metrics Flow"]
+    ClientFlow --> Transport["Service Transport and Serialization"]
+    MetricsFlow --> Transport
 ```
 
-The DTOs are independent of one another:
+### Runtime Context
 
-- `CreateClientRequest` models an authorization-client creation request.
-- `MetricsMessage` models a machine metrics event.
+The Dto module is part of the OpenFrame OSS Library dependency consumed by OpenFrame OSS Tenant. The tenant service publishes and runs the `openframe-client` application, while the DTO definitions are supplied by the library artifact. This separation keeps transport-facing shapes reusable across the service implementation and its integrations.
+
+The repository's dependency facts identify the library dependency as:
+
+- Artifact: `com.openframe.oss:openframe-client-core`
+- Pinned version: `7.0.11`
+- Source repository: [OpenFrame OSS Library](https://github.com/flamingo-stack/openframe-oss-lib)
+- Runtime service: `openframe/services/openframe-client`
 
 ## Components
 
-### CreateClientRequest
+### Create Client Request
 
-`CreateClientRequest` is defined in the `com.openframe.client.dto.client` package. It represents the request payload used when creating a client registration.
+`CreateClientRequest` is the request model for creating or configuring a client authorization record.
 
-#### Fields
+**Package:** `com.openframe.client.dto.client`
 
-| Field | Type | Meaning |
-| --- | --- | --- |
-| `grantTypes` | `String[]` | OAuth grant types permitted for the client. |
-| `scopes` | `String[]` | OAuth scopes requested or assigned to the client. |
-
-The class uses Lombok's `@Data` annotation. At compile time, this provides the standard accessor, mutator, equality, hash-code, and string-representation methods expected of a mutable request DTO.
-
-Source: [CreateClientRequest.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/dto/client/CreateClientRequest.java)
-
-### MetricsMessage
-
-`MetricsMessage` is defined in the `com.openframe.client.dto.metrics` package. It represents a point-in-time machine telemetry message.
-
-#### Fields
+**Fields:**
 
 | Field | Type | Meaning |
-| --- | --- | --- |
-| `machineId` | `String` | Identifier of the machine that produced the observation. |
-| `cpu` | `double` | CPU utilization value carried by the message. |
-| `memory` | `double` | Memory utilization value carried by the message. |
-| `timestamp` | `Instant` | Time at which the metrics observation was recorded. |
+|---|---|---|
+| `grantTypes` | `String[]` | Authorization grant types accepted by the client. |
+| `scopes` | `String[]` | Authorization scopes requested or permitted for the client. |
 
-The `timestamp` field uses Java's `Instant`, providing an absolute time value suitable for transport across services and for ordering or aggregation in metrics processing. The class also uses Lombok's `@Data` annotation for generated accessors and value-style utility methods.
+Because both properties are arrays, the request can represent multiple grant types and scopes without imposing a fixed vocabulary in the DTO itself. Validation, defaulting, and authorization policy remain responsibilities of the consuming service layer.
 
-Source: [MetricsMessage.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/dto/metrics/MetricsMessage.java)
+The source definition is available in the [OpenFrame OSS Library `CreateClientRequest.java`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/dto/client/CreateClientRequest.java).
 
-## Data Flows
+### Metrics Message
 
-### Client Creation Flow
+`MetricsMessage` is the telemetry model used to associate host resource measurements with a machine and a point in time.
 
-A caller supplies permitted grant types and scopes. The client service can then use the typed request to perform client registration without exposing the internal representation of the service operation.
+**Package:** `com.openframe.client.dto.metrics`
+
+**Fields:**
+
+| Field | Type | Meaning |
+|---|---|---|
+| `machineId` | `String` | Identifier of the machine that produced the measurement. |
+| `cpu` | `double` | CPU measurement reported for the machine. |
+| `memory` | `double` | Memory measurement reported for the machine. |
+| `timestamp` | `Instant` | Time at which the measurement was captured or reported. |
+
+The DTO does not define units, normalization, ranges, or aggregation behavior for `cpu` and `memory`. Those conventions must be established by the producer and consumer of the metrics flow. `Instant` provides an absolute UTC-based point in time suitable for transport and correlation across services.
+
+The source definition is available in the [OpenFrame OSS Library `MetricsMessage.java`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/dto/metrics/MetricsMessage.java).
+
+## Data Flow
+
+The two DTOs serve different boundaries. Client creation is request-oriented, while metrics are observation-oriented.
 
 ```mermaid
 sequenceDiagram
-    participant Caller
-    participant Service as "OpenFrame Client Service"
+    participant Caller as "Client Service Caller"
     participant Request as "CreateClientRequest"
-    participant Authorization as "Authorization Boundary"
-
-    Caller->>Service: Submit grant types and scopes
-    Service->>Request: Bind request fields
-    Service->>Authorization: Create client from request data
-    Authorization-->>Service: Return client registration result
-    Service-->>Caller: Return service response
-```
-
-### Metrics Flow
-
-MetricsMessage transports machine identity, utilization values, and an absolute timestamp as one message. The DTO does not calculate, validate, persist, or publish metrics; those responsibilities remain with the surrounding service and messaging components.
-
-```mermaid
-sequenceDiagram
+    participant Client as "Client Management Flow"
     participant Agent as "Machine or Agent"
-    participant Service as "OpenFrame Client Service"
     participant Message as "MetricsMessage"
-    participant Pipeline as "Metrics Pipeline"
+    participant Metrics as "Metrics Flow"
 
-    Agent->>Service: Report CPU and memory values
-    Service->>Message: Bind machine ID, values, and timestamp
-    Service->>Pipeline: Publish metrics message
-    Pipeline-->>Service: Accept or process message
+    Caller->>Request: Populate grant types and scopes
+    Request->>Client: Submit client request payload
+    Client-->>Caller: Return processing result
+    Agent->>Message: Populate machine metrics and timestamp
+    Message->>Metrics: Publish telemetry message
+    Metrics-->>Caller: Expose or process telemetry outcome
 ```
 
-## Design Characteristics
+## Serialization And Compatibility
 
-### Serialization-Oriented Models
+The DTO classes contain no explicit serialization annotations or custom conversion logic. Their compatibility characteristics therefore come from the surrounding application configuration and serializer:
 
-Both classes are plain mutable Java objects with private fields and generated accessors. This makes them suitable for framework-driven request binding and message serialization.
+- Property names are derived from the Java field names.
+- Array-valued properties represent ordered collections of strings.
+- Numeric metrics use Java primitive `double`, so a value is always present at the object level and may use the serializer's representation for floating-point values.
+- `timestamp` uses `java.time.Instant` and depends on the configured serialization format for date-time values.
+- Lombok-generated methods make the DTOs convenient for binding frameworks, tests, and application code, but do not themselves define a wire format.
 
-### Separation of Concerns
+When changing either DTO, review the corresponding request or message consumers and any serializer configuration in the client service. Changes to field names, types, nullability expectations, or timestamp formatting can affect compatibility even though the DTO classes remain structurally simple.
 
-The DTOs contain no service orchestration, persistence operations, validation rules, or transport code. Their responsibility is limited to representing data at a boundary.
+## Design Responsibilities And Boundaries
 
-### Temporal Consistency
+The Dto module is deliberately limited to data shape:
 
-`MetricsMessage` uses `Instant` rather than a local date or time. Consumers can therefore interpret the timestamp consistently regardless of the host machine's time zone.
+- It defines transport-facing fields and their Java types.
+- It does not validate grant types, scopes, machine identifiers, or metric ranges.
+- It does not authenticate requests or authorize scopes.
+- It does not publish messages or call external services.
+- It does not calculate CPU or memory measurements.
+- It does not persist client records or telemetry.
 
-### Array-Based Authorization Values
+Those behaviors belong to the client service, its transport configuration, and the downstream components that consume these models.
 
-`CreateClientRequest` uses `String[]` for grant types and scopes. Callers and serializers should preserve the array contents as the request's authorization configuration and should not assume that the DTO itself deduplicates, sorts, or validates entries.
+## Maintenance Guidance
 
-## Integration Boundaries
+When extending the module:
 
-The module participates in two distinct service concerns:
+1. Preserve the package-level distinction between client request models and metrics messages.
+2. Prefer explicit, stable field names because they are likely to become serialized property names.
+3. Document units and valid ranges for new metric fields at the producer or contract boundary.
+4. Treat renaming or changing a field type as a compatibility change.
+5. Verify both request binding and message serialization in the `openframe-client` runtime after modifying a DTO.
 
-| Concern | DTO | Boundary role |
-| --- | --- | --- |
-| Client registration | `CreateClientRequest` | Carries authorization-client capabilities into the client service. |
-| Machine monitoring | `MetricsMessage` | Carries machine utilization observations toward metrics processing. |
+## Source And Ownership
 
-The DTO module is part of the OpenFrame OSS Library artifact used by this repository. The repository's published service artifacts and deployment manifests provide the surrounding runtime, while these classes provide the Java data contracts needed by the client-core implementation.
-
-## Operational Considerations
-
-- Keep grant types and scopes aligned with the authorization behavior expected by the client-registration flow.
-- Treat `machineId` as the correlation key for metrics belonging to a device.
-- Produce `timestamp` values using an absolute clock and preserve them during serialization.
-- Do not infer CPU or memory units from the DTO alone; the fields are numeric values, while unit conventions belong to the surrounding metrics contract.
-- Do not place business rules in these classes. Add validation or transformation in the owning service boundary so the DTO remains reusable for binding and transport.
-
-## Summary
-
-Dto is a compact contract layer within `openframe-client-core`. `CreateClientRequest` supports authorization-client creation, and `MetricsMessage` supports time-stamped machine telemetry. Together they give the OpenFrame client service typed, framework-friendly representations for two independent integration paths while leaving processing responsibilities to the surrounding application components.
+The documented classes are maintained in the [OpenFrame OSS Library](https://github.com/flamingo-stack/openframe-oss-lib), not in the tenant repository itself. OpenFrame OSS Tenant consumes them through the pinned `com.openframe.oss:openframe-client-core:7.0.11` dependency and runs them as part of the `openframe-client` service.

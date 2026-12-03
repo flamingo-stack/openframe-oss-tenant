@@ -1,23 +1,9 @@
 flowchart TD
-    Root["Openframe Data Mongo Sync"] --> Config["Mongo Sync Configuration"]
-    Root --> Repositories["Repository Components"]
-    Root --> Publishing["Publishing Repositories"]
-    Root --> Services["Mongo-Backed Services"]
-    Root --> Operations["Operational Components"]
-
-    Repositories --> Domain["Domain Repository Groups"]
-    Domain --> Devices["Devices and Assignments"]
-    Domain --> Users["Users and Authentication"]
-    Domain --> Tickets["Tickets and Time Tracking"]
-    Domain --> Rmm["RMM and Software"]
-    Domain --> Notifications["Notifications and Events"]
-
-    Publishing --> Projections["Event Projections"]
-    Publishing --> Events["Aggregate Events"]
-
-    Services --> Machine["Machine Services"]
-    Services --> RmmServices["RMM Services"]
-
-    Operations --> Retry["Retry Listener"]
-    Operations --> Sequences["Sequence Repositories"]
-    Operations --> Auditing["Audit and Change Logging"]
+    Start["Application Startup"] --> Config["Mongo Config Activation"]
+    Config --> Conversion["Mongo Conversions and Auditing"]
+    Conversion --> Mode{"Tenant Isolation Enabled?"}
+    Mode -->|Yes| TenantRepo["Tenant-Aware Repositories"]
+    Mode -->|No| StandardRepo["Standard Mongo Repositories"]
+    TenantRepo --> Indexes["Index Initialization"]
+    StandardRepo --> Indexes
+    Indexes --> Ready["Mongo Persistence Ready"]

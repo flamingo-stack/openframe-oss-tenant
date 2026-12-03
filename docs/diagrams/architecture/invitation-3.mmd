@@ -1,0 +1,10 @@
+classDiagram
+    class UpdateInvitationStatusRequest {
+        -InvitationStatus status
+        +getStatus() InvitationStatus
+        +setStatus(InvitationStatus status) void
+    }
+    class InvitationStatus {
+        <<referenced type>>
+    }
+    UpdateInvitationStatusRequest --> InvitationStatus : contains

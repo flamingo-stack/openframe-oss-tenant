@@ -1,0 +1,12 @@
+sequenceDiagram
+    participant RunManager as Machine Heartbeat Run Manager
+    participant Publisher as Machine Heartbeat Publisher
+    participant Model as Machine Heartbeat Message
+    participant Session as Agent Session Service
+    participant Transport as Message Transport
+    RunManager->>Publisher: Trigger heartbeat
+    Publisher->>Model: Call new()
+    Model->>Session: Request session_id()
+    Session-->>Model: Return current session identifier
+    Model-->>Publisher: Return message with session_id
+    Publisher->>Transport: Serialize and publish message

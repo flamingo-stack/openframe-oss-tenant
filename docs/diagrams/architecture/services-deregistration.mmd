@@ -1,0 +1,10 @@
+flowchart LR
+    Lifecycle["Uninstall Lifecycle"] --> Service["DeregistrationService"]
+    Service --> Config["AgentConfigurationService"]
+    Service --> Initial["InitialConfigurationService"]
+    Config --> Credentials["Registration Credentials"]
+    Config --> Persisted["Persisted Machine Info Fallback"]
+    Initial --> Server["Configured Server URL"]
+    Service --> Client["RegistrationClient"]
+    Client --> Platform["OpenFrame Platform"]
+    Service --> Reported["Atomic Reported State"]

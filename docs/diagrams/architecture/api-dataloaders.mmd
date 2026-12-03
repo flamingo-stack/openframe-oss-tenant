@@ -1,9 +1,9 @@
 flowchart LR
-    GraphQL["GraphQL field resolvers"] --> DGS["Netflix DGS DataLoader registry"]
-    DGS --> Batch["Api Dataloaders batch functions"]
-    Batch --> Services["Tenant-aware application services"]
-    Batch --> Repositories["Mongo repositories"]
-    Services --> Data["Mongo documents and derived counts"]
-    Repositories --> Data
-    Batch --> Ordered["Results aligned to request keys"]
+    GraphQL["GraphQL field resolver"] --> DGS["DGS data-loader registry"]
+    DGS --> Batch["BatchLoader implementation"]
+    Batch --> Service["Domain service"]
+    Batch --> Repository["Mongo repository"]
+    Service --> Data["Batch result"]
+    Repository --> Data
+    Data --> Ordered["Values aligned to requested keys"]
     Ordered --> GraphQL

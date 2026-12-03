@@ -1,8 +1,0 @@
-stateDiagram-v2
-    [*] --> Unconfigured
-    Unconfigured --> Configured: Parseable file with server host
-    Configured --> InitialKeyPresent: Initial key available
-    InitialKeyPresent --> InitialKeyCleared: clear_initial_key
-    InitialKeyCleared --> Configured
-    Configured --> RemoteModePending: remote access mode present
-    RemoteModePending --> Configured: clear_remote_access_mode

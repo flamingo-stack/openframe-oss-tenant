@@ -1,8 +1,0 @@
-flowchart LR
-    Commands["Command Handlers"] --> Record["InstalledTool"]
-    Installer["Tool Installation Service"] --> Record
-    Updater["Tool Update Services"] --> Record
-    Record --> Store["Installed Tools Service"]
-    Store --> Reports["Installed Version Reports"]
-    Record --> Runtime["Tool Run Manager"]
-    Record --> Wire["Serde JSON Contract"]

@@ -1,25 +1,17 @@
 sequenceDiagram
-    participant Agent as Agent
-    participant Channel as Platform Chat Channel Macos
-    participant Chat as Chat Application
-    participant Sec as macOS Security APIs
-
-    Agent->>Channel: bind(endpoint)
-    Channel->>Channel: Prepare owned directory
-    Channel->>Channel: Remove stale socket and bind listener
-    Chat->>Channel: Connect to Unix socket
-    Agent->>Channel: accept()
-    Channel-->>Agent: Connection
-    Agent->>Channel: caller()
-    Channel->>Sec: Read LOCAL_PEERTOKEN
-    Sec-->>Channel: Audit token
-    Channel-->>Agent: Caller
-    Agent->>Channel: check_session()
-    Channel->>Sec: SessionGetInfo(audit session)
-    Sec-->>Channel: Graphical-session attributes
-    Agent->>Channel: check_binary()
-    Channel->>Sec: Validate peer code signature
-    Sec-->>Channel: Signature result
-    Agent->>Channel: answer(payload)
-    Channel-->>Chat: Response bytes
-    Channel->>Chat: Shutdown write stream
+    participant Agent as OpenFrame Agent
+    participant Socket as Unix Socket
+    participant Chat as OpenFrame Chat
+    participant Security as macOS Security APIs
+    Agent->>Socket: bind endpoint
+    Chat->>Socket: connect
+    Socket-->>Agent: accepted UnixStream
+    Agent->>Security: read peer audit token
+    Security-->>Agent: audit token
+    Agent->>Security: check audit session
+    Security-->>Agent: graphical access result
+    Agent->>Security: validate peer code signature
+    Security-->>Agent: signature result
+    Agent->>Chat: write response payload
+    Agent->>Socket: shutdown stream
+    Socket-->>Chat: end of response

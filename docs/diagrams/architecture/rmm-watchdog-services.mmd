@@ -1,10 +1,11 @@
 flowchart LR
-    Watchdog["Watchdog or Recovery Caller"] --> Registry["Delivery Republisher Registry"]
-    Registry --> Schedule["Schedule Delivery Republisher"]
-    Registry --> Software["Software Delivery Republisher"]
-    Schedule --> ScheduleMessage["Script Schedule Execution Message"]
-    ScheduleMessage --> SchedulePublisher["Script Schedule NATS Publisher"]
-    Software --> SoftwareMessage["Script Message"]
-    SoftwareMessage --> SoftwarePublisher["Software NATS Publisher"]
-    SchedulePublisher --> Nats["NATS Delivery Stream"]
-    SoftwarePublisher --> Nats
+    Watchdog["Delivery recovery caller"] --> Registry["DeliveryRepublisherRegistry"]
+    Registry --> Schedule["ScheduleDeliveryRepublisher"]
+    Registry --> Software["SoftwareDeliveryRepublisher"]
+    Schedule --> ParseSchedule["Deserialize schedule message"]
+    ParseSchedule --> Decrypt["Decrypt script environment values"]
+    Decrypt --> ScheduleNats["ScriptScheduleNatsPublisher"]
+    Software --> ParseSoftware["Deserialize software message"]
+    ParseSoftware --> SoftwareNats["SoftwareNatsPublisher"]
+    ScheduleNats --> Machine["Machine-specific NATS delivery"]
+    SoftwareNats --> Machine

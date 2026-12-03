@@ -2,288 +2,264 @@
 
 ## Overview
 
-The Platform Os Updates Windows Gate module determines whether Windows operating-system updates can be managed by the OpenFrame client. It evaluates a previously collected `WindowsInventory` and returns either `Manageable` or `NotManageable` with a stable, ordered list of `NotManageableReason` values.
+The Platform Os Updates Windows Gate module determines whether a Windows device is eligible for OpenFrame operating-system update management. It evaluates a `WindowsInventory`, combines operating-system facts with management and security signals, and returns either `Manageable` or `NotManageable` with a deterministic list of blocking reasons.
 
-The module is implemented by the `manageability` function in the OpenFrame OSS Library's Windows OS-update platform code. In this repository, that library code runs as part of the `openframe-client` artifact. The implementation is intentionally a decision gate: it does not install updates, change registry values, modify services, or remediate the machine.
+The module is implemented by the `manageability` function in the OpenFrame OSS Library's `openframe_agent_lib` artifact. The tenant repository runs this library code through the OpenFrame client. The implementation is platform-specific and intentionally acts as a safety gate: it refuses to classify a machine as manageable when required facts are unreadable or when a conflicting management, servicing, edition, version, or encryption condition is detected.
 
 Source implementation: [gate.rs in OpenFrame OSS Library](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/platform/os_updates/windows/gate.rs)
 
 ## Purpose And Scope
 
-Platform Os Updates Windows Gate protects update workflows from operating on machines whose Windows edition, build, management policy, update services, storage filters, or encryption configuration is incompatible with the client's update-management assumptions.
+Platform Os Updates Windows Gate is responsible for the policy decision only. It does not collect Windows inventory, modify registry values, change service start modes, disable encryption, or install updates. Those responsibilities belong to the surrounding Windows OS update inventory and reporting flow.
 
-Its responsibilities are to:
+The gate answers one question:
 
-- Classify the Windows installation into a supported update channel.
-- Validate the current Windows build for that channel.
-- Detect write filters that can discard update changes.
-- Detect WSUS, Group Policy, MDM, and Configuration Manager control.
-- Verify that the Windows Update and TrustedInstaller services are not disabled.
-- Detect BitLocker pre-boot input protectors that make automated update handling unsafe.
-- Preserve all applicable failure reasons instead of stopping at the first failure.
+> Can this inventory be safely treated as manageable by the OpenFrame OS update workflow?
 
-Its responsibilities do not include collecting inventory, publishing an OS-update report, scheduling an update, or applying remediation. Those concerns belong to the surrounding Windows inventory and OS-update services.
+A positive result requires every evaluated condition to be acceptable. Any negative signal is accumulated rather than returned immediately, allowing callers and operators to see all known reasons at once.
 
 ## Position In The Client Architecture
 
-The module sits between Windows inventory collection and update authorization. The inventory reader supplies `WindowsInventory`; the gate evaluates the inventory; the resulting `Manageability` value can then be carried by the OS-update reporting and authorization flow.
+The module sits between Windows inventory collection and OS update reporting or execution. Its principal input is the `WindowsInventory` model, and its principal output is the `Manageability` model with zero or more `NotManageableReason` values.
 
 ```mermaid
 flowchart LR
-    Reader["Windows Inventory Reader"] --> Inventory["WindowsInventory"]
-    Inventory --> Gate["Platform Os Updates Windows Gate"]
+    Inventory["Windows Inventory"] --> Gate["Platform Os Updates Windows Gate"]
     Gate --> Decision["Manageability Decision"]
     Decision --> Report["OS Updates Report"]
-    Decision --> Authorization["OS Update Authorization"]
-    Gate --> Model["Windows OS Update Model"]
+    Decision --> Workflow["OS Update Workflow"]
+    System["Windows System Facts"] --> Inventory
+    Management["Management Signals"] --> Inventory
+    Security["BitLocker And Write Filter Facts"] --> Inventory
 ```
 
-The gate is part of the `openframe-client-core` platform area and depends directly on the Windows OS-update model types, including `WindowsInventory`, `SystemFacts`, `Manageability`, `NotManageableReason`, `RegValue`, and the `Reading` wrapper used for fallible inventory fields.
+The gate is part of the OpenFrame client core supplied by the OpenFrame OSS Library, rather than tenant-specific Java service code. The tenant consumes the library at the pinned `openframe_agent_lib` version `v0.0.5`.
 
-## Architecture Overview
-
-```mermaid
-flowchart TD
-    subgraph input["Inventory Inputs"]
-        System["System Facts"]
-        Filter["Write Filter Facts"]
-        Management["Management Signals"]
-        BitLocker["BitLocker Facts"]
-    end
-    subgraph gate["Manageability Evaluation"]
-        Channel["Edition And Product Channel"]
-        Build["Build Compatibility"]
-        Policies["Policy And Management Checks"]
-        Services["Update Service Checks"]
-        Protection["BitLocker Protection Check"]
-        Reasons["Ordered Failure Reasons"]
-    end
-    Result["Manageability"]
-    System --> Channel
-    Channel --> Build
-    System --> Build
-    Filter --> Policies
-    Management --> Policies
-    Management --> Services
-    BitLocker --> Protection
-    Channel --> Reasons
-    Build --> Reasons
-    Policies --> Reasons
-    Services --> Reasons
-    Protection --> Reasons
-    Reasons --> Result
-```
-
-## Core Entry Point
+## Core API
 
 ### `manageability`
 
-`manageability(inventory: &WindowsInventory) -> Manageability` is the public decision function.
+```text
+manageability(inventory: &WindowsInventory) -> Manageability
+```
 
-The function creates a `BTreeSet<NotManageableReason>` and evaluates independent categories of evidence. A set is used while evaluating so that duplicate detections collapse into one reason and the final result is deterministic. When evaluation finishes:
+The function is pure with respect to its observable behavior: it reads the supplied inventory, does not mutate it, and returns a decision. Internally it uses a `BTreeSet` so duplicate reasons are collapsed and the final reason collection is ordered deterministically.
 
-- An empty set returns `Manageability::Manageable`.
-- A non-empty set returns `Manageability::NotManageable` with the set converted into an ordered collection.
+### Input: `WindowsInventory`
 
-A single machine can therefore be rejected for multiple independent causes, such as an unsupported build and an active WSUS policy.
+The function reads these inventory areas:
 
-## Windows Channel Classification
+| Inventory Area | Signals Used By The Gate | Effect |
+|---|---|---|
+| `system` | Edition identifier, product type, current build | Establishes the Windows channel and validates the build. |
+| `write_filter` | Current and next write-filter state | Blocks update management when either state is enabled. |
+| `management.wu_policy` | Windows Update policy registry values | Detects group policy configuration. |
+| `management.wu_au_policy` | Automatic Update policy values, including `UseWUServer` and `AUOptions` | Detects WSUS and group policy control. |
+| `management.update_services` | Whether update services are managed | Detects WSUS-style service management. |
+| `management.mdm_update_policies` | MDM update policy values | Blocks when MDM update policies are present. |
+| `management.mdm_enrollments` | Enrollment provider and enrollment type | Blocks for non-built-in MDM enrollments. |
+| `management.config_mgr_client` | Configuration Manager client presence | Blocks Configuration Manager-managed devices. |
+| `management.service_start_types` | Start modes for `wuauserv` and `TrustedInstaller` | Blocks when either engine service is disabled or unreadable. |
+| `bitlocker` | Protector types | Blocks when a pre-boot input protector is present. |
 
-The gate maps system facts to one of three internal channels: `General`, `Ltsc`, or `Server`.
+Each inventory reading can be successful or unreadable. The gate treats an unreadable reading conservatively and records `Unreadable`.
 
-| Product Type | Edition Condition | Channel | Notes |
-|---|---|---|---|
-| `WinNT` | One of the general editions | General | Includes Professional, Enterprise, Education, IoT Enterprise, and multi-session `ServerRdsh`. |
-| `WinNT` | `EnterpriseS`, `EnterpriseSN`, or `IoTEnterpriseS` | LTSC | Long-Term Servicing Channel builds use a separate compatibility list. |
-| `ServerNT` | `ServerRdsh` | General | The multi-session edition is treated as a general-client channel. |
-| `ServerNT` or domain-controller product type | Edition starts with `Server`, excluding Azure Server editions | Server | Azure editions `ServerAzureEdition` and `ServerTurbine` are excluded. |
-| Any other combination | No channel | Unsupported | Produces `UnsupportedEdition`. |
+### Output: `Manageability`
 
-The general edition list includes `Professional`, `ProfessionalN`, `ProfessionalWorkstation`, `ProfessionalWorkstationN`, `ProfessionalEducation`, `ProfessionalEducationN`, `Enterprise`, `EnterpriseN`, `Education`, `EducationN`, `IoTEnterprise`, and `ServerRdsh`.
+The result has two conceptual forms:
 
-### Channel Decision Flow
+- `Manageable`: no blocking reasons were found.
+- `NotManageable { reasons }`: one or more distinct `NotManageableReason` values were found.
+
+The result is therefore suitable both for a simple allow-or-block decision and for diagnostics or reporting that needs the complete reason set.
+
+## Decision Algorithm
 
 ```mermaid
 flowchart TD
-    Start["Read Product Type And Edition"] --> GeneralCheck{{"General Edition?"}}
-    GeneralCheck -->|"Yes"| General["General Channel"]
-    GeneralCheck -->|"No"| LtscCheck{{"LTSC Edition?"}}
-    LtscCheck -->|"Yes"| Ltsc["LTSC Channel"]
-    LtscCheck -->|"No"| ServerCheck{{"Supported Server Edition?"}}
-    ServerCheck -->|"Yes"| Server["Server Channel"]
-    ServerCheck -->|"No"| Unsupported["Unsupported Edition"]
+    Start["Receive Windows Inventory"] --> System["Evaluate System Facts"]
+    System --> Channel{"Supported Channel?"}
+    Channel -->|"No"| UnsupportedEdition["Add Unsupported Edition"]
+    Channel -->|"Yes"| Build["Parse Current Build"]
+    Build --> BuildValid{"Build Supported?"}
+    BuildValid -->|"No Or Unreadable"| BuildReason["Add Version Or Readability Reason"]
+    BuildValid -->|"Yes"| Signals["Evaluate Management And Security Signals"]
+    UnsupportedEdition --> Signals
+    BuildReason --> Signals
+    Signals --> Reasons{"Any Reasons?"}
+    Reasons -->|"No"| Manageable["Return Manageable"]
+    Reasons -->|"Yes"| Blocked["Return Not Manageable With Reasons"]
 ```
 
-## Build Compatibility
+The implementation does not short-circuit after the first failure. For example, a device can simultaneously be blocked by an unsupported build, an MDM policy, and a disabled Windows Update service. All applicable reasons are returned.
 
-After channel classification, `current_build` is parsed as an unsigned 32-bit integer. A parsing failure produces `Unreadable`. A parsed build that is not supported by the selected channel produces `UnsupportedVersion`.
+## Windows Channel Classification
 
-| Channel | Supported Builds |
-|---|---|
-| General | Windows 10 build `19045` or any build at least `WINDOWS_11_FIRST_BUILD`. |
-| LTSC | Builds `17763` or `19044`, or any build at least `26100`. |
-| Server | Builds `14393`, `17763`, or `20348`, or any build at least `26100`. |
+The gate classifies the system using `product_type` and `edition_id`:
 
-The implementation deliberately uses exact matches for the older supported builds and a lower-bound check for newer builds. The value of `WINDOWS_11_FIRST_BUILD` is supplied by the Windows OS-update model module.
+| Channel | Accepted Product Type And Editions | Supported Builds |
+|---|---|---|
+| General | `WinNT` with Professional, Enterprise, Education, IoT Enterprise, or the listed variants; also `ServerNT` with `ServerRdsh` | Windows 10 build `19045` or any build at or above the Windows 11 first supported build. |
+| LTSC | `WinNT` with `EnterpriseS`, `EnterpriseSN`, or `IoTEnterpriseS` | Builds `17763` and `19044`, or any build at or above `26100`. |
+| Server | `ServerNT` or the domain-controller product type with a non-Azure Server edition | Builds `14393`, `17763`, and `20348`, or any build at or above `26100`. |
 
-## Management And Safety Checks
+The following cases do not produce a channel and result in `UnsupportedEdition`:
 
-### Inventory Readability
+- An unrecognized product type.
+- An edition outside the approved general, LTSC, or server lists.
+- Azure Server editions `ServerAzureEdition` and `ServerTurbine`.
+- A server product that does not satisfy the server edition constraints.
 
-Every checked inventory field is wrapped in a `Reading<T>`. The internal `known` helper applies a common policy:
+The current build is parsed as an unsigned 32-bit integer. A non-numeric build produces `Unreadable`. A numeric build outside the channel's supported set produces `UnsupportedVersion`.
 
-1. If the reading is an error, insert `Unreadable`.
-2. If the reading is successful, return its value for further checks.
-3. If the reading is an error, skip the field-specific check because no reliable value is available.
-
-This means an unreadable field is fail-closed. The gate does not treat missing evidence as proof that the machine is manageable.
+## Management And Servicing Gates
 
 ### Write Filters
 
-If write-filter facts are available and either `current_enabled` or `next_enabled` is true, the gate adds `WriteFilter`. A write filter can cause an apparently successful update to be discarded when the system reboots.
+If either the current write filter or the next-boot write filter is enabled, the gate adds `WriteFilter`. This prevents update management from proceeding when changes may be redirected or discarded by the operating-system write filter.
 
-### WSUS And Update Service Management
+### WSUS And Windows Update Policy
 
 The gate adds `Wsus` when either of these conditions is true:
 
-- The Windows Update automatic-update policy contains `UseWUServer` with numeric value `1`.
+- The automatic-update policy contains `UseWUServer` with numeric value `1`.
 - Any reported update service is marked as managed.
 
-The check is based on the parsed registry representation `RegValue::Number(1)`, not on a textual representation of the value.
+The gate separately evaluates Windows Update and automatic-update policy values for `GroupPolicy`. Any policy entry is treated as group policy except the explicit neutral form where the name is `AUOptions` and the numeric value is `0`.
 
-### Group Policy
+An unreadable policy reading contributes `Unreadable`; the gate does not assume that an unreadable policy is absent.
 
-The gate inspects both Windows Update policy maps: `wu_policy` and `wu_au_policy`. It adds `GroupPolicy` when any present entry is not exactly the special allowed pair `AUOptions = 0`.
+### MDM And Configuration Manager
 
-Consequently, a policy map containing only `AUOptions` with numeric value `0` does not by itself block manageability. Any other policy entry, or a different value for `AUOptions`, does.
+The gate adds `Mdm` when either:
 
-### Mobile Device Management
+- The MDM update policy map is present and non-empty.
+- There is an enrollment that is not one of the built-in enrollments identified by the provider and enrollment type pair.
 
-The gate adds `Mdm` when either of the following is true:
+The built-in enrollment pairs are:
 
-- `mdm_update_policies` is present and non-empty.
-- There is an enrollment that is not one of the four built-in enrollments:
-  - `WMI_Bridge_SCCM_Server`, type `12`
-  - `Local Authority`, type `28`
-  - `Deploy Authority`, type `30`
-  - `Cloud Authority`, type `31`
+| Provider ID | Enrollment Type |
+|---|---:|
+| `WMI_Bridge_SCCM_Server` | `12` |
+| `Local Authority` | `28` |
+| `Deploy Authority` | `30` |
+| `Cloud Authority` | `31` |
 
-This distinction prevents the built-in enrollment records from being treated as external MDM management while still blocking unknown or organization-managed enrollments.
+A true `config_mgr_client` signal adds `ConfigMgr`. This is independent of the MDM checks, so a device can report both reasons.
 
-### Configuration Manager
+### Update Engine Services
 
-When `config_mgr_client` is successfully read as `true`, the gate adds `ConfigMgr`.
-
-### Disabled Update Services
-
-The gate checks two engine services:
+The gate checks the start types for two Windows services:
 
 - `wuauserv`
 - `TrustedInstaller`
 
-A service is considered disabled when its start-type map does not contain a start value other than `4`, the Windows disabled start code. Missing service data therefore fails closed and adds `UpdateServiceDisabled`.
+A service is considered acceptable only when its start value is present and is not `4`, the Windows disabled start value. A missing service entry, a missing start value, or an explicitly disabled service adds `UpdateServiceDisabled`.
 
 ### BitLocker Pre-Boot Input
 
-When BitLocker facts are available, the gate checks protector types `2`, `4`, `5`, and `6`. If any of those pre-boot input protector types is present, it adds `BitLockerPreBootInput`.
+The gate adds `BitLockerPreBootInput` when BitLocker protector types include any of `2`, `4`, `5`, or `6`. These protector types indicate pre-boot input requirements that the update workflow treats as unsafe for unattended update management.
 
-This check does not reject BitLocker generally. It targets configurations that require pre-boot user input and may prevent unattended operating-system update flows.
+## Reading And Failure Semantics
 
-## End-To-End Decision Flow
+The internal `known` helper centralizes error handling for inventory readings:
+
+1. If a reading is an error, insert `Unreadable` into the reason set.
+2. Return the successful value when available.
+3. Return no value for an unreadable reading so the associated check cannot make a positive assumption from missing data.
+
+This creates fail-closed behavior. A device is manageable only when all required evidence is readable and no blocking condition is present.
 
 ```mermaid
 flowchart TD
-    Begin["Begin With WindowsInventory"] --> SystemRead["Read System Facts"]
-    SystemRead --> SystemKnown{{"System Facts Readable?"}}
-    SystemKnown -->|"No"| UnreadableSystem["Add Unreadable"]
-    SystemKnown -->|"Yes"| Edition["Classify Edition And Product Type"]
-    Edition --> ChannelKnown{{"Supported Channel?"}}
-    ChannelKnown -->|"No"| UnsupportedEdition["Add UnsupportedEdition"]
-    ChannelKnown -->|"Yes"| ParseBuild["Parse Current Build"]
-    ParseBuild --> BuildValid{{"Build Supported?"}}
-    BuildValid -->|"No Or Unreadable"| BuildReason["Add Version Or Readability Reason"]
-    BuildValid -->|"Yes"| Filters["Check Write Filters"]
-    UnreadableSystem --> Filters
-    UnsupportedEdition --> Filters
-    BuildReason --> Filters
-    Filters --> Policies["Check WSUS, Group Policy, MDM, And ConfigMgr"]
-    Policies --> Services["Check Update Service Start Types"]
-    Services --> Encryption["Check BitLocker Pre-Boot Protectors"]
-    Encryption --> Empty{{"Any Reasons?"}}
-    Empty -->|"No"| Manageable["Return Manageable"]
-    Empty -->|"Yes"| NotManageable["Return NotManageable With Ordered Reasons"]
+    Reading["Read Inventory Signal"] --> Valid{"Reading Successful?"}
+    Valid -->|"No"| Unreadable["Add Unreadable"]
+    Valid -->|"Yes"| Check["Evaluate Signal"]
+    Unreadable --> Continue["Continue Other Checks"]
+    Check --> Continue
+    Continue --> Final["Aggregate Reasons"]
 ```
 
-## Reason Aggregation
+## Reason Aggregation And Determinism
 
-The following table summarizes the reasons emitted by this module.
+Reasons are collected in a `BTreeSet<NotManageableReason>`:
 
-| Reason | Trigger |
-|---|---|
-| `Unreadable` | Any required `Reading<T>` is an error, or `current_build` cannot be parsed. |
-| `UnsupportedEdition` | Product type and edition do not map to a supported channel. |
-| `UnsupportedVersion` | The parsed build is outside the channel's supported build set. |
-| `WriteFilter` | The current or next write filter is enabled. |
-| `Wsus` | `UseWUServer` is `1`, or an update service is externally managed. |
-| `GroupPolicy` | Windows Update policy contains a non-exempt setting. |
-| `Mdm` | Non-empty MDM update policy data or a non-built-in enrollment exists. |
-| `ConfigMgr` | Configuration Manager client is reported as present. |
-| `UpdateServiceDisabled` | `wuauserv` or `TrustedInstaller` is absent from the usable start-type data or has start type `4`. |
-| `BitLockerPreBootInput` | A monitored pre-boot input protector type is present. |
+- Duplicate findings are emitted once.
+- Findings from independent checks are combined.
+- Ordering is stable according to the reason type's ordering implementation.
+- The final set is converted into the reason list carried by `NotManageable`.
 
-Reasons are deduplicated. For example, a machine with both a managed update service and `UseWUServer = 1` receives one `Wsus` reason, not two.
+This makes reports reproducible and avoids making the result depend on the order in which checks happen to execute.
 
-## Interaction With Adjacent Components
+## Component Relationships
 
-The module's direct code dependency is the Windows OS-update model, particularly the types and constants imported from `windows::model`. The surrounding client uses related modules for different lifecycle stages:
+The current module exposes one public decision function and relies on the Windows OS update model for its types and constants. Neighboring components in the same client feature provide the broader flow:
 
-- `platform-os-updates-windows-read` is responsible for producing the Windows inventory consumed by this gate.
-- `platform-os-updates` provides the higher-level OS-update platform entry point.
-- `os-updates-message` defines report and authorization payloads used when the decision is communicated beyond the client.
-- `os-updates-report` and `os-updates-report-publisher` transform and publish collected OS-update state.
-- `os-updates-report-run-manager` schedules recurring report collection.
+| Related Component | Responsibility | Relationship To This Module |
+|---|---|---|
+| Platform Os Updates | Reads or coordinates OS update information at the platform boundary | Supplies the surrounding OS update capability. |
+| Platform Os Updates Windows Model | Defines `WindowsInventory`, `Manageability`, `NotManageableReason`, `Reading`, and Windows fact structures | Supplies the input and output types consumed by the gate. |
+| Platform Os Updates Windows Read | Collects Windows update inventory | Produces the facts that are evaluated here. |
+| Services Os Updates Report | Builds an OS update report | Can use the gate result when preparing device update state. |
+| Services Os Updates Report Publisher | Publishes OS update reports | Transports the outcome to the service side. |
+| OpenFrame Client Core Java OS Update Services | Handles server-side OS update scheduling and service integration | Consumes the broader client-reported OS update state rather than implementing this Rust decision. |
 
-These modules are named here to clarify boundaries. No local documentation links are added because their documentation files were not part of this generation run.
+These relationships are described by module names and supplied component boundaries; this document does not assume additional local documentation files exist.
 
-## Operational Characteristics
+## End-To-End Data Flow
 
-### Fail-Closed Evaluation
+```mermaid
+sequenceDiagram
+    participant Collector as Windows Inventory Reader
+    participant Model as Windows Update Model
+    participant Gate as Platform Os Updates Windows Gate
+    participant Report as OS Updates Report Flow
+    participant Server as OpenFrame Services
+    Collector->>Model: Build WindowsInventory
+    Model->>Gate: Call manageability
+    Gate->>Gate: Validate channel and build
+    Gate->>Gate: Check management and security signals
+    Gate-->>Report: Return Manageability
+    Report->>Server: Publish OS update state
+```
 
-Unreadable evidence produces `Unreadable` and prevents the corresponding positive manageability conclusion. This is important for registry, service, enrollment, and system-fact collection because a missing value can otherwise be mistaken for an unmanaged machine.
+The gate does not contact the server and does not perform remediation. Its output is a local classification that can be included in the report generated by the surrounding OS update services.
 
-### Deterministic Results
+## Operational Interpretation
 
-The `BTreeSet` makes the reason collection deterministic and removes duplicates. Consumers can safely present or serialize the returned reason list without relying on inventory traversal order.
+### Manageable
 
-### Pure Decision Logic
+`Manageable` means the supplied inventory passed every check. It does not mean that an update is available, that an update will succeed, or that the device has no pending reboot. It means the device is not known to be blocked by this gate.
 
-`manageability` only reads its argument and constructs a result. It has no network, filesystem, registry-write, service-control, or process-spawning side effects. This makes the gate suitable for unit testing with synthetic inventories.
+### Not Manageable
 
-## Testing Guidance
+`NotManageable` means at least one safety or compatibility constraint was detected. Operators should inspect every returned reason rather than acting only on the first item. In particular, `Unreadable` indicates an inventory or permissions problem and should not be interpreted as proof that the underlying feature is configured.
 
-The source file declares a sibling test module in `gate_tests.rs`. Tests should cover both individual predicates and combinations of reasons, including:
+## Testing Considerations
 
-- Each supported general, LTSC, and server channel.
-- Unsupported editions and excluded Azure Server editions.
-- Invalid build strings and unsupported builds.
-- Current and next write-filter enablement.
-- WSUS detection through both `UseWUServer` and managed services.
-- The `AUOptions = 0` policy exemption and non-exempt policy entries.
+The implementation includes a Rust test module in `gate_tests.rs` alongside `gate.rs`. Tests for this module should cover:
+
+- Every accepted general, LTSC, and server channel.
+- Rejection of unsupported editions and Azure Server editions.
+- Numeric and non-numeric build values.
+- Lower supported boundaries and unsupported gaps between known builds.
+- Current and next write-filter states.
+- WSUS markers, managed services, group policy exceptions, and MDM signals.
 - Built-in versus external MDM enrollments.
 - Configuration Manager presence.
-- Missing and disabled `wuauserv` or `TrustedInstaller` start types.
-- BitLocker protector types that do and do not require pre-boot input.
-- Multiple simultaneous failures and deterministic reason ordering.
-- Unreadable readings for every major inventory category.
+- Missing and disabled engine-service start values.
+- BitLocker protector types that do and do not indicate pre-boot input.
+- Multiple simultaneous reasons and deterministic reason ordering.
+- Unreadable readings across each inventory area.
 
-## Maintenance Considerations
+## Limitations And Maintenance Notes
 
-When Windows support policy changes, update the constants and classification logic together:
+- Supported editions and build thresholds are encoded as constants in the library implementation. Windows release policy changes require a library update and corresponding tests.
+- The gate depends on the semantics of `WindowsInventory` and its `Reading` wrapper. Changes to inventory collection or error representation can change manageability outcomes.
+- Policy detection is intentionally conservative. New or unexpected policy values can result in `GroupPolicy`, and missing service start values can result in `UpdateServiceDisabled`.
+- Azure Server editions are explicitly excluded even when their product type resembles other server installations.
+- The module does not distinguish why a service start value is missing; callers receive the broader `UpdateServiceDisabled` reason and, where applicable, `Unreadable`.
 
-1. Add or remove editions in the appropriate channel list.
-2. Confirm the product-type and edition matching rules.
-3. Update channel-specific build support.
-4. Add tests for both newly supported and newly rejected cases.
-5. Review whether new management signals should create a distinct `NotManageableReason` or map to an existing one.
+## Summary
 
-Changes to the model's registry-value representation or `Reading<T>` error semantics must also be reviewed here because the gate relies on exact numeric matching and fail-closed readability behavior.
+Platform Os Updates Windows Gate is the fail-closed eligibility boundary for Windows operating-system update management in the OpenFrame client. It classifies the Windows channel, validates the build, detects competing management systems, checks update engine availability, accounts for write filters and BitLocker pre-boot input, and returns a stable aggregate decision. Because the code is supplied by the OpenFrame OSS Library, changes to this behavior should be made and reviewed in that library, then consumed by the tenant at its pinned client artifact version.

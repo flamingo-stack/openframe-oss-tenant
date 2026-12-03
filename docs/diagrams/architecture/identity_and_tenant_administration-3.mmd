@@ -1,0 +1,10 @@
+sequenceDiagram
+    participant User as Administrative Client
+    participant Api as ApiKeyController
+    participant Service as ApiKeyService
+    participant Audit as Audit Interceptor
+    User->>Api: API key request with AuthPrincipal
+    Api->>Service: Operation with principal ID
+    Service-->>Api: API key response
+    Api-->>User: HTTP response
+    Api-->>Audit: Audited mutation metadata

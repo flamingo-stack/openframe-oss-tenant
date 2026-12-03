@@ -1,0 +1,10 @@
+flowchart TD
+    Start["Receive machine ID and agent tool ID"] --> BlankCheck{"Agent ID blank?"}
+    BlankCheck -->|"Yes"| Warn["Log warning"]
+    Warn --> ReturnBlank["Return original blank value"]
+    BlankCheck -->|"No"| ScopeCheck{"Tenant-scoped mode enabled?"}
+    ScopeCheck -->|"Yes"| ScopedFormat["Build node slash node ID slash agent ID"]
+    ScopeCheck -->|"No"| LegacyFormat["Build node slash slash agent ID"]
+    ScopedFormat --> Info["Log transformed identifier"]
+    LegacyFormat --> Info
+    Info --> ReturnId["Return transformed identifier"]

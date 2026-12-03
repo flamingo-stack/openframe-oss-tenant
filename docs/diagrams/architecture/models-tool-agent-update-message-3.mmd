@@ -1,0 +1,13 @@
+sequenceDiagram
+    participant Producer as Update Producer
+    participant Client as OpenFrame Client
+    participant Model as Message Model
+    participant Updater as Tool Agent Update Service
+    participant Installer as Installation Workflow
+    Producer->>Client: Send serialized update message
+    Client->>Model: Deserialize camel-case payload
+    Model-->>Updater: Provide tool-agent and asset update data
+    Updater->>Updater: Choose compatible download configuration
+    Updater->>Installer: Stage or install requested artifacts
+    Installer-->>Updater: Return operation outcome
+    Updater-->>Client: Record or publish update result

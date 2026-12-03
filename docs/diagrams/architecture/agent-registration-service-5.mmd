@@ -1,6 +1,0 @@
-flowchart LR
-    Response["Agent registration response"] --> Record["Build PersistedMachineInfo"]
-    Record --> Disk["Write machine information"]
-    Record --> Config["Save machine ID, client ID, and client secret"]
-    Disk --> NextInstall["Available to a later reinstall"]
-    Config --> Runtime["Available to runtime client services"]

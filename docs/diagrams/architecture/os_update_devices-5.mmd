@@ -1,0 +1,14 @@
+sequenceDiagram
+    participant Service as "OS Update Service"
+    participant Contract as "Repository Contract"
+    participant Repository as "Mongo Repository"
+    participant Mongo as "MongoDB"
+    Service->>Contract: Request update devices with filters and cursor
+    Contract->>Repository: Delegate device query
+    Repository->>Repository: Build tenant, platform, and update criteria
+    Repository->>Repository: Add status, organization, sort, and cursor criteria
+    Repository->>Mongo: Execute bounded sorted query
+    Mongo-->>Repository: Return matching device documents
+    Repository->>Repository: Map page and encode continuation cursor
+    Repository-->>Contract: Return device page
+    Contract-->>Service: Return device page and pagination state

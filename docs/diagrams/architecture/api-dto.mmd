@@ -1,0 +1,7 @@
+flowchart LR
+    Client["API Client"] --> Transport["GraphQL or REST Transport"]
+    Transport --> Dto["Api Dto"]
+    Dto --> Controllers["API Controllers and Data Fetchers"]
+    Controllers --> Services["API Service Logic"]
+    Services --> Data["Repositories and External Providers"]
+    Dto --> Identity["OAuth and OIDC Consumers"]

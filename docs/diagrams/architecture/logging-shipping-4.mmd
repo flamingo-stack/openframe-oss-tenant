@@ -1,0 +1,12 @@
+flowchart TD
+    Receive["Receive log or timeout"] --> Event{{"Which event occurred?"}}
+    Event -->|"Log received"| Append["Append log to batch"]
+    Append --> Full{{"Batch has 100 logs?"}}
+    Full -->|"No"| Receive
+    Full -->|"Yes"| FlushFull["POST full batch"]
+    Event -->|"30-second timeout"| HasLogs{{"Batch is non-empty?"}}
+    HasLogs -->|"No"| Receive
+    HasLogs -->|"Yes"| FlushPartial["POST partial batch"]
+    FlushFull --> Clear["Clear batch"]
+    FlushPartial --> Clear
+    Clear --> Receive

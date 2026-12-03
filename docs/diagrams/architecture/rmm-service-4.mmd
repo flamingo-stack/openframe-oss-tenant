@@ -1,0 +1,14 @@
+sequenceDiagram
+    participant Scheduler as "RMM Scheduler"
+    participant Resolver as "Schedule Criteria Device Resolver"
+    participant Repository as "Machine Repository"
+    participant Store as "MongoDB Device Data"
+
+    Scheduler->>Resolver: Resolve machine IDs for tenant
+    Resolver->>Resolver: Intersect criteria and supported platforms
+    Resolver->>Resolver: Build connected-device filter
+    Resolver->>Repository: Find machine IDs by criteria
+    Repository->>Store: Query tenant device records
+    Store-->>Repository: Matching records
+    Repository-->>Resolver: Machine IDs
+    Resolver-->>Scheduler: Target IDs

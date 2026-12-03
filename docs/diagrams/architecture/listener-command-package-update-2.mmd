@@ -1,16 +1,16 @@
 flowchart TD
-    Receive["Receive Package Update Message"] --> Begin["Accept Command Begin"]
-    Begin --> Identify["Resolve ManagerId From Package"]
-    Identify --> Supported{"Manager Supported?"}
-    Supported -->|"No"| Reject["Report Not Supported"]
-    Reject --> DoneReject["Return Done"]
-    Supported -->|"Yes"| Countdown["Compute Countdown"]
-    Countdown --> Submit["Submit Order With Delivery And Timestamp"]
-    Submit --> Result{"Submission Result"}
-    Result -->|"Accepted"| Deferred["Return Deferred"]
-    Result -->|"Attached"| Deferred
-    Result -->|"Already Failed"| Failed["Return Failed"]
-    Result -->|"Stale"| Done["Return Done"]
-    Result -->|"Superseded"| Supersede["Report Supersession And Settle Old Delivery"]
-    Supersede --> Deferred
-    Result -->|"Error"| Failed
+    Start["Receive package-update command"] --> Begin["Accept command lifecycle"]
+    Begin --> Resolve["Resolve ManagerId from package"]
+    Resolve --> Supported{"Manager supported?"}
+    Supported -->|"No"| Reject["Report NotSupported failure"]
+    Reject --> Done["Return Done"]
+    Supported -->|"Yes"| Countdown["Calculate countdown"]
+    Countdown --> Submit["Submit order to OrderStore"]
+    Submit --> Decision{"Submission result"}
+    Decision -->|"Accepted"| Deferred["Return Deferred"]
+    Decision -->|"Attached"| Deferred
+    Decision -->|"Superseded"| Reconcile["Report supersession and delivery result"]
+    Reconcile --> Deferred
+    Decision -->|"Stale"| Applied["Return Done"]
+    Decision -->|"AlreadyFailed"| Failed["Return Failed"]
+    Decision -->|"Store error"| Failed

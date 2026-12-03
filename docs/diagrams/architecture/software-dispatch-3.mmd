@@ -1,0 +1,18 @@
+sequenceDiagram
+    participant Caller as Bundle Caller
+    participant Dispatcher as Online Dispatcher
+    participant Registry as Package Manager Registry
+    participant Scripts as Script Repository
+    participant Execution as Execution Repository
+    participant Nats as Software NATS Publisher
+    participant Retry as Delivery Retry Store
+    participant Device as Managed Device
+    Caller->>Dispatcher: dispatch(bundle, machine)
+    Dispatcher->>Registry: resolve handler
+    Registry-->>Dispatcher: package handler
+    Dispatcher->>Scripts: find tenant software script
+    Scripts-->>Dispatcher: script or empty
+    Dispatcher->>Execution: save queued execution
+    Dispatcher->>Nats: publish software message
+    Nats-->>Device: ScriptMessage
+    Dispatcher->>Retry: store message for retry

@@ -1,254 +1,271 @@
 # Listener Command Package Update
 
-## Introduction
+The Listener Command Package Update module accepts package-update commands delivered to an OpenFrame client, validates whether the requested package manager is supported on the device, and places valid requests into the package-update order workflow. It is a command handler in the OpenFrame client runtime, supplied by the `openframe_agent_lib` implementation in the OpenFrame OSS Library.
 
-The Listener Command Package Update module accepts package-update commands for the OpenFrame client, validates whether the requested package manager is supported on the device, and records accepted work as an order for deferred processing. It does not install a package directly. Instead, it coordinates command delivery, durable order state, status reporting, and eventual delivery results.
+The handler does not perform the package installation itself. Instead, it records or reuses an order, returns a deferred command outcome when work remains, and lets the package-manager update services publish the eventual status. Unsupported package managers are rejected immediately.
 
-The implementation is provided by the OpenFrame OSS Library `openframe_agent_lib` and runs inside the OpenFrame client used by this repository. The source of truth is [`package_update.rs`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/listener/command/package_update.rs).
+## Module Location and Runtime Ownership
 
-## Purpose and Scope
+The implementation is defined in [`package_update.rs`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/listener/command/package_update.rs). The OpenFrame OSS Tenant runs this client library through its client service and consumes the related package-update model and service components from the same library artifact.
 
-`PackageUpdateHandler` is the command-layer adapter for package updates. Its responsibilities are to:
+The repository ecosystem pins the OpenFrame OSS Library Maven artifacts at version `7.0.11` and consumes the Rust `openframe_agent_lib` artifact at version `v0.0.5`. The source link above identifies the implementation represented by this module documentation.
 
-- Subscribe to the machine-specific package-update subject.
-- Accept every syntactically recognized `PackageUpdateMessage` at the command-begin stage.
-- Reject package managers that are unsupported on the current device.
-- Normalize the execution countdown for `FORCE`-style updates.
-- Submit accepted commands to the package-update order store.
-- Reuse, defer, complete, fail, or supersede work according to the order-store result.
-- Report immediate rejection and supersession outcomes through the package-update status and delivery-result services.
+## Responsibilities
 
-Package installation, package-manager execution, restart handling, and status publication after deferred execution belong to the package-manager and service layers. This module only decides how an incoming command enters that workflow.
+The Listener Command Package Update module has five focused responsibilities:
 
-## Position in the Client Architecture
+1. **Identify commands** using the package-update command kind and machine-specific subject.
+2. **Accept command delivery** through the common command-handler lifecycle.
+3. **Validate package-manager support** before creating an order.
+4. **Submit or reconcile an order** with the package-update `OrderStore`.
+5. **Translate order state into delivery outcomes**, while delegating status publication and supersession reporting to specialized services.
 
-The module is a child of the OpenFrame client core listener-command area. The command listener supplies the common `CommandHandler` lifecycle, while package-update models define the incoming command and its wire constants. The package-update order manager persists and advances the work after this handler returns `Outcome::Deferred`.
+It deliberately does not own package-manager execution, installation sequencing, restart decisions, or final status serialization. Those concerns belong to the package-manager update services and status models that surround the handler.
+
+## Architecture Overview
 
 ```mermaid
 flowchart LR
-    CommandListener["Command Listener"] -->|"dispatches package update"| PackageUpdateHandler["Package Update Handler"]
-    PackageUpdateHandler -->|"checks manager"| SupportCheck["Package Manager Support Check"]
-    PackageUpdateHandler -->|"submits or attaches"| OrderStore["Package Update Order Store"]
-    PackageUpdateHandler -->|"reports rejection or supersession"| StatusReporter["Package Update Status Reporter"]
-    PackageUpdateHandler -->|"settles superseded delivery"| DeliveryResults["Delivery Results"]
-    OrderStore -->|"deferred work"| PackageUpdateRunManager["Package Update Run Manager"]
+    CommandBus["Command Listener"] --> Handler["PackageUpdateHandler"]
+    Handler --> Message["PackageUpdateMessage"]
+    Handler --> Support["Package Manager Support Check"]
+    Handler --> Orders["OrderStore"]
+    Handler --> Status["StatusReporter"]
+    Handler --> Results["DeliveryResults"]
+    Orders --> Runner["Package Update Run Manager"]
+    Runner --> Manager["Platform Package Manager"]
+    Runner --> Status
+    Status --> StatusStream["Package Update Status Stream"]
+    Results --> DeliveryStream["Delivery Result Stream"]
 ```
 
-The handler is assembled with three collaborators:
+### Main Collaborators
 
-| Collaborator | Role in this module |
+| Collaborator | Role in the update-command path |
 | --- | --- |
-| `Arc<OrderStore>` | Tracks pending package-update orders and determines whether a request is accepted, attached, stale, failed, or superseding an earlier request. |
-| `StatusReporter` | Publishes an immediate rejection or a supersession status for the affected machine and command. |
-| `DeliveryResults` | Participates in settling the delivery associated with a superseded order. |
+| `CommandHandler` | Common command contract implemented by `PackageUpdateHandler`. It supplies the begin, delivery-ownership, and execution lifecycle. |
+| `PackageUpdateMessage` | Incoming command containing the package reference, update mode, request identifier, source, and optional countdown. |
+| `ManagerId` and `is_supported` | Resolve the package to a package-manager identity and determine whether that manager is available on the device. |
+| `OrderStore` | Persist and reconcile pending package-update orders for a machine. |
+| `Submitted` | Describes order-submission outcomes such as accepted, attached, stale, failed, or superseded. |
+| `StatusReporter` | Publishes rejection and supersession information on the package-update status channel. |
+| `DeliveryResults` | Completes or reconciles delivery-result reporting when an older order is superseded. |
+| `Package Update Run Manager` | Downstream service that processes stored orders and coordinates actual package-manager work. |
 
-These collaborators are supplied by the surrounding client runtime through `PackageUpdateHandler::new`.
+## Handler Contract
 
-## Core Components
+`PackageUpdateHandler` is cloneable and stores three shared collaborators:
 
-### `PackageUpdateHandler`
+- `orders: Arc<OrderStore>` for durable order tracking.
+- `status: StatusReporter` for status-stream reporting.
+- `results: DeliveryResults` for delivery-result reconciliation.
 
-`PackageUpdateHandler` is a cloneable command handler with shared ownership of the order store. It declares:
+Its constructor is:
 
-- `Command = PackageUpdateMessage`
-- `Guard = ()`
-- `KIND = PACKAGE_UPDATE_KIND`
-- `DEFERRED_TYPE = Some(PACKAGE_UPDATE_DELIVERY_TYPE)`
-
-The deferred type indicates that a command can remain outstanding after the initial command dispatch. The command listener can therefore correlate a later package-update delivery with the original request.
-
-### `new`
-
-`new(orders, status, results)` constructs the handler from the order store, status reporter, and delivery-results service. Construction does not perform validation or start background work.
-
-### `subject`
-
-`subject(machine_id)` creates the machine-scoped subject:
-
-```text
-machine.<machine_id>.<package-update-kind>
+```rust
+pub fn new(
+    orders: Arc<OrderStore>,
+    status: StatusReporter,
+    results: DeliveryResults,
+) -> Self
 ```
 
-The package-update kind is supplied by the model constant rather than duplicated in the handler. This keeps subject construction aligned with the protocol definition.
+The handler implements `CommandHandler` with the following contract values:
 
-### `begin`
+| Contract element | Value or behavior |
+| --- | --- |
+| Command type | `PackageUpdateMessage` |
+| Guard type | `()`; no additional guard is required before execution |
+| Command kind | `PACKAGE_UPDATE_KIND` |
+| Deferred delivery type | `Some(PACKAGE_UPDATE_DELIVERY_TYPE)` |
+| Subject | `machine.{machine_id}.{PACKAGE_UPDATE_KIND}` |
+| Begin phase | Always returns `Begin::Accepted(())` |
 
-`begin` returns `Begin::Accepted(())` for every `PackageUpdateMessage`. Support validation is intentionally deferred to `run`, where the handler has the machine identifier and can report a meaningful rejection.
-
-### `owed_deliveries`
-
-`owed_deliveries(machine_id)` reads pending orders for the machine, flattens their delivery references, and returns the dispatch identifiers as a set. This allows the command framework to identify deliveries that are still owed because their package-update orders have not reached a terminal state.
+The begin phase performs no package validation. Validation and order submission happen in `run`, where the complete command and delivery reference are available.
 
 ## Command Processing Flow
 
 ```mermaid
 flowchart TD
-    Receive["Receive Package Update Message"] --> Begin["Accept Command Begin"]
-    Begin --> Identify["Resolve ManagerId From Package"]
-    Identify --> Supported{"Manager Supported?"}
-    Supported -->|"No"| Reject["Report Not Supported"]
-    Reject --> DoneReject["Return Done"]
-    Supported -->|"Yes"| Countdown["Compute Countdown"]
-    Countdown --> Submit["Submit Order With Delivery And Timestamp"]
-    Submit --> Result{"Submission Result"}
-    Result -->|"Accepted"| Deferred["Return Deferred"]
-    Result -->|"Attached"| Deferred
-    Result -->|"Already Failed"| Failed["Return Failed"]
-    Result -->|"Stale"| Done["Return Done"]
-    Result -->|"Superseded"| Supersede["Report Supersession And Settle Old Delivery"]
-    Supersede --> Deferred
-    Result -->|"Error"| Failed
+    Start["Receive package-update command"] --> Begin["Accept command lifecycle"]
+    Begin --> Resolve["Resolve ManagerId from package"]
+    Resolve --> Supported{"Manager supported?"}
+    Supported -->|"No"| Reject["Report NotSupported failure"]
+    Reject --> Done["Return Done"]
+    Supported -->|"Yes"| Countdown["Calculate countdown"]
+    Countdown --> Submit["Submit order to OrderStore"]
+    Submit --> Decision{"Submission result"}
+    Decision -->|"Accepted"| Deferred["Return Deferred"]
+    Decision -->|"Attached"| Deferred
+    Decision -->|"Superseded"| Reconcile["Report supersession and delivery result"]
+    Reconcile --> Deferred
+    Decision -->|"Stale"| Applied["Return Done"]
+    Decision -->|"AlreadyFailed"| Failed["Return Failed"]
+    Decision -->|"Store error"| Failed
 ```
 
-### 1. Resolve the Package Manager
+### 1. Delivery Identification
 
-`run` converts `command.package` into a `ManagerId` with `ManagerId::of`. It then calls `is_supported(manager)`.
+The common listener routes a command to the handler using the machine-specific subject generated by `subject(machine_id)`. The handler also declares a deferred delivery type, allowing the command system to distinguish an order that is still being processed from a command that has completed synchronously.
 
-When the manager is unsupported, the handler:
+### 2. Initial Acceptance
 
-1. Calls `StatusReporter::report_rejected`.
-2. Uses `FailReason::NotSupported`.
-3. Includes a message stating that the resolved manager is not supported on the device.
-4. Returns `Outcome::Done`.
+`begin` always returns `Begin::Accepted(())`. This indicates that the handler can process the command structurally. It does not imply that the package manager is supported or that an update was scheduled.
 
-The command is terminal in this case because there is no valid package-manager execution path to defer to.
+### 3. Package-Manager Support Check
 
-### 2. Compute the Countdown
+`run` resolves a `ManagerId` from `command.package` and calls `is_supported(manager)`. When the manager is unavailable on the current device, the handler:
 
-The handler calculates the countdown before submitting the order. The constants are:
+1. Calls `StatusReporter::report_rejected` with `FailReason::NotSupported`.
+2. Includes a message identifying the unsupported manager.
+3. Returns `Outcome::Done` because no deferred order exists.
 
-| Constant | Value | Meaning |
-| --- | ---: | --- |
-| `DEFAULT_COUNTDOWN_SECS` | 300 seconds | Default delay for a force update without an explicit countdown. |
-| `MIN_COUNTDOWN_SECS` | 60 seconds | Minimum accepted countdown for a non-user force update. |
-| `MAX_COUNTDOWN_SECS` | 1,800 seconds | Maximum accepted countdown for a non-user force update. |
+This immediate rejection prevents unsupported work from entering the order store.
 
-The rules are:
+### 4. Order Submission
 
-- `UpdateMode::Wait` always produces a countdown of `0`.
-- A force update with no countdown uses the five-minute default.
-- A force update with an explicit `0` uses zero only when `command.source.is_user()` is true.
-- Any other explicit countdown is clamped to the inclusive range from 60 to 1,800 seconds.
-- If clamping changes the requested value, a warning is logged with the request identifier, requested value, and effective value.
+Supported requests are submitted with:
 
-This distinction gives an explicit user action an immediate path while preserving a bounded delay for automated or non-user force requests.
+- The machine identifier.
+- A cloned `DeliveryRef`.
+- The current timestamp from `now_secs()`.
+- The complete `PackageUpdateMessage`.
+- The calculated countdown.
 
-```mermaid
-flowchart TD
-    Mode["Read Update Mode"] --> Wait{"Mode Is Wait?"}
-    Wait -->|"Yes"| Zero["Countdown 0"]
-    Wait -->|"No"| Requested{"Countdown Provided?"}
-    Requested -->|"No"| Default["Countdown 300 Seconds"]
-    Requested -->|"Yes"| UserZero{"Requested 0 And Source Is User?"}
-    UserZero -->|"Yes"| Zero
-    UserZero -->|"No"| Clamp["Clamp To 60 Through 1800 Seconds"]
-    Clamp --> Log{"Value Changed?"}
-    Log -->|"Yes"| Warn["Log Clamp Warning"]
-    Log -->|"No"| Submit["Use Effective Countdown"]
-    Warn --> Submit
-    Default --> Submit
-    Zero --> Submit
-```
+The `OrderStore` is responsible for deciding whether the request is new, duplicates a pending request, is stale, has already failed, or supersedes an older request.
 
-## Order Submission Outcomes
+### 5. Outcome Mapping
 
-The handler calls `OrderStore::submit` with the machine identifier, the incoming `DeliveryRef`, the current timestamp from `now_secs()`, the command, and the computed countdown.
-
-| `Submitted` result | Handler behavior | Meaning |
+| `OrderStore::submit` result | Handler behavior | Returned outcome |
 | --- | --- | --- |
-| `Accepted` | Returns `Outcome::Deferred`. | A new order was accepted and will be processed asynchronously. |
-| `Attached` | Logs that the delivery was sent again and returns `Outcome::Deferred`. | The incoming dispatch joins or reuses a still-pending order. |
-| `AlreadyFailed` | Returns `Outcome::Failed` with a message directing a retry to a new dispatch. | The same order cannot be rerun through the failed dispatch. |
-| `Stale` | Logs that the order was already applied and returns `Outcome::Done`. | The request is no longer actionable because its desired state has already been reached. |
-| `Superseded(old)` | Reports the old order as superseded, settles its delivery, and returns `Outcome::Deferred`. | A newer request replaces an earlier pending request. |
-| `Err(error)` | Returns `Outcome::Failed` with the formatted error. | The order could not be submitted. |
+| `Submitted::Accepted` | New order remains pending. | `Outcome::Deferred` |
+| `Submitted::Attached` | Reuses the existing pending order and its eventual answer. | `Outcome::Deferred` |
+| `Submitted::AlreadyFailed` | Explains that a retry must use a new dispatch. | `Outcome::Failed` |
+| `Submitted::Stale` | Treats the request as already applied. | `Outcome::Done` |
+| `Submitted::Superseded(old)` | Reports the old request as superseded through `supersede`, then keeps the new order pending. | `Outcome::Deferred` |
+| Error | Converts the error to a formatted failure message. | `Outcome::Failed` |
 
-The `Attached` and `Superseded` cases are important for idempotency and ordering. Repeated deliveries do not automatically create duplicate package-update work, while a newer request can replace an older pending request without losing the older delivery's terminal result.
+## Countdown Policy
 
-## Supersession Handling
+The private `countdown_for` function applies the scheduling contract for update orders.
 
-When submission returns `Submitted::Superseded(old)`, the handler calls the package-update `supersede` helper with the status reporter, delivery-results service, machine identifier, and old order. That helper is responsible for communicating the superseded state and settling the old delivery. The new order remains deferred for normal processing.
+| Condition | Countdown |
+| --- | ---: |
+| `UpdateMode::Wait` | `0` seconds |
+| Force-style request without a countdown | `300` seconds by default |
+| User-originated request with an explicit countdown of `0` | `0` seconds |
+| Any other explicit countdown below `60` seconds | Clamped to `60` seconds |
+| Any explicit countdown above `1800` seconds | Clamped to `1800` seconds |
+| Explicit value within the allowed range | Preserved |
+
+The constants are:
+
+```rust
+const DEFAULT_COUNTDOWN_SECS: u64 = 300;
+const MIN_COUNTDOWN_SECS: u64 = 60;
+const MAX_COUNTDOWN_SECS: u64 = 1800;
+```
+
+The zero-countdown exception is intentionally restricted to a user-originated request, determined by `command.source.is_user()`. A non-user request that supplies zero is clamped to the minimum. Values that are clamped produce a warning containing the request identifier, requested value, and effective value.
+
+## Deferred Delivery and Recovery
+
+The handler exposes pending delivery identifiers through `owed_deliveries(machine_id)`. It queries `OrderStore::pending(machine_id)`, flattens the deliveries attached to each pending order, and returns their `dispatch_id` values as a set.
+
+This behavior supports recovery after listener restart or reconnect:
 
 ```mermaid
 sequenceDiagram
-    participant Bus as Command Delivery
-    participant Handler as Package Update Handler
-    participant Orders as Order Store
-    participant Status as Status Reporter
-    participant Results as Delivery Results
-    participant Runner as Package Update Run Manager
-    Bus->>Handler: PackageUpdateMessage
-    Handler->>Orders: submit new order
-    Orders-->>Handler: Superseded old order
-    Handler->>Status: report superseded old order
-    Handler->>Results: settle old delivery
-    Handler-->>Bus: Deferred for new order
-    Orders->>Runner: make new order available
+    participant Listener as Command Listener
+    participant Handler as PackageUpdateHandler
+    participant Store as OrderStore
+    participant Runner as Update Run Manager
+    participant Stream as Status Stream
+    Listener->>Handler: Receive package update
+    Handler->>Store: Submit order and delivery reference
+    Store-->>Handler: Accepted or Attached
+    Handler-->>Listener: Deferred outcome
+    Listener->>Handler: Restore owed deliveries
+    Handler->>Store: Read pending deliveries
+    Store-->>Handler: Pending dispatch identifiers
+    Runner->>Store: Process pending order
+    Runner->>Stream: Publish terminal status
 ```
 
-## Deferred Execution Boundary
+An attached request does not create parallel work. It points the new delivery at the already pending order, preserving one update operation while allowing the caller to receive the eventual result.
 
-`Outcome::Deferred` is the principal success path for supported package updates. It means that command handling has completed, but package work and its final delivery outcome have not. The order store and package-update run manager own the next phase.
+## Supersession Semantics
 
-The module therefore separates two concerns:
+A newer request can supersede an older order. In that case, `OrderStore::submit` returns `Submitted::Superseded(old)`. The handler then calls `supersede(&self.status, &self.results, machine_id, old)` before returning `Outcome::Deferred` for the new request.
 
-1. **Command admission:** support checks, countdown normalization, deduplication, and order submission.
-2. **Package execution:** manager selection, installation or update operations, restart signals, and status progression.
+Supersession therefore has two distinct effects:
 
-The second concern is represented in the module tree by the package-manager package-update components, including `PackageUpdateRunManager`, `RestartSignals`, order storage, and status reporting. Those components should be consulted for execution-state transitions rather than duplicating them here.
+- The old request is reconciled through the package-update status and delivery-result paths.
+- The new request remains pending and is processed as the active order.
 
-## Delivery Recovery and Outstanding Work
+The handler logs the old request identifier to make this transition observable without treating the new request as a failure.
 
-The `DEFERRED_TYPE` declaration and `owed_deliveries` implementation work together:
+## State and Data Ownership
 
-- `DEFERRED_TYPE` tells the command framework that package-update commands can produce deferred delivery results.
-- `owed_deliveries` reconstructs the dispatch identifiers for pending orders.
-- The order store is the source of truth for which package-update deliveries remain unresolved.
+The module is intentionally thin and separates transient command handling from durable update state:
 
-Because `owed_deliveries` returns a `HashSet`, duplicate delivery identifiers are collapsed. This is appropriate for recovery and reconciliation, where the question is whether a dispatch is outstanding rather than how many pending order records reference it.
+```mermaid
+flowchart TD
+    Input["PackageUpdateMessage"] --> Handler["PackageUpdateHandler"]
+    Handler --> Order["Stored Package Update Order"]
+    Order --> Pending["Pending delivery set"]
+    Order --> Processing["Package update processing"]
+    Processing --> Terminal["Done, failed, or waiting status"]
+    Terminal --> Status["StatusReporter"]
+    Terminal --> Delivery["DeliveryResults"]
+```
 
-## Error and Logging Behavior
+- The incoming message is immutable input to the handler.
+- The order store owns pending-order identity, timestamps, deliveries, and reconciliation decisions.
+- The package-update run manager owns execution after submission.
+- Status and delivery services own external reporting.
+- The handler owns only the routing, support gate, countdown calculation, and outcome translation.
 
-The handler uses two log levels for non-terminal control-flow events:
+## Failure and Idempotency Behavior
 
-- `info` records repeated or stale deliveries and supersession of an older request.
-- `warn` records a countdown that was outside the permitted range and had to be clamped.
+The implementation provides several safeguards:
 
-Unsupported managers are not merely logged. They receive a structured rejection through `StatusReporter`, including `FailReason::NotSupported`. Submission failures are returned as `Outcome::Failed`, allowing the surrounding command framework to apply its normal delivery handling.
+- **Unsupported-manager rejection:** unsupported package types never enter the update queue.
+- **Duplicate attachment:** repeated delivery of a pending request attaches to existing work rather than starting another update.
+- **Stale detection:** a request already applied is completed without repeating the operation.
+- **Already-failed protection:** a failed dispatch cannot be silently replayed under the same dispatch identity.
+- **Supersession reconciliation:** newer requests replace older pending intent while the old delivery is explicitly reported.
+- **Countdown bounds:** forced updates cannot request an arbitrarily short or long delay.
+- **Pending-delivery recovery:** owed delivery identifiers can be reconstructed from stored orders after interruption.
 
-## Design Properties
+## Observability
 
-### Idempotency
+The handler uses structured tracing at important reconciliation points:
 
-Pending-order lookup and the `Attached` and `Stale` outcomes prevent repeated deliveries from blindly creating duplicate work or repeating already-applied updates.
+- An attached request logs its delivery sequence and explains that a pending answer is reused.
+- A stale request logs its delivery sequence and identifies that the update was already applied.
+- A superseding request logs the superseded request identifier.
+- An out-of-range countdown emits a warning with the request identifier, requested value, and clamped value.
 
-### Bounded Automation Delay
+Immediate unsupported-package failures are reported through `StatusReporter`, while storage and processing failures are returned as command failures.
 
-Automated force updates cannot request an arbitrary countdown. Values are constrained to one through thirty minutes, while the default is five minutes. A user-originated zero countdown is the deliberate exception.
+## Testing Considerations
 
-### Explicit Unsupported-Platform Feedback
+The source file includes a colocated test module through `package_update_tests.rs`. Tests for this module should cover the externally visible policy rather than implementation details:
 
-The handler determines support before creating an order. Unsupported requests therefore fail fast and receive a typed reason instead of remaining indefinitely pending.
+- Subject and command-kind routing.
+- Acceptance during the begin phase.
+- Unsupported package-manager rejection.
+- Default countdown behavior.
+- Wait-mode zero countdown.
+- User-only zero-countdown behavior.
+- Minimum and maximum countdown clamping.
+- Accepted and attached order submissions.
+- Stale and already-failed order handling.
+- Supersession reporting.
+- Conversion of order-store errors into failed outcomes.
+- Reconstruction of owed deliveries from pending orders.
 
-### Durable Deferred Processing
+## Operational Summary
 
-The handler does not keep package-update execution in the command callback. It submits to an order store and returns a deferred outcome, allowing the package-manager run manager to process work independently of the inbound delivery lifecycle.
-
-### Shared Runtime Ownership
-
-`Arc<OrderStore>` allows cloned handlers to share the same pending-order state. The handler itself remains lightweight and contains no mutable per-command execution state.
-
-## Operational Considerations
-
-When diagnosing a package-update command, inspect the flow in this order:
-
-1. Confirm that the command reached the machine-specific subject generated by `subject`.
-2. Check whether `ManagerId::of` resolved to a manager supported by `is_supported`.
-3. Inspect the effective countdown and any clamp warning associated with the request identifier.
-4. Determine whether the order was accepted, attached, stale, already failed, or superseded.
-5. For deferred work, continue investigation in the package-update order store and run manager rather than treating `Outcome::Deferred` as a completed installation.
-6. For a superseded request, verify both the status report and the old delivery settlement.
-
-## Summary
-
-Listener Command Package Update is the admission and coordination boundary for package-update commands in the OpenFrame client. It validates package-manager support, applies safe countdown rules, submits work to durable order state, and maps order-store outcomes to command outcomes. Its asynchronous design preserves delivery semantics while delegating actual package operations to the package-manager services supplied by the OpenFrame OSS Library.
+The Listener Command Package Update module is the admission and reconciliation boundary for package-update commands in the OpenFrame client. It performs inexpensive validation, normalizes scheduling intent, and delegates durable execution to the package-manager update pipeline. Its most important operational property is that a command delivery is not equated with an installation: accepted work is deferred, duplicate work is attached, stale work is completed, unsupported work is rejected, and superseded work is explicitly reconciled.

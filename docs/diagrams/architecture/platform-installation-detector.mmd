@@ -1,6 +1,5 @@
 flowchart LR
-    Config["Download Configuration"] --> Detector["Platform Installation Detector"]
-    Directories["Directory Manager"] --> Detector
-    Detector --> Installation["Installation Model"]
-    Installation --> Reconciliation["Tool Installation Reconciliation"]
-    Platform["Operating System"] --> Detector
+    Config["DownloadConfiguration"] --> Detector["detect_actual_installation"]
+    Dirs["DirectoryManager"] --> Detector
+    Detector --> Platform["Platform-specific service lookup"]
+    Platform --> Result["Installation::Service or None"]

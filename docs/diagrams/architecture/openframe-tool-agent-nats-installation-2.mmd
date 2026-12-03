@@ -1,13 +1,8 @@
 flowchart TD
-    Start["Process command arguments"] --> HasArgs{{"Argument list is null?"}}
-    HasArgs -->|"yes"| NullResult["Return null"]
-    HasArgs -->|"no"| EachArg["Process each argument"]
-    EachArg --> IsNull{{"Argument is null?"}}
-    IsNull -->|"yes"| KeepNull["Keep null"]
-    IsNull -->|"no"| HasPlaceholder{{"Contains registration-secret placeholder?"}}
-    HasPlaceholder -->|"no"| KeepArg["Keep argument unchanged"]
-    HasPlaceholder -->|"yes"| Resolve["Resolve secret for tool identifier"]
-    Resolve --> Replace["Replace placeholder"]
-    KeepNull --> Result["Return processed list"]
-    KeepArg --> Result
-    Replace --> Result
+    Enabled["openframe.integration.tool.enabled = true"] --> Spring["Spring Component Registration"]
+    Spring --> Resolver["ToolCommandParamsResolver"]
+    Spring --> FleetRetriever["FleetMdmAgentRegistrationSecretRetriever"]
+    Resolver --> RetrieverList["Retriever List"]
+    RetrieverList --> FleetRetriever
+    FleetRetriever --> ToolServices["IntegratedToolService and ToolUrlService"]
+    ToolServices --> FleetApi["Fleet MDM API"]

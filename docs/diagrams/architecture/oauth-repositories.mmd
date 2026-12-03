@@ -1,5 +1,4 @@
 flowchart LR
-    Service["OAuth-Aware Service"] --> Repository["OAuthTokenRepository"]
-    Repository --> Spring["Spring Data MongoDB"]
-    Spring --> Mongo["MongoDB OAuth Token Collection"]
-    Document["OAuthToken Document"] --> Repository
+    AppServices["Application Services"] -->|"inject repository"| OAuthRepo["OAuthTokenRepository"]
+    OAuthRepo -->|"Spring Data proxy"| MongoRepository["MongoRepository<OAuthToken, String>"]
+    MongoRepository -->|"MongoDB operations"| MongoDB["MongoDB OAuthToken Documents"]

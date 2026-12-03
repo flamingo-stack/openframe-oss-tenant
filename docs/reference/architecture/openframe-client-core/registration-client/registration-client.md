@@ -1,201 +1,58 @@
 # Registration Client
 
-The Registration Client is the HTTP boundary used by the OpenFrame client to establish, restore, and remove a machine's registration with the platform. It is implemented in the upstream `openframe-oss-lib` repository and assembled into the OpenFrame client runtime consumed by this repository.
+The Registration Client module provides the OpenFrame client with the HTTP operations required to establish and remove a machine registration. It selects between first-time registration and reinstall flows, adds the credentials expected by the platform, serializes registration data as JSON, and normalizes selected HTTP responses into outcomes that higher-level client services can act on.
 
-The module supports two registration paths:
+The implementation is part of the `openframe_agent_lib` client artifact supplied by OpenFrame OSS Library. In this repository, it runs as part of the OpenFrame client. The source implementation is available in [OpenFrame OSS Library](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/clients/registration_client.rs).
 
-- **Initial registration** for a machine without persisted registration credentials.
-- **Reinstallation** for a machine with persisted machine information, including its machine identifier and client secret.
+## Purpose and Scope
 
-It also reports an uninstall event to the platform and classifies responses that indicate the machine is already absent. The implementation is asynchronous, uses `reqwest::Client` for transport, serializes request models as JSON, and returns strongly typed registration responses.
+Registration Client owns the transport-level contract for three related operations:
 
-## Source And Ownership
+- Constructing a registration client from a platform base URL and a reusable HTTP client.
+- Registering a new machine with an initial key.
+- Reinstalling a previously known machine when persisted machine credentials are available.
+- Reporting client uninstall so the platform can perform deletion processing.
+- Distinguishing invalid saved credentials from general registration failures.
+- Treating already-removed or unavailable deregistration targets as a non-retryable, successful terminal outcome.
 
-The implementation is defined in the upstream OpenFrame OSS Library:
+It does not own credential persistence, machine identification, registration scheduling, or registration orchestration. Those responsibilities belong to surrounding client services and models. Registration Client receives those values as inputs and returns typed results or errors.
 
-- [registration_client.rs](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/clients/registration_client.rs)
+## Architectural Position
 
-The OpenFrame OSS Tenant consumes the client library as part of its OpenFrame client runtime. The repository ecosystem records the Rust artifact `openframe_agent_lib` at version `0.0.5`; the related OpenFrame OSS Library Maven dependencies are pinned to `7.0.11`.
-
-## Responsibilities
-
-The Registration Client has four primary responsibilities:
-
-1. Store the platform base URL and an injected HTTP client.
-2. Select the registration or reinstallation endpoint based on whether machine information is available.
-3. Build authentication and identity headers from the initial key and persisted machine credentials.
-4. Translate HTTP results into registration responses, retry-aware deregistration outcomes, or actionable errors.
-
-It does not persist credentials itself, generate machine identity data, or implement registration business rules. Those concerns belong to the surrounding client services and model components.
-
-## Architecture Overview
+Registration Client sits between the OpenFrame client services and the platform's agent HTTP endpoints. The surrounding registration workflow supplies an initial key, optional persisted machine information, and a registration request. The client turns those values into an HTTP request and returns the decoded registration response or a classified result.
 
 ```mermaid
 flowchart LR
-    Processor["Registration Processor"] --> Client["Registration Client"]
-    Config["Initial Configuration"] --> Client
-    Machine["Persisted Machine Info"] --> Client
-    Models["Registration Request And Response Models"] --> Client
-    Client --> Platform["Platform Agent Endpoints"]
-    Client --> Errors["Typed Outcomes And Errors"]
+    Service["Registration Orchestration"] --> Client["Registration Client"]
+    Service --> Request["Agent Registration Request"]
+    Service --> Persisted["Persisted Machine Information"]
+    Client --> Http["HTTP Client"]
+    Http --> Platform["Platform Agent Endpoints"]
+    Platform --> Response["Agent Registration Response"]
+    Response --> Client
+    Client --> Service
 ```
 
-The client is intentionally narrow: callers provide the initial key, optional persisted machine information, and an `AgentRegistrationRequest`. The client supplies HTTP details and returns an `AgentRegistrationResponse` or an error classification.
+The implementation is a library component rather than a standalone process. It depends on the HTTP client supplied to its constructor, so connection pooling, TLS behavior, proxy behavior, and lower-level request policy remain configurable outside this module.
 
-## Core Types
+## Public API
 
-### `RegistrationClient`
+### RegistrationClient
 
-`RegistrationClient` is a clonable client object containing:
+`RegistrationClient` is a cloneable client object containing:
 
-- A `reqwest::Client` used for outbound requests.
-- A `base_url` string used to construct platform endpoint URLs.
+- `http_client`: the `reqwest::Client` used for requests.
+- `base_url`: the platform URL prefix used to construct endpoint URLs.
 
-Its constructor is:
+The constructor is:
 
 ```rust
 pub fn new(base_url: String, http_client: Client) -> Result<Self>
 ```
 
-The constructor currently stores the supplied values and returns the initialized client. HTTP client configuration, TLS behavior, proxy behavior, and connection policy are therefore established by the caller before construction.
+The current constructor performs no network operation and returns an initialized client. Its `Result` return type leaves room for constructor-time validation or setup without changing the caller-facing creation pattern.
 
-### `DeregistrationOutcome`
-
-`DeregistrationOutcome` captures the two non-error outcomes of an uninstall report:
-
-- `Deregistered`: the platform accepted the request.
-- `AlreadyGone(StatusCode)`: the platform reports that the machine is unknown, already removed, or that the endpoint is not available yet.
-
-The status code is retained for the `AlreadyGone` case so higher-level services can log or diagnose whether the result was `401`, `403`, `404`, or `410`.
-
-### `RegistrationError`
-
-The registration operation distinguishes a saved-credential failure from other failures:
-
-- `ClientSecretInvalid`: the reinstallation endpoint returned HTTP `401` with an API error code beginning with `CLIENT_SECRET_`.
-- `Other(anyhow::Error)`: transport failures, malformed headers, unsuccessful responses that do not match the credential condition, and response-deserialization failures.
-
-This distinction allows a caller to invalidate or repair persisted credentials without treating every registration failure as the same condition.
-
-## Endpoint Selection
-
-The `register` operation chooses its endpoint from the presence of `PersistedMachineInfo`:
-
-| Input state | Endpoint | Headers added |
-| --- | --- | --- |
-| No persisted machine information | `/clients/api/agents/register` | `X-Initial-Key` and `Content-Type` |
-| Persisted machine information available | `/clients/api/agents/reinstall` | `X-Initial-Key`, `X-Client-Secret`, `X-Machine-Id`, and `Content-Type` |
-
-The endpoint is constructed by appending the path to the configured `base_url`. The implementation does not normalize a trailing slash, so callers should provide a base URL whose form does not produce an unintended double slash.
-
-## Registration Flow
-
-```mermaid
-flowchart TD
-    Start["Caller invokes register"] --> HasInfo{{"Persisted machine info present?"}}
-    HasInfo -->|"No"| RegisterUrl["Use agents/register"]
-    HasInfo -->|"Yes"| ReinstallUrl["Use agents/reinstall"]
-    RegisterUrl --> Headers["Build request headers"]
-    ReinstallUrl --> Headers
-    Headers --> Request["POST JSON AgentRegistrationRequest"]
-    Request --> Response{{"HTTP success?"}}
-    Response -->|"Yes"| Decode["Deserialize AgentRegistrationResponse"]
-    Response -->|"No"| ErrorBody["Read response body"]
-    ErrorBody --> Secret{{"401 with CLIENT_SECRET_* code?"}}
-    Secret -->|"Yes"| Invalid["Return ClientSecretInvalid"]
-    Secret -->|"No"| Other["Return Other error"]
-    Decode --> Result["Return registration response"]
-```
-
-### Request Construction
-
-The client creates a `HeaderMap` and inserts:
-
-- `X-Initial-Key`, parsed from the `initial_key` argument.
-- `X-Client-Secret`, parsed from `PersistedMachineInfo.client_secret` during reinstallation.
-- `X-Machine-Id`, parsed from `PersistedMachineInfo.machine_id` during reinstallation.
-- `Content-Type: application/json`.
-
-Header parsing failures are returned before the HTTP request is sent. The registration request is serialized with the `reqwest` JSON helper and sent as a `POST` request.
-
-### Successful Response
-
-Any HTTP status for which `StatusCode::is_success()` is true is treated as successful. The response body is deserialized into `AgentRegistrationResponse`. A successful HTTP status with an invalid or incompatible JSON body is still an error because the client cannot produce the typed result required by its caller.
-
-### Failed Response
-
-For unsuccessful registration responses, the client reads the response body and checks whether the response is the specific invalid-client-secret condition:
-
-- Status must be `401 Unauthorized`.
-- The body must deserialize into an object containing a `code` string.
-- The code must start with `CLIENT_SECRET_`.
-
-All other unsuccessful responses become an `Other` error containing the status and response body. This preserves server diagnostics for logging and troubleshooting.
-
-## Deregistration Flow
-
-The `deregister` operation reports an uninstall for a machine using the endpoint `/clients/api/agents/uninstall`.
-
-```mermaid
-sequenceDiagram
-    participant Caller
-    participant Client as Registration Client
-    participant Platform
-    Caller->>Client: deregister(machine_info)
-    Client->>Client: Build machine identity headers
-    Client->>Client: Create deletedAt timestamp body
-    Client->>Platform: POST agents/uninstall
-    Platform-->>Client: HTTP response
-    alt Success status
-        Client-->>Caller: Deregistered
-    else 401, 403, 404, or 410
-        Client-->>Caller: AlreadyGone(status)
-    else Other failure
-        Client-->>Caller: Error with status and body
-    end
-```
-
-The request includes:
-
-- `X-Machine-Id` from persisted machine information.
-- `X-Client-Secret` from persisted machine information.
-- A JSON body containing `deletedAt`, generated as a UTC RFC 3339 timestamp with microsecond precision.
-
-Although the backend contract does not require the body, the implementation sends one because the GCP load balancer rejects body-less `POST` requests with HTTP `411`.
-
-## Retry Semantics
-
-The helper `is_already_gone` classifies these deregistration statuses as non-retryable absence conditions:
-
-- `401 Unauthorized`
-- `403 Forbidden`
-- `404 Not Found`
-- `410 Gone`
-
-They produce `DeregistrationOutcome::AlreadyGone` rather than an error. This is useful during uninstall because the desired end state is already satisfied when the platform no longer recognizes the machine. A `404` also covers an endpoint that has not been deployed yet, according to the implementation's documented behavior.
-
-Other unsuccessful deregistration statuses remain errors and include the response status and body. Transport failures, header parsing failures, and request failures are also returned as errors with contextual messages.
-
-## Component Interaction
-
-```mermaid
-flowchart TD
-    RegistrationService["Agent Registration Service"] --> RegistrationClient["Registration Client"]
-    DeregistrationService["Deregistration Service"] --> RegistrationClient
-    InitialConfig["Initial Configuration Service"] --> RegistrationService
-    MachineInfo["Persisted Machine Information"] --> RegistrationClient
-    RegistrationRequest["Agent Registration Request"] --> RegistrationClient
-    RegistrationClient --> RegistrationResponse["Agent Registration Response"]
-    RegistrationClient --> DeregistrationOutcome["Deregistration Outcome"]
-```
-
-The module tree identifies the closest surrounding components as the agent registration service, registration processor, initial configuration service, persisted machine information model, and registration request and response models. The supplied implementation confirms the direct data dependencies on `AgentRegistrationRequest`, `AgentRegistrationResponse`, and `PersistedMachineInfo`. Higher-level orchestration is expected to determine when registration or deregistration should occur and how returned credentials are persisted.
-
-## Data And Error Contracts
-
-### Registration Inputs
-
-`register` accepts:
+### register
 
 ```rust
 pub async fn register(
@@ -206,11 +63,18 @@ pub async fn register(
 ) -> Result<AgentRegistrationResponse, RegistrationError>
 ```
 
-The optional machine information is the mode switch between initial registration and reinstallation. When present, its machine ID and client secret are sent as headers and are not included in the registration JSON body by this module.
+The method chooses the endpoint based on whether persisted machine information is present:
 
-### Deregistration Inputs
+| Input condition | Endpoint | Meaning |
+|---|---|---|
+| `machine_info` is absent | `/clients/api/agents/register` | First registration using the initial key |
+| `machine_info` is present | `/clients/api/agents/reinstall` | Reinstall or re-associate a previously known machine |
 
-`deregister` accepts persisted machine information by reference:
+Every registration request includes the `X-Initial-Key` header and a JSON body containing `AgentRegistrationRequest`. Reinstall requests additionally include `X-Client-Secret` and `X-Machine-Id` from `PersistedMachineInfo`.
+
+A successful response is decoded into `AgentRegistrationResponse`, which contains the newly returned or confirmed `machine_id`, `client_id`, and `client_secret`.
+
+### deregister
 
 ```rust
 pub async fn deregister(
@@ -219,52 +83,210 @@ pub async fn deregister(
 ) -> Result<DeregistrationOutcome>
 ```
 
-This operation therefore requires both the machine ID and client secret. It does not require the initial key.
+The method posts to `/clients/api/agents/uninstall` using the persisted machine ID and client secret. Although the backend contract does not require meaningful body fields, the implementation sends a JSON body containing a UTC `deletedAt` timestamp. This preserves compatibility with the load balancer, which rejects a body-less POST with HTTP 411.
 
-### Error Preservation
+Successful HTTP statuses return `DeregistrationOutcome::Deregistered`. HTTP 401, 403, 404, and 410 return `DeregistrationOutcome::AlreadyGone(status)`, because retrying cannot restore a machine that the platform has forgotten or an endpoint that is not deployed. Other failures are returned as errors with the status and response body.
 
-The implementation uses contextual errors for failures in these stages:
+## Data Contracts
 
-1. Parsing request headers.
-2. Sending the HTTP request.
-3. Reading an unsuccessful response body.
-4. Deserializing a successful registration response.
+### AgentRegistrationRequest
 
-For non-special HTTP failures, the status and response body are retained in the error message. Callers should avoid exposing these messages directly to end users if response bodies can contain sensitive server details.
+The registration payload contains the machine and client metadata needed by the platform:
+
+- `hostname`: machine hostname.
+- `agent_version`: installed client version.
+- `organization_id`: optional organization association, omitted when empty.
+- `user_id`: optional user association, omitted when empty.
+- `os_type`: operating system type.
+- `os_version`: optional structured operating system version.
+- `os_build`: optional build identifier, omitted when empty.
+- `tags`: optional device tags, omitted when empty.
+
+The serde configuration omits empty optional collections and strings. Consequently, callers can pass default values without producing unnecessary JSON fields.
+
+### PersistedMachineInfo
+
+Persisted machine information supplies credentials for reinstall and uninstall operations:
+
+- `machine_id`: platform machine identifier.
+- `client_secret`: machine credential used in the `X-Client-Secret` header.
+- `user_id`: optional persisted user identifier.
+- `local_machine_id`: optional local identifier.
+
+Only `machine_id` and `client_secret` are used directly by Registration Client. The remaining fields remain part of the broader persisted model and are available to the services that manage registration state.
+
+### AgentRegistrationResponse
+
+A successful registration response supplies the credentials and identifiers that a surrounding configuration service can persist:
+
+- `machine_id`
+- `client_id`
+- `client_secret`
+
+Registration Client does not write these values to disk. Persistence is intentionally left to the caller.
+
+### DeregistrationOutcome
+
+`DeregistrationOutcome` has two variants:
+
+- `Deregistered`: the platform accepted the uninstall notification.
+- `AlreadyGone(StatusCode)`: the machine is already unknown to the platform, or the endpoint is unavailable. The original status is retained for diagnostics and policy decisions.
+
+## Registration Flow
+
+The registration path is selected before the request is sent. Header parsing occurs before network I/O, so malformed credential values fail locally with contextual errors.
+
+```mermaid
+flowchart TD
+    Start["Receive registration inputs"] --> HasInfo{{"Persisted machine information present?"}}
+    HasInfo -->|"No"| NewUrl["Build register endpoint"]
+    HasInfo -->|"Yes"| ReinstallUrl["Build reinstall endpoint"]
+    ReinstallUrl --> SavedHeaders["Add client secret and machine ID headers"]
+    NewUrl --> InitialHeader["Add initial key header"]
+    SavedHeaders --> InitialHeader
+    InitialHeader --> Body["Serialize registration request as JSON"]
+    Body --> Send["Send HTTP POST"]
+    Send --> Status{{"HTTP status successful?"}}
+    Status -->|"Yes"| Decode["Decode registration response"]
+    Status -->|"No"| ErrorBody["Read response body"]
+    ErrorBody --> SecretError{{"401 with CLIENT_SECRET code?"}}
+    SecretError -->|"Yes"| Invalid["Return ClientSecretInvalid"]
+    SecretError -->|"No"| Other["Return contextual failure"]
+    Decode --> Done["Return AgentRegistrationResponse"]
+```
+
+### Request Construction
+
+The implementation constructs headers as follows:
+
+| Header | Source | Registration | Reinstall | Deregistration |
+|---|---|---:|---:|---:|
+| `X-Initial-Key` | `initial_key` argument | Yes | Yes | No |
+| `X-Client-Secret` | `PersistedMachineInfo.client_secret` | No | Yes | Yes |
+| `X-Machine-Id` | `PersistedMachineInfo.machine_id` | No | Yes | Yes |
+| `Content-Type` | Static JSON value | Yes | Yes | Supplied by JSON request builder |
+
+Header values are parsed through the HTTP library before they are inserted. A value that cannot be represented as a valid HTTP header produces a contextual error instead of sending a malformed request.
+
+## Deregistration Flow
+
+Deregistration is deliberately best-effort from the perspective of an uninstall workflow. A successful response confirms that the platform accepted the notification. A response proving that the record or endpoint is absent is represented as `AlreadyGone`, allowing callers to finish cleanup without retrying indefinitely.
+
+```mermaid
+sequenceDiagram
+    participant Caller as "Uninstall Service"
+    participant Client as "Registration Client"
+    participant Platform as "Platform API"
+    Caller->>Client: "deregister(machine_info)"
+    Client->>Client: "Build uninstall URL and headers"
+    Client->>Client: "Create deletedAt JSON body"
+    Client->>Platform: "POST /clients/api/agents/uninstall"
+    alt "Successful status"
+        Platform-->>Client: "2xx response"
+        Client-->>Caller: "Deregistered"
+    else "Already gone status"
+        Platform-->>Client: "401, 403, 404, or 410"
+        Client-->>Caller: "AlreadyGone(status)"
+    else "Other failure"
+        Platform-->>Client: "Other error response"
+        Client-->>Caller: "Error with status and body"
+    end
+```
+
+## Error Classification
+
+Registration uses a specialized error type so callers can distinguish a recoverable registration decision from an ordinary failure:
+
+- `RegistrationError::ClientSecretInvalid` is returned only for HTTP 401 responses whose JSON body contains an `code` value beginning with `CLIENT_SECRET_`. This identifies a server rejection of saved machine credentials during reinstall.
+- `RegistrationError::Other` wraps network failures, invalid header values, non-success responses that do not match the client-secret rule, and response deserialization failures.
+
+The error classifier is intentionally narrow. A generic 401 response, a malformed JSON error body, or an error code with another prefix remains a general failure rather than being treated as an invalid saved secret.
+
+Deregistration returns the standard `anyhow::Result` style instead of `RegistrationError`, because its important policy distinction is represented by `DeregistrationOutcome`. The helper classification recognizes these statuses as already gone:
+
+```text
+401 Unauthorized
+403 Forbidden
+404 Not Found
+410 Gone
+```
+
+All other unsuccessful deregistration statuses include the response status and body in the returned error.
+
+## Component Interaction
+
+The following interaction shows the responsibility boundary around Registration Client. The service layer owns lifecycle decisions and persistence, while this module owns request construction and response classification.
+
+```mermaid
+flowchart TD
+    RegistrationService["Agent Registration Service"] -->|"initial key and request"| RegistrationClient["Registration Client"]
+    RegistrationService -->|"optional saved credentials"| RegistrationClient
+    RegistrationClient -->|"POST register or reinstall"| AgentApi["Agent API"]
+    AgentApi -->|"registration credentials"| RegistrationClient
+    RegistrationClient -->|"decoded response"| RegistrationService
+    RegistrationService -->|"persist returned credentials"| ConfigurationStore["Configuration Store"]
+    UninstallService["Deregistration Service"] -->|"saved credentials"| RegistrationClient
+    RegistrationClient -->|"POST uninstall"| AgentApi
+    AgentApi -->|"status"| RegistrationClient
+    RegistrationClient -->|"Deregistered or AlreadyGone"| UninstallService
+```
 
 ## Operational Considerations
 
-- **Base URL:** Configure the client with the platform URL that serves the `/clients/api/agents/*` routes.
-- **Credential handling:** Initial keys, client secrets, and machine IDs are transmitted in HTTP headers. Use the configured HTTP client's TLS and certificate settings appropriate for the deployment.
-- **Reinstallation:** A persisted machine record changes both the endpoint and authentication headers; it is not equivalent to a fresh registration.
-- **Uninstall idempotency:** `AlreadyGone` is a successful terminal interpretation for cleanup workflows, even though it indicates that the platform did not accept a new deletion operation.
-- **Diagnostics:** Preserve status codes and contextual errors in service logs, while applying the repository's normal secret-redaction policy.
-- **Response compatibility:** Registration depends on the server returning JSON compatible with `AgentRegistrationResponse`; a successful status alone is insufficient.
+### Base URL Handling
 
-## Testing Surface
+`base_url` is used as a string prefix and endpoint paths are appended directly. The caller should provide the base URL in the format expected by the client so that the resulting URL does not contain an unintended duplicate or missing slash.
 
-The source file declares a colocated Rust test module through `registration_client_tests.rs`. The implementation's most important test cases should cover:
+### Authentication Material
 
-- Initial registration endpoint selection.
-- Reinstallation endpoint selection and credential headers.
-- Invalid header-value handling.
-- Successful response deserialization.
-- `CLIENT_SECRET_*` detection only for HTTP `401` responses.
-- Non-special registration failures preserving status and body.
-- Successful deregistration.
-- `401`, `403`, `404`, and `410` mapping to `AlreadyGone`.
-- Other deregistration failures remaining errors.
-- Inclusion of the uninstall `deletedAt` JSON body.
+Initial keys and client secrets are transmitted through HTTP headers. Persisted machine information therefore represents sensitive material and should be supplied only through the client configuration and persistence paths intended for protected credentials. Registration Client does not log those header values.
 
-## Limitations And Boundaries
+### Retry Policy
 
-The Registration Client is a transport and response-classification component. It does not define:
+The module does not implement retry loops. Callers can apply policy appropriate to the lifecycle operation:
 
-- The schema or business meaning of registration model fields.
-- Credential persistence or repair policy.
-- Retry scheduling or backoff.
-- Machine identity generation.
-- Platform-side device deletion behavior.
-- Authentication flows unrelated to agent registration.
+- A network error or unexpected server response may be retried by the surrounding service.
+- `ClientSecretInvalid` should normally trigger re-registration or credential repair rather than repeating the same reinstall request.
+- `AlreadyGone` should normally terminate deregistration retries.
 
-Those concerns should remain in the surrounding services so that this client stays focused on HTTP protocol behavior and stable outcome classification.
+### Load Balancer Compatibility
+
+Deregistration always includes a JSON body, even though the application contract does not require a meaningful payload. This is a transport compatibility requirement and should be preserved if the request implementation changes.
+
+### Response Body Handling
+
+For unsuccessful responses, the implementation reads the body when possible and includes it in the general error. If body reading fails, it uses an empty body. Successful registration responses must deserialize into `AgentRegistrationResponse`; malformed success payloads are reported as parse failures.
+
+## Testing Focus
+
+The source file declares a dedicated test module at `registration_client_tests.rs`. Tests for this module should preserve the following behavioral contract:
+
+1. A request without persisted machine information targets `/clients/api/agents/register`.
+2. A request with persisted machine information targets `/clients/api/agents/reinstall`.
+3. The initial key is sent on both registration variants.
+4. Reinstall sends the persisted client secret and machine ID.
+5. A successful registration response is decoded into the expected identifiers and secret.
+6. A 401 response with an error code beginning with `CLIENT_SECRET_` maps to `ClientSecretInvalid`.
+7. Other registration failures remain general errors.
+8. Successful uninstall returns `Deregistered`.
+9. Uninstall statuses 401, 403, 404, and 410 return `AlreadyGone` with the original status.
+10. Other uninstall failures include status and response content.
+11. Malformed header values fail before a request is sent.
+12. Deregistration sends a JSON body containing an RFC 3339 UTC deletion timestamp.
+
+## Source Components
+
+The module is centered on the following definitions from OpenFrame OSS Library:
+
+| Component | Responsibility |
+|---|---|
+| `RegistrationClient` | Stores the base URL and HTTP client used for registration operations |
+| `RegistrationClient::new` | Creates a registration client |
+| `RegistrationClient::register` | Performs first registration or reinstall and decodes the response |
+| `RegistrationClient::deregister` | Reports uninstall and classifies terminal absence statuses |
+| `DeregistrationOutcome` | Represents accepted or already-gone deregistration results |
+| `AgentRegistrationRequest` | Defines the JSON registration payload |
+| `AgentRegistrationResponse` | Defines returned machine and client credentials |
+| `PersistedMachineInfo` | Supplies saved credentials for reinstall and uninstall |
+
+The source of truth for the implementation is [registration_client.rs in OpenFrame OSS Library](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/clients/registration_client.rs).

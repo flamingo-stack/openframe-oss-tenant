@@ -1,20 +1,24 @@
 sequenceDiagram
-    participant C as Client
-    participant D as Deactivation Service
-    participant L as Log Streaming
-    participant R as Registration and Auth
-    participant N as NATS Connection
-    participant O as Result Outbox
-    participant E as Execution Listeners
+    participant Process
+    participant Client
+    participant Auth
+    participant NATS
+    participant Recovery
+    participant Listeners
 
-    C->>D: start supervisor
-    C->>L: initialize and start log streaming
-    C->>R: process registration
-    C->>R: process authentication
-    C->>N: connect and start watchdog
-    C->>C: publish running and installed versions
-    C->>O: recover interrupted results
-    C->>O: start outbox flusher
-    C->>E: start command and script listeners
-    C->>C: start reports, tools, updates, and managers
-    C->>C: remain alive under service supervision
+    Process->>Client: start()
+    Client->>Client: Start deactivation supervisor
+    Client->>Client: Reconcile version and record boot state
+    Client->>Client: Initialize log streaming
+    Client->>Client: Process registration
+    Client->>Auth: Process initial authentication
+    Auth-->>Client: Agent token available
+    Client->>Client: Start token refresh and remote-access mode
+    Client->>NATS: Connect and start watchdog
+    NATS-->>Client: Connection ready
+    Client->>Recovery: Recover result outbox
+    Recovery-->>Client: Recovery complete or degraded
+    Client->>Listeners: Start command and execution listeners
+    Listeners-->>Client: Listeners active
+    Client->>Client: Start reports, managers, metrics, and self-healing
+    Client->>Process: Keep running until externally stopped

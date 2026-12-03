@@ -1,0 +1,11 @@
+flowchart TD
+    Start["First support query"] --> Once["Initialize cached OsSpec"]
+    Once --> Platform{"Target platform?"}
+    Platform -->|"macOS"| Mac["Detect ARM64 capability with sysctl"]
+    Platform -->|"Windows"| Win["Read architecture, product type, edition, and build from registry"]
+    Platform -->|"Other"| Other["Use Other OS and unknown values"]
+    Mac --> Snapshot["Store immutable OsSpec"]
+    Win --> Snapshot
+    Other --> Snapshot
+    Snapshot --> Rules["Evaluate manager-specific rules"]
+    Rules --> Result["Return boolean verdict"]

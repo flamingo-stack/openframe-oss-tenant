@@ -1,8 +1,10 @@
 flowchart LR
-    Source["User record"] --> Aggregate["UserAggregateSpec"]
+    UserDoc["User document"] --> Aggregate["UserAggregateSpec"]
     Aggregate --> Event["UserEvent"]
     Event --> Projection["UserOnTicketsProjection"]
     Projection --> TicketRepo["TicketProjectionRepository"]
-    TicketRepo --> Tickets["Ticket name copies"]
+    TicketRepo --> TicketCopy["Ticket user-name copies"]
     Projection --> UserRepo["UserRepository"]
-    UserRepo --> Reconcile["ReconciliationResult"]
+    UserRepo --> Names["UserFullNames"]
+    Names --> Reconcile["ReconciliationResult"]
+    TicketView["TicketUserView"] --> Reconcile

@@ -1,213 +1,242 @@
 # Utils Timed Permit Pool
 
-The Utils Timed Permit Pool module provides a bounded, asynchronous wrapper for blocking operations. It runs a blocking closure on Tokio's blocking thread pool, limits how many such calls may be in flight, and applies timeouts both while waiting for capacity and while waiting for the operation to finish.
+## Overview
 
-The module is implemented in the OpenFrame OSS Library and is used by the OpenFrame client runtime. Source: [timed_permit_pool.rs](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/utils/timed_permit_pool.rs).
+The Utils Timed Permit Pool module provides a bounded, asynchronous wrapper for running blocking work without blocking the Tokio runtime. It combines a Tokio semaphore with `spawn_blocking` and two timeout stages:
 
-## Purpose and Scope
+1. A caller waits for an available permit for at most the configured timeout.
+2. After a permit is acquired, the blocking closure runs for at most the same timeout from the caller's perspective.
 
-A blocking dependency can continue occupying a worker thread after its caller stops waiting. A normal request timeout therefore does not necessarily bound the number of parked blocking threads. Utils Timed Permit Pool addresses that problem by coupling each blocking task to a semaphore permit:
+The permit is moved into the blocking closure and remains held until that closure actually returns. This is the module's key safety property: a blocking operation that outlives its async timeout can leave a worker thread parked, but it cannot consume an unbounded number of pool slots.
 
-- A call must acquire a permit before it is submitted.
-- If capacity does not become available before the acquisition timeout, the call fails without starting the closure.
-- The permit is moved into the blocking closure and is released only after that closure returns.
-- If the caller-side execution timeout expires first, the task may continue in the background, but its permit remains held until the blocking operation completes.
+The implementation is supplied by the OpenFrame OSS Library's `openframe_agent_lib` artifact, pinned by this repository to version `v0.0.5`. The source is maintained in the library repository at [timed_permit_pool.rs](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/utils/timed_permit_pool.rs).
 
-This makes the pool a protection mechanism for runtime capacity, not a cancellation mechanism for arbitrary blocking code.
+## Purpose And Scope
+
+A blocking operation cannot be cancelled safely merely because its async wrapper timed out. The operation may continue on a blocking thread after the caller receives a timeout. `TimedPermitPool` addresses that reality by limiting the number of such operations that may be active or abandoned at once.
+
+The module is intentionally small and focused. It does not provide:
+
+- Cancellation of the blocking closure.
+- A queue with unbounded backlog.
+- Retry scheduling or backoff.
+- Persistence of calls or results.
+- Work-specific interpretation of returned values.
+
+Callers supply a descriptive operation name, a timeout, and a `Send + 'static` closure. The module returns either the closure's value or a typed `PermitPoolError` describing why no value was produced.
 
 ## Architecture Overview
 
-`TimedPermitPool` is a small coordination layer around three Tokio primitives: an owned semaphore permit, `spawn_blocking`, and `tokio::time::timeout`.
-
 ```mermaid
 flowchart LR
-    Caller["Async caller"] --> Pool["TimedPermitPool"]
-    Pool --> Acquire["Semaphore permit acquisition"]
-    Acquire -->|"capacity available"| Blocking["Tokio blocking task"]
-    Acquire -->|"timeout"| Busy["PermitPoolError::Busy"]
-    Blocking -->|"returns before timeout"| Value["Successful value"]
-    Blocking -->|"timeout"| TimedOut["PermitPoolError::TimedOut"]
-    Blocking -->|"join failure"| TaskFailed["PermitPoolError::TaskFailed"]
-    Blocking --> Permit["Permit released when closure returns"]
-    Pool -->|"closed semaphore"| Closed["PermitPoolError::Closed"]
+    Caller["Async Caller"] --> Pool["TimedPermitPool"]
+    Pool --> Semaphore["Tokio Semaphore"]
+    Semaphore --> Permit["Owned Permit"]
+    Permit --> Blocking["spawn_blocking Closure"]
+    Blocking --> Result["Value or Task Failure"]
+    Pool --> Error["PermitPoolError"]
 ```
 
-The pool stores an `Arc<Semaphore>` so an owned permit can safely move into the spawned blocking task. The `max` field preserves the configured capacity for diagnostics when a call fails because all slots are busy.
+`TimedPermitPool` owns an `Arc<Semaphore>` and the configured maximum number of permits. Each successful call obtains an owned permit, transfers it into the blocking task, and releases it when the closure finishes or the task is dropped after completion. The `Arc` allows the owned permit to move safely into the blocking task.
 
-## Core Types and Operations
+## Core Components
 
-### Timed Permit Pool
+### TimedPermitPool
 
-`TimedPermitPool` owns the pool capacity and exposes three relevant operations:
+`TimedPermitPool` is the pool handle exposed to callers. Its state consists of:
 
-- `new(max: usize) -> TimedPermitPool` creates a pool with `max` semaphore permits.
-- `call<T, F>(what, timeout, f) -> Result<T, PermitPoolError>` acquires capacity, runs the blocking closure, and returns either its value or a classified error.
-- `PermitPoolError::is_busy() -> bool` identifies the fail-fast capacity case.
+- `permits`: an `Arc<tokio::sync::Semaphore>` that tracks available call slots.
+- `max`: the configured pool capacity, retained for diagnostic error messages.
 
-The pool itself does not expose a method to cancel a running closure. Once submitted to `spawn_blocking`, the closure is controlled by the blocking operation and by its own implementation.
+The type does not store a work queue. Capacity is enforced by permit acquisition, and callers that cannot acquire a permit before the timeout receive `PermitPoolError::Busy`.
 
-### Permit Pool Error
+### new
 
-`PermitPoolError` explains why a pooled call produced no value:
+`TimedPermitPool::new(max)` creates a pool with `max` available permits.
 
-| Variant | Meaning | Was the closure started? |
+The `max` value represents the maximum number of blocking calls whose permits can be held simultaneously. It is also included in the busy error so operators can understand the configured capacity.
+
+A zero-sized pool can never issue a call because no permit is available. In that configuration, every call eventually reports `Busy` after its permit-acquisition timeout.
+
+### call
+
+`TimedPermitPool::call(what, timeout, f)` executes one blocking closure under pool and timeout controls.
+
+Its generic constraints require both the closure and its result to be transferable to a blocking Tokio task:
+
+- `F: FnOnce() -> T + Send + 'static`
+- `T: Send + 'static`
+
+The `what` label is copied into errors and should identify the operation in logs or diagnostics. The same `timeout` value is used for permit acquisition and for the blocking task's async wait.
+
+### is_busy
+
+`PermitPoolError::is_busy()` returns `true` only for `PermitPoolError::Busy`. It provides a lightweight way for callers to distinguish capacity pressure from an operation that was actually issued and later timed out or failed.
+
+A busy result means no blocking call was issued. Retrying does not add another parked blocking thread, although callers should still apply an appropriate retry policy to avoid creating excessive contention.
+
+## Error Model
+
+`PermitPoolError` is the result contract for calls that do not return a value.
+
+| Variant | Meaning | Was The Closure Issued? |
 | --- | --- | --- |
 | `Busy { what, max }` | No permit became available before the acquisition timeout. | No |
-| `Closed { what, source }` | The semaphore could not provide a permit because it was closed. | No |
-| `TimedOut { what, ms }` | The blocking task did not complete before the execution timeout. | Usually yes; it may still be running. |
-| `TaskFailed { what, source }` | Tokio could not successfully join the spawned task. | The task was submitted, but its result was not returned normally. |
+| `Closed { what, source }` | The semaphore was closed while acquiring a permit. | No |
+| `TimedOut { what, ms }` | A permit was acquired, but the blocking task did not complete before the execution timeout. | Yes |
+| `TaskFailed { what, source }` | Tokio could not join the spawned blocking task successfully. | It was submitted |
 
-`is_busy` returns `true` only for `Busy`. This is useful to distinguish a capacity retry from an operation failure or an operation that may still be consuming a permit.
+`Busy` is the only error recognized by `is_busy()`. `Closed`, `TimedOut`, and `TaskFailed` should be treated as execution or lifecycle failures rather than simple capacity rejection.
 
-## Call Lifecycle
+## Call Processing Flow
 
-Every invocation of `call` has two separate waiting phases. The same `timeout` value is passed to both phases; it is not a single end-to-end deadline shared between them.
+```mermaid
+flowchart TD
+    Start["Call Requested"] --> Acquire["Wait For Owned Permit"]
+    Acquire --> AcquireTimeout{{"Permit Available Before Timeout?"}}
+    AcquireTimeout -->|"No"| Busy["Return Busy"]
+    AcquireTimeout -->|"Semaphore Closed"| Closed["Return Closed"]
+    AcquireTimeout -->|"Yes"| Spawn["Spawn Blocking Task"]
+    Spawn --> ExecuteTimeout{{"Task Completes Before Timeout?"}}
+    ExecuteTimeout -->|"No"| TimedOut["Return Timed Out"]
+    ExecuteTimeout -->|"Join Failure"| Failed["Return Task Failed"]
+    ExecuteTimeout -->|"Yes"| Success["Return Closure Value"]
+    Spawn --> Held["Permit Held Inside Closure"]
+    Held --> Release["Release Permit When Closure Returns"]
+```
+
+The two timeout stages have different operational meanings:
+
+1. **Acquisition timeout:** the pool is saturated. No work has started, so a caller may classify the result as a capacity-related retry.
+2. **Execution timeout:** work started, but the async caller stopped waiting. The blocking closure may still be running, and its permit remains occupied until the closure returns.
+
+## Permit Ownership And Timeout Semantics
+
+The implementation acquires an owned permit before spawning the blocking task. The permit is moved into the closure and bound to a local variable inside it. That local binding keeps the permit alive for the entire lifetime of the blocking operation.
+
+This behavior is important because `tokio::time::timeout` does not forcibly terminate a blocking thread. When the execution timeout expires:
+
+- `call` returns `PermitPoolError::TimedOut` to its async caller.
+- The blocking closure may continue running in the Tokio blocking pool.
+- The permit remains held by that closure.
+- A later call cannot use that slot until the original closure returns and releases the permit.
+
+The pool therefore bounds the number of timed-out operations that can remain parked. The bound is not a bound on elapsed time: a closure that never returns can retain its permit indefinitely.
+
+## Detailed Data Flow
 
 ```mermaid
 sequenceDiagram
-    participant C as Caller
-    participant P as TimedPermitPool
-    participant S as Semaphore
-    participant B as Blocking task
-    C->>P: call(what, timeout, closure)
-    P->>S: acquire_owned with timeout
-    alt permit unavailable
-        S-->>P: acquisition timeout
-        P-->>C: Busy
+    participant Caller as Async Caller
+    participant Pool as TimedPermitPool
+    participant Sem as Tokio Semaphore
+    participant Task as Blocking Task
+
+    Caller->>Pool: call(what, timeout, closure)
+    Pool->>Sem: acquire_owned()
+    alt permit unavailable before timeout
+        Sem-->>Pool: acquisition timeout
+        Pool-->>Caller: Busy
+    else semaphore closed
+        Sem-->>Pool: AcquireError
+        Pool-->>Caller: Closed
     else permit acquired
-        S-->>P: owned permit
-        P->>B: spawn_blocking closure with permit
+        Sem-->>Pool: Owned permit
+        Pool->>Task: spawn_blocking(permit, closure)
         alt closure completes in time
-            B-->>P: value
-            P-->>C: Ok(value)
-            Note over B: Permit is dropped after the closure returns
-        else execution timeout
-            P-->>C: TimedOut
-            Note over B: Task may continue and retains the permit
-            B-->>S: Permit is released when the task finally returns
-        else task join fails
-            B-->>P: JoinError
-            P-->>C: TaskFailed
+            Task-->>Pool: value
+            Note over Task: permit is released when the closure returns
+            Pool-->>Caller: value
+        else async execution timeout
+            Pool-->>Caller: TimedOut
+            Note over Task: closure may continue while retaining the permit
+        else join failure
+            Task-->>Pool: JoinError
+            Pool-->>Caller: TaskFailed
         end
     end
 ```
 
-### Phase One: Capacity Acquisition
+## Capacity And Concurrency Behavior
 
-The pool calls `acquire_owned` on its semaphore through `tokio::time::timeout`.
+For a pool created with capacity `N`:
 
-- A permit allows the call to proceed.
-- An elapsed acquisition timeout produces `Busy` with the operation label and configured maximum.
-- A closed semaphore produces `Closed` and preserves Tokio's `AcquireError` as the source.
+- Up to `N` calls can hold permits at the same time.
+- Calls beyond that capacity wait for a permit instead of immediately spawning more blocking work.
+- A waiting call that reaches its acquisition timeout returns `Busy` and does not create a blocking task.
+- A call that times out during execution still occupies a slot until its closure returns.
+- Multiple `TimedPermitPool` instances do not share capacity unless they are deliberately built around shared state outside this module.
 
-A `Busy` result means no blocking thread was parked for that call, so retrying does not require cleanup of the failed attempt. The timeout includes time spent waiting for a permit, but it does not reduce the configured semaphore capacity.
+The pool controls admission to this particular class of work. It does not change Tokio's global blocking-thread configuration and does not guarantee that the underlying operation itself is fast or cancellable.
 
-### Phase Two: Blocking Execution
+## Integration Guidance
 
-After acquisition, the pool submits the closure through `tokio::task::spawn_blocking`. The permit is moved into the closure and held in a local binding. When the closure returns, the binding is dropped and the semaphore slot becomes available.
+### Choosing The Capacity
 
-The task is then wrapped in a second `tokio::time::timeout`:
+Set the capacity according to the resource being protected and the expected cost of abandoned calls. A larger value permits more concurrent blocking work but also permits more blocking threads to remain occupied after timeouts. A smaller value provides stronger protection but produces `Busy` errors sooner under load.
 
-- A completed task returns `Ok(value)`.
-- An elapsed execution timeout returns `TimedOut`.
-- A failed join returns `TaskFailed`.
+### Choosing The Timeout
 
-A timeout stops the async caller from waiting, but it does not forcibly stop the blocking closure. Consequently, a timed-out operation can continue to occupy both a blocking worker and a pool permit.
+The timeout should cover both waiting for capacity and waiting for completion because the implementation uses the same duration for both stages. If callers need separate admission and execution budgets, they must compose that policy outside the module or use separate pool instances and timing logic.
 
-## Capacity and Backpressure
+### Handling Results
 
-The `max` constructor argument is the upper bound on calls whose blocking closures have acquired permits. It also bounds the number of timed-out calls that can retain permits while their underlying work drains.
+Recommended handling distinguishes the error categories:
 
-A useful capacity model is:
+- Treat `Busy` as a capacity signal and apply bounded retry, backoff, or deferral.
+- Treat `TimedOut` as an issued operation whose side effects may still occur.
+- Log or surface `Closed` as a pool lifecycle problem.
+- Investigate `TaskFailed` as a task execution or runtime failure.
 
-```text
-available permits = max - permits held by submitted closures
+Do not assume that `TimedOut` means the blocking operation was rolled back. The closure can continue after `call` returns.
+
+## Example Usage Pattern
+
+```rust
+use std::time::Duration;
+
+let pool = TimedPermitPool::new(4);
+
+let result = pool
+    .call("read system inventory", Duration::from_secs(5), || {
+        read_inventory_from_system()
+    })
+    .await;
+
+match result {
+    Ok(inventory) => use_inventory(inventory),
+    Err(error) if error.is_busy() => schedule_bounded_retry(error),
+    Err(error) => report_operation_failure(error),
+}
 ```
 
-The model includes closures that have exceeded the execution timeout but have not yet returned. This is intentional: allowing those calls to release capacity at the caller timeout would permit more blocking work to accumulate than the configured bound can safely absorb.
+The example illustrates the intended control flow. The actual blocking operation and result handling belong to the calling service; `TimedPermitPool` only governs admission, execution waiting, and error classification.
 
-If `max` is zero, no call can acquire a permit and every invocation eventually returns `Busy` after its acquisition timeout. The constructor does not reject zero, so callers should choose a positive capacity when the operation is expected to run.
+## Relationship To The OpenFrame Client
 
-## Timeout Semantics
+The module is part of the OpenFrame client utility layer in the OpenFrame OSS Library. The client contains many services that perform platform, process, installation, update, and package-management work. This utility is a reusable concurrency boundary for any of those services that must invoke blocking code from asynchronous execution.
 
-The timeout parameter has two independent applications:
-
-1. **Permit acquisition timeout**: how long a caller waits for a free slot.
-2. **Blocking execution timeout**: how long the caller waits for the submitted task's result.
-
-Because the timer is created separately for each phase, the total wall-clock time observed by the caller can approach two timeout intervals: one while waiting for capacity and another while waiting for execution. A caller that requires a strict end-to-end deadline must enforce an outer deadline as well.
-
-The error records the execution timeout in milliseconds through `Duration::as_millis()`. Very small durations can therefore be represented as `0ms` in the diagnostic text even though the duration was nonzero.
-
-## Error Handling Guidance
-
-Use the error variant to decide whether a retry is safe and what it means:
-
-- **`Busy`**: the closure was not attempted. Apply backoff or let the caller retry later. `is_busy()` is the stable classification helper.
-- **`Closed`**: the pool is no longer usable. Preserve the source error for diagnosis rather than treating it as ordinary capacity pressure.
-- **`TimedOut`**: the closure may still be running. Avoid immediate retry loops that can create duplicate work or consume additional capacity.
-- **`TaskFailed`**: inspect the `JoinError`. The closure may have panicked or the task may otherwise have failed to join normally.
-
-The `what` label is copied into every error variant and should identify the operation in a concise, diagnostic-friendly form. It is not interpreted by the pool.
-
-## Data and Ownership Flow
-
-```mermaid
-flowchart TD
-    Input["Operation label, timeout, closure"] --> Acquire["Acquire owned permit"]
-    Acquire --> Decision{{"Permit acquired?"}}
-    Decision -->|"No, elapsed"| Busy["Return Busy"]
-    Decision -->|"No, closed"| Closed["Return Closed"]
-    Decision -->|"Yes"| Move["Move permit and closure into task"]
-    Move --> Execute["Run closure on blocking pool"]
-    Execute --> Result{{"Task result before timeout?"}}
-    Result -->|"Yes"| Return["Return value"]
-    Result -->|"No"| Timeout["Return TimedOut"]
-    Result -->|"Join failure"| Failure["Return TaskFailed"]
-    Execute --> Release["Drop permit after closure returns"]
-```
-
-The important ownership boundary is between `call` and the blocking closure. The async method owns the permit while it is acquiring capacity, then transfers ownership to the blocking task. That transfer is what preserves the capacity bound after an async timeout.
-
-## Integration in the OpenFrame Client
-
-Utils Timed Permit Pool belongs to the utility layer of the OpenFrame client core. It is appropriate for client operations that must call blocking operating-system, filesystem, or third-party APIs without blocking the async runtime.
-
-The surrounding client contains services and platform adapters for execution, installation, updates, permissions, process management, and system inspection. Those higher-level components are responsible for deciding which operations need this protection, choosing a meaningful `what` label, selecting a capacity, and handling each error category. Utils Timed Permit Pool only supplies scheduling, bounded capacity, timeout behavior, and error classification.
-
-At runtime, the module is assembled from the OpenFrame OSS Library's `openframe_agent_lib` client implementation. The repository ecosystem identifies that Cargo artifact as version `0.0.5`; the Rust source shown above is the authoritative implementation for the behavior documented here.
+No direct dependency on the sibling utility modules is shown in the supplied implementation. In particular, this module does not itself implement filesystem access, process execution, logging, retries, or service management. Those concerns remain with their respective client components, which may use this pool when their own code needs bounded blocking execution.
 
 ## Operational Considerations
 
-### Choosing a Maximum
+- **Timeouts do not cancel blocking work.** Design closures to finish eventually whenever possible.
+- **Permit retention is intentional.** It prevents timed-out calls from allowing unlimited replacement work.
+- **Operation labels are diagnostic data.** Use stable, meaningful `what` values because they appear in every error variant.
+- **Pool closure is represented defensively.** The current type owns the semaphore and does not expose a close operation, but `Closed` remains part of the semaphore acquisition contract and protects the API if ownership or lifecycle behavior changes.
+- **The pool is not a general async limiter.** It is specifically designed for blocking closures executed through `spawn_blocking`.
 
-Set `max` according to the number of blocking operations the client can safely tolerate concurrently, including operations that may outlive their caller timeout. A high value improves concurrency but weakens protection against slow or stuck dependencies. A low value provides stronger backpressure but increases `Busy` responses under load.
+## Testing Considerations
 
-### Choosing a Timeout
+The source declares a dedicated test module in `timed_permit_pool_tests.rs`. Tests for this module should verify at least:
 
-The timeout should reflect the normal completion time of the protected dependency while leaving room for transient latency. It should not be treated as a cancellation guarantee. For operations that cannot be interrupted, the timeout is primarily a caller responsiveness limit and a signal to avoid waiting indefinitely.
-
-### Avoiding Duplicate Work
-
-After `TimedOut`, assume the original closure may still be active. Before retrying, verify that the operation is idempotent or use an operation-level deduplication mechanism. A retry does not reclaim the old permit immediately and may itself return `Busy` while the original task drains.
-
-### Observability
-
-Include the operation name in `what` and record the error variant at the caller. In particular, distinguish `Busy` from `TimedOut`: the former indicates backpressure before submission, while the latter indicates work that was submitted but did not finish within the caller's wait window.
-
-## Testing Implications
-
-Tests for consumers of this module should cover both independent timeout phases:
-
-- A saturated pool returns `Busy` without invoking a queued closure.
-- A closure that completes promptly returns its value.
-- A closure that exceeds the execution timeout returns `TimedOut` and eventually releases its permit.
-- A failed Tokio task is surfaced as `TaskFailed` when applicable.
-- A closed semaphore is represented as `Closed` when the pool is closed through an owning test setup.
-- `PermitPoolError::is_busy()` is true only for `Busy`.
-
-Tests should also account for the fact that a timed-out closure can continue after `call` returns. Synchronization or cleanup must wait for that closure before asserting that capacity has been restored.
+1. A successful closure returns its value and frees capacity.
+2. Saturation produces `Busy` without issuing another closure.
+3. An execution timeout produces `TimedOut` while the original closure can continue.
+4. A permit remains unavailable until a timed-out closure actually returns.
+5. A task join failure is mapped to `TaskFailed` when the runtime reports one.
+6. Error messages include the supplied operation label and relevant timeout or capacity values.
 
 ## Summary
 
-Utils Timed Permit Pool is a focused concurrency primitive for the OpenFrame client. It protects the async runtime from blocking closures, bounds the number of blocking calls that can remain parked after timeouts, and provides actionable distinctions between capacity pressure, pool closure, execution timeout, and task failure. Its central guarantee is that capacity follows the actual lifetime of the blocking closure rather than the lifetime of the caller's wait.
+Utils Timed Permit Pool is a small but important concurrency guard. It runs blocking closures outside the Tokio runtime, limits admission with an owned semaphore permit, applies a bounded wait for both capacity and completion, and explicitly models the difference between work that was never started and work that started but outlived its async timeout. Its permit ownership strategy ensures that abandoned blocking calls remain bounded by pool capacity rather than being replaced without limit.

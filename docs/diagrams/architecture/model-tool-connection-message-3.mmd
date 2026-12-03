@@ -1,6 +1,0 @@
-flowchart TD
-    Manager["Tool Connection Processing Manager"] --> Publisher["Tool Connection Message Publisher"]
-    Publisher --> Contract["ToolConnectionMessage"]
-    Contract --> Serializer["Serde Serializer"]
-    Serializer --> MessageBus["Message Transport"]
-    MessageBus --> Receiver["Receiving Service"]

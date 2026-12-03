@@ -1,8 +1,0 @@
-flowchart TD
-    Start["Collected counters"] --> FailureCheck{"Failed count greater than zero?"}
-    FailureCheck -->|"Yes"| Red["Red status"]
-    FailureCheck -->|"No"| PassedCheck{"Passed count greater than zero?"}
-    PassedCheck -->|"Yes"| Green["Green status"]
-    PassedCheck -->|"No"| SkippedCheck{"Skipped count greater than zero?"}
-    SkippedCheck -->|"Yes"| Yellow["Yellow status"]
-    SkippedCheck -->|"No"| EmptyRed["Red status for no results"]

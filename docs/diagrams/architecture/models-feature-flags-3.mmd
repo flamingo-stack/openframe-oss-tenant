@@ -1,0 +1,19 @@
+sequenceDiagram
+    participant Input as Flag Input
+    participant Resolver as Resolver
+    participant Comparator as Version Comparator
+    participant Client as Client Service
+    Input->>Resolver: Provide feature flag and running version
+    Resolver->>Resolver: Check development-version override
+    alt Development version
+        Resolver->>Client: Return configured enabled value
+    else Released version
+        Resolver->>Comparator: Parse and compare versions
+        alt Valid and running version meets minimum
+            Comparator-->>Resolver: Accept configured enabled value
+            Resolver->>Client: Return effective value
+        else Invalid or below minimum
+            Comparator-->>Resolver: Reject configured value
+            Resolver->>Client: Return feature default
+        end
+    end

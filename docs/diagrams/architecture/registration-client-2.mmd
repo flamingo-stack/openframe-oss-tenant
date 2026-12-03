@@ -1,14 +1,16 @@
 flowchart TD
-    Start["Caller invokes register"] --> HasInfo{{"Persisted machine info present?"}}
-    HasInfo -->|"No"| RegisterUrl["Use agents/register"]
-    HasInfo -->|"Yes"| ReinstallUrl["Use agents/reinstall"]
-    RegisterUrl --> Headers["Build request headers"]
-    ReinstallUrl --> Headers
-    Headers --> Request["POST JSON AgentRegistrationRequest"]
-    Request --> Response{{"HTTP success?"}}
-    Response -->|"Yes"| Decode["Deserialize AgentRegistrationResponse"]
-    Response -->|"No"| ErrorBody["Read response body"]
-    ErrorBody --> Secret{{"401 with CLIENT_SECRET_* code?"}}
-    Secret -->|"Yes"| Invalid["Return ClientSecretInvalid"]
-    Secret -->|"No"| Other["Return Other error"]
-    Decode --> Result["Return registration response"]
+    Start["Receive registration inputs"] --> HasInfo{{"Persisted machine information present?"}}
+    HasInfo -->|"No"| NewUrl["Build register endpoint"]
+    HasInfo -->|"Yes"| ReinstallUrl["Build reinstall endpoint"]
+    ReinstallUrl --> SavedHeaders["Add client secret and machine ID headers"]
+    NewUrl --> InitialHeader["Add initial key header"]
+    SavedHeaders --> InitialHeader
+    InitialHeader --> Body["Serialize registration request as JSON"]
+    Body --> Send["Send HTTP POST"]
+    Send --> Status{{"HTTP status successful?"}}
+    Status -->|"Yes"| Decode["Decode registration response"]
+    Status -->|"No"| ErrorBody["Read response body"]
+    ErrorBody --> SecretError{{"401 with CLIENT_SECRET code?"}}
+    SecretError -->|"Yes"| Invalid["Return ClientSecretInvalid"]
+    SecretError -->|"No"| Other["Return contextual failure"]
+    Decode --> Done["Return AgentRegistrationResponse"]

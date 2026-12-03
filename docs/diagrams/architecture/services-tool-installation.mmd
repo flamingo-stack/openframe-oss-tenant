@@ -1,0 +1,13 @@
+flowchart LR
+    Message["Tool Installation Message"] --> Gate["Operating System Gate"]
+    Gate --> Install["Tool Installation Service"]
+    Install --> Download["GitHub Download Service"]
+    Install --> Assets["Tool API Client"]
+    Install --> Paths["Directory Manager"]
+    Install --> Kill["Tool Kill Service"]
+    Install --> Commands["Command Parameter Resolvers"]
+    Install --> Registry["Installed Tools Service"]
+    Install --> Run["Tool Run Manager"]
+    Install --> Connection["Tool Connection Processing"]
+    Install --> Publish["Installed Agent Publisher"]
+    Install --> Host["Managed Tool Host"]

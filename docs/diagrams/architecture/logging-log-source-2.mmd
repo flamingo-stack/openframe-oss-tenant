@@ -1,0 +1,10 @@
+stateDiagram-v2
+    [*] --> Constructed
+    Constructed --> Ready: load offset
+    Ready --> Pending: read complete lines
+    Pending --> Committed: commit
+    Pending --> Ready: rollback
+    Committed --> Pending: read more lines
+    Committed --> Ready: rollback after later read
+    Ready --> [*]
+    Committed --> [*]

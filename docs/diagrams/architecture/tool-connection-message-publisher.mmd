@@ -1,5 +1,0 @@
-flowchart LR
-    Processing["Tool Connection Processing"] -->|"machine ID, agent tool ID, tool type"| Publisher["Tool Connection Message Publisher"]
-    Publisher -->|"ToolConnectionMessage"| Nats["NATS Message Publisher"]
-    Nats -->|"publish operation"| Broker["NATS Broker"]
-    Broker -->|"machine-scoped event"| Consumer["Tool Connection Consumer"]

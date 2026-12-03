@@ -1,0 +1,9 @@
+flowchart LR
+    CompoundKeys["Update ID and Device Scope"] --> Group["Group Keys by Scope"]
+    Group --> Count["Count Devices per Scope"]
+    Count --> Index["Index Counts by Update ID"]
+    Index --> Restore["Restore Compound-Key Order"]
+    Restore --> UpdateResult["OS Update Count Results"]
+    ScheduleKeys["Schedule IDs"] --> ScheduleLookup["Bulk Schedule Count Lookup"]
+    ScheduleLookup --> ScheduleDefaults["Default Missing Counts to Zero"]
+    ScheduleDefaults --> ScheduleResult["Schedule Count Results"]

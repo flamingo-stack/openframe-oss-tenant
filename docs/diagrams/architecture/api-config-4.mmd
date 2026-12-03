@@ -1,11 +1,11 @@
-flowchart TD
-    GraphQLRequest["GraphQL Input or Resolver Result"] --> ScalarType{"Scalar Type"}
-    ScalarType --> Date["Date: LocalDate yyyy-MM-dd"]
-    ScalarType --> Instant["Instant: ISO-8601 Timestamp"]
-    ScalarType --> Json["JSON: Variable Pass-Through"]
-    ScalarType --> Long["Long: 64-Bit Numeric Value"]
-    Date --> Coerce["Validate and Convert"]
-    Instant --> Coerce
-    Json --> Coerce
-    Long --> Coerce
-    Coerce --> GraphQLValue["GraphQL Value or Coercion Error"]
+flowchart LR
+    Input["GraphQL Input"] --> Kind{"Scalar Kind"}
+    Kind --> Date["Date: LocalDate"]
+    Kind --> Instant["Instant: java.time.Instant"]
+    Kind --> Json["JSON: Object Pass Through"]
+    Kind --> Long["Long: 64-bit Number"]
+    Date --> Validate["Validate and Coerce"]
+    Instant --> Validate
+    Json --> Validate
+    Long --> Validate
+    Validate --> Resolver["Data Fetcher or Response"]

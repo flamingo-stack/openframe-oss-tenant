@@ -1,20 +1,20 @@
-flowchart TD
-    Stop["stop_service"] --> Suspend["Optionally suspend restart actions"]
-    Suspend --> StopCall["Issue bounded SCM stop call"]
-    StopCall --> StopAccepted{{"Stop accepted?"}}
-    StopAccepted -->|"Yes"| PollStop["Poll until STOPPED"]
-    StopAccepted -->|"Already absent or inactive"| Success["Return success"]
-    StopAccepted -->|"No or SCM timeout"| ForceStop["Begin force-stop recovery"]
-    PollStop --> Stopped{{"STOPPED confirmed?"}}
-    Stopped -->|"Yes"| Success
-    Stopped -->|"No"| ForceStop
-    ForceStop --> FindPid["Use SCM PID when available"]
-    FindPid --> KillTree["Terminate process tree"]
-    KillTree --> Recheck["Recheck service state"]
-    Recheck --> Clear{{"Stopped or missing?"}}
-    Clear -->|"Yes"| Success
-    Clear -->|"No"| DeleteGate{{"allow_delete?"}}
-    DeleteGate -->|"No"| Failure["Return failure without deleting"]
-    DeleteGate -->|"Yes"| Delete["Mark service for deletion"]
-    Delete --> WaitDelete["Wait until service disappears"]
-    WaitDelete --> Success
+sequenceDiagram
+    participant Workflow as Client Workflow
+    participant Module as Platform System Service
+    participant SCM as Windows SCM
+    participant Registry as Saved Actions Registry
+
+    Workflow->>Module: suspend_restart(service)
+    Module->>SCM: Read failure actions
+    Module->>Registry: Save original actions
+    Module->>SCM: Clear restart actions
+    Workflow->>Module: stop_service(service, policy)
+    Module->>SCM: Stop and poll
+    alt Stop completes
+        Workflow->>Module: suspension.restore()
+        Module->>SCM: Restore failure actions
+        Module->>Registry: Delete saved copy
+    else Stop or process is wedged
+        Module->>SCM: Force-stop or conditionally delete
+        Module->>Registry: Retain pending copy if restore fails
+    end

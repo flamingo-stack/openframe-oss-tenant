@@ -1,0 +1,14 @@
+sequenceDiagram
+    participant Service as Update Service
+    participant Catalog as Os Update Catalog
+    participant Mongo as MongoDB
+    participant Device as Device State Repository
+    Service->>Catalog: Request applicable catalog data
+    Catalog->>Mongo: Read catalog records
+    Mongo-->>Catalog: Return catalog records
+    Catalog-->>Service: Return catalog data
+    Service->>Device: Read device operating-system state
+    Device->>Mongo: Read device state
+    Mongo-->>Device: Return device state
+    Device-->>Service: Return current state
+    Service-->>Service: Evaluate update eligibility

@@ -1,0 +1,11 @@
+stateDiagram-v2
+    [*] --> Attempt
+    Attempt --> Success: response and bytes succeed
+    Attempt --> InspectError: request fails or times out
+    InspectError --> FailFast: non-retryable HTTP status
+    InspectError --> Wait: transport, 5xx, 403, 408, or 429
+    Wait --> Attempt: budget remains
+    Wait --> Exhausted: next delay reaches deadline
+    Success --> [*]
+    FailFast --> [*]
+    Exhausted --> [*]

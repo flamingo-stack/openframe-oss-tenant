@@ -1,0 +1,11 @@
+flowchart TD
+    Start["Bootstrap Request"] --> MachineCheck{"Known Connected Machine?"}
+    MachineCheck -->|"No"| IgnoreMachine["Log and Ignore"]
+    MachineCheck -->|"Yes"| ScriptCheck{"Seeded System Script?"}
+    ScriptCheck -->|"No"| IgnoreScript["Log and Ignore"]
+    ScriptCheck -->|"Yes"| Previous["Read Latest Bootstrap Execution"]
+    Previous --> InFlight{"Queued or Running?"}
+    InFlight -->|"Yes"| Suppress["Suppress Dispatch"]
+    InFlight -->|"No"| Cooldown{"Within Cooldown?"}
+    Cooldown -->|"Yes"| Suppress
+    Cooldown -->|"No"| Create["Create Execution and Publish"]

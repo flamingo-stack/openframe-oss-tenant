@@ -1,0 +1,5 @@
+flowchart TD
+    Created["Notification Created"] --> CreatedAt["createdAt Timestamp"]
+    CreatedAt --> TtlIndex["MongoDB TTL Index"]
+    TtlIndex --> ThirtyDays["30 Days"]
+    ThirtyDays --> Expired["Notification History Expires"]

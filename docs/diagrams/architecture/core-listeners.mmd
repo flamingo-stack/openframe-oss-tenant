@@ -1,9 +1,12 @@
 flowchart LR
-    Agent["OpenFrame Agent"] --> Nats["NATS and JetStream"]
-    Nats --> Subjects["Machine and User Subjects"]
-    Subjects --> Listeners["Core Listeners"]
-    Listeners --> Json["ObjectMapper Deserialization"]
-    Json --> Services["Client Domain Services"]
-    Services --> State["Machine, Agent, and Tool State"]
-    Delivery["DeliveryDoneEvent"] --> Uninstall["ToolUninstallDoneListener"]
-    Uninstall --> Reconcile["Tool OS Support Reconciler"]
+    Agent["Machine or User Agent"] --> Nats["NATS Subjects"]
+    Nats --> JetStream["JetStream Push Listeners"]
+    Nats --> Dispatcher["NATS Heartbeat Dispatcher"]
+    Spring["Spring Application Events"] --> Delivery["Delivery Event Listener"]
+    JetStream --> Decode["Decode and Validate"]
+    Dispatcher --> Decode
+    Delivery --> Decode
+    Decode --> Services["Client Application Services"]
+    Services --> State["Machine, User, Tool, and Agent State"]
+    Decode --> Ack["Acknowledge or Leave Unacked"]
+    Ack --> JetStream

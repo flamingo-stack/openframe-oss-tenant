@@ -1,0 +1,12 @@
+flowchart TD
+    Start["Due-work request"] --> Build["Build status and dueAt criteria"]
+    Build --> TypeCheck{"Type filter supplied?"}
+    TypeCheck -->|"Include"| Include["Add type in criteria"]
+    TypeCheck -->|"Exclude"| Exclude["Add type not-in criteria"]
+    TypeCheck -->|"No"| Base["Keep status and dueAt criteria"]
+    Include --> Sort["Sort by dueAt ascending"]
+    Exclude --> Sort
+    Base --> Sort
+    Sort --> Primary["Read from MongoDB primary"]
+    Primary --> Limit["Apply result limit"]
+    Limit --> Result["Return MachineDelivery list"]

@@ -1,201 +1,130 @@
 # Delivery Repositories
 
-## Purpose
+## Overview
 
-The Delivery Repositories module provides the tenant-aware MongoDB persistence layer for machine delivery operations. It stores delivery payloads, tracks delivery state and dispatch attempts, coordinates rollout progress, and allocates monotonic delivery sequence numbers.
+The Delivery Repositories module provides the tenant-aware MongoDB persistence boundary for machine delivery work. It is supplied by the OpenFrame OSS Library's `openframe-data-mongo-sync` artifact and consumed by this repository's services at runtime through the pinned `com.openframe.oss:openframe-data-mongo-sync` dependency, version `7.0.11`.
 
-The module is supplied at runtime by the `com.openframe.oss:openframe-data-mongo-sync` artifact from OpenFrame OSS Library, pinned by this repository to version `7.0.11`. The implementation is therefore part of the shared library rather than a local application package.
+The module persists three related concepts:
 
-The repositories are designed for concurrent service instances. They use tenant-scoped persistence, primary reads where replica lag could cause duplicate work, conditional updates for state transitions, and atomic MongoDB operations for sequence and rollout accounting.
+- **Machine delivery payloads**: stored delivery bodies that may need to be read immediately after another pod writes them.
+- **Machine deliveries**: delivery records associated with a machine and dispatch identifier.
+- **Machine delivery rollouts**: rollout-level state, including status, sequence, cursor, and dispatched-item counts.
+
+All three repositories are tenant-aware. This keeps delivery data within the tenant context established by the shared MongoDB data layer rather than exposing an unscoped persistence interface.
 
 ## Architecture Overview
 
-The module contains five repository components:
-
-- `MachineDeliveryPayloadRepository` stores delivery bodies separately from delivery state.
-- `MachineDeliveryRepository` exposes the standard MongoDB repository and custom delivery lifecycle operations.
-- `MachineDeliveryRolloutRepository` stores rollout-level cursors, status, and dispatch counts.
-- `CustomMachineDeliveryRepositoryImpl` implements due-item selection, dispatch lifecycle transitions, retries, reruns, and payload replacement.
-- `MachineDeliverySequenceRepositoryImpl` allocates the next tenant-local delivery sequence atomically.
+The module is a small adapter layer over Spring Data MongoDB. Each repository extends `MongoRepository` for its document type and identifier type. The interfaces add delivery-specific queries where the workflow needs stronger consistency or atomic state transitions.
 
 ```mermaid
 flowchart LR
-    Producer["Delivery producer"] --> DeliveryRepo["Machine delivery repository"]
-    Producer --> RolloutRepo["Machine delivery rollout repository"]
-    DeliveryRepo --> CustomImpl["Custom delivery operations"]
-    CustomImpl --> DeliveryState[("MachineDelivery documents")]
-    PayloadRepo["Payload repository"] --> PayloadState[("MachineDeliveryPayload documents")]
-    SequenceRepo["Sequence repository"] --> SequenceState[("Tenant sequence document")]
-    RolloutRepo --> RolloutState[("MachineDeliveryRollout documents")]
-    TenantSupport["Tenant-aware Mongo support"] -.-> DeliveryState
-    TenantSupport -.-> PayloadState
-    TenantSupport -.-> SequenceState
-    TenantSupport -.-> RolloutState
+    Service["Delivery Workflow Services"] --> Repositories["Delivery Repositories"]
+    Repositories --> PayloadRepo["Machine Delivery Payload Repository"]
+    Repositories --> DeliveryRepo["Machine Delivery Repository"]
+    Repositories --> RolloutRepo["Machine Delivery Rollout Repository"]
+    PayloadRepo --> Mongo["Tenant-Aware MongoDB"]
+    DeliveryRepo --> Mongo
+    RolloutRepo --> Mongo
+    Library["OpenFrame OSS Library"] -.-> Repositories
 ```
 
-All four persistence areas are tenant-scoped through `@TenantAwareRepository` or `TenantAwareRepositorySupport`. The custom implementations are enabled when `openframe.tenant-isolation.enabled` is `true`.
+The implementation is intentionally interface-driven. Spring Data generates the basic CRUD operations, while repository method declarations express the delivery workflow's required lookup and update semantics.
 
-## Repository Responsibilities
+## Repository Components
 
 ### Machine Delivery Payload Repository
 
+`MachineDeliveryPayloadRepository` manages `MachineDeliveryPayload` documents using a string identifier. In addition to the standard `MongoRepository` operations, it defines `findHeldById(String id)`.
+
+The lookup is explicitly annotated with MongoDB read preference `primary`. The delivery sweep can read a payload milliseconds after another pod has written it, so reading from the primary avoids observing a stale secondary replica. The method returns `Optional<MachineDeliveryPayload>`, allowing callers to handle a missing payload without relying on null values.
+
 Source: [MachineDeliveryPayloadRepository.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/delivery/MachineDeliveryPayloadRepository.java)
-
-`MachineDeliveryPayloadRepository` extends Spring Data MongoDB's `MongoRepository<MachineDeliveryPayload, String>` and is marked with `@Repository` and `@TenantAwareRepository`.
-
-Its specialized operation is `findHeldById(String id)`. The query explicitly uses the MongoDB primary through `@ReadPreference("primary")`. This is intentional: a delivery sweep may read a payload immediately after another service instance writes it, and a lagging secondary could incorrectly make the payload appear absent.
 
 ### Machine Delivery Repository
 
+`MachineDeliveryRepository` manages `MachineDelivery` documents with string identifiers. It combines standard MongoDB repository operations with the custom delivery repository contract through `CustomMachineDeliveryRepository`.
+
+The repository also defines `existsByIdAndDispatchId(String id, String dispatchId)`. Spring Data derives this existence query from the method name, allowing the workflow to verify that a delivery record belongs to the expected dispatch without loading the complete document.
+
 Source: [MachineDeliveryRepository.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/delivery/MachineDeliveryRepository.java)
-
-`MachineDeliveryRepository` combines the standard `MongoRepository<MachineDelivery, String>` contract with `CustomMachineDeliveryRepository`. It also exposes `existsByIdAndDispatchId(String id, String dispatchId)` for checking whether a particular dispatch is still associated with a delivery record.
-
-The custom contract is implemented by `CustomMachineDeliveryRepositoryImpl`. This separation keeps ordinary CRUD and derived Spring Data queries alongside explicit, guarded lifecycle operations.
 
 ### Machine Delivery Rollout Repository
 
-Source: [MachineDeliveryRolloutRepository.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/delivery/MachineDeliveryRolloutRepository.java)
+`MachineDeliveryRolloutRepository` manages `MachineDeliveryRollout` documents and exposes rollout-state operations in addition to standard CRUD behavior.
 
-`MachineDeliveryRolloutRepository` persists rollout records and provides three operations:
+The repository provides three workflow-specific operations:
 
-- `findByStatus(DeliveryRolloutStatus status)` finds rollouts in a particular state.
-- `advance(String id, int sequence, String cursor, int dispatched)` updates the cursor and increments the dispatched count only when both the rollout identifier and sequence match.
+- `findByStatus(DeliveryRolloutStatus status)` finds all rollouts in a given lifecycle state.
+- `advance(String id, int sequence, String cursor, int dispatched)` updates the cursor and increments the dispatched count for the rollout identified by both its ID and sequence.
 - `finish(String id, int sequence, int dispatched)` marks the matching rollout as `DONE` and increments its dispatched count.
 
-The sequence predicate prevents an older batch from advancing a newer rollout that reused the same identifier. This makes the rollout cursor belong to the exact rollout version that produced the batch.
+Both mutation methods use an `_id` and `sequence` predicate. This prevents a batch read from an older rollout sequence from updating a newer rollout that happens to reuse the same identifier. The updates are expressed with MongoDB's `$set` and `$inc` operators and return the number of affected documents, allowing the caller to detect whether the expected rollout version was updated.
 
-### Custom Machine Delivery Repository Implementation
+Source: [MachineDeliveryRolloutRepository.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/delivery/MachineDeliveryRolloutRepository.java)
 
-Source: [CustomMachineDeliveryRepositoryImpl.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/delivery/impl/CustomMachineDeliveryRepositoryImpl.java)
+## Data Flow
 
-`CustomMachineDeliveryRepositoryImpl` extends `TenantAwareRepositorySupport` and operates through `TenantAwareMongoTemplate`. It is active only when tenant isolation is enabled.
-
-The implementation uses conditional MongoDB updates rather than unguarded read-then-write transitions. A transition generally matches the delivery identifier, an allowed source status, and either the dispatch timestamp or dispatch identifier. The method returns `true` only when the expected row was modified, allowing callers to treat a stale or duplicate event as a no-op.
-
-#### Due Delivery Selection
-
-The implementation supports three due-item queries:
-
-- `findDue(status, before, limit)` selects records with the requested status and a due time before the cutoff.
-- `findDue(status, types, before, limit)` restricts selection to a set of delivery types.
-- `findDueExcept(status, types, before, limit)` excludes a set of delivery types.
-
-Results are ordered oldest-due-first and limited to the requested batch size. The private query helper reads from the primary to avoid a stale secondary showing a row as due after another instance has already re-sent it.
-
-`findByIdOnPrimary(String id)` also forces a primary read when a receiver reports a delivery shortly after the row was written.
-
-#### Pending Upsert And Ordering
-
-`upsertPending(MachineDelivery delivery)` writes delivery fields individually with `$set` operations. It explicitly sets the current tenant, clears fields belonging to a prior dispatch, and does not replace the entire document. This preserves tenant scoping and allows stale fields such as payload JSON, acknowledgement time, completion time, failure, and error to be removed.
-
-The upsert filter accepts a row only when it has no sequence or has an older sequence. Consequently, a newer decision cannot be overwritten by an older delivery request. If a concurrent insert causes a duplicate-key error, the implementation retries with a conditional update and reports whether the row still matched the ordering predicate.
-
-#### Dispatch State Transitions
-
-The implementation supports these guarded transitions:
-
-- `markRepublished` increments attempts and assigns a new due time for the same dispatch.
-- `postpone` changes the due time without changing status.
-- `postponeAfterError` increments the error count and changes the due time.
-- `markAcked` records acknowledgement time and moves the row to `ACKED`.
-- `markDone` closes a matching dispatch with `DONE`, completion time, and expiration time.
-- `markCancelled` closes a matching dispatch with `CANCELLED`.
-- `markFailed` closes a matching dispatch with `FAILED`, failure metadata, and optionally an error string.
-
-Closed transitions remove the embedded payload JSON. This keeps completed records from retaining a delivery body unnecessarily.
-
-#### Reruns And Payload Replacement
-
-`scheduleRerun` returns a delivery to `PENDING`, resets attempts and errors, increments the rerun counter, assigns a new due time, and clears terminal metadata. The existing dispatch identifier remains until the rerun is published, so a late result from the current run can still be correlated correctly.
-
-`markRerunPublished` assigns the new dispatch identifier only when the rerun has not already been published. It counts the first publication as attempt one.
-
-`replacePayload` updates the payload identifier and next dispatch identifier only for the dispatch observed by the caller. It clears embedded payload JSON and optionally updates offline behavior and reconnect-window settings. This prevents an older caller from replacing a payload after a newer concurrent replacement has taken ownership of the row.
-
-### Machine Delivery Sequence Repository
-
-Source: [MachineDeliverySequenceRepositoryImpl.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/delivery/impl/MachineDeliverySequenceRepositoryImpl.java)
-
-`MachineDeliverySequenceRepositoryImpl` extends `TenantAwareRepositorySupport` and implements `MachineDeliverySequenceRepository`. Its `next()` method performs one atomic `findAndModify` operation against the current tenant's sequence document.
-
-The operation uses `upsert(true)` and `returnNew(true)`, so the first request creates the tenant sequence and each later request increments it. MongoDB's atomic increment ensures that concurrent dispatches do not receive the same number and that sequence values do not move backward.
-
-## Delivery Lifecycle
-
-The following flow shows how a delivery is ordered, persisted, dispatched, acknowledged, and eventually closed or retried.
+A typical rollout interaction separates payload retrieval from rollout cursor advancement. Payload reads use the primary when immediate read-after-write behavior is required. Rollout progress is advanced using a sequence-qualified atomic update, which protects the cursor from concurrent or stale workers.
 
 ```mermaid
-flowchart TD
-    Start["Delivery requested"] --> Sequence["Allocate tenant sequence"]
-    Sequence --> Pending["Conditionally upsert pending delivery"]
-    Pending --> Due["Select due delivery from primary"]
-    Due --> Publish["Publish dispatch"]
-    Publish --> Response{"Agent response"}
-    Response -->|"acknowledged"| Acked["Mark ACKED and schedule next due time"]
-    Response -->|"completed"| Done["Mark DONE and set expiry"]
-    Response -->|"failed"| Failed["Mark FAILED with failure metadata"]
-    Response -->|"temporary error"| Retry["Postpone or increment error count"]
-    Retry --> Due
-    Failed --> Rerun{"Rerun requested"}
-    Rerun -->|"yes"| Schedule["Reset state and schedule rerun"]
-    Rerun -->|"no"| Closed["Retain terminal state"]
-    Schedule --> Republish["Publish rerun with new dispatch"]
-    Republish --> Due
-    Acked --> Due
+sequenceDiagram
+    participant Worker as "Delivery Worker"
+    participant Payload as "Payload Repository"
+    participant Rollout as "Rollout Repository"
+    participant Mongo as "MongoDB Primary"
+
+    Worker->>Payload: Read held payload by ID
+    Payload->>Mongo: Primary-preference lookup
+    Mongo-->>Payload: Optional payload
+    Payload-->>Worker: Payload or empty result
+    Worker->>Rollout: Advance rollout ID and sequence
+    Rollout->>Mongo: Set cursor and increment dispatched count
+    Mongo-->>Rollout: Updated document count
+    Rollout-->>Worker: Update result
+    Worker->>Rollout: Finish rollout ID and sequence
+    Rollout->>Mongo: Set status to DONE and increment count
+    Mongo-->>Rollout: Updated document count
 ```
 
-## Concurrency And Consistency Rules
+## Consistency and Concurrency Semantics
 
 ### Tenant Isolation
 
-Repository interfaces that use Spring Data are annotated with `@TenantAwareRepository`. Custom implementations inherit tenant-aware behavior from `TenantAwareRepositorySupport` and obtain the tenant identifier through `tenantId()`.
+Each repository is marked with the shared tenant-aware repository annotation. The annotation integrates these interfaces with the data layer's tenant isolation behavior. Repository consumers should therefore execute within the correct tenant context and should not treat the repository as a global cross-tenant store.
 
-The pending upsert explicitly sets the tenant identifier. This is important because a replacement-style write could create a document that does not carry the tenant field required by scoped queries.
+### Primary Read for Held Payloads
 
-### Primary Reads At Race Boundaries
+`findHeldById` uses the primary read preference deliberately. This is a targeted consistency choice rather than a general requirement for every repository operation: the payload sweep needs the body written by another pod to be visible immediately.
 
-Primary reads are used where replica lag could cause duplicate dispatch or incorrect absence:
+### Sequence-Qualified Rollout Updates
 
-- payload lookup immediately after a payload write;
-- delivery lookup immediately after dispatch activity;
-- due-item sweeps that must not rediscover a row another instance just processed.
+Rollout updates require both the rollout ID and sequence. The sequence acts as a version boundary between rollout instances. If the predicate does not match, the returned update count can indicate that the worker's previously read rollout is no longer current.
 
-### Compare-And-Set Lifecycle Updates
+### Atomic Counters and State Changes
 
-State-changing methods include the expected status and dispatch identity in their update filter. A late result, duplicate callback, or stale worker therefore cannot close or mutate a newer dispatch accidentally.
+`advance` combines cursor replacement with a dispatched-count increment in one MongoDB update. `finish` combines the terminal `DONE` status with the final dispatched-count increment. Using `$set` and `$inc` avoids a read-modify-write cycle in the repository interface and reduces the opportunity for concurrent workers to overwrite one another's progress.
 
-### Sequence And Rollout Versioning
+## Integration Boundaries
 
-Delivery sequence allocation is atomic per tenant. Rollout updates additionally require the rollout sequence, ensuring that a batch from an older rollout cannot move the cursor or status of a newer rollout with the same identifier.
+The module depends on shared library infrastructure rather than defining document classes or tenant resolution itself. Its direct boundaries are:
 
-### Duplicate Insert Recovery
+- **Delivery document model**: `MachineDeliveryPayload`, `MachineDelivery`, `MachineDeliveryRollout`, and `DeliveryRolloutStatus` provide the persisted types and rollout status values.
+- **Tenant-aware persistence**: `TenantAwareRepository` and the `@TenantAwareRepository` annotation establish the repository's tenant-scoped behavior.
+- **Spring Data MongoDB**: `MongoRepository`, `@Query`, `@Update`, `@ReadPreference`, and derived-query conventions provide CRUD, lookup, and atomic update execution.
+- **Custom delivery persistence**: `MachineDeliveryRepository` extends `CustomMachineDeliveryRepository`, allowing the delivery aggregate to expose additional custom behavior implemented elsewhere in the data module.
 
-The pending upsert handles the race where two instances both observe no eligible row and attempt to insert. A duplicate-key exception is converted into a conditional update, preserving the newer-sequence ordering rule.
-
-## Data And State Model
-
-The repositories coordinate four document categories:
-
-| Document | Repository | Main Responsibility |
-|---|---|---|
-| `MachineDelivery` | `MachineDeliveryRepository` and `CustomMachineDeliveryRepositoryImpl` | Delivery identity, dispatch state, attempts, due times, results, failures, reruns, and payload references |
-| `MachineDeliveryPayload` | `MachineDeliveryPayloadRepository` | Delivery body stored independently from the lifecycle row |
-| `MachineDeliveryRollout` | `MachineDeliveryRolloutRepository` | Rollout status, sequence, cursor, and dispatched count |
-| `MachineDeliverySequence` | `MachineDeliverySequenceRepositoryImpl` | Tenant-local monotonic sequence allocation |
-
-A delivery commonly progresses through `PENDING`, `ACKED`, and a terminal state such as `DONE`, `FAILED`, or `CANCELLED`. Reruns return the row to `PENDING` while incrementing the rerun counter and resetting attempt-specific state.
+The repository interfaces do not define transport endpoints, scheduling, rollout policy, or payload generation. Those responsibilities belong to the services that call them and to the delivery document and workflow layers assembled by the OpenFrame OSS Library.
 
 ## Operational Considerations
 
-- Configure tenant isolation consistently across application instances so the custom implementations and tenant-scoped repository behavior are activated together.
-- Preserve primary-read behavior when changing payload or due-item access. Replacing those reads with default secondary-preferred access can cause duplicate sends under replication lag.
-- Treat boolean results from lifecycle methods as optimistic-concurrency outcomes. `false` can mean that the row no longer has the expected status or dispatch identity, not necessarily that MongoDB is unavailable.
-- Keep rollout sequence checks intact when changing cursor or completion updates. The sequence is the protection against an older batch updating a newer rollout.
-- Avoid replacing `MachineDelivery` documents wholesale during pending upserts. Field-level updates preserve tenant metadata and deliberately clear stale dispatch fields.
+- Use the tenant context expected by the shared data layer before invoking any repository method.
+- Treat an empty result from `findHeldById` as a normal missing-payload outcome that requires workflow-specific handling.
+- Check the affected-document count from `advance` and `finish` when the caller must distinguish a successful sequence-qualified update from a stale or missing rollout.
+- Preserve the sequence predicate when adding rollout mutations. Updating by ID alone could allow an older worker to modify a newer rollout.
+- Keep the primary read preference on immediate post-write payload lookups unless the consistency requirement has been deliberately changed.
 
-## Dependency And Ownership
+## Dependency and Delivery Context
 
-Delivery Repositories is implemented by the OpenFrame OSS Library and consumed by this OpenFrame OSS Tenant service through the pinned Maven dependency `com.openframe.oss:openframe-data-mongo-sync:7.0.11`. The source links in this document point to the exact library revision represented by the provided component definitions.
+The repositories are part of the service's OpenFrame OSS Library integration. The library artifact is consumed at version `7.0.11`, while this repository publishes the service components and deploys them through its tenant platform manifests. The repository layer itself does not publish an independent runtime endpoint; it is packaged into the applications that perform delivery processing.
 
-The module does not define HTTP endpoints or user-facing routes. It is an infrastructure boundary used by higher-level delivery, rollout, dispatch, and result-processing services.
+For the broader deployment topology, refer to the platform's deployment documentation. This module's verified source implementation is maintained in the OpenFrame OSS Library at the links included in each component section.

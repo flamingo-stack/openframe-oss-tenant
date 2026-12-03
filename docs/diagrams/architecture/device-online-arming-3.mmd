@@ -1,0 +1,8 @@
+flowchart TD
+    Start["Matching schedule"] --> Lookup["Look up dispatch by tenant, machine, and schedule"]
+    Lookup --> Exists{{"Dispatch exists?"}}
+    Exists -->|"Yes"| Ignore["Do not write another sentinel"]
+    Exists -->|"No"| Save["Save NEW dispatch sentinel"]
+    Save --> Race{{"Duplicate key race?"}}
+    Race -->|"No"| Armed["Dispatch is armed"]
+    Race -->|"Yes"| Concurrent["Treat concurrent arming as already armed"]

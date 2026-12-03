@@ -1,0 +1,15 @@
+sequenceDiagram
+    participant Coordinator as Update Coordinator
+    participant Info as Client Info Service
+    participant Record as OpenFrame Client Info
+    participant Disk as Local State
+    Coordinator->>Info: Request current client information
+    Info->>Disk: Read serialized record
+    Disk-->>Info: Record or missing state
+    Info-->>Coordinator: Current version and update status
+    Coordinator->>Info: Set target version and updating status
+    Info->>Record: Modify value object
+    Info->>Disk: Serialize and save record
+    Coordinator->>Info: Report update result
+    Info->>Record: Set status and timestamps
+    Info->>Disk: Persist reconciled record

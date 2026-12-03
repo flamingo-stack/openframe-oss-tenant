@@ -1,9 +1,0 @@
-sequenceDiagram
-    participant Api as API response
-    participant Jackson as Jackson mapper
-    participant Edge as TimeEntryEdge
-    participant Test as Test assertion
-    Api->>Jackson: Read edge object
-    Jackson->>Edge: Populate node and cursor
-    Jackson-->>Edge: Ignore unknown properties
-    Edge->>Test: Expose getters and cursor

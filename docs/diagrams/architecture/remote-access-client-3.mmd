@@ -1,12 +1,25 @@
 sequenceDiagram
-    participant Caller as Orchestrator
-    participant Client as Remote Access Client
-    participant Config as Agent Configuration Service
-    participant Server as Device Mode Endpoint
+    participant Caller as Client Service
+    participant Client as RemoteAccessClient
+    participant Config as AgentConfigurationService
+    participant Api as OpenFrame API
+
     Caller->>Client: set_device_mode(mode)
     Client->>Config: get_access_token()
     Config-->>Client: access token or error
-    Client->>Server: PUT device-mode with bearer token and JSON mode
-    Server-->>Client: HTTP status and optional body
-    Client->>Client: classify status
-    Client-->>Caller: DeviceModeOutcome or retryable error
+    alt token retrieval fails
+        Client-->>Caller: Err with configuration context
+    else token retrieved
+        Client->>Api: PUT device-mode with bearer token and JSON mode
+        Api-->>Client: HTTP response
+        alt successful status
+            Client-->>Caller: Applied
+        else 404 Not Found
+            Client-->>Caller: NotSupported
+        else 409 Conflict
+            Client-->>Caller: OverrideExists
+        else any other status
+            Client->>Api: Read response body
+            Client-->>Caller: Err with status and body
+        end
+    end

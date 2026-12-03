@@ -1,0 +1,9 @@
+flowchart LR
+    Command["Package Update Command"] --> OrderStore["Order Store"]
+    OrderStore --> Worker["Package Update Run Manager"]
+    Worker --> Machine["Package Manager Machine"]
+    Machine --> Status["Status Reporter"]
+    Worker --> Results["Delivery Results"]
+    Signals["Restart Signals"] --> Worker
+    Config["Agent Configuration"] --> Worker
+    Worker --> Signals

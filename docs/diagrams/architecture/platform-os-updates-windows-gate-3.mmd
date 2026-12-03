@@ -1,8 +1,7 @@
 flowchart TD
-    Start["Read Product Type And Edition"] --> GeneralCheck{{"General Edition?"}}
-    GeneralCheck -->|"Yes"| General["General Channel"]
-    GeneralCheck -->|"No"| LtscCheck{{"LTSC Edition?"}}
-    LtscCheck -->|"Yes"| Ltsc["LTSC Channel"]
-    LtscCheck -->|"No"| ServerCheck{{"Supported Server Edition?"}}
-    ServerCheck -->|"Yes"| Server["Server Channel"]
-    ServerCheck -->|"No"| Unsupported["Unsupported Edition"]
+    Reading["Read Inventory Signal"] --> Valid{"Reading Successful?"}
+    Valid -->|"No"| Unreadable["Add Unreadable"]
+    Valid -->|"Yes"| Check["Evaluate Signal"]
+    Unreadable --> Continue["Continue Other Checks"]
+    Check --> Continue
+    Continue --> Final["Aggregate Reasons"]

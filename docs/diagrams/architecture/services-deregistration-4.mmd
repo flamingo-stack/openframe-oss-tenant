@@ -1,0 +1,25 @@
+sequenceDiagram
+    participant Lifecycle as Uninstall Lifecycle
+    participant Service as DeregistrationService
+    participant Client as RegistrationClient
+    participant Platform as OpenFrame Platform
+
+    Lifecycle->>Service: deregister_best_effort()
+    Service->>Service: Check in-memory credentials
+    Service->>Client: deregister(machine_info)
+    Client->>Platform: Submit uninstall report
+    alt accepted
+        Platform-->>Client: Deregistered
+        Client-->>Service: DeregistrationOutcome::Deregistered
+        Service->>Service: Set reported to true
+    else already absent or unsupported
+        Platform-->>Client: AlreadyGone(status)
+        Client-->>Service: DeregistrationOutcome::AlreadyGone
+        Service->>Service: Set reported to true
+    else request failure
+        Platform-->>Client: Error
+        Client-->>Service: Error
+        Service->>Service: Wait five seconds when attempts remain
+        Service->>Client: Retry up to three total attempts
+    end
+    Service-->>Lifecycle: Return without blocking uninstall indefinitely

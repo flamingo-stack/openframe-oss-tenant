@@ -1,0 +1,10 @@
+flowchart TD
+    Start["Authentication or Profile Event"] --> Identity["Resolve User Identity"]
+    Identity --> Operation{"Which field changes?"}
+    Operation -->|"Login"| Login["Query email and tenantId"]
+    Operation -->|"Profile image"| Image["Query _id"]
+    Login --> LoginUpdate["Set lastLogin and preserve version"]
+    Image --> ImageUpdate["Set imageUrl"]
+    LoginUpdate --> Write["MongoTemplate updateFirst"]
+    ImageUpdate --> Write
+    Write --> Result["Return to Calling Service"]

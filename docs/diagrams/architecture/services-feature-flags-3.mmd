@@ -1,0 +1,19 @@
+flowchart TD
+    Start["Receive FeatureFlagsMessage"] --> Iterate["Iterate named flag values"]
+    Iterate --> Decode{"Deserializes as FeatureFlag?"}
+    Decode --> Version{"minVersion parses?"}
+    Decode --> Ignore["Log and ignore invalid value"]
+    Version --> Ignore
+    Version --> Keep["Keep validated flag"]
+    Keep --> More{"More values?"}
+    Ignore --> More
+    More --> Iterate
+    More --> Compare["Resolve candidate flags for client version"]
+    Compare --> Same{"Matches running snapshot?"}
+    Same --> Unchanged["Select Unchanged"]
+    Same --> Changed["Select RestartRequired"]
+    Unchanged --> Record["Build FeatureFlagsState"]
+    Changed --> Record
+    Record --> Write["Atomic write"]
+    Write --> Replace["Replace mutex-protected state"]
+    Replace --> Result["Return FlagsApplied"]

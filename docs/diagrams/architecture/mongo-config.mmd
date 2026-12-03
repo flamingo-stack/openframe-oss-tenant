@@ -1,0 +1,17 @@
+flowchart TD
+    App["OpenFrame Service"] --> Props["Spring MongoDB Properties"]
+    Props --> Infra["Mongo Infra Config"]
+    Infra --> Conversions["Mongo Custom Conversions"]
+    Infra --> Mapping["Mapping Mongo Converter"]
+    Conversions --> Mapping
+    Mapping --> Template["Mongo Template"]
+    Props --> Mode{"Tenant Isolation Enabled?"}
+    Mode -->|"No"| Standard["Mongo Sync Config"]
+    Mode -->|"Yes"| Tenant["Tenant Aware Sync Config"]
+    Tenant --> TenantTemplate["Tenant Aware Mongo Template"]
+    Standard --> Repositories["Standard Mongo Repositories"]
+    Tenant --> Repositories
+    Template --> Repositories
+    Infra --> Indexes["Mongo Index Config"]
+    Indexes --> Database[("MongoDB")]
+    Repositories --> Database

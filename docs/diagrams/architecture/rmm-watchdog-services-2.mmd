@@ -1,19 +1,19 @@
 sequenceDiagram
-    participant Caller as "Watchdog Caller"
-    participant Registry as "Republisher Registry"
-    participant Republisher as "Channel Republisher"
-    participant Mapper as "Object Mapper"
-    participant Crypto as "Encryption Service"
-    participant Publisher as "NATS Publisher"
-    participant Agent as "Machine Delivery Consumer"
+    participant Caller as "Watchdog caller"
+    participant Registry as "Republisher registry"
+    participant Republisher as "Schedule republisher"
+    participant Mapper as "Object mapper"
+    participant Tenant as "Tenant ID provider"
+    participant Crypto as "Encryption service"
+    participant Publisher as "Schedule NATS publisher"
 
-    Caller->>Registry: Resolve republisher by delivery channel
-    Registry-->>Caller: Return unique channel handler
-    Caller->>Republisher: Republish machine identifier and JSON
-    Republisher->>Mapper: Deserialize channel message
-    alt Schedule delivery
-        Republisher->>Crypto: Decrypt script environment values in tenant context
-        Crypto-->>Republisher: Return revealed message
-    end
-    Republisher->>Publisher: Publish message for machine
-    Publisher-->>Agent: Deliver recovered RMM message
+    Caller->>Registry: Get SCHEDULE republisher
+    Registry-->>Caller: Return schedule republisher
+    Caller->>Republisher: Republish machine ID and JSON
+    Republisher->>Mapper: Deserialize schedule message
+    Republisher->>Tenant: Get tenant ID
+    Tenant-->>Republisher: Return tenant ID
+    Republisher->>Crypto: Decrypt script environment values
+    Crypto-->>Republisher: Return revealed message
+    Republisher->>Publisher: Publish for machine
+    Publisher-->>Republisher: Complete publish attempt

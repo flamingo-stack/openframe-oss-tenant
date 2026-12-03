@@ -1,0 +1,19 @@
+sequenceDiagram
+    participant Reporter as Package Manager Reporter
+    participant Service as Bootstrap Service
+    participant Machines as Machine Repository
+    participant Scripts as Script Repository
+    participant Executions as Script Execution Repository
+    participant Nats as Bootstrap NATS Publisher
+    participant Agent as OpenFrame Client Agent
+    Reporter->>Service: dispatchInstall(machineId, packageManager)
+    Service->>Service: Resolve packageManager.bootstrapScript()
+    Service->>Machines: Find machine by machineId
+    Machines-->>Service: Machine or empty result
+    Service->>Scripts: Find tenant system script by canonical name
+    Scripts-->>Service: Script or empty result
+    Service->>Executions: Find latest SYSTEM_BOOTSTRAP execution
+    Executions-->>Service: Latest execution or empty result
+    Service->>Executions: Save RUNNING execution
+    Service->>Nats: Publish ScriptMessage
+    Nats-->>Agent: Bootstrap script command

@@ -1,0 +1,6 @@
+flowchart LR
+    Caller["Application mail caller"] --> Contract["EmailService contract"]
+    Contract --> Service["Hubspot Api Email Service"]
+    Config["Spring mail configuration"] --> Service
+    Service --> Client["Configured WebClient"]
+    Client --> HubSpot["HubSpot Marketing API"]

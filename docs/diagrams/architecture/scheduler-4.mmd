@@ -1,0 +1,9 @@
+flowchart LR
+    Clock["UTC cron trigger"] --> ScriptGate["Script runner gate"]
+    Clock --> SoftwareGate["Software runner and software feature gates"]
+    ScriptGate --> ScriptRunner["ScheduleScriptScheduler"]
+    SoftwareGate --> SoftwareRunner["SoftwareScheduleScheduler"]
+    ScriptRunner --> ScriptService["ScheduleScriptExecutionService"]
+    SoftwareRunner --> SoftwareService["SoftwareScheduleExecutionService"]
+    ScriptService --> ScriptDelivery["Script execution and delivery"]
+    SoftwareService --> SoftwareDelivery["Software schedule execution"]

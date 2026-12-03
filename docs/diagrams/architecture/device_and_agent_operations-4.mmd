@@ -1,0 +1,8 @@
+sequenceDiagram
+    participant Caller as API caller
+    participant Controller as ForceAgentController
+    participant Service as Selected force service
+    Caller->>Controller: POST /force operation
+    Controller->>Service: process, processAll, or reinstall
+    Service-->>Controller: Operation response DTO
+    Controller-->>Caller: Response DTO

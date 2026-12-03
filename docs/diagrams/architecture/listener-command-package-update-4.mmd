@@ -1,14 +1,8 @@
-sequenceDiagram
-    participant Bus as Command Delivery
-    participant Handler as Package Update Handler
-    participant Orders as Order Store
-    participant Status as Status Reporter
-    participant Results as Delivery Results
-    participant Runner as Package Update Run Manager
-    Bus->>Handler: PackageUpdateMessage
-    Handler->>Orders: submit new order
-    Orders-->>Handler: Superseded old order
-    Handler->>Status: report superseded old order
-    Handler->>Results: settle old delivery
-    Handler-->>Bus: Deferred for new order
-    Orders->>Runner: make new order available
+flowchart TD
+    Input["PackageUpdateMessage"] --> Handler["PackageUpdateHandler"]
+    Handler --> Order["Stored Package Update Order"]
+    Order --> Pending["Pending delivery set"]
+    Order --> Processing["Package update processing"]
+    Processing --> Terminal["Done, failed, or waiting status"]
+    Terminal --> Status["StatusReporter"]
+    Terminal --> Delivery["DeliveryResults"]

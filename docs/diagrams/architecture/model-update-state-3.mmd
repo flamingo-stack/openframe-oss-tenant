@@ -1,7 +1,0 @@
-flowchart TD
-    File["State file"] --> Decode["Deserialize UpdateState"]
-    Decode --> Defaults["Apply serde defaults"]
-    Defaults --> Inspect["Inspect phase and metadata"]
-    Inspect --> Mutate["Update phase or recovery fields"]
-    Mutate --> Encode["Serialize UpdateState"]
-    Encode --> File

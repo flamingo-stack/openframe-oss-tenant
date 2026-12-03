@@ -1,14 +1,15 @@
 flowchart TD
-    Record["Kafka delivery record"] --> Deserialize["Deserialize value"]
-    Deserialize -->|"Failure"| Handler["DefaultErrorHandler"]
-    Deserialize -->|"Success"| Listener["Delivery listener"]
-    Listener --> Persist["Persist delivery result"]
-    Persist -->|"Mongo unavailable"| MongoRetry["Retry every 5 seconds"]
-    MongoRetry --> Persist
-    Persist -->|"Other failure"| GeneralRetry["Retry every 1 second, up to 10 attempts"]
-    GeneralRetry --> Persist
-    GeneralRetry -->|"Attempts exhausted"| GiveUp["Record unrecoverable and skip"]
-    Handler --> GiveUp
-    Persist -->|"Success"| Ack["Acknowledge record"]
-    GiveUp --> Metrics["Record rejected metric"]
-    GiveUp --> Log["Log machine, topic, and offset"]
+    Record["Kafka Delivery Record"] --> Deserialize["Error-Handling JSON Deserializer"]
+    Deserialize --> Valid{"Deserialization succeeds?"}
+    Valid -->|"yes"| Listener["Delivery Listener"]
+    Valid -->|"no"| Handler["Common Error Handler"]
+    Listener --> Persist{"Delivery processing succeeds?"}
+    Persist -->|"yes"| Ack["Acknowledge Record"]
+    Persist -->|"no"| Mongo{"Mongo availability failure?"}
+    Mongo -->|"yes"| MongoRetry["Retry every 5 seconds indefinitely"]
+    MongoRetry --> Listener
+    Mongo -->|"no"| GeneralRetry["Retry every 1 second up to 10 attempts"]
+    GeneralRetry --> Exhausted{"Retries exhausted?"}
+    Exhausted -->|"no"| Listener
+    Exhausted -->|"yes"| Reject["Record rejection metric and log"]
+    Handler --> Reject

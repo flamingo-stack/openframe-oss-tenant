@@ -1,0 +1,11 @@
+flowchart TD
+    Module["Organization And Onboarding"] --> OrganizationData["Organization Data"]
+    Module --> OnboardingData["Onboarding Vocabulary"]
+    OrganizationData --> ContactInfo["ContactInformation"]
+    ContactInfo --> Contacts["List of ContactPerson"]
+    ContactInfo --> Physical["Physical Address"]
+    ContactInfo --> Mailing["Mailing Address"]
+    Physical --> Address["Address"]
+    Mailing --> Address
+    OnboardingData --> TenantSteps["TenantOnboardingStep"]
+    OnboardingData --> UserSteps["UserOnboardingStep"]

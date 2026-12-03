@@ -1,6 +1,6 @@
 flowchart LR
-    Config["Application Configuration"] --> Metrics["Device Online Dispatch Metrics"]
-    Repository["Device Online Dispatch Repository"] --> Metrics
-    Metrics --> Registry["Micrometer Meter Registry"]
-    Registry --> Exporter["Configured Metrics Exporter"]
-    Scheduler["Spring Scheduled Task"] --> Metrics
+    Config["Spring configuration"] -->|"batch-size and interval"| Metrics["DeviceOnlineDispatchMetrics"]
+    Repository["DeviceOnlineDispatchRepository"] -->|"countByStatus(NEW)"| Metrics
+    Metrics -->|"register gauges"| Registry["Micrometer MeterRegistry"]
+    Registry --> Exporter["Configured metrics exporter"]
+    Exporter --> Monitor["Monitoring system"]

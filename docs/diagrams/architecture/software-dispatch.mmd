@@ -1,0 +1,16 @@
+flowchart LR
+    Trigger["Bundle Or Schedule Trigger"] --> Eligibility["Dispatch Eligibility"]
+    Eligibility --> Timing["Device-Local Timing"]
+    Timing --> Fire["Schedule Fire Dispatcher"]
+    Eligibility --> Online["Online Bundle Dispatcher"]
+    Online --> Selection["Package Update Or Script Selection"]
+    Fire --> Selection
+    Selection --> PackageManager["Package Manager Registry"]
+    Selection --> Scripts["Tenant Software Scripts"]
+    Selection --> Execution["Queued Execution Records"]
+    Selection --> Nats["Software NATS Publisher"]
+    Nats --> Retry["Delivery Retry Store"]
+    Selection --> Orders["Package Update Dispatch"]
+    PackageManager --> Device["Managed Device"]
+    Nats --> Device
+    Orders --> Device

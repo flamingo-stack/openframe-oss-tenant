@@ -1,0 +1,10 @@
+flowchart TD
+    Base["Abstract RMM Result Listener"] --> Nats["NATS Connection And Dispatcher"]
+    Base --> Parser["RMM Result Parser"]
+    Base --> Extractor["NATS Topic Machine ID Extractor"]
+    Base --> ResultService["RMM Result Service"]
+    Command["Command Result Listener"] --> Base
+    Script["Script Result Listener"] --> Base
+    Bootstrap["Script Bootstrap Result Listener"] --> Base
+    Software["Software Result Listener"] --> Base
+    Software --> Flag["openframe.rmm.software.enabled"]

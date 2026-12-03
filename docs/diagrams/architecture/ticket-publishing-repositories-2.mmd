@@ -1,12 +1,15 @@
 sequenceDiagram
     participant Publisher as "Ticket event publisher"
     participant Projection as "TicketOnTimeEntriesProjection"
-    participant Entries as "TimeEntry projection repository"
-    participant Mongo as "MongoDB time entries"
+    participant TimeRepo as "Time-entry projection repository"
+    participant TicketRepo as "Ticket projection repository"
+    participant Checker as "Reconciliation runner"
 
-    Publisher->>Projection: PublishedRecord with tenant and TicketEvent
-    Projection->>Entries: updateTicketTitle(tenantId, ticketId, title)
-    Entries->>Mongo: Update matching time entries
-    Mongo-->>Entries: Updated count
-    Entries-->>Projection: Updated count
-    Projection-->>Publisher: Projection handling completes
+    Publisher->>Projection: Publish tenant, ticketId, title
+    Projection->>TimeRepo: Update copied title for matching time entries
+    TimeRepo-->>Projection: Updated row count
+    Projection-->>Publisher: Projection application completes
+    Checker->>Projection: Reconcile projected views
+    Projection->>TicketRepo: Load current titles by tenant and ticket IDs
+    TicketRepo-->>Projection: Current ticket titles
+    Projection-->>Checker: ReconciliationResult with mismatches

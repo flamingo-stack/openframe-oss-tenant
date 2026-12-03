@@ -1,11 +1,8 @@
-flowchart TD
-    Path["Requested path"] --> Exists{"Path or parent exists?"}
-    Exists -->|"No"| Missing["Fail: no accessible path"]
-    Exists -->|"Yes"| Write["Write temporary probe"]
-    Write --> Writable{"Write succeeds?"}
-    Writable -->|"No"| Permission["Fail: directory is not writable"]
-    Writable -->|"Yes"| Cleanup["Remove temporary probe"]
-    Cleanup --> Space["Find matching mounted disk"]
-    Space --> Threshold{"Available space meets threshold?"}
-    Threshold -->|"Yes"| Pass["Pass"]
-    Threshold -->|"No"| Low["Fail: low disk space"]
+flowchart LR
+    ServerUrl["Server URL"] --> Dns["DNS Resolution"]
+    Dns --> Tcp["TCP Connection"]
+    Tcp --> Tls["TLS Handshake"]
+    Tls --> WebSocket["WebSocket Upgrade"]
+    WebSocket --> NetworkResult["Network Check Result"]
+    MachineId["Optional Machine ID"] --> Tls
+    MachineId --> WebSocket

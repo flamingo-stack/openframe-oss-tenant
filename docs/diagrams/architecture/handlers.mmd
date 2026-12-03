@@ -1,0 +1,9 @@
+flowchart LR
+    Debezium["Debezium Change Event"] --> Dispatch["Stream Dispatch"]
+    Rmm["RMM Result Event"] --> Dispatch
+    Dispatch --> Common["Common Debezium Handlers"]
+    Dispatch --> RmmHandlers["RMM Execution Handlers"]
+    Common --> Kafka["Kafka Integrated Tool Events"]
+    Common --> Loki["Loki Tool Event Logs"]
+    RmmHandlers --> Mongo["MongoDB Execution History"]
+    RmmHandlers --> Metrics["RMM Execution Metrics"]

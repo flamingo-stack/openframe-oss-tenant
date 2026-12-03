@@ -1,0 +1,10 @@
+flowchart TD
+    Input["Executable, Arguments, ConsoleUser"] --> Exists{{"Executable Exists?"}}
+    Exists -->|"No"| Error["Return Error"]
+    Exists -->|"Yes"| Launchctl["Try launchctl asuser"]
+    Launchctl --> Success{{"Spawn Succeeded?"}}
+    Success -->|"Yes"| Child["Return Tokio Child"]
+    Success -->|"No"| Fallback["Try sudo -u Username"]
+    Fallback --> FallbackSuccess{{"Spawn Succeeded?"}}
+    FallbackSuccess -->|"Yes"| Child
+    FallbackSuccess -->|"No"| LaunchError["Return Launch Error"]

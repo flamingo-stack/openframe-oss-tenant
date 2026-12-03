@@ -1,16 +1,13 @@
-sequenceDiagram
-    participant Client
-    participant Gateway
-    participant API as "API Service"
-    participant Context as "Security Context"
-    participant Resolver as "Principal Resolver"
-    participant Fetcher as "REST Controller or GraphQL Fetcher"
-
-    Client->>Gateway: Send authenticated request
-    Gateway->>API: Forward request with JWT context
-    API->>Context: Establish authentication
-    Fetcher->>Resolver: Request AuthPrincipal argument
-    Resolver->>Context: Read current authentication
-    Context-->>Resolver: JwtAuthenticationToken or no principal
-    Resolver-->>Fetcher: AuthPrincipal or null
-    Fetcher-->>Client: Return protected operation result
+flowchart TD
+    Start["Application Startup"] --> Read["Read OAuth Client Properties"]
+    Read --> Lookup["Find Client by Client ID"]
+    Lookup --> Exists{"Client Exists?"}
+    Exists -->|"No"| Create["Create Client"]
+    Exists -->|"Yes"| Compare{"Secret Matches?"}
+    Compare -->|"Yes"| Noop["Log Already Configured"]
+    Compare -->|"No"| Update["Update Client Secret"]
+    Create --> AuditCreate["Run Audited Create"]
+    Update --> AuditUpdate["Run Audited Update"]
+    AuditCreate --> Done["Initialization Complete"]
+    AuditUpdate --> Done
+    Noop --> Done

@@ -1,0 +1,8 @@
+flowchart TD
+    Keys["Original Identifier Keys"] --> Filter["Filter Null Keys"]
+    Filter --> Unique["Build Unique Identifier Set"]
+    Unique --> Lookup["Repository or Domain Service Lookup"]
+    Lookup --> Index["Index Records by Identifier"]
+    Index --> Restore["Map Against Original Key Order"]
+    Restore --> Result["Ordered Entity Results"]
+    Restore --> Missing["Null for Missing or Null Keys"]

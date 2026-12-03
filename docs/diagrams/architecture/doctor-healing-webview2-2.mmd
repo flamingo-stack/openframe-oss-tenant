@@ -1,20 +1,11 @@
-sequenceDiagram
-    participant Caller as Doctor Healing Coordinator
-    participant Installer as Doctor Healing Webview2
-    participant Disk as Secured Directory
-    participant Microsoft as Microsoft Bootstrapper URL
-    participant PowerShell as PowerShell Authenticode Probe
-    participant Runtime as WebView2 Runtime Check
-
-    Caller->>Installer: install()
-    Installer->>Disk: Create unique installer path
-    Installer->>Microsoft: Download bootstrapper
-    Microsoft-->>Installer: HTTP response body
-    Installer->>Disk: Stream and flush capped file
-    Installer->>PowerShell: Validate Authenticode signature
-    PowerShell-->>Installer: Valid Microsoft signature
-    Installer->>Disk: Run silent install
-    Installer->>Runtime: Poll machine-wide registration
-    Runtime-->>Installer: Pass or not detected
-    Installer->>Disk: Remove staged installer
-    Installer-->>Caller: Healed or Failed
+flowchart LR
+    Entry["install()"] --> Platform["Platform Selection"]
+    Platform -->|"Windows"| TryInstall["try_install()"]
+    Platform -->|"Non-Windows"| Unsupported["Failed Outcome"]
+    TryInstall --> Stage["Secured Staging"]
+    Stage --> Download["Download Bootstrapper"]
+    Download --> Signature["Verify Authenticode Signature"]
+    Signature --> Execute["Run Silent Installer"]
+    Execute --> Poll["Poll Machine-Wide Runtime"]
+    Poll --> Healed["Healed Outcome"]
+    Poll --> Failed["Failed Outcome"]

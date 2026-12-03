@@ -1,8 +1,6 @@
 flowchart LR
-    Client["OpenFrame Client"] --> Extractor["DmgExtractor"]
-    Extractor --> Temp["Temporary DMG File"]
-    Extractor --> Hdiutil["macOS hdiutil"]
-    Hdiutil --> Mount["Read-only Mount Point"]
-    Extractor --> Copy["macOS cp -R"]
-    Copy --> Target["Target Directory"]
-    Extractor --> Cleanup["Unmount and Remove Temporary Files"]
+    Client["OpenFrame Client"] --> Extractor["Platform Dmg Extractor"]
+    Extractor --> Bytes["In-Memory DMG Bytes"]
+    Extractor --> Target["Target Directory"]
+    Extractor --> MacOS["macOS hdiutil and cp"]
+    Extractor --> Result["Result<()>"]

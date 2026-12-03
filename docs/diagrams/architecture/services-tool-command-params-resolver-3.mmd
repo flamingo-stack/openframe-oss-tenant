@@ -1,0 +1,9 @@
+flowchart TD
+    Begin["Inspect installed tool"] --> Collect["Scan tool-agent and run command arguments"]
+    Collect --> Match["Extract asset placeholders"]
+    Match --> Build["Build each tool asset path"]
+    Build --> Present{{"Artifact present?"}}
+    Present -->|"no"| ReturnPath["Return first missing path"]
+    Present -->|"yes"| More{{"More asset paths?"}}
+    More -->|"yes"| Build
+    More -->|"no"| ReturnNone["Return none"]

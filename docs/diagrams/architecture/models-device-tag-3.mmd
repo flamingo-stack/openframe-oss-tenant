@@ -1,0 +1,12 @@
+classDiagram
+    class DeviceTag {
+        +String key
+        +Vec~String~ values
+        +parse_from_cli(raw_tags: Vec~String~) Vec~DeviceTag~
+    }
+
+    class CliInput {
+        +Vec~String~ raw_tags
+    }
+
+    CliInput --> DeviceTag : normalized by parser

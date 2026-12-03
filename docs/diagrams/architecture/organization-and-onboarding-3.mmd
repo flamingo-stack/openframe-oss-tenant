@@ -1,0 +1,24 @@
+classDiagram
+    class ContactInformation {
+        +List~ContactPerson~ contacts
+        +Address physicalAddress
+        +Address mailingAddress
+        +Boolean mailingAddressSameAsPhysical
+    }
+    class ContactPerson {
+        +String contactName
+        +String title
+        +String phone
+        +String email
+    }
+    class Address {
+        +String street1
+        +String street2
+        +String city
+        +String state
+        +String postalCode
+        +String country
+    }
+    ContactInformation "1" *-- "0..*" ContactPerson : contains
+    ContactInformation "1" *-- "0..1" Address : physical address
+    ContactInformation "1" *-- "0..1" Address : mailing address

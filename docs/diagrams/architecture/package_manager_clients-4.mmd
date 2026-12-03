@@ -1,0 +1,12 @@
+flowchart TD
+    Request["Package detail request"] --> Manager["Manager-specific client"]
+    Manager --> BrewDetail["Lookup Brew catalog entry"]
+    Manager --> ChocoDetail["Fetch Chocolatey latest entry"]
+    Manager --> WingetDetail["Lookup winget catalog entry"]
+    BrewDetail --> BrewVersions["Build known Brew version"]
+    ChocoDetail --> ChocoVersions["Fetch published versions"]
+    WingetDetail --> VersionData["Fetch and decompress version data"]
+    VersionData --> Manifest["Fetch latest YAML manifest"]
+    BrewVersions --> Details["PackageDetails"]
+    ChocoVersions --> Details
+    Manifest --> Details

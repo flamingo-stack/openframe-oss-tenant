@@ -1,0 +1,10 @@
+flowchart TD
+    Start["next() called"] --> Tenant["Resolve active tenant identifier"]
+    Tenant --> Query["Match document by _id"]
+    Query --> Increment["Increment value by one"]
+    Increment --> Existing{{"Sequence document exists?"}}
+    Existing -->|"Yes"| Update["Update existing document atomically"]
+    Existing -->|"No"| Create["Upsert tenant sequence document"]
+    Update --> ReturnNew["Return updated document"]
+    Create --> ReturnNew
+    ReturnNew --> Result["Return value to caller"]

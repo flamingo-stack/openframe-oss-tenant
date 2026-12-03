@@ -1,12 +1,11 @@
 flowchart TD
-    Applicable["Applicable Updates"] --> Required{{"Update Requires Reboot?"}}
-    Wua["WUA Signal"] --> Signals["Reboot Evidence"]
-    WuKey["WU Registry Signal"] --> Signals
-    CbsPending["CBS Pending Signal"] --> Signals
-    CbsProgress["CBS In-Progress Signal"] --> Signals
-    Required -->|"yes"| Yes["YES"]
-    Signals --> AnyTrue{{"Any Signal True?"}}
-    AnyTrue -->|"yes"| Yes
-    Signals --> AllFalse{{"All Four Signals Read False?"}}
-    AllFalse -->|"yes"| No["NO"]
-    AllFalse -->|"no"| Unknown["UNKNOWN"]
+    Signals["Reboot Signals"] --> UpdateWait["Applicable Update Requires Reboot"]
+    Signals --> Agent["WUA Or Registry Signal"]
+    Signals --> Cbs["CBS Pending Or In Progress"]
+    Applicable["Applicable Updates"] --> UpdateWait
+    UpdateWait --> Decision["Aggregate Decision"]
+    Agent --> Decision
+    Cbs --> Decision
+    Decision --> Yes["YES"]
+    Decision --> No["NO"]
+    Decision --> Unknown["UNKNOWN"]

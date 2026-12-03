@@ -1,16 +1,15 @@
 sequenceDiagram
-    participant C as Client
-    participant G as Gateway
-    participant A as API Service
-    participant E as API Entry Point
-    participant S as Application Service
-    participant D as Data or Messaging Layer
+    participant Client as API Client
+    participant Gateway as OpenFrame Gateway
+    participant Api as Openframe Api Service Core
+    participant Service as Application Service
+    participant Data as Repository or Provider
 
-    C->>G: Send REST or GraphQL request
-    G->>A: Forward authenticated request
-    A->>E: Route to controller or data fetcher
-    E->>S: Validate input and invoke service
-    S->>D: Read data or publish operation
-    D-->>S: Return result
-    S-->>E: Return domain response
-    E-->>C: Serialize API response
+    Client->>Gateway: Send authenticated request
+    Gateway->>Api: Route request with tenant context
+    Api->>Api: Resolve principal and validate input
+    Api->>Service: Delegate operation
+    Service->>Data: Read or update domain data
+    Data-->>Service: Return domain result
+    Service-->>Api: Return application result
+    Api-->>Client: Serialize REST or GraphQL response

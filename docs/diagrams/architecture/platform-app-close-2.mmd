@@ -1,11 +1,14 @@
-flowchart TD
-    Start["Application Lifecycle Operation"] --> Identify["Identify Target Process IDs"]
-    Identify --> Ask["Call ask_to_close"]
-    Ask --> Wait["Wait Or Verify Process State"]
-    Wait --> Operation["Perform Update Or Replacement"]
-    Operation --> ReopenCheck{"Relaunch Required?"}
-    ReopenCheck -->|"Yes"| Launch["Call reopen"]
-    ReopenCheck -->|"No"| Complete["Continue Lifecycle"]
-    Launch --> LaunchResult{"Launch Accepted?"}
-    LaunchResult -->|"Yes"| Complete
-    LaunchResult -->|"No"| Failure["Record Warning And Handle Failure"]
+sequenceDiagram
+    participant Caller as Client Workflow
+    participant Close as ask_to_close
+    participant Executor as Script Executor
+    participant PowerShell as PowerShell
+    participant App as Target Application
+    Caller->>Close: Process identifiers
+    Close->>Executor: User-privileged script, 30 second timeout
+    Executor->>PowerShell: Run CloseMainWindow for each identifier
+    PowerShell->>App: Request graceful close
+    App-->>PowerShell: May close or ignore request
+    PowerShell-->>Executor: Exit status and diagnostics
+    Executor-->>Close: Execution result
+    Close-->>Caller: Complete, warning on non-zero status

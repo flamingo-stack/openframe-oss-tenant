@@ -1,0 +1,7 @@
+flowchart TD
+    UninstallStart["Uninstall Reporting Requested"] --> BuildBody["Build UTC deletedAt Body"]
+    BuildBody --> SendUninstall["POST Uninstall Endpoint"]
+    SendUninstall --> UninstallStatus{"HTTP Status"}
+    UninstallStatus -->|"2xx"| Removed["Return Deregistered"]
+    UninstallStatus -->|"401, 403, 404, or 410"| Gone["Return AlreadyGone"]
+    UninstallStatus -->|"Other"| Failed["Return Error"]

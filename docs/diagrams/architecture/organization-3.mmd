@@ -1,0 +1,6 @@
+flowchart TD
+    Contract["Organizations GraphQL contract"] --> SortInput["Organization sort input"]
+    SortInput --> SortField["OrganizationSortField"]
+    SortField --> Resolver["API resolver or data fetcher"]
+    Resolver --> Domain["Organization domain handling"]
+    Domain --> Repository["Organization repository"]

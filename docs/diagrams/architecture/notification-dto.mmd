@@ -1,6 +1,0 @@
-flowchart LR
-    Query["Notification Query Or Test Flow"] --> Edge["NotificationEdge"]
-    Edge --> Node["Notification Payload"]
-    Edge --> Cursor["Pagination Cursor"]
-    Edge --> Json["Jackson JSON Serialization"]
-    Json --> Consumer["Test-Service Consumer"]

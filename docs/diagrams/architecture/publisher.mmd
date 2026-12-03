@@ -1,6 +1,5 @@
 flowchart LR
-    ClientFlow["OpenFrame Client Flow"] --> PublisherContract["EventLogsPublisher Contract"]
-    PublisherContract --> DefaultPublisher["DefaultEventLogsPublisher"]
-    DefaultPublisher --> RetryProducer["OssTenantRetryingKafkaProducer"]
-    RetryProducer --> Kafka["OSS Tenant Kafka"]
-    Kafka --> LogsTopic["Configured Logs Events Topic"]
+    Caller["Client Event Producer"] -->|"publish(key, event, headers)"| Publisher["DefaultEventLogsPublisher"]
+    Publisher -->|"topic, key, event, headers"| KafkaProducer["OssTenantRetryingKafkaProducer"]
+    KafkaProducer -->|"retry-capable publish"| Kafka["OSS Tenant Kafka"]
+    Config["Application Configuration"] -->|"logs-events topic"| Publisher

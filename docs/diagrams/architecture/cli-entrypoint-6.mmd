@@ -1,7 +1,4 @@
 flowchart LR
-    Entrypoint["Cli Entrypoint"] --> Platform["Platform Console"]
-    Entrypoint --> Config["Install Configuration"]
-    Entrypoint --> Doctor["Doctor And Healing"]
-    Entrypoint --> Logging["Logging"]
-    Entrypoint --> Tokio["Tokio Runtime"]
-    Entrypoint --> Commands["Command Implementations"]
+    Start["openframe-client"] --> NoCommand["No Subcommand"]
+    NoCommand --> Legacy["agent::run_legacy()"]
+    Legacy --> Client["Legacy Client Startup"]

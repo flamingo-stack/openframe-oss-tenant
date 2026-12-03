@@ -1,0 +1,9 @@
+sequenceDiagram
+    participant Caller as API caller
+    participant Controller as DeviceController
+    participant Service as DeviceService
+    Caller->>Controller: PATCH /devices/{machineId}
+    Controller->>Controller: Bind and validate UpdateDeviceStatusRequest
+    Controller->>Service: updateStatusByMachineId(machineId, status)
+    Service-->>Controller: Complete status processing
+    Controller-->>Caller: 204 No Content

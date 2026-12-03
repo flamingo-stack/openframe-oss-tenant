@@ -1,14 +1,12 @@
 flowchart TD
-    Start["Receive UpdaterParams"] --> Stage["Resolve Update Staging Directory"]
-    Stage --> MakeDir["Create Directory If Missing"]
-    MakeDir --> ScriptPath["Generate UUID-Based Script Path"]
-    ScriptPath --> WriteScript["Write Macos Update Script"]
-    WriteScript --> Executable["Set Permissions to 0755"]
-    Executable --> RemoveOld["Best-Effort Remove Old launchd Label"]
-    RemoveOld --> Render["Replace Template Placeholders"]
-    Render --> WritePlist["Write Temporary Property List"]
+    Start["Receive Updater Parameters"] --> Directory["Create Update Staging Directory"]
+    Directory --> WriteScript["Write Unique macOS Script"]
+    WriteScript --> Permissions["Set Executable Permissions"]
+    Permissions --> RemoveOld["Remove Previous launchd Job"]
+    RemoveOld --> Render["Render Updater Property List"]
+    Render --> WritePlist["Write Property List"]
     WritePlist --> Load["Run launchctl load"]
-    Load --> Decision{{"Command Succeeded?"}}
+    Load --> Decision{{"Load Successful?"}}
     Decision -->|"Yes"| Return["Return LaunchedUpdater"]
-    Decision -->|"No"| Error["Return Error With launchctl Stderr"]
-    Return --> Detached["launchd Owns the Updater"]
+    Decision -->|"No"| Error["Return launchctl Error"]
+    Return --> Job["launchd Continues Update Independently"]

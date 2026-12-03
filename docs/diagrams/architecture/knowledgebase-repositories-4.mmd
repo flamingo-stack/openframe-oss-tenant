@@ -1,9 +1,9 @@
 flowchart TD
-    Start["Start article browse"] --> Scope["Build parent, search, IDs, and statuses"]
-    Scope --> Archived{{"Archived view?"}}
-    Archived -->|"No"| Active["Call findArticles"]
-    Archived -->|"Yes"| ArchivedPage["Call findArchivedArticles"]
-    Active --> Page["Receive ordered article page"]
-    ArchivedPage --> Page
-    Page --> Count["Optionally call matching count method"]
-    Count --> Complete["Return page and total"]
+    Start["Article query"] --> StatusCheck{"Status filter supplied?"}
+    StatusCheck -->|"No"| Active["Find non-archived articles"]
+    StatusCheck -->|"Yes"| Statuses["Find articles matching statuses"]
+    Start --> Archive["Dedicated archived-article query"]
+    Active --> Sort["Sort by updatedAt and _id"]
+    Statuses --> Sort
+    Archive --> ArchivePage["Return archived page"]
+    Sort --> Result["Return article page"]

@@ -1,0 +1,7 @@
+flowchart LR
+    Browser["Browser or API Client"] -->|"HTTP request"| Security["Spring Security"]
+    Security -->|"Authenticated request"| Controller["Controller Boundary"]
+    Controller -->|"Validated metadata"| DomainService["Application Service"]
+    DomainService -->|"Signed operation"| ObjectStorage["Object Storage"]
+    DomainService -->|"Query"| DataStore["Configured Release or Image Data Store"]
+    ObjectStorage -->|"Image bytes"| Browser

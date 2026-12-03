@@ -1,0 +1,5 @@
+flowchart LR
+    RegistrationCoordinator["Registration Coordinator"] -->|"selects tool implementation"| Transformer["ToolAgentIdTransformer"]
+    Transformer -->|"getToolType()"| ToolType["ToolType"]
+    Transformer -->|"transform(machineId, agentToolId, lastAttempt)"| Identifier["Transformed Identifier"]
+    Identifier --> RegistrationCoordinator

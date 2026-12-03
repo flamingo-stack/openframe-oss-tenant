@@ -1,14 +1,13 @@
-flowchart TD
-    Persisted["Persisted Configuration and Identity"] --> Build["Client::new"]
-    Build --> Auth["Registration and Authentication"]
-    Auth --> Token["Agent Token and Shared Token State"]
-    Token --> Nats["NATS Connection"]
-    Nats --> Commands["Command and Execution Listeners"]
-    Commands --> Operations["Tool, Package, and Update Operations"]
-    Operations --> Results["Result Store"]
-    Results --> Outbox["Result Outbox"]
-    Outbox --> Publish["NATS Result Publication"]
-    Nats --> Reports["Heartbeat and Device Reports"]
-    Reports --> Publish
-    Local["Local Logs and Metrics"] --> Stream["Log Streaming"]
-    Stream --> Publish
+flowchart LR
+    Server["OpenFrame Server"] --> Http["HTTP API Clients"]
+    Server --> Nats["NATS Connection"]
+    Http --> Identity["Registration and Authentication"]
+    Nats --> Publisher["NATS Message Publisher"]
+    Nats --> Incoming["Command and Execution Listeners"]
+    Incoming --> Services["Tool, Package, Update, and Execution Services"]
+    Services --> Store["Result Store"]
+    Store --> Outbox["Result Outbox Manager"]
+    Outbox --> Publisher
+    Publisher --> Server
+    Services --> Reports["Heartbeat and Inventory Publishers"]
+    Reports --> Publisher

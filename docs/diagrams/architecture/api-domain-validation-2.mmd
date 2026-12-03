@@ -1,14 +1,8 @@
-sequenceDiagram
-    participant Workflow as "API Workflow"
-    participant Validator as "DomainExistenceValidator"
-    participant Default as "Default Validator"
-    participant Custom as "Tenant Validator"
-
-    Workflow->>Validator: anyExists(domains)
-    alt Custom bean is registered
-        Validator->>Custom: Evaluate candidate domains
-        Custom-->>Workflow: Return policy result
-    else No custom bean is registered
-        Validator->>Default: anyExists(domains)
-        Default-->>Workflow: Return false
-    end
+flowchart TD
+    Start["Validation Request"] --> Input["Receive List of Domains"]
+    Input --> Bean["Resolve Active Validator"]
+    Bean --> HasOverride{"Tenant Validator Available?"}
+    HasOverride -->|"No"| Fallback["Use DefaultDomainExistenceValidator"]
+    Fallback --> Allow["Return false"]
+    HasOverride -->|"Yes"| Custom["Use Tenant Validator"]
+    Custom --> Result["Return Implementation Result"]

@@ -1,0 +1,23 @@
+sequenceDiagram
+    participant Caller as Registration caller
+    participant Repo as CustomPushDeviceRepositoryImpl
+    participant Mongo as TenantAwareMongoTemplate
+    participant Store as MongoDB
+    Caller->>Repo: registerToken(userId, token, platform, appVersion)
+    Repo->>Mongo: Remove token copies from other tenants
+    Mongo->>Store: Delete matching stale documents
+    Repo->>Mongo: Upsert token with registration fields
+    Mongo->>Store: Insert or update PushDevice
+    alt Upsert succeeds
+        Store-->>Mongo: Upsert result
+        Mongo-->>Repo: Upsert result
+        Repo-->>Caller: created flag
+    else Unique index race
+        Store-->>Mongo: Duplicate key
+        Mongo-->>Repo: DuplicateKeyException
+        Repo->>Mongo: Update first matching token
+        Mongo->>Store: Set latest registration fields
+        Store-->>Mongo: Match result
+        Mongo-->>Repo: Match result
+        Repo-->>Caller: false when existing row matched
+    end

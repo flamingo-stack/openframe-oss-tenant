@@ -1,236 +1,255 @@
 # Auth Client
 
-## Overview
+The Auth Client module provides the OpenFrame client with asynchronous OAuth token acquisition. It supports two credential flows against the tenant authorization endpoint: an initial client-credentials exchange and a refresh-token exchange. Both flows return the shared `AgentTokenResponse` model and report the gateway response status to the client deactivation service.
 
-The Auth Client is the OpenFrame client-side OAuth token adapter. It sends credential and refresh-token requests to the tenant authorization endpoint, converts successful responses into `AgentTokenResponse` values, and reports every gateway response status to `DeactivationService`.
+The implementation belongs to the `openframe_agent_lib` client library consumed by this repository's OpenFrame client. Its source is [auth_client.rs](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/clients/auth_client.rs).
 
-The module is implemented in the OpenFrame OSS Library and is consumed at runtime by this repository's OpenFrame client. The published Rust artifact is `openframe_agent_lib` version `0.0.5`. The implementation source is [`auth_client.rs`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/clients/auth_client.rs).
+## Purpose and Scope
 
-## Responsibilities
+Auth Client is a focused transport adapter rather than a complete authentication workflow. It is responsible for:
 
-The Auth Client has four focused responsibilities:
+- Holding the authorization service base URL.
+- Reusing an injected asynchronous `reqwest` HTTP client.
+- Constructing the tenant token endpoint URL.
+- Encoding OAuth parameters as `application/x-www-form-urlencoded` data.
+- Supporting client-credentials and refresh-token grants.
+- Notifying `DeactivationService` of every received gateway HTTP status.
+- Converting unsuccessful responses, transport failures, and token parsing failures into `anyhow::Result` errors.
 
-1. Store the configured API base URL, reusable HTTP client, and deactivation service.
-2. Exchange a client identifier and secret for an access token using the OAuth client-credentials grant.
-3. Exchange a refresh token for a new token set using the OAuth refresh-token grant.
-4. Feed the HTTP status from both exchanges into the deactivation service before interpreting success or failure.
+It does not persist credentials, schedule token refreshes, register an agent, or attach access tokens to later API requests. Those responsibilities belong to the surrounding client services and runtime layers.
 
-It does not persist credentials, schedule refreshes, register agents, or manage token lifecycle state. Those concerns belong to the surrounding client services that construct and invoke it.
+## Module Position
 
-## Position in the Client Architecture
-
-The Auth Client is a narrow transport component between client authentication services and the tenant authorization server. Its HTTP client is supplied by the caller, allowing connection, proxy, TLS, and timeout behavior to be configured outside this module.
+Auth Client is a child of the OpenFrame client core in the upstream library. The client runtime supplies its HTTP client and deactivation service when constructing the module. Authentication services can then call the two grant-specific methods and pass the resulting token response to the configuration or session layers.
 
 ```mermaid
-flowchart LR
-    AuthService["Agent Authentication Service"] -->|"authenticate"| AuthClient["Auth Client"]
-    AuthClient -->|"POST /clients/oauth/token"| AuthorizationServer["Tenant Authorization Server"]
-    AuthorizationServer -->|"AgentTokenResponse JSON"| AuthClient
-    AuthClient -->|"HTTP status"| Deactivation["Deactivation Service"]
-    AuthClient -->|"token result or error"| AuthService
+flowchart TD
+    Runtime["OpenFrame Client Runtime"] -->|"constructs"| AuthClient["Auth Client"]
+    Runtime -->|"provides"| HttpClient["reqwest HTTP Client"]
+    Runtime -->|"provides"| Deactivation["Deactivation Service"]
+    AuthClient -->|"returns"| TokenModel["Agent Token Response"]
+    AuthClient -->|"reports HTTP status"| Deactivation
+    AuthClient -->|"POST /clients/oauth/token"| Authorization["Tenant Authorization Service"]
 ```
 
-The surrounding client package also contains registration, remote-access, tool API, and HTTP factory components. The Auth Client is independent of those business operations, but its token result is expected to be used by the broader client runtime when authenticating or reauthenticating an agent.
+## Architecture
 
-## Components
+The module is implemented as a small cloneable service object:
 
-### `AuthClient`
+- `AuthClient` stores an HTTP client, a base URL, and a shared `Arc<DeactivationService>`.
+- `new` performs dependency assembly without performing I/O.
+- `authenticate_with_secret` implements the client-credentials grant.
+- `authenticate_with_refresh_token` implements the refresh-token grant.
+- `AgentTokenResponse` is the deserialization target for successful responses.
 
-`AuthClient` is a cloneable wrapper around three dependencies:
+The HTTP client is injected rather than created internally. This allows the enclosing application to centralize HTTP configuration such as TLS, proxy handling, connection pooling, and timeouts. The Auth Client itself does not modify those settings.
 
-| Field | Type | Purpose |
-| --- | --- | --- |
-| `http_client` | `reqwest::Client` | Sends asynchronous HTTP requests and encodes form data. |
-| `base_url` | `String` | Identifies the tenant API origin used to construct the token URL. |
-| `deactivation` | `Arc<DeactivationService>` | Receives the response status so gateway availability or deactivation state can be updated. |
+```mermaid
+classDiagram
+    class AuthClient {
+        -Client http_client
+        -String base_url
+        -Arc DeactivationService deactivation
+        +new(base_url, http_client, deactivation) AuthClient
+        +authenticate_with_secret(client_id, client_secret) Result~AgentTokenResponse~
+        +authenticate_with_refresh_token(refresh_token) Result~AgentTokenResponse~
+    }
+    class AgentTokenResponse {
+        <<response model>>
+    }
+    class DeactivationService {
+        +on_gateway_status(status)
+    }
+    class HttpClient {
+        <<reqwest Client>>
+    }
+    AuthClient --> HttpClient : sends requests through
+    AuthClient --> DeactivationService : reports status
+    AuthClient --> AgentTokenResponse : deserializes
+```
 
-The fields are private. Consumers interact through the constructor and the two authentication methods.
+## Construction and Dependencies
 
-### `new`
+### `AuthClient::new`
 
-`new(base_url, http_client, deactivation)` constructs an `AuthClient` without performing network I/O. The caller owns the configuration decisions for the base URL and HTTP client and supplies shared deactivation state through `Arc`.
+`new(base_url, http_client, deactivation)` creates an `AuthClient` from three required dependencies:
 
-Because the client is `Clone`, multiple services can retain a handle to the same configured authentication adapter while sharing the underlying HTTP client and deactivation service.
-
-### `authenticate_with_secret`
-
-`authenticate_with_secret(client_id, client_secret)` performs an OAuth client-credentials exchange.
-
-The method:
-
-1. Builds the URL by appending `/clients/oauth/token` to `base_url`.
-2. Sets `Content-Type` to `application/x-www-form-urlencoded`.
-3. Sends a `POST` request with these form fields:
-
-   | Field | Value |
-   | --- | --- |
-   | `grant_type` | `client_credentials` |
-   | `client_id` | The supplied client identifier. |
-   | `client_secret` | The supplied client secret. |
-
-4. Waits for the response and reports its HTTP status to `DeactivationService`.
-5. Returns an error containing the status and response body when the status is not successful.
-6. Deserializes a successful response body into `AgentTokenResponse`.
-
-This method is intended for initial authentication or any flow that still has registration credentials rather than a usable refresh token.
-
-### `authenticate_with_refresh_token`
-
-`authenticate_with_refresh_token(refresh_token)` performs an OAuth refresh-token exchange.
-
-The method follows the same URL, content type, status reporting, and JSON decoding pattern, but submits these form fields:
-
-| Field | Value |
+| Input | Role |
 | --- | --- |
-| `grant_type` | `refresh_token` |
-| `refresh_token` | The supplied refresh token. |
+| `base_url: String` | Authorization service origin used to build the token URL. |
+| `reqwest::Client` | Reusable asynchronous HTTP transport. |
+| `Arc<DeactivationService>` | Shared status observer used to update gateway or deactivation state. |
 
-For a non-success response, it returns an error containing the HTTP status. Unlike the client-secret path, it does not read or include the response body in this error. A successful response is decoded as `AgentTokenResponse`.
+The constructor stores the values as supplied. The implementation does not normalize a trailing slash on `base_url`; callers should provide a base URL that produces the intended path when `/clients/oauth/token` is appended.
 
-## Authentication Flow
+The type derives `Clone`. Cloning duplicates the lightweight handle and URL while retaining the underlying shared HTTP client and deactivation service semantics supplied by their types.
+
+## Authentication Operations
+
+### Client Credentials Authentication
+
+`authenticate_with_secret(client_id, client_secret)` performs an OAuth client-credentials request.
+
+Request details:
+
+- Method: `POST`
+- Path suffix: `/clients/oauth/token`
+- Content type: `application/x-www-form-urlencoded`
+- `grant_type`: `client_credentials`
+- `client_id`: supplied by the caller
+- `client_secret`: supplied by the caller
+
+The form is sent through `reqwest`'s form encoder. Credentials are therefore transmitted as request form fields over the configured HTTP transport; the module does not log them or place them in URL query parameters.
+
+On a successful HTTP response, the body is deserialized into `AgentTokenResponse`. A successful status alone is not sufficient: malformed JSON produces a parsing error.
+
+### Refresh-Token Authentication
+
+`authenticate_with_refresh_token(refresh_token)` performs an OAuth refresh-token request.
+
+Request details:
+
+- Method: `POST`
+- Path suffix: `/clients/oauth/token`
+- Content type: `application/x-www-form-urlencoded`
+- `grant_type`: `refresh_token`
+- `refresh_token`: supplied by the caller
+
+As with the client-credentials flow, the response body must deserialize into `AgentTokenResponse`. The refresh token is kept in the form body and is not added to the URL.
+
+## Request and Response Flow
+
+Both operations follow the same transport sequence. The grant-specific form fields are the only material difference.
 
 ```mermaid
 sequenceDiagram
-    participant Service as Authentication Service
+    participant Caller as Authentication Caller
     participant Client as Auth Client
-    participant Server as Authorization Server
-    participant State as Deactivation Service
+    participant Http as HTTP Client
+    participant Gateway as Tenant Authorization Service
+    participant Deactivation as Deactivation Service
 
-    Service->>Client: authenticate with credentials or refresh token
-    Client->>Server: POST /clients/oauth/token with form data
-    Server-->>Client: HTTP response
-    Client->>State: report response status
-    alt successful response
-        Client->>Client: deserialize AgentTokenResponse
-        Client-->>Service: return token response
-    else unsuccessful response
-        Client->>Client: construct authentication error
-        Client-->>Service: return error
+    Caller->>Client: authenticate with credentials
+    Client->>Client: Build base URL plus /clients/oauth/token
+    Client->>Http: POST form encoded token request
+    Http->>Gateway: Send token request
+    Gateway-->>Http: HTTP status and response body
+    Http-->>Client: Response
+    Client->>Deactivation: on_gateway_status(status)
+    alt HTTP status is unsuccessful
+        Client-->>Caller: Error with status and, for secret flow, body
+    else HTTP status is successful
+        Client->>Client: Deserialize AgentTokenResponse
+        alt Response body is invalid
+            Client-->>Caller: Parse error
+        else Response body is valid
+            Client-->>Caller: AgentTokenResponse
+        end
     end
 ```
 
-## Request Contract
+## Error Handling
 
-### Shared Request Properties
+The methods return `anyhow::Result<AgentTokenResponse>`, so callers receive either a decoded token response or an error with contextual information.
 
-Both authentication methods use the same request shape:
-
-- HTTP method: `POST`
-- Relative path: `/clients/oauth/token`
-- Body encoding: URL-encoded form data
-- Content type: `application/x-www-form-urlencoded`
-- Authentication headers: no additional authorization header is added by this module
-
-The final URL is produced by direct string formatting. Therefore, the configured `base_url` should not end with a slash unless the resulting double slash is accepted by the deployed gateway.
-
-### Client-Credentials Request
-
-```text
-POST {base_url}/clients/oauth/token
-Content-Type: application/x-www-form-urlencoded
-
-grant_type=client_credentials&client_id={client_id}&client_secret={client_secret}
-```
-
-The actual form encoding is delegated to `reqwest`, so reserved characters in supplied credentials are encoded by the HTTP library rather than concatenated manually.
-
-### Refresh-Token Request
-
-```text
-POST {base_url}/clients/oauth/token
-Content-Type: application/x-www-form-urlencoded
-
-grant_type=refresh_token&refresh_token={refresh_token}
-```
-
-## Response Handling
-
-### Successful Responses
-
-For any successful HTTP status, the response body is deserialized into `AgentTokenResponse`. The module does not inspect individual token fields or transform the response. Token persistence and access-token installation are therefore responsibilities of the caller.
-
-The JSON parsing stage is distinct from HTTP success handling. A successful status with malformed or incompatible JSON returns a parsing error rather than a token response.
-
-### Transport Failures
-
-If the HTTP request cannot be sent or completed, the methods return an error with request-specific context:
-
-- Client credentials: `Failed to send token request`
-- Refresh token: `Failed to send refresh token request`
-
-These errors are produced before a response status exists, so no status is sent to `DeactivationService` for a request that never yields an HTTP response.
-
-### HTTP Failures
-
-The client reports the status to `DeactivationService` before checking whether it is successful. This ordering allows the deactivation subsystem to observe both successful and unsuccessful gateway responses.
-
-The two methods differ in diagnostic detail:
-
-| Operation | HTTP failure detail |
+| Failure point | Behavior |
 | --- | --- |
-| Client credentials | Includes the status and response body. |
-| Refresh token | Includes the HTTP status only. |
+| Request transmission for secret authentication | Returns `Failed to send token request` with the underlying error as context. |
+| Request transmission for refresh authentication | Returns `Failed to send refresh token request` with the underlying error as context. |
+| Any non-success status in secret authentication | Calls `on_gateway_status`, then returns an error containing the status and response body. |
+| Any non-success status in refresh authentication | Calls `on_gateway_status`, then returns an error containing the HTTP status. |
+| Invalid successful response body for secret authentication | Returns `Failed to parse token response`. |
+| Invalid successful response body for refresh authentication | Returns `Failed to parse refresh token response`. |
 
-Callers should treat both as authentication failures and avoid exposing client secrets or refresh tokens in logs. The client-secret error includes the server response body, so logging the resulting error should be considered potentially sensitive.
+The status notification occurs immediately after a response is received and before success or failure handling. Consequently, non-success authentication responses are visible to `DeactivationService` as well as to the method caller.
 
-## State And Lifecycle Boundaries
+The two non-success branches intentionally expose different amounts of response information. The secret flow includes the response body in its error, while the refresh flow reports only the status. Callers and maintainers should preserve this distinction when changing diagnostics because token endpoints can return sensitive or operationally significant payloads.
 
-The Auth Client itself is stateless with respect to authentication sessions. It does not:
+## Data and Security Boundaries
 
-- Cache access or refresh tokens.
-- Persist credentials.
-- Retry failed requests.
-- Refresh tokens automatically.
-- Decide whether an agent is registered.
-- Trigger deactivation directly.
+Auth Client handles three sensitive credential categories: client identifiers, client secrets, and refresh tokens. The implementation has several useful boundaries:
 
-Its lifecycle is controlled by the caller:
+- Credentials are passed into methods rather than stored as fields on `AuthClient`.
+- Credentials are encoded in the form body instead of query parameters.
+- The module does not explicitly log request forms or credentials.
+- Access-token response data is returned to the caller as `AgentTokenResponse` and is not persisted by this module.
+- HTTP and TLS behavior is delegated to the injected `reqwest::Client`.
 
-1. Construct the client during client initialization.
-2. Invoke the client-credentials method when initial credentials are available.
-3. Invoke the refresh-token method when a stored refresh token is available.
-4. Pass the returned `AgentTokenResponse` to the configuration or authentication service that owns token state.
-5. Handle errors according to the broader client retry, deactivation, and shutdown policy.
+The secret-flow error includes the authorization server response body. Operators should account for that behavior when configuring error logging and telemetry around callers. The Auth Client source does not itself log the returned error.
 
-## Error And Observability Behavior
+## Operational State Integration
 
-The module uses `anyhow::Result` and adds context around network and JSON failures. This gives callers a single error type while preserving the stage at which an operation failed.
+After receiving either a token response or an HTTP error response, Auth Client calls `DeactivationService::on_gateway_status` with the response status. This makes authentication traffic part of the client's gateway-health or deactivation signal path.
 
-Observable outcomes are:
+The module does not decide whether the client should deactivate, retry, or uninstall. It only reports the observed status. Retry timing, credential persistence, refresh scheduling, and deactivation policy are outside the provided implementation and should remain in their respective services.
 
-- Request could not be sent: contextual transport error.
-- HTTP response is not successful: operation-specific authentication error.
-- HTTP response is successful but JSON is invalid: contextual deserialization error.
-- HTTP response is successful and JSON is valid: `AgentTokenResponse`.
+```mermaid
+flowchart LR
+    Start["Authentication Attempt"] --> Request["Send Token Request"]
+    Request --> Status["Observe HTTP Status"]
+    Status --> Notify["Notify Deactivation Service"]
+    Notify --> Decision{{"HTTP Success?"}}
+    Decision -->|"No"| Failure["Return Authentication Error"]
+    Decision -->|"Yes"| Decode["Decode Agent Token Response"]
+    Decode --> Parsed{{"Body Valid?"}}
+    Parsed -->|"No"| ParseFailure["Return Parse Error"]
+    Parsed -->|"Yes"| Success["Return Token Response"]
+```
 
-Every received HTTP status is also sent asynchronously to `DeactivationService::on_gateway_status`. This side effect is part of the request path and occurs before the method returns either a success or HTTP-status error.
+## API Surface
 
-## Security Considerations
+### `AuthClient`
 
-- Treat `client_secret` and `refresh_token` as secrets throughout the calling flow.
-- Use an HTTPS base URL in deployed environments so credentials and tokens are protected in transit.
-- Avoid logging the full error from the client-credentials flow unless the response body has been reviewed for sensitive content.
-- Keep the supplied `reqwest::Client` configured with the intended certificate, proxy, timeout, and redirect policies.
-- Do not assume a successful HTTP status proves that token data is usable; JSON decoding only verifies that the response matches the expected `AgentTokenResponse` shape.
+The public type is a reusable authentication client. Its fields are private, so callers interact through the constructor and authentication methods rather than mutating transport or lifecycle state directly.
+
+### `new`
+
+Creates an instance from an authorization base URL, an HTTP client, and a shared deactivation service. It is synchronous and does not contact the authorization service.
+
+### `authenticate_with_secret`
+
+Accepts a client ID and client secret, performs the client-credentials grant, reports the HTTP status, and returns the decoded token response or an error.
+
+### `authenticate_with_refresh_token`
+
+Accepts a refresh token, performs the refresh-token grant, reports the HTTP status, and returns the decoded token response or an error.
 
 ## Integration Guidance
 
-The Auth Client should be constructed with the same base URL and HTTP policy used by the rest of the OpenFrame client. Its deactivation dependency should be shared with the client service responsible for interpreting gateway health and deactivation signals.
+When integrating Auth Client into a larger client workflow:
 
-A typical integration sequence is:
+1. Build the `reqwest::Client` with the application's required transport, proxy, and TLS settings.
+2. Provide the same base URL convention expected by the surrounding client configuration.
+3. Construct Auth Client with the shared `DeactivationService` instance.
+4. Use client credentials for initial authentication when registration credentials are available.
+5. Use the refresh-token method for subsequent access-token renewal when a refresh token is available.
+6. Handle `anyhow::Result` failures at the service boundary and apply the caller's retry or reconfiguration policy.
+7. Treat the returned `AgentTokenResponse` as sensitive authentication data and pass it only to the components that need to update client configuration or establish an authenticated session.
 
-```text
-1. Load initial or persisted agent configuration.
-2. Construct the configured HTTP client and deactivation service.
-3. Construct AuthClient with the API base URL and those dependencies.
-4. Select client credentials for initial authentication or a refresh token for reauthentication.
-5. Call the corresponding AuthClient method.
-6. Persist or apply the returned AgentTokenResponse in the owning authentication service.
-7. Route errors through the client's retry and lifecycle policy.
-```
+## Testing Considerations
 
-The Auth Client should remain focused on token transport. Registration, configuration persistence, token refresh scheduling, and gateway deactivation decisions should remain in their respective services rather than being added to this module.
+Tests for this module should focus on observable request and response behavior:
 
-## Source Reference
+- Verify the exact token path generated from a representative base URL.
+- Verify the HTTP method and form content type.
+- Verify the grant-specific form fields for both authentication methods.
+- Verify successful JSON deserialization into `AgentTokenResponse`.
+- Verify transport errors are returned with the expected context.
+- Verify non-success responses call the deactivation status hook before returning an error.
+- Verify the difference between secret-flow body-inclusive errors and refresh-flow status-only errors.
+- Verify malformed successful bodies produce parsing errors.
 
-The implementation documented here is defined in the OpenFrame OSS Library source file [`clients/openframe-client/src/clients/auth_client.rs`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/clients/auth_client.rs).
+The provided implementation does not expose a mock seam directly; tests may therefore need to configure the injected HTTP client or exercise the methods through the surrounding client service's test infrastructure.
+
+## Design Constraints and Maintenance Notes
+
+- Keep the token endpoint path aligned with the authorization service contract: `/clients/oauth/token`.
+- Preserve form encoding and the `application/x-www-form-urlencoded` content type expected by the OAuth endpoint.
+- Preserve status reporting for both success and failure responses because it feeds deactivation behavior.
+- Avoid adding credential logging or placing credentials in URLs.
+- Consider response-body sensitivity before expanding error messages in the refresh-token flow.
+- Keep token persistence and refresh scheduling outside this transport adapter.
+
+## Source and Ownership
+
+Auth Client is implemented in the OpenFrame OSS Library and consumed at runtime by this repository's OpenFrame client. The authoritative implementation is [clients/openframe-client/src/clients/auth_client.rs](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/clients/auth_client.rs). The module tree identifies the neighboring client, model, and service components, but no additional source bodies were provided for them here; details in this document are limited to the Auth Client implementation and its explicit interfaces.

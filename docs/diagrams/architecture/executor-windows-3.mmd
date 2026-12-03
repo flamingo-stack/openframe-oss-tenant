@@ -1,25 +1,16 @@
 sequenceDiagram
-    participant Caller as Client executor
-    participant Windows as Executor Windows
-    participant FS as Windows file system
-    participant Runner as Process runner
-    participant User as Interactive-user runner
-
-    Caller->>Windows: execute_script(ScriptParams)
-    Windows->>Windows: Resolve shell and privilege
-    Windows->>FS: Create application-support directory
-    Windows->>FS: Write temporary .ps1 or .bat file
-    Windows->>FS: Open file for readiness check
-    alt File remains locked
-        Windows-->>Caller: ExecResult with code 85
-    else File is readable
-        alt Agent privilege
-            Windows->>Runner: Run interpreter with temporary script
-            Runner-->>Windows: Process result
-        else User or ElevatedUser privilege
-            Windows->>User: Run interactive interpreter with elevation
-            User-->>Windows: Process result
-        end
-        Windows-->>Caller: ExecResult
+    participant E as Executor Windows
+    participant F as Script file
+    participant I as Interpreter runner
+    E->>F: Open generated script
+    alt File is readable
+        F-->>E: Open succeeds
+        E->>I: Launch with interpreter and flags
+    else Transient lock or access denial
+        F-->>E: Windows error 32, 33, or 5
+        E->>E: Wait 200 milliseconds
+        E->>F: Retry, up to three attempts
+    else Lock remains
+        F-->>E: Locked after retry budget
+        E-->>E: Return spawn error
     end
-    Windows->>FS: TempFileGuard cleanup

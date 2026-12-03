@@ -1,46 +1,36 @@
-flowchart TD
-    Users["Users and API Clients"] --> Gateway["OpenFrame Gateway"]
+flowchart LR
+    User["Browser, API Client, or Agent"] --> Gateway["OpenFrame Gateway"]
     Gateway --> Auth["Authorization Server"]
     Gateway --> Api["OpenFrame API"]
     Gateway --> External["External API"]
-    Gateway --> Client["OpenFrame Client"]
+    Gateway --> Client["OpenFrame Client Service"]
     Gateway --> Frontend["OpenFrame Frontend"]
 
-    Management["Management Service"] --> Mongo["MongoDB"]
-    Management --> Redis["Redis Cluster"]
+    Config["OpenFrame Config"] --> Api
+    Config --> Auth
+    Config --> Client
+    Config --> External
+    Config --> Management
+    Config --> Stream
+
+    Management["OpenFrame Management"] --> Mongo["MongoDB"]
+    Management --> Redis["Redis"]
     Management --> Nats["NATS"]
-    Management --> Pinot["Pinot"]
+    Management --> Kafka["Kafka"]
 
     Api --> Mongo
     Api --> Redis
-    Api --> Kafka["Kafka"]
+    Api --> Kafka
     Api --> Nats
 
     Client --> Kafka
     Client --> Nats
-    External --> Kafka
-    External --> Nats
-    Stream["Stream Service"] --> Kafka
+    External --> Mongo
+    External --> Redis
+    Stream --> Kafka
     Stream --> Mongo
+    Stream --> Pinot["Pinot"]
 
-    Config["Config Server"] --> Services["OpenFrame Services"]
-    Services --> Shared["OpenFrame OSS Library Modules"]
-
-    subgraph apps["OpenFrame Applications"]
-        Auth
-        Api
-        External
-        Client
-        Gateway
-        Management
-        Config
-        Stream
-    end
-
-    subgraph data["Tenant Data and Messaging Infrastructure"]
-        Mongo
-        Redis
-        Kafka
-        Nats
-        Pinot
-    end
+    Agent["Managed Device Agent"] --> Client
+    Client --> Fleet["Fleet MDM"]
+    Client --> Mesh["MeshCentral"]

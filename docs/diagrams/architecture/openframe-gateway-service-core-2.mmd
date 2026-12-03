@@ -1,13 +1,11 @@
 flowchart TD
-    Start["Incoming HTTP or WebSocket request"] --> Origin["Remove unsafe null Origin"]
-    Origin --> ClientMetrics["Record client build metrics"]
-    ClientMetrics --> Upgrade["Apply mobile upgrade gate"]
-    Upgrade --> Security["Resolve JWT and authorities"]
-    Security --> ApiKey["Authenticate external API key when applicable"]
-    ApiKey --> Route["Select gateway route and upstream"]
-    Route --> HttpOrWs{"HTTP or WebSocket?"}
-    HttpOrWs -->|"HTTP"| Proxy["Proxy request"]
-    HttpOrWs -->|"WebSocket"| WsPolicy["Decorate, authorize, and relay session"]
-    Proxy --> Audit["Audit and traffic observations"]
-    WsPolicy --> Audit
-    Audit --> End["Return response or close session"]
+    Start["Incoming Request"] --> Origin["Normalize Unsafe Origin Header"]
+    Origin --> Version["Record Client Version"]
+    Version --> Upgrade["Apply Minimum Client Version Gate"]
+    Upgrade --> Auth["Authenticate JWT or API Key"]
+    Auth --> Tenant["Apply Tenant Context and Limits"]
+    Tenant --> Route["Resolve Upstream and Forward"]
+    Route --> Observe["Record Metrics and Audit"]
+    Upgrade --> Reject["Return Upgrade Required"]
+    Auth --> Unauthorized["Return Unauthorized"]
+    Tenant --> Limited["Return Rate Limit Error"]

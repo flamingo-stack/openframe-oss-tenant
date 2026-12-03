@@ -1,0 +1,9 @@
+sequenceDiagram
+    participant Publisher as Catalog Publisher
+    participant Repository as Package Catalog Repository
+    participant Mongo as MongoDB
+    Publisher->>Repository: upsertAll(entries)
+    Repository->>Repository: Build unordered replacement operations
+    Repository->>Mongo: Bulk replace by entry ID with upsert
+    Mongo-->>Repository: Bulk operation result
+    Repository-->>Publisher: Completion

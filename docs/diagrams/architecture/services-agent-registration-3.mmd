@@ -1,0 +1,24 @@
+sequenceDiagram
+    participant Startup as Client Startup
+    participant Service as Agent Registration Service
+    participant Initial as Initial Configuration Service
+    participant Store as Machine Info Store
+    participant Device as Device Data Fetcher
+    participant Client as Registration Client
+    participant Server as Registration Server
+    participant Config as Agent Configuration Service
+
+    Startup->>Service: register_agent()
+    Service->>Initial: get_initial_key()
+    Service->>Store: read persisted credentials
+    Store-->>Service: credentials or no record
+    Service->>Initial: resolve user, organization, and tags
+    Service->>Device: collect hostname, version, and OS type
+    Service->>Client: register(initial key, optional saved credentials, request)
+    Client->>Server: submit registration
+    Server-->>Client: registration response or error
+    Client-->>Service: response
+    Service->>Store: write machine info
+    Service->>Config: save registration data
+    Config-->>Service: save result
+    Service-->>Startup: registration response

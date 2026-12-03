@@ -2,157 +2,159 @@
 
 ## Purpose
 
-The Rmm Watchdog Services module provides the republishing layer for RMM delivery messages that need to be retried or recovered by the OpenFrame client. It is implemented in the OpenFrame OSS Library's `openframe-client-core` artifact and runs inside this repository's `openframe/services/openframe-client` service.
+The Rmm Watchdog Services module provides the delivery-recovery boundary for the OpenFrame client. It selects a republisher for a delivery channel and re-emits serialized RMM delivery messages to the appropriate NATS publisher when a delivery must be retried or recovered.
 
-The module has four components:
-
-- `DeliveryRepublisher` defines the channel-specific republishing contract.
-- `DeliveryRepublisherRegistry` discovers implementations and resolves them by `DeliveryChannel`.
-- `ScheduleDeliveryRepublisher` restores scheduled script execution messages and publishes them to NATS.
-- `SoftwareDeliveryRepublisher` restores software delivery messages and publishes them to NATS when software RMM support is enabled.
-
-The implementation is supplied by the pinned `com.openframe.oss:openframe-client-core` library dependency. The dependency is consumed at version `7.0.11` by this repository. The source files are documented from the library source at the following verified locations:
-
-- [`DeliveryRepublisher.java`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/service/rmm/watchdog/DeliveryRepublisher.java)
-- [`DeliveryRepublisherRegistry.java`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/service/rmm/watchdog/DeliveryRepublisherRegistry.java)
-- [`ScheduleDeliveryRepublisher.java`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/service/rmm/watchdog/ScheduleDeliveryRepublisher.java)
-- [`SoftwareDeliveryRepublisher.java`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/service/rmm/watchdog/SoftwareDeliveryRepublisher.java)
+The module is implemented by the `openframe-client-core` artifact in the OpenFrame OSS Library and runs inside this repository's `openframe/services/openframe-client` service. The consumed library version is `7.0.11`. The source files are maintained in the [OpenFrame OSS Library](https://github.com/flamingo-stack/openframe-oss-lib/tree/7a569d782b661df3a80986fb78063b66ec1c244b).
 
 ## Architectural Role
 
-The watchdog sits between persisted or recovered delivery payloads and the NATS publishers that deliver work back to an endpoint. It does not execute scripts or software operations itself. Instead, it selects a republisher for the delivery channel, deserializes the JSON payload into the channel's message type, applies any required tenant-scoped transformation, and submits the message to the appropriate publisher.
+Rmm Watchdog Services sits between watchdog or delivery-recovery orchestration and channel-specific NATS publishers. The registry hides the concrete implementation from callers: callers provide a `DeliveryChannel`, obtain a `DeliveryRepublisher`, and pass the target machine identifier together with the serialized message.
 
 ```mermaid
 flowchart LR
-    Watchdog["Watchdog or Recovery Caller"] --> Registry["Delivery Republisher Registry"]
-    Registry --> Schedule["Schedule Delivery Republisher"]
-    Registry --> Software["Software Delivery Republisher"]
-    Schedule --> ScheduleMessage["Script Schedule Execution Message"]
-    ScheduleMessage --> SchedulePublisher["Script Schedule NATS Publisher"]
-    Software --> SoftwareMessage["Script Message"]
-    SoftwareMessage --> SoftwarePublisher["Software NATS Publisher"]
-    SchedulePublisher --> Nats["NATS Delivery Stream"]
-    SoftwarePublisher --> Nats
+    Watchdog["Delivery recovery caller"] --> Registry["DeliveryRepublisherRegistry"]
+    Registry --> Schedule["ScheduleDeliveryRepublisher"]
+    Registry --> Software["SoftwareDeliveryRepublisher"]
+    Schedule --> ParseSchedule["Deserialize schedule message"]
+    ParseSchedule --> Decrypt["Decrypt script environment values"]
+    Decrypt --> ScheduleNats["ScriptScheduleNatsPublisher"]
+    Software --> ParseSoftware["Deserialize software message"]
+    ParseSoftware --> SoftwareNats["SoftwareNatsPublisher"]
+    ScheduleNats --> Machine["Machine-specific NATS delivery"]
+    SoftwareNats --> Machine
 ```
 
-## Component Responsibilities
+## Components
 
 ### Delivery Republisher
 
-`DeliveryRepublisher` is the extension point for delivery-channel recovery. Each implementation must:
+`DeliveryRepublisher` is the channel-specific contract. Each implementation identifies its supported `DeliveryChannel` through `channel()` and republishes a serialized message for a machine through `republish(String machineId, String messageJson)`.
 
-1. Return the `DeliveryChannel` it handles through `channel()`.
-2. Accept a machine identifier and serialized message through `republish(String machineId, String messageJson)`.
-3. Convert and publish the message using the channel-specific protocol.
-
-The interface keeps registry and watchdog logic independent of the concrete message schema and NATS publisher. Adding another delivery channel consists of implementing this contract and registering the implementation as a Spring component.
+This interface keeps channel selection separate from message parsing, decryption, and publishing. Its source is [DeliveryRepublisher.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/service/rmm/watchdog/DeliveryRepublisher.java).
 
 ### Delivery Republisher Registry
 
-`DeliveryRepublisherRegistry` is a Spring `@Component` that receives all available `DeliveryRepublisher` beans through constructor injection. It builds an `EnumMap<DeliveryChannel, DeliveryRepublisher>` during application startup.
+`DeliveryRepublisherRegistry` is a Spring component that receives all available `DeliveryRepublisher` implementations and indexes them by `DeliveryChannel`.
 
-The registry enforces two invariants:
+Its construction-time guarantees are:
 
-- Every registered channel has at most one republisher. Duplicate registrations fail fast with an `IllegalStateException` that identifies both conflicting classes.
-- Every requested channel must have a registered implementation. A missing channel fails with an `IllegalStateException` rather than silently dropping the delivery.
+- A republisher is registered under the channel returned by `channel()`.
+- Duplicate implementations for the same channel cause an `IllegalStateException` during construction.
+- A lookup for an unregistered channel causes an `IllegalStateException` rather than returning `null`.
 
-This makes channel selection deterministic and moves configuration errors to startup or the first explicit lookup, instead of allowing an ambiguous or lost retry.
+These checks make missing or ambiguous channel wiring fail explicitly. The registry source is [DeliveryRepublisherRegistry.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/service/rmm/watchdog/DeliveryRepublisherRegistry.java).
 
 ### Schedule Delivery Republisher
 
-`ScheduleDeliveryRepublisher` handles `DeliveryChannel.SCHEDULE`. Its processing sequence is:
+`ScheduleDeliveryRepublisher` handles `DeliveryChannel.SCHEDULE` deliveries.
+
+Its processing sequence is:
 
 1. Deserialize the JSON payload as `ScriptScheduleExecutionMessage`.
 2. Obtain the current tenant identifier from `TenantIdProvider`.
-3. Create a tenant-scoped `EncryptionContext` for the `SCRIPT_ENV_VAR` secret purpose.
-4. Reveal encrypted values by decrypting them with `EncryptionService`.
-5. Publish the revealed message for the target machine through `ScriptScheduleNatsPublisher`.
+3. Create an `EncryptionContext` for that tenant and the `SCRIPT_ENV_VAR` secret purpose.
+4. Reveal encrypted values by decrypting them through `EncryptionService`.
+5. Publish the revealed message through `ScriptScheduleNatsPublisher` for the target machine.
 
-The transformation is important because scheduled script payloads can contain encrypted script environment variables. The message is decrypted only in the tenant context used for republishing, and the publisher receives the resulting message rather than the original encrypted representation.
+The implementation catches processing and publishing failures and logs a warning containing the machine identifier and exception message. It does not rethrow the exception from `republish`, so a failed recovery attempt is isolated from the caller. The source is [ScheduleDeliveryRepublisher.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/service/rmm/watchdog/ScheduleDeliveryRepublisher.java).
 
-Any deserialization, tenant lookup, decryption, or publishing exception is caught and logged at warning level with the machine identifier. The method does not propagate the exception to its caller.
+```mermaid
+sequenceDiagram
+    participant Caller as "Watchdog caller"
+    participant Registry as "Republisher registry"
+    participant Republisher as "Schedule republisher"
+    participant Mapper as "Object mapper"
+    participant Tenant as "Tenant ID provider"
+    participant Crypto as "Encryption service"
+    participant Publisher as "Schedule NATS publisher"
+
+    Caller->>Registry: Get SCHEDULE republisher
+    Registry-->>Caller: Return schedule republisher
+    Caller->>Republisher: Republish machine ID and JSON
+    Republisher->>Mapper: Deserialize schedule message
+    Republisher->>Tenant: Get tenant ID
+    Tenant-->>Republisher: Return tenant ID
+    Republisher->>Crypto: Decrypt script environment values
+    Crypto-->>Republisher: Return revealed message
+    Republisher->>Publisher: Publish for machine
+    Publisher-->>Republisher: Complete publish attempt
+```
 
 ### Software Delivery Republisher
 
-`SoftwareDeliveryRepublisher` handles `DeliveryChannel.SOFTWARE`. It is conditional on the Spring property `openframe.rmm.software.enabled` being set to `true`, so software delivery recovery is not active when the software RMM feature is disabled.
+`SoftwareDeliveryRepublisher` handles `DeliveryChannel.SOFTWARE` deliveries. It is registered only when the `openframe.rmm.software.enabled` property is `true`.
 
-When enabled, it:
+Its processing sequence is:
 
-1. Deserializes the JSON payload as `ScriptMessage`.
-2. Publishes the message for the target machine through `SoftwareNatsPublisher.publishSoftware`.
-3. Logs a warning if deserialization or publishing fails.
+1. Deserialize the JSON payload as `ScriptMessage`.
+2. Publish the message for the target machine through `SoftwareNatsPublisher.publishSoftware`.
+3. Log a warning if deserialization or publication fails.
 
-Unlike the schedule path, the software path does not perform tenant-scoped decryption in this component. It forwards the deserialized software message to the software publisher.
+Like the schedule implementation, it catches exceptions at the republishing boundary and does not propagate them to the caller. The conditional registration means software channel lookup is expected to fail when software RMM support is disabled, which exposes configuration and call-path mismatches through the registry's explicit missing-channel exception. The source is [SoftwareDeliveryRepublisher.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-client-core/src/main/java/com/openframe/client/service/rmm/watchdog/SoftwareDeliveryRepublisher.java).
 
 ## Message Flow
 
 ```mermaid
-sequenceDiagram
-    participant Caller as "Watchdog Caller"
-    participant Registry as "Republisher Registry"
-    participant Republisher as "Channel Republisher"
-    participant Mapper as "Object Mapper"
-    participant Crypto as "Encryption Service"
-    participant Publisher as "NATS Publisher"
-    participant Agent as "Machine Delivery Consumer"
-
-    Caller->>Registry: Resolve republisher by delivery channel
-    Registry-->>Caller: Return unique channel handler
-    Caller->>Republisher: Republish machine identifier and JSON
-    Republisher->>Mapper: Deserialize channel message
-    alt Schedule delivery
-        Republisher->>Crypto: Decrypt script environment values in tenant context
-        Crypto-->>Republisher: Return revealed message
-    end
-    Republisher->>Publisher: Publish message for machine
-    Publisher-->>Agent: Deliver recovered RMM message
+flowchart TD
+    Start["Serialized delivery arrives"] --> Select["Select delivery channel"]
+    Select --> Lookup["Registry lookup"]
+    Lookup --> ChannelCheck{"Registered channel?"}
+    ChannelCheck -->|"No"| LookupFailure["Fail with missing republisher error"]
+    ChannelCheck -->|"Yes"| Republish["Invoke republish"]
+    Republish --> TypeCheck{"Schedule or software?"}
+    TypeCheck -->|"Schedule"| ScheduleParse["Parse ScriptScheduleExecutionMessage"]
+    ScheduleParse --> ScheduleDecrypt["Decrypt tenant script environment values"]
+    ScheduleDecrypt --> SchedulePublish["Publish through schedule NATS publisher"]
+    TypeCheck -->|"Software"| SoftwareParse["Parse ScriptMessage"]
+    SoftwareParse --> SoftwarePublish["Publish through software NATS publisher"]
+    SchedulePublish --> Complete["Recovery attempt completes"]
+    SoftwarePublish --> Complete
+    ScheduleParse -->|"Exception"| Warn["Log warning"]
+    ScheduleDecrypt -->|"Exception"| Warn
+    SchedulePublish -->|"Exception"| Warn
+    SoftwareParse -->|"Exception"| Warn
+    SoftwarePublish -->|"Exception"| Warn
 ```
 
-## Channel Resolution
+## Configuration and Runtime Boundaries
 
-The registry uses the `DeliveryChannel` enum as the lookup key. The currently documented mappings are:
+The module itself defines no new configuration properties. Its only explicit feature switch is the conditional registration of `SoftwareDeliveryRepublisher` through `openframe.rmm.software.enabled=true`.
 
-| Delivery channel | Implementation | Message type | Publisher | Activation |
-|---|---|---|---|---|
-| `SCHEDULE` | `ScheduleDeliveryRepublisher` | `ScriptScheduleExecutionMessage` | `ScriptScheduleNatsPublisher` | Always registered as a component |
-| `SOFTWARE` | `SoftwareDeliveryRepublisher` | `ScriptMessage` | `SoftwareNatsPublisher` | Registered only when `openframe.rmm.software.enabled=true` |
+The schedule path always declares its channel implementation and depends on tenant-aware cryptographic services because scheduled script messages can contain encrypted environment values. The software path is optional and is present only when software RMM support is enabled.
 
-A channel is not inferred from the JSON payload. The caller must supply the channel to the registry before invoking the selected handler. This keeps routing explicit and allows each handler to use the correct deserialization target.
+The module relies on the following injected runtime collaborators:
 
-## Error Handling And Operational Behavior
+| Component | Used by | Responsibility |
+|---|---|---|
+| `ObjectMapper` | Schedule and software republishers | Convert serialized JSON into channel-specific message models |
+| `ScriptScheduleNatsPublisher` | Schedule republisher | Publish schedule execution messages for a machine |
+| `SoftwareNatsPublisher` | Software republisher | Publish software delivery messages for a machine |
+| `EncryptionService` | Schedule republisher | Decrypt script environment values |
+| `TenantIdProvider` | Schedule republisher | Supply the tenant used to build the encryption context |
 
-The registry treats duplicate channel implementations as a configuration error and throws during construction. It also throws when a caller asks for a channel with no active implementation.
+## Failure Handling
 
-The concrete republishers use a different policy for delivery-time failures: they catch exceptions and emit warning logs containing the machine identifier. This prevents one malformed or temporarily undeliverable message from interrupting the broader watchdog processing loop. The trade-off is that callers cannot distinguish success from failure through the `void` return type; operational monitoring should therefore include the warning logs and the downstream NATS delivery state.
+Failure behavior is intentionally split between wiring errors and delivery-processing errors:
 
-The schedule republisher logs failures using the message `Failed to re-publish schedule delivery`, while the software republisher uses `Failed to re-publish software delivery`. These messages provide channel-level filtering for troubleshooting.
+- **Wiring errors:** Duplicate channels and missing channels throw `IllegalStateException` in the registry. These indicate invalid application composition or an unsupported channel configuration.
+- **Processing errors:** JSON parsing, decryption, and NATS publication failures are caught by the concrete republisher and written as warnings with the target machine identifier.
+- **Optional software support:** When software support is disabled, the software republisher is not registered. A request for the software channel therefore reaches the registry's missing-republisher failure path.
 
-## Configuration And Dependencies
+Because processing exceptions are logged rather than rethrown, callers should use the surrounding watchdog or delivery state mechanisms to determine whether a republish ultimately succeeded. This module does not itself persist retry state, impose backoff, or report delivery outcomes.
 
-The module relies on Spring component discovery and constructor injection. Its direct runtime collaborators are:
+## Extension Guidance
 
-- Jackson `ObjectMapper` for message deserialization.
-- `DeliveryChannel` and RMM message models from the OpenFrame data layer.
-- `ScriptScheduleNatsPublisher` and `SoftwareNatsPublisher` for NATS delivery.
-- `TenantIdProvider`, `EncryptionService`, `EncryptionContext`, and `SecretPurpose.SCRIPT_ENV_VAR` for schedule-message decryption.
-- The `openframe.rmm.software.enabled` property to enable software delivery republishing.
+To add another delivery channel:
 
-The module does not define a separate persistence store, scheduler, endpoint, or command-line interface. It is a focused service-layer adapter used by the surrounding OpenFrame client watchdog and recovery workflows.
+1. Implement `DeliveryRepublisher`.
+2. Return a unique `DeliveryChannel` from `channel()`.
+3. Parse the channel's expected payload in `republish`.
+4. Publish it through the appropriate channel publisher.
+5. Apply a Spring condition if the channel is feature-gated.
+6. Ensure the channel's callers and configuration enable the implementation before requesting it from `DeliveryRepublisherRegistry`.
 
-## Extension Guidelines
+The registry automatically discovers Spring-managed implementations, but it deliberately rejects duplicate channel ownership. A new implementation should therefore not reuse an existing channel unless the existing implementation is removed or the channel model changes.
 
-To support a new delivery channel:
+## Source and Ownership
 
-1. Implement `DeliveryRepublisher` in the RMM watchdog package.
-2. Return a unique `DeliveryChannel` value from `channel()`.
-3. Deserialize the payload into the channel-specific message model.
-4. Apply channel-specific security or transformation requirements before publishing.
-5. Publish through the channel's NATS publisher.
-6. Register the implementation as a Spring component, optionally guarded by a feature property.
-7. Verify that no other active bean returns the same channel.
-
-The implementation should preserve the existing failure boundary: log the machine identifier and channel when republishing fails, and avoid allowing a single delivery error to stop unrelated watchdog work.
-
-## Source And Ownership
-
-All four core components belong to the OpenFrame OSS Library's `openframe-client-core` artifact. In this tenant repository, the artifact is assembled into the OpenFrame client service rather than reimplemented locally. For changes to the component behavior, consult and update the library source linked above, then consume the corresponding published library version in the tenant service.
+All four core components documented here are supplied by the OpenFrame OSS Library's `openframe-client-core` artifact and assembled into the tenant service's OpenFrame client. Refer to the linked source files for implementation-level details and to the service's existing runtime configuration for deployment-specific publisher and NATS settings.

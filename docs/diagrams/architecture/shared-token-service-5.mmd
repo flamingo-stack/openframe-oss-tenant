@@ -1,5 +1,0 @@
-flowchart LR
-    Construct["Construct with Directory Manager"] --> Await["Await Token Update"]
-    Await --> Update["Encrypt and Persist Token"]
-    Update --> Ready["Encrypted Token Available to Client Runtime"]
-    Ready --> Await

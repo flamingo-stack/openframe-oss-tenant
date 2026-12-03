@@ -1,16 +1,17 @@
-flowchart TD
-    Start["First call to current()"] --> Init["Initialize OnceLock"]
-    Init --> Target{{"Supported target?"}}
-    Target -->|"macOS"| Command["Run /usr/bin/sw_vers"]
-    Target -->|"Windows"| Registry["Read CurrentVersion registry key"]
-    Target -->|"Other"| Default["Use default OsVersion"]
-    Command --> CommandOk{{"Command succeeded?"}}
-    CommandOk -->|"Yes"| ParseMac["Parse ProductVersion and BuildVersion"]
-    CommandOk -->|"No"| WarnMac["Warn and use default"]
-    Registry --> ParseWin["Combine version and build registry values"]
-    ParseMac --> Resolve["Resolve OsVersion"]
-    WarnMac --> Resolve
-    ParseWin --> Resolve
-    Default --> Resolve
-    Resolve --> Cache["Store value in OnceLock"]
-    Cache --> Return["Return shared reference"]
+sequenceDiagram
+    participant Caller as Client Caller
+    participant Current as current()
+    participant Detector as Platform Detector
+    participant Host as Host Operating System
+    Caller->>Current: Request OS version
+    Current->>Current: Check OnceLock
+    alt Value is already cached
+        Current-->>Caller: Return stable reference
+    else First request
+        Current->>Detector: Detect once
+        Detector->>Host: Read command or registry
+        Host-->>Detector: Version and build data, or failure
+        Detector-->>Current: Parsed value or default unknown value
+        Current->>Current: Log resolved value and cache it
+        Current-->>Caller: Return stable reference
+    end

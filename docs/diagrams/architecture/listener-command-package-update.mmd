@@ -1,7 +1,12 @@
 flowchart LR
-    CommandListener["Command Listener"] -->|"dispatches package update"| PackageUpdateHandler["Package Update Handler"]
-    PackageUpdateHandler -->|"checks manager"| SupportCheck["Package Manager Support Check"]
-    PackageUpdateHandler -->|"submits or attaches"| OrderStore["Package Update Order Store"]
-    PackageUpdateHandler -->|"reports rejection or supersession"| StatusReporter["Package Update Status Reporter"]
-    PackageUpdateHandler -->|"settles superseded delivery"| DeliveryResults["Delivery Results"]
-    OrderStore -->|"deferred work"| PackageUpdateRunManager["Package Update Run Manager"]
+    CommandBus["Command Listener"] --> Handler["PackageUpdateHandler"]
+    Handler --> Message["PackageUpdateMessage"]
+    Handler --> Support["Package Manager Support Check"]
+    Handler --> Orders["OrderStore"]
+    Handler --> Status["StatusReporter"]
+    Handler --> Results["DeliveryResults"]
+    Orders --> Runner["Package Update Run Manager"]
+    Runner --> Manager["Platform Package Manager"]
+    Runner --> Status
+    Status --> StatusStream["Package Update Status Stream"]
+    Results --> DeliveryStream["Delivery Result Stream"]

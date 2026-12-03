@@ -1,18 +1,20 @@
 sequenceDiagram
-    participant Agent as Package Update Agent
+    participant Nats as NATS JetStream
     participant Listener as Status Listener
     participant Processor as Status Processor
-    participant State as Device State Repository
-    participant Delivery as Delivery System
-    participant Request as Request Repository
+    participant Repos as State and Request Repositories
+    participant Delivery as Delivery Services
+    participant History as Execution Recorder
 
-    Agent->>Listener: Publish package-update status
-    Listener->>Processor: Validated status event
-    Processor->>State: Load state by tenant, request, and machine
-    Processor->>Processor: Drop duplicate, stale, or invalidly late event
-    Processor->>Processor: Reduce device state
-    Processor->>Delivery: Schedule or cancel prompt and deadline orders
-    Processor->>State: Save device state and execution history
-    Processor->>Request: Roll up device status to request status
-    Processor-->>Listener: Return successfully
-    Listener-->>Agent: Acknowledge message
+    Nats->>Listener: Package-update status
+    Listener->>Listener: Decode and validate event
+    Listener->>Processor: process(machineId, event)
+    Processor->>Repos: Load machine and device state
+    Processor->>Processor: Reject duplicate or stale event
+    Processor->>Processor: Apply state transition
+    Processor->>Delivery: Schedule or cancel prompt and force
+    Processor->>History: Record execution outcome
+    Processor->>Repos: Save device state
+    Processor->>Repos: Roll up request status
+    Processor-->>Listener: Return
+    Listener->>Nats: Acknowledge message

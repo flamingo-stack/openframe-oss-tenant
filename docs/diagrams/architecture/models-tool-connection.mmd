@@ -1,0 +1,7 @@
+flowchart LR
+    ClientCore["OpenFrame Client Core"] --> Model["ToolConnection Model"]
+    Model --> ConnectionService["Tool Connection Service"]
+    Model --> Processing["Tool Connection Processing Manager"]
+    Processing --> Publisher["Tool Connection Message Publisher"]
+    Publisher --> Messaging["Client Messaging Infrastructure"]
+    Model --> Storage["Client Tool State"]

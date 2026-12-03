@@ -1,0 +1,13 @@
+flowchart TD
+    Start["Start Post-Update Cleanup"] --> Backups["Find Executable Backups"]
+    Backups --> BackupResult{{"Backup Scan Succeeds?"}}
+    BackupResult -->|"Yes"| RemoveBackups["Remove Matching Backup Files"]
+    BackupResult -->|"No"| WarnBackups["Log Warning And Continue"]
+    RemoveBackups --> Temp["Sweep Temporary Artifacts"]
+    WarnBackups --> Temp
+    Temp --> SystemTemp["Scan System Temp Directory"]
+    SystemTemp --> StagingCheck{{"Staging Directory Differs?"}}
+    StagingCheck -->|"Yes"| Staging["Scan Update Staging Directory"]
+    StagingCheck -->|"No"| Count["Report Cleanup Count"]
+    Staging --> Count
+    Count --> Finish["Finish"]

@@ -1,230 +1,267 @@
 # Platform Directories
 
-The Platform Directories module provides the OpenFrame Client with a cross-platform filesystem layout and the safeguards needed to use it reliably. It resolves application support, logging, secured, update-staging, per-user, and tool-specific paths for Windows, macOS, and Linux. It also creates missing directories, applies platform-appropriate permissions, validates write access, repairs permissions, and handles macOS application bundles.
+The Platform Directories module provides the OpenFrame client with one cross-platform abstraction for filesystem locations, directory lifecycle, permissions, and tool artifacts. It is implemented in the OpenFrame OSS Library and runs as part of the repository's OpenFrame client artifact. The module hides operating-system differences across Windows, macOS, and Linux so higher-level client services can resolve stable locations for logs, application data, secured state, updates, and tool executables.
 
-The implementation is supplied by the `openframe_agent_lib` artifact in the OpenFrame OSS Library and is used at runtime by the OpenFrame Client. The source for this module is [directories.rs in the OpenFrame OSS Library](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/platform/directories.rs).
+Source implementation: [OpenFrame OSS Library `directories.rs`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/platform/directories.rs).
 
-## Responsibilities
+## Purpose And Scope
 
-Platform Directories has five primary responsibilities:
+Platform Directories centralizes filesystem policy for the client:
 
-- Resolve system and user filesystem locations without exposing operating-system-specific details to callers.
-- Maintain directories required for logs, application data, secured state, updates, and installed tool assets.
-- Apply and validate permissions appropriate to ordinary and administrator-only data.
-- Provide development and custom-directory modes that avoid requiring system-level access.
-- Support platform-specific installation behavior, including executable naming and macOS `.app` bundle cleanup.
+- Resolves system and user-specific directories.
+- Creates required directories and parent paths.
+- Applies platform-specific and module-specific permissions.
+- Validates existence, permissions, ownership, and write access.
+- Separates production directories from development-mode directories.
+- Resolves tool folders, agent executables, and downloaded assets.
+- Detects macOS application bundles and removes them during cleanup.
+- Checks whether a tool artifact is present, including GUI application directories.
+- Provides update staging paths that account for Windows script-blocking and antivirus constraints.
 
-## Position in the Client Architecture
+The module does not perform tool installation, service registration, or update orchestration itself. Those operations use its path and health-check APIs to decide where files belong and whether the client can safely access them.
 
-The module is a low-level platform service. Client services can ask for a logical location such as a tool folder or secured directory instead of assembling paths themselves. Directory creation and permission checks are centralized in `DirectoryManager`, while the surrounding client services remain responsible for the data written into those locations.
+## Architectural Position
+
+The module belongs to the Rust client platform layer. The client core constructs a `DirectoryManager`, then passes it to services that manage registration, logging, tool assets, updates, diagnostics, and uninstall operations.
 
 ```mermaid
 flowchart TD
-    ClientServices["OpenFrame Client Services"] --> DirectoryManager["DirectoryManager"]
+    ClientCore["OpenFrame Client Core"] --> DirectoryManager["DirectoryManager"]
     DirectoryManager --> PathResolution["Platform Path Resolution"]
-    DirectoryManager --> DirectoryLifecycle["Create, Validate, and Repair"]
-    DirectoryManager --> ToolPaths["Tool and Asset Paths"]
-    DirectoryManager --> BundleHandling["macOS App Bundle Handling"]
+    DirectoryManager --> Lifecycle["Directory Creation And Health Checks"]
+    DirectoryManager --> Permissions["Permission And Ownership Policy"]
+    DirectoryManager --> ToolPaths["Tool And Asset Paths"]
+    DirectoryManager --> BundleHandling["macOS Bundle Handling"]
     PathResolution --> Filesystem["Operating System Filesystem"]
-    DirectoryLifecycle --> Filesystem
+    Lifecycle --> Filesystem
+    Permissions --> Filesystem
     ToolPaths --> Filesystem
     BundleHandling --> Filesystem
 ```
 
-## Runtime Model
+The module consumes the platform permissions abstraction from the same client platform layer. It also uses the Rust `directories` crate for user-directory discovery and Tokio filesystem APIs for asynchronous artifact and bundle operations.
 
-`DirectoryManager` stores four pieces of state:
+## Core Components
 
-- `logs_dir`: the system or configured location for client logs.
-- `app_support_dir`: the application data root, including per-tool folders.
-- `secured_dir`: the location for administrator-controlled or sensitive data.
-- `user_logs_dir`: an optional per-user log location.
+### `DirectoryManager`
 
-The default constructor uses platform-specific system paths. `with_custom_dirs` allows callers such as tests or controlled deployments to provide all three primary paths. `with_user_logs_dir` keeps system application and secured paths but adds a user-specific logging location. `for_development` maps all primary paths to the user log location, which avoids privileged writes and treats the secured location as a regular development directory.
+`DirectoryManager` is the primary stateful abstraction. It stores four path values:
+
+- `logs_dir`: the system or configured directory for client logs.
+- `app_support_dir`: the root for OpenFrame application data and tool folders.
+- `secured_dir`: the directory intended for administrator- or root-controlled data.
+- `user_logs_dir`: an optional per-user log directory.
+
+The default constructor, `new`, uses platform defaults. `with_custom_dirs` supports explicit paths, which is useful for tests, packaging, and controlled deployments. `with_user_logs_dir` keeps system paths for application data and secured state while adding a user-specific log path. `for_development` redirects all managed paths to the user log location to avoid requiring elevated permissions during local development.
+
+The type implements `Default` by delegating to `new`.
+
+### Standalone Directory Resolution Functions
+
+The module exposes functions for resolving commonly used locations:
+
+- `get_app_support_directory` returns the system application-data root.
+- `get_logs_directory` returns the log root and honors the `OPENFRAME_LOG_DIR` environment override.
+- `get_chat_logs_directory` resolves the per-user logs for the OpenFrame chat application.
+- `get_secured_directory` returns the protected application-data location.
+- `get_install_directory` returns the Windows installation root.
+- `get_update_staging_directory` returns the update staging location.
+
+The implementation uses compile-time operating-system branches, so only the relevant platform path logic is compiled for a target.
+
+### Directory Lifecycle Operations
+
+The lifecycle API consists of three complementary operations:
+
+- `ensure_directories` creates required paths and applies permissions.
+- `validate_permissions` confirms that paths exist, have expected Unix modes where applicable, and are writable.
+- `fix_permissions` reapplies platform and module permission policy to existing paths.
+- `perform_health_check` runs creation followed by validation.
+
+Creation is recursive. Parent directories are created before the target directory, and a temporary `.write_test` file is used to verify actual write access. The temporary file is removed after the check.
+
+Failures are represented by `DirectoryError`, including creation failures, permission denial, validation failures, permission-fix failures, and missing home-directory information. Permission-layer errors are converted into directory-layer errors so callers do not need to understand platform permission internals.
+
+## Platform Path Policy
+
+The following table describes the default paths encoded by the module. Paths can be overridden in selected cases through constructors or environment configuration.
+
+| Purpose | Windows | macOS | Linux |
+|---|---|---|---|
+| Application support | `ProgramData/OpenFrame` or `C:\\ProgramData/OpenFrame` fallback | `/Library/Application Support/OpenFrame` | `/var/lib/openframe` |
+| System logs | Application support plus `logs` | `/Library/Logs/OpenFrame` | `/var/log/openframe` |
+| Secured data | Application support plus `secured` | `/Library/Application Support/OpenFrame/secured` | `/var/lib/openframe/secured` |
+| Install root | `ProgramFiles/OpenFrame` or `C:\\Program Files/OpenFrame` fallback | Not defined by this function | Not defined by this function |
+| Update staging | Install root plus `update` | System temporary directory | System temporary directory |
+| User OpenFrame logs | Local application data plus `OpenFrame/Logs` | `~/Library/Logs/OpenFrame` | `~/.local/share/openframe/logs` |
+| OpenFrame chat logs | `%LOCALAPPDATA%/com.openframe.chat/logs` equivalent | `~/Library/Logs/com.openframe.chat` | `~/.local/share/com.openframe.chat/logs` |
+
+When `OPENFRAME_LOG_DIR` is set, `get_logs_directory` uses its value. The function attempts to create the directory if it does not exist, reports creation errors to standard error, and still returns the configured path.
 
 ```mermaid
 flowchart LR
-    Constructor["DirectoryManager Constructor"] --> ModeDecision{{"Selected Mode?"}}
-    ModeDecision -->|"Default"| SystemPaths["System Application, Log, and Secured Paths"]
-    ModeDecision -->|"Custom"| CustomPaths["Caller-Provided Paths"]
-    ModeDecision -->|"User Logs"| MixedPaths["System Paths Plus User Logs"]
-    ModeDecision -->|"Development"| UserPaths["User Paths for All Categories"]
-    SystemPaths --> ManagerState["DirectoryManager State"]
-    CustomPaths --> ManagerState
-    MixedPaths --> ManagerState
-    UserPaths --> ManagerState
+    Request["Resolve Directory"] --> Override{{"Log Override Set?"}}
+    Override -->|"Yes"| Custom["OPENFRAME_LOG_DIR"]
+    Override -->|"No"| Platform{{"Operating System"}}
+    Platform -->|"Windows"| WindowsPath["ProgramData/OpenFrame/logs"]
+    Platform -->|"macOS"| MacPath["/Library/Logs/OpenFrame"]
+    Platform -->|"Linux"| LinuxPath["/var/log/openframe"]
+    Custom --> Result["Return Path"]
+    WindowsPath --> Result
+    MacPath --> Result
+    LinuxPath --> Result
 ```
 
-## Platform Path Layout
+## Permission Model
 
-The following paths are compiled or selected according to the target operating system. Values that depend on the environment are resolved at runtime.
+### Standard Directories
 
-| Purpose | Windows | macOS | Linux |
-| --- | --- | --- | --- |
-| Application support | `ProgramData/OpenFrame` or the `ProgramData` override | `/Library/Application Support/OpenFrame` | `/var/lib/openframe` |
-| System logs | Application support plus `logs` | `/Library/Logs/OpenFrame` | `/var/log/openframe` |
-| Secured data | Application support plus `secured` | `/Library/Application Support/OpenFrame/secured` | `/var/lib/openframe/secured` |
-| Install root | `ProgramFiles/OpenFrame` or `C:\\Program Files\\OpenFrame` | Not defined by this function | Not defined by this function |
-| Update staging | Install root plus `update` | Process temporary directory | Process temporary directory |
-| User logs | Local application data plus `OpenFrame/Logs` | Home plus `Library/Logs/OpenFrame` | Home plus `.local/share/openframe/logs` |
-| Chat logs | Home plus `AppData/Local/com.openframe.chat/logs` | Home plus `Library/Logs/com.openframe.chat` | Home plus `.local/share/com.openframe.chat/logs` |
+Logs and application-support directories use the shared `Permissions::directory()` policy and then undergo a writeability check. Platform-specific setup is applied when a directory is created or repaired:
 
-### Log Directory Override
+- Windows relies on inherited operating-system permissions.
+- macOS attempts recursive `root:admin` ownership and mode `755`.
+- Linux applies mode `755` and attempts recursive `root:root` ownership.
 
-`get_logs_directory` checks `OPENFRAME_LOG_DIR` before applying operating-system defaults. If the override does not exist, the function attempts to create it. Creation failures are reported to standard error, but the configured path is still returned so the caller can decide how to handle the later health check.
+The implementation deliberately treats ownership command failures differently from filesystem mode failures. On Unix, mode-setting errors are returned, while `chown` command status is not used as the sole failure condition. The subsequent validation step determines whether the resulting directory is acceptable.
 
-### Fallback User Location
+### Secured Directory
 
-The user-log resolver uses `directories::BaseDirs`. If a home or local-data directory cannot be determined, it falls back to a temporary directory containing `OpenFrame/Logs`. This keeps development and user-scoped logging available even when the operating system does not expose the expected user directories.
+The secured directory receives stricter handling outside development mode:
 
-## Directory Lifecycle
+- Linux uses mode `700` and attempts `root:root` ownership.
+- macOS validates root ownership and intentionally does not enforce the same mode check because user processes may need to read files.
+- Windows trusts the administrator-created directory and the native permission model.
 
-`perform_health_check` is the main lifecycle operation. It first calls `ensure_directories`, then calls `validate_permissions`. This ordering makes the operation suitable for startup or installation checks: missing directories are created before their state is evaluated.
-
-```mermaid
-sequenceDiagram
-    participant Caller
-    participant Manager as DirectoryManager
-    participant FS as Filesystem
-    participant Perm as Permission Layer
-    Caller->>Manager: perform_health_check()
-    Manager->>Manager: ensure_directories()
-    Manager->>FS: Create logs and application directories
-    Manager->>Perm: Apply ordinary directory permissions
-    Manager->>FS: Create secured directory
-    Manager->>Perm: Apply secured permissions
-    Manager->>Manager: validate_permissions()
-    Manager->>FS: Check metadata and temporary write access
-    Manager-->>Caller: Success or DirectoryError
-```
-
-### Creating Ordinary Directories
-
-`ensure_directories` creates the logs directory, application support directory, and optional user logs directory with `create_directory_with_permissions`. That helper:
-
-1. Creates missing parent directories.
-2. Creates the requested directory.
-3. Applies platform-specific ownership and mode settings when the directory is newly created.
-4. Applies the shared `Permissions::directory()` policy.
-5. Creates and removes a temporary `.write_test` file to verify write access.
-
-Existing directories are not recreated, but their shared permission policy is reapplied and their write access is checked.
-
-### Creating Secured Directories
-
-The secured directory follows a separate path because its access policy is stricter. In production mode, new and existing secured directories receive administrator-only handling. In development mode, the module deliberately uses ordinary directory permissions so local development does not require elevated privileges.
-
-### Validation and Repair
-
-`validate_permissions` verifies that managed directories exist, have the expected Unix mode where applicable, and are writable. The secured validation additionally checks administrator-only properties:
-
-- Windows relies on the system permissions inherited from an administrator-created directory.
-- macOS checks that the directory is owned by root and intentionally does not require the Linux mode check.
-- Linux and other Unix targets expect mode `700` and root ownership.
-
-`fix_permissions` reapplies ordinary permissions and secured-directory permissions without creating missing directories. A missing path therefore remains a validation failure rather than being silently created by a repair operation.
-
-## Permission Strategy
-
-The module separates portable policy from operating-system implementation:
-
-- Windows relies on the system security model and permissions inherited from administrator-created directories.
-- macOS uses `root:admin` ownership and mode `755` for ordinary system directories when setting permissions. Secured directories are checked for root ownership, while user processes can still read files according to the platform's intended behavior.
-- Linux applies mode `755` to ordinary directories and attempts to set `root:root` ownership. Secured directories use mode `700` and root ownership.
-- The shared `Permissions` type, imported from the client permissions subsystem, applies the common directory policy and provides metadata-based permission inspection on Unix systems.
-
-The implementation treats failed ownership commands differently from failed filesystem operations: ownership commands are attempted, while the explicit mode operation and shared permission application return errors when they cannot be completed. Final validation and the write probe provide a second line of defense.
-
-## Tool and Asset Paths
-
-Tool assets are rooted below the application support directory. The path helpers provide consistent handling for installed tool agents:
-
-| Function | Result |
-| --- | --- |
-| `get_tool_folder(tool_agent_id)` | The tool's application-support subdirectory. |
-| `get_agent_path(tool_agent_id)` | The default agent executable inside that tool folder. |
-| `get_tool_executable_path(tool_agent_id, executable_path)` | An absolute caller-provided path, a tool-relative path, or the default agent path. |
-| `get_asset_path(tool_agent_id, asset_filename, is_executable)` | A tool-relative asset path, adding `.exe` on Windows for executable assets when needed. |
-| `tool_artifact_present(path, is_gui_app)` | An asynchronous existence and usability check for a non-empty file or, for GUI tools, a directory artifact. |
-
-The default agent filename is `agent.exe` on Windows and `agent` on other platforms. A caller-provided absolute executable path is returned unchanged; relative paths are placed under the selected tool's folder.
+In development mode, the secured directory uses regular directory permissions and only needs to be writable by the current process. This allows local development without requiring root or administrator privileges.
 
 ```mermaid
 flowchart TD
-    ToolId["Tool Agent ID"] --> ToolFolder["Application Support / Tool Folder"]
-    ToolFolder --> AgentPath["Default Agent Executable"]
-    ToolFolder --> AssetPath["Named Asset"]
-    AssetPath --> WindowsRule{{"Windows Executable?"}}
-    WindowsRule -->|"Yes and no .exe"| AddExtension["Append .exe"]
-    WindowsRule -->|"No"| KeepName["Keep Asset Name"]
-    AddExtension --> ArtifactCheck["Asynchronous Artifact Check"]
-    KeepName --> ArtifactCheck
-    AgentPath --> ArtifactCheck
+    Ensure["Ensure Secured Directory"] --> Development{{"Development Mode?"}}
+    Development -->|"Yes"| Regular["Apply Regular Directory Permissions"]
+    Development -->|"No"| Production["Apply Secured Permissions"]
+    Production --> OperatingSystem{{"Operating System"}}
+    OperatingSystem -->|"Linux"| LinuxSecure["Mode 700, Attempt root:root"]
+    OperatingSystem -->|"macOS"| MacSecure["Root-Owned Directory Policy"]
+    OperatingSystem -->|"Windows"| WindowsSecure["Administrator-Created Native Permissions"]
+    Regular --> WriteCheck["Verify Write Access"]
+    LinuxSecure --> Validate["Validate Ownership And Mode"]
+    MacSecure --> Validate
+    WindowsSecure --> Validate
+    WriteCheck --> Complete["Directory Ready"]
+    Validate --> Complete
 ```
 
-## macOS Application Bundle Support
+## Health Check And Recovery Flow
 
-The module recognizes an executable embedded in a macOS application bundle by walking its ancestors and finding the first path whose extension is `app`. `find_app_bundle_path` converts a path such as an executable below `Contents/MacOS` into the bundle root. `is_app_bundle_path` provides a lightweight string check for paths containing `.app/`.
+`perform_health_check` is the preferred readiness operation. It first ensures all configured directories exist, then validates their permissions and write access. `fix_permissions` is available when paths exist but have drifted from policy; it does not create missing directories.
 
-The asynchronous `remove_app_bundle` and `remove_app_bundle_path` functions are compiled only for macOS. They are idempotent: if no bundle can be found, or the bundle has already been removed, they log the condition and return success. When a bundle exists, they remove it recursively and add contextual error information if removal fails.
+```mermaid
+sequenceDiagram
+    participant Service as Client Service
+    participant Manager as DirectoryManager
+    participant FS as Filesystem
+    Service->>Manager: perform_health_check()
+    Manager->>FS: Create missing directories
+    Manager->>FS: Apply platform permissions
+    Manager->>FS: Apply secured-directory policy
+    Manager->>FS: Create and remove write-test file
+    Manager->>FS: Validate existence, mode, ownership, and access
+    alt Validation succeeds
+        Manager-->>Service: Ok
+    else Validation fails
+        Manager-->>Service: DirectoryError
+        Service->>Manager: fix_permissions()
+        Manager->>FS: Reapply directory policies
+    end
+```
 
-## Error Handling
+## Tool And Asset Path Resolution
 
-`DirectoryError` gives callers structured failure categories:
+Tool-related paths are rooted below the application-support directory and keyed by `tool_agent_id`:
 
-- `CreateFailed`: a directory or parent could not be created.
-- `PermissionDenied`: the path exists but the write probe or administrator-only check failed.
-- `ValidationFailed`: the path is missing or its metadata does not meet the expected policy.
-- `FixFailed`: applying platform or shared permissions failed.
-- `HomeDirectoryNotFound`: reserved for failures to determine a user home directory.
+- `get_tool_folder` returns the tool-specific directory.
+- `get_agent_path` returns the default agent executable path.
+- `get_tool_executable_path` returns an explicitly supplied executable when it is absolute, resolves relative paths below the tool folder, or falls back to the default agent filename.
+- `get_asset_path` resolves an asset below the tool folder and appends `.exe` on Windows when the asset is marked executable and does not already have that extension.
+- `tool_artifact_present` asynchronously checks that a regular artifact is a non-empty file. For GUI applications, a directory is also accepted.
 
-The error carries the relevant path where available and implements `Display` and `Error`, allowing it to be logged or propagated through higher-level client services. Permission-layer errors are converted into directory errors so callers do not need to understand the lower-level permission subsystem.
+The default agent filename is `agent.exe` on Windows and `agent` on other supported platforms. Absolute executable paths are preserved, which allows callers to use externally managed installations without relocating them into application support.
 
-## Operational Guidance
+```mermaid
+flowchart TD
+    ToolRequest["Tool Path Request"] --> Kind{{"Requested Path Type"}}
+    Kind -->|"Default Agent"| Agent["tool folder / agent or agent.exe"]
+    Kind -->|"Executable Path"| Absolute{{"Absolute Path?"}}
+    Absolute -->|"Yes"| Preserve["Use Supplied Path"]
+    Absolute -->|"No"| JoinExecutable["tool folder / Supplied Path"]
+    Kind -->|"Asset"| Executable{{"Executable Asset?"}}
+    Executable -->|"Yes"| AddExtension["Add .exe On Windows If Needed"]
+    Executable -->|"No"| KeepName["Keep Asset Filename"]
+    AddExtension --> JoinAsset["tool folder / Asset"]
+    KeepName --> JoinAsset
+```
 
-### Production Startup
+## macOS Application Bundles
 
-Use `DirectoryManager::new()` followed by `perform_health_check()` during service startup or installation. A successful result means the managed directories exist, the shared directory policy was applied, the secured path passed its platform-specific checks, and the current process can write to the required locations.
+`find_app_bundle_path` walks the ancestors of an executable path and returns the first ancestor whose extension is `.app`. This supports paths such as an application binary below `Contents/MacOS`. `is_app_bundle_path` provides a lightweight string check for whether a path contains `.app/`.
 
-### Development and Testing
+The asynchronous `remove_app_bundle` and `remove_app_bundle_path` functions are compiled for macOS only. They are idempotent: if no bundle can be found or the bundle has already been removed, they log the condition and return successfully. When a bundle exists, they remove it recursively and attach path context to filesystem errors.
 
-Use `DirectoryManager::for_development()` when running without administrator privileges. For isolated tests, use `with_custom_dirs` with temporary directories. Custom paths should still be passed through `perform_health_check` so directory creation, permission application, and write probing are exercised consistently.
+## Development And Production Modes
 
-### Troubleshooting
+`for_development` configures the logs, application-support, secured, and user-log paths to the same user-owned directory. This avoids privileged filesystem operations and makes the client easier to run from a developer workstation.
 
-1. Check whether `OPENFRAME_LOG_DIR` redirects logs to an unexpected location.
-2. Confirm that the process has permission to create the platform-specific application support path.
-3. Inspect the secured directory separately because it uses a stricter policy than ordinary directories.
-4. Call `fix_permissions` only after confirming that the directories exist and the process has sufficient authority.
-5. On macOS, verify that an executable path actually contains an `.app` ancestor before expecting bundle removal.
+Production constructors preserve the distinction between:
 
-## API Surface Summary
+- System-owned logs and application data.
+- Administrator- or root-controlled secured state.
+- Optional user-facing logs.
 
-### Path Resolution Functions
+The distinction is detected internally by comparing `logs_dir` with `user_logs_dir`. Callers should use the constructors rather than manually reproducing this detection logic.
 
-`get_app_support_directory`, `get_logs_directory`, `get_chat_logs_directory`, `get_secured_directory`, `get_install_directory`, and `get_update_staging_directory` expose operating-system-aware locations. The install-directory function is Windows-only; the other functions provide target-specific implementations as compiled by the client.
+## Integration With The Client
 
-### Permission Functions
+Platform Directories is a foundational utility for the larger OpenFrame client runtime. Its outputs are consumed conceptually by the following client areas represented in the module tree:
 
-`set_directory_permissions` and `set_secured_directory_permissions` implement the platform-specific portions of permission handling. `DirectoryManager::validate_permissions` checks state, while `DirectoryManager::fix_permissions` attempts to restore it.
+- Logging and log shipping use system or user log paths.
+- Tool installation, tool execution, and tool updates use tool folders, executable paths, asset paths, and update staging.
+- Client update and cleanup flows use installation and staging locations and may remove macOS bundles.
+- Configuration and machine-information services persist data below application-support or secured locations.
+- Doctor checks use directory health and permission validation when diagnosing installation problems.
+- Uninstall and migration flows use bundle detection and filesystem cleanup paths.
 
-### Directory Manager Functions
+These integrations are consumers of the directory policy; Platform Directories remains responsible for path construction and filesystem readiness rather than service-level orchestration.
 
-`new`, `with_custom_dirs`, and `with_user_logs_dir` construct managers for different runtime contexts. `for_development` creates the non-privileged configuration. `perform_health_check` is the combined create-and-validate operation; `ensure_directories`, `validate_permissions`, and `fix_permissions` expose its individual lifecycle stages. Accessors return the configured logs, application support, secured, and effective user-log paths.
+## Operational Considerations
 
-### Tool and Bundle Functions
+### Privileges
 
-`get_tool_folder`, `get_agent_path`, `get_tool_executable_path`, `get_asset_path`, and `tool_artifact_present` support tool installation and execution. `find_app_bundle_path`, `is_app_bundle_path`, `remove_app_bundle`, and `remove_app_bundle_path` support macOS GUI application lifecycle operations.
+System paths on macOS and Linux generally require elevated privileges to create or repair. A failed health check should be interpreted as an installation or permissions problem, not merely as a missing directory. Development mode is intended for non-privileged local execution.
 
-## Design Constraints
+### Environment Overrides
 
-- Paths are resolved locally and are not portable across operating systems; callers should use the helpers rather than persist assumptions about absolute locations.
-- Permission semantics differ between Windows, macOS, and Linux, so a successful operation on one platform does not imply identical metadata on another.
-- Health checks require write access, not merely path existence.
-- Development mode intentionally relaxes secured-directory handling and must not be treated as a production security configuration.
-- Update staging defaults to the system temporary directory on non-Windows platforms, while Windows uses the installation tree to accommodate published antivirus exclusions.
-- Tool artifact checks treat non-empty files as valid and allow directories only when the tool is explicitly a GUI application.
+Only the log root has an environment override in this module: `OPENFRAME_LOG_DIR`. Custom application-support and secured paths must be supplied through `DirectoryManager::with_custom_dirs` by the embedding code.
+
+### Validation Behavior
+
+Validation checks actual write access by creating a temporary file. This is stronger than checking only metadata or permission bits, but it creates a short-lived filesystem entry and therefore requires a writable, functioning filesystem.
+
+### Update Staging
+
+Windows stages updates below the installation root, while non-Windows platforms use the system temporary directory. This platform difference is intentional and accommodates the client update workflow's Windows script-reading and antivirus constraints.
+
+## Error Handling And Diagnostics
+
+The module reports failures through `DirectoryError` variants:
+
+- `CreateFailed` identifies a path that could not be created.
+- `PermissionDenied` identifies a path that cannot be written or does not satisfy access policy.
+- `ValidationFailed` identifies missing paths, incorrect modes, or ownership problems.
+- `FixFailed` identifies a failure while applying permissions.
+- `HomeDirectoryNotFound` represents an inability to resolve a user home directory, although the user-directory helper also provides a temporary-directory fallback.
+
+Logging records directory creation, permission application, health-check progress, and macOS bundle cleanup. Consumers should preserve the error context when surfacing installation or diagnostic failures.
 
 ## Summary
 
-Platform Directories is the filesystem boundary for the OpenFrame Client. It centralizes path resolution, directory lifecycle management, permission enforcement, tool asset layout, and macOS bundle handling. Its principal abstraction, `DirectoryManager`, gives higher-level client components a consistent API while preserving the security and installation conventions required by each supported operating system.
+Platform Directories is the filesystem policy boundary for the OpenFrame client. It combines operating-system-specific path resolution with explicit lifecycle, permission, and artifact checks. By using `DirectoryManager` and its constructors, client services can share consistent locations while retaining safe production permissions and a practical development mode.

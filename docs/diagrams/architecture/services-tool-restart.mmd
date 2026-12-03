@@ -1,0 +1,8 @@
+flowchart LR
+    Caller["Restart caller"] --> RestartService["ToolRestartService"]
+    RestartService --> ToolOps["ToolOps lock and busy marker"]
+    RestartService --> InstalledTools["InstalledToolsService registry lookup"]
+    RestartService --> ToolKill["ToolKillService stop and start"]
+    RestartService --> RunManager["ToolRunManager supervision"]
+    ToolKill --> ServiceManager["Operating system service or process controls"]
+    RunManager --> ToolProcess["Supervised tool process"]

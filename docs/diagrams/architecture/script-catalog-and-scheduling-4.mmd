@@ -1,0 +1,10 @@
+sequenceDiagram
+    participant Caller as RMM Caller
+    participant Repo as Schedule Repository
+    participant Mongo as MongoDB
+    Caller->>Repo: Request schedules sorted by deviceCount
+    Repo->>Mongo: Match tenant, filters, and search
+    Repo->>Mongo: Lookup same-tenant machine assignments
+    Mongo-->>Repo: Schedule rows with computed counts
+    Repo->>Repo: Apply count and ID cursor ordering
+    Repo-->>Caller: Page rows and encoded cursor

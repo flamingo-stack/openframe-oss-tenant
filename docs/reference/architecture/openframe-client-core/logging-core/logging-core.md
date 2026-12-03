@@ -1,257 +1,289 @@
 # Logging Core
 
-## Overview
+The Logging Core module provides the OpenFrame client’s process-wide logging bootstrap and observability boundary. It configures `tracing`, selects a platform-appropriate log location, writes either compact text or structured JSON, records log-level metrics, exposes the active log file and metrics store, and provides a direct-write fallback for situations in which the tracing pipeline is unavailable.
 
-The Logging Core module is the initialization and orchestration layer for the OpenFrame client logging subsystem. It configures the global `tracing` subscriber, selects a platform-appropriate log location, writes logs to a durable file, optionally emits logs to standard output and standard error, records log metrics, and provides a direct-write fallback when the tracing pipeline is unavailable.
+The implementation is supplied by the `openframe_agent_lib` artifact in the OpenFrame OSS Library. The source for this module is [`clients/openframe-client/src/logging/mod.rs`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/logging/mod.rs).
 
-The implementation is supplied by the `openframe_agent_lib` artifact in the OpenFrame OSS Library and runs inside the OpenFrame client. The source file documented here is [logging/mod.rs](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/logging/mod.rs).
+## Purpose and Scope
 
-Logging Core is intended to be initialized early in the client lifecycle. Initialization is process-wide and idempotent: subsequent calls do not rebuild the subscriber or reopen the logging pipeline.
+Logging Core is the root of the client logging subsystem. It is responsible for:
 
-## Responsibilities
+- Initializing logging once during application startup.
+- Selecting system or development-mode log directories through `DirectoryManager`.
+- Verifying that the selected directory is usable before opening the log file.
+- Choosing compact text output by default or structured JSON when `OPENFRAME_LOG_FORMAT=json` is set.
+- Filtering events through `EnvFilter`, with `info,async_nats=warn` as the fallback filter.
+- Sending log records to the configured file and, when enabled, to standard output or standard error.
+- Attaching a metrics layer that counts events by log level.
+- Preserving a direct file handle for `manual_log` fallback writes.
+- Optionally starting log shipping when both a shipping endpoint and agent identifier are available.
 
-Logging Core coordinates the following concerns:
+Log parsing, source tracking, rotation, metrics storage, NATS streaming, and shipping are implemented by sibling components in the same logging subsystem. Logging Core assembles those capabilities but does not itself parse lines or perform rotation. In particular, the source code states that rotation is coordinated by `LogStreamingRunManager` so streaming can complete before a file is rotated.
 
-- Selects the system or development log directory through `DirectoryManager`.
-- Verifies that the selected logging directories are usable before configuring tracing.
-- Resolves the active log file as `openframe.log`.
-- Installs either compact text logging or structured JSON logging.
-- Preserves a direct file handle for emergency or manual logging.
-- Keeps the asynchronous non-blocking file writer alive for text logging.
-- Adds the metrics layer to the global subscriber.
-- Exposes the shared metrics store to other client components.
-- Starts log shipping when both a shipping endpoint and agent identifier are available.
-- Provides a consistent initialization message for operational diagnostics.
+## Position in the Client Architecture
 
-The module also declares the adjacent logging capabilities for parsing, source tracking, rotation, metrics, NATS streaming, and shipping. Those capabilities are separate implementation areas; Logging Core wires them into the client lifecycle rather than duplicating their processing logic.
-
-## Architecture Overview
-
-```mermaid
-flowchart TD
-    Startup["OpenFrame Client Startup"] --> Init["init or init_file_only"]
-    Init --> Once["Process-wide Once Guard"]
-    Once --> Directories["DirectoryManager"]
-    Directories --> Health["Directory Health Check"]
-    Health --> Path["openframe.log Path"]
-    Path --> Format{{"JSON Format?"}}
-    Format -->|"Yes"| Json["JsonLayer"]
-    Format -->|"No"| Text["Compact Text Layers"]
-    Json --> Subscriber["Global Tracing Subscriber"]
-    Text --> Subscriber
-    Subscriber --> Metrics["MetricsLayer and MetricsStore"]
-    Subscriber --> File["Log File"]
-    Subscriber --> Console["Stdout or Stderr"]
-    Init --> Shipping{{"Endpoint and Agent ID?"}}
-    Shipping -->|"Yes"| Shipper["Background LogShipper"]
-    Shipping -->|"No"| Ready["Logging Ready"]
-    Shipper --> Ready
-    File --> Consumers["Client Services and Diagnostics"]
-```
-
-## Initialization API
-
-### `init`
-
-`init(log_endpoint, agent_id)` configures the full logging pipeline. In text mode it writes compact, non-ANSI records to the log file and also exposes a console layer. In JSON mode it installs `JsonLayer`, which writes structured records to the file and mirrors them to standard output or standard error.
-
-The optional `log_endpoint` and `agent_id` values enable background log shipping only when both values are present. Supplying one without the other does not start a shipper.
-
-### `init_file_only`
-
-`init_file_only(log_endpoint, agent_id)` uses the same initialization path with file-only behavior enabled. In text mode, the stdout layer is omitted, while the file layer and metrics layer remain active. The function still accepts shipping parameters, so file-only console output does not imply file-only transport behavior.
-
-### Initialization Sequence
-
-```mermaid
-sequenceDiagram
-    participant Client as OpenFrame Client
-    participant Core as Logging Core
-    participant Dirs as Directory Manager
-    participant Trace as Tracing Subscriber
-    participant Ship as Log Shipper
-
-    Client->>Core: init(endpoint, agent_id)
-    Core->>Core: Apply process-wide once guard
-    Core->>Dirs: Select system or development directories
-    Dirs-->>Core: Directory manager
-    Core->>Dirs: Perform health check
-    Dirs-->>Core: Success or error
-    Core->>Core: Resolve openframe.log
-    Core->>Trace: Install text or JSON layers
-    Trace-->>Core: Subscriber installed
-    Core->>Trace: Emit initialization record
-    opt Endpoint and agent ID are present
-        Core->>Ship: Construct LogShipper
-        Ship-->>Core: Background shipping active
-    end
-    Core-->>Client: Return initialization result
-```
-
-If directory validation, file creation, JSON layer construction, or global subscriber installation fails, the function returns an I/O error and writes an explanatory diagnostic to standard error. Because initialization is protected by `Once`, a failed first attempt is not retried by later calls in the same process.
-
-## Log Location Resolution
-
-`get_log_file_path` derives the file path from a `DirectoryManager`:
-
-- In development mode, detected by the presence of `OPENFRAME_DEV_MODE`, the file is placed in the user log directory.
-- Otherwise, the file is placed in the system log directory.
-- The filename is always `openframe.log`.
-
-This choice avoids permission problems during local development while preserving system-level placement for installed client processes. The directory manager health check runs before the file is opened.
+The client initializes Logging Core early so subsequent services, listeners, authentication flows, command execution, and update operations can emit diagnostics through the process-wide tracing subscriber. The module is part of the Rust `openframe-client-core` library supplied by the OpenFrame OSS Library and consumed by this repository’s client runtime.
 
 ```mermaid
 flowchart LR
-    Env["OPENFRAME_DEV_MODE"] --> Decision{{"Environment Variable Present?"}}
-    Decision -->|"Yes"| User["User Logs Directory"]
-    Decision -->|"No"| System["System Logs Directory"]
-    User --> File["openframe.log"]
-    System --> File
+    Runtime["OpenFrame Client Runtime"] --> Init["Logging Core init"]
+    Init --> Directories["Directory Manager"]
+    Init --> Filter["Environment Filter"]
+    Init --> Output["Text or JSON Output"]
+    Init --> Metrics["Metrics Layer"]
+    Output --> LogFile["openframe.log"]
+    Output --> ProcessOutput["Stdout or Stderr"]
+    Metrics --> MetricsStore["Metrics Store"]
+    Init --> Shipping["Optional Log Shipping"]
+    Shipping --> Endpoint["Configured Log Endpoint"]
 ```
+
+## Module Components
+
+| Component | Responsibility |
+| --- | --- |
+| `init` | Initializes normal logging with file and process output. |
+| `init_file_only` | Initializes logging with file output while suppressing the normal stdout layer. |
+| `init_inner` | Performs one-time directory checks, file setup, subscriber construction, initial logging, and optional shipping setup. |
+| `JsonLayer` | Implements a `tracing_subscriber::Layer` that serializes events, span context, source metadata, and errors as JSON. |
+| `manual_log` | Writes a timestamped fallback line directly to the active file and stdout. |
+| `get_log_file_path` | Resolves `openframe.log` under the system or development user log directory. |
+| `get_metrics_store` | Returns the process-wide metrics store after initialization. |
+| `LOG_FILE` | Stores the file used by direct fallback logging. |
+| `LOG_GUARD` | Keeps the non-blocking text file writer alive for the process lifetime. |
+| `METRICS_STORE` | Stores the shared metrics store created during initialization. |
+
+## Initialization Lifecycle
+
+`init` and `init_file_only` both delegate to the private `init_inner` function. The difference is whether normal text-mode initialization includes a stdout formatting layer.
+
+```mermaid
+flowchart TD
+    Start["Startup calls init or init_file_only"] --> Once["Enter one-time initialization gate"]
+    Once --> Mode{"Development mode?"}
+    Mode -->|"Yes"| UserDirs["Use development user log directory"]
+    Mode -->|"No"| SystemDirs["Use system log directory"]
+    UserDirs --> Health["Run directory health check"]
+    SystemDirs --> Health
+    Health -->|"Failure"| InitError["Report initialization error"]
+    Health -->|"Success"| Path["Resolve openframe.log"]
+    Path --> Fallback["Open direct fallback file"]
+    Fallback --> Metrics["Create metrics layer and global store"]
+    Metrics --> Filter["Build EnvFilter"]
+    Filter --> Format{"JSON format?"}
+    Format -->|"Yes"| Json["Install JsonLayer and metrics layer"]
+    Format -->|"No"| Text["Install text layers and metrics layer"]
+    Json --> Subscriber["Set global tracing subscriber"]
+    Text --> Subscriber
+    Subscriber --> Initial["Emit initialization records"]
+    Initial --> Ship{"Endpoint and agent ID present?"}
+    Ship -->|"Yes"| StartShip["Construct LogShipper"]
+    Ship -->|"No"| Ready["Logging ready"]
+    StartShip --> Ready
+```
+
+### Initialization Preconditions
+
+Before a subscriber is installed, the module:
+
+1. Chooses `DirectoryManager::for_development()` when `OPENFRAME_DEV_MODE` is present. Otherwise it uses `DirectoryManager::new()`.
+2. Calls `perform_health_check()` on the selected directory manager.
+3. Resolves the log path with `get_log_file_path`.
+4. Opens the log file in create-and-append mode and stores a second handle in `LOG_FILE` for direct fallback writes.
+5. Creates the metrics layer and publishes its metrics store through `METRICS_STORE`.
+
+A directory health-check failure or failure to open the fallback file is returned as an `std::io::Error`, and an explanatory message is sent to standard error.
+
+### One-Time Initialization
+
+A process-wide `Once` prevents multiple attempts from installing competing global subscribers. The subscriber is installed with `tracing::subscriber::set_global_default`, so all later tracing events use the configuration selected by the first successful initialization path.
+
+Callers should initialize Logging Core once, early in process startup, before services and background tasks begin emitting events. The module does not provide a reset or shutdown API. The non-blocking writer guard is intentionally retained in `LOG_GUARD` for the process lifetime.
+
+## Log Destination Resolution
+
+`get_log_file_path` always names the file `openframe.log`. Its parent directory depends on the development-mode environment flag:
+
+| Condition | Directory source | Result |
+| --- | --- | --- |
+| `OPENFRAME_DEV_MODE` is present | `DirectoryManager::user_logs_dir()` | User-scoped `openframe.log` |
+| `OPENFRAME_DEV_MODE` is absent | `DirectoryManager::logs_dir()` | System-scoped `openframe.log` |
+
+The module does not construct operating-system-specific paths itself. Directory creation, permissions, and platform-specific locations remain the responsibility of `DirectoryManager` from the platform directories component.
 
 ## Output Modes
 
-### Compact Text Mode
+### Text Mode
 
-Text is the default when `OPENFRAME_LOG_FORMAT` is absent or has a value other than `json`. Logging Core installs:
+Text mode is the default unless `OPENFRAME_LOG_FORMAT` equals `json`, ignoring case. It installs a compact, single-line formatter with target and level fields and ANSI color disabled.
 
-- An environment-controlled filter, defaulting to `info,async_nats=warn`.
-- A compact file layer with target and level fields and ANSI color disabled.
-- A compact stdout layer unless file-only mode is selected.
-- A non-blocking file writer named `of-log-writer`.
-- The `WorkerGuard` needed to keep the non-blocking writer alive.
+- The file layer writes through `tracing_appender::non_blocking`.
+- The `WorkerGuard` is retained in `LOG_GUARD` so queued records continue to flush.
+- Normal initialization adds a matching stdout layer.
+- File-only initialization omits the stdout layer while retaining file output.
+- The environment filter applies to both text destinations.
 
-The file writer is configured as non-lossy. The writer guard is stored in process-global state so it remains alive for the lifetime of the logging system.
+Text mode is intended to be easy to read in local logs while remaining suitable for service supervisors and log collection agents.
 
-### Structured JSON Mode
+### JSON Mode
 
-JSON mode is selected with `OPENFRAME_LOG_FORMAT=json`, case-insensitively. Logging Core creates a `JsonLayer` around the resolved log file and combines it with the environment filter and metrics layer.
+JSON mode is selected with `OPENFRAME_LOG_FORMAT=json`. The `JsonLayer` opens the log file directly and writes one serialized `LogEntry` per event.
 
-Each JSON record contains the following top-level fields when available:
+Each JSON entry can contain:
 
-| Field | Meaning |
+| Field | Description |
 | --- | --- |
 | `timestamp` | UTC timestamp with microsecond precision. |
-| `level` | Tracing level, such as `INFO` or `ERROR`. |
-| `target` | Event target from tracing metadata. |
-| `module_path` | Rust module path, when supplied by the event. |
-| `file` | Source filename, when supplied by the event. |
-| `line` | Source line number, when supplied by the event. |
+| `level` | Event level such as `INFO`, `WARN`, or `ERROR`. |
+| `target` | The tracing event target. |
+| `module_path` | Rust module path when supplied by event metadata. |
+| `file` | Source file when supplied by event metadata. |
+| `line` | Source line when supplied by event metadata. |
 | `thread` | Debug representation of the current thread identifier. |
-| `message` | The event message. |
+| `message` | Dedicated message text captured from the event. |
 | `error` | Optional error field. |
-| Additional fields | Event fields and enclosing span context, flattened into `context`. |
+| Additional context | Event fields merged with fields captured from enclosing spans. |
 
-JSON events are written to the log file and mirrored to the console. Informational and lower-severity events use stdout; warnings and errors use stderr. This split supports service managers that capture the two streams separately.
+JSON records are written to the file and also routed to process output. Records at `INFO` or lower severity go to stdout; warnings and errors go to stderr.
 
-## Structured Context Handling
+## Structured Context and `JsonLayer`
 
-`JsonLayer` implements the `tracing_subscriber::Layer` interface. When a span is created, its fields are recorded and retained in the span extensions. When an event is emitted, fields from enclosing spans are merged from the root span to the leaf span, followed by the event's own fields.
+`JsonLayer` implements the `Layer` trait for any compatible `tracing` subscriber. It handles two event types:
 
-Event fields take precedence over fields with the same name inherited from spans. This allows a local event value to override broader context while preserving useful identifiers such as a tool identifier across all events in a span.
+1. `on_new_span` records span attributes and stores them in the span extensions as `SpanFields`.
+2. `on_event` records event fields, retrieves active span fields, updates metrics, serializes a `LogEntry`, and writes the result.
 
-The visitor treats `message` and `error` specially:
+Span context is merged from the root span toward the leaf span. Event fields are applied afterward, so an event’s own field takes precedence when it uses the same key as a span field. This allows records to retain identifiers such as `tool_id` without requiring every event to repeat them.
 
-- `message` is promoted to the record's dedicated `message` property.
-- `error` is promoted to the optional `error` property when recorded as a string.
-- Other string fields become structured context fields.
-- Debug-formatted fields are serialized using their debug representation.
+```mermaid
+sequenceDiagram
+    participant Caller as "Client Code"
+    participant Tracing as "Tracing Subscriber"
+    participant Layer as "JsonLayer"
+    participant Span as "Active Span Context"
+    participant Store as "Metrics Store"
+    participant File as "Log File"
+    participant Process as "Stdout or Stderr"
+    Caller->>Tracing: Emit span or event
+    Tracing->>Layer: on_new_span or on_event
+    Layer->>Span: Read enclosing fields
+    Layer->>Store: Record log_count by level
+    Layer->>File: Append serialized JSON
+    Layer->>Process: Write JSON by severity
+```
 
-Serialization or file-lock failures are intentionally ignored at the individual write site so a logging error does not panic the client. Initialization failures, in contrast, are returned to the caller.
+The visitor treats the `message` field specially so it appears in the dedicated `message` property rather than being duplicated in the context map. A string field named `error` is stored in the optional `error` property. Other string and debug-formatted values are retained as context fields.
 
 ## Metrics Integration
 
-Initialization creates a metrics layer and a shared `MetricsStore`, then stores the shared handle in process-global state. `get_metrics_store` returns a cloned handle when initialization has successfully created the store, or `None` before that point.
+Initialization creates `metrics::MetricsLayer` and stores its shared `MetricsStore` in `METRICS_STORE`. The JSON layer also maintains a metrics handle and increments `log_count` for every JSON event, labeling the counter with the event level.
 
-In JSON mode, `JsonLayer` also records a `log_count` counter for each event, labeled by the event's log level. The metrics layer is attached in both text and JSON modes, so metrics collection is not limited to structured output.
+`get_metrics_store` returns `Some` after the global store has been initialized and `None` before initialization. Consumers can use this accessor to inspect or extend client logging metrics without constructing a second store.
+
+The metrics implementation itself is maintained by the logging metrics component. Logging Core owns the global exposure point and connects the metrics layer to the tracing subscriber.
+
+## Manual Fallback Logging
+
+`manual_log` is intended for paths where the tracing subscriber may not be available or reliable. It:
+
+1. Creates a UTC RFC 3339 timestamp with microsecond precision.
+2. Formats a single line as `timestamp level [manual] message`.
+3. Locks the global fallback file handle and appends the line when a file is available.
+4. Flushes the file immediately.
+5. Prints the same line to stdout so service supervisors such as LaunchDaemon can capture it.
+
+The fallback file handle is initialized during normal setup before the tracing subscriber is installed. File-locking or write failures are deliberately ignored so fallback logging does not cause the calling operation to fail.
+
+After subscriber installation, initialization emits a tracing info event. Normal initialization also calls `manual_log` with an initialization message. JSON event handling does not call `manual_log`, avoiding duplicate JSON and manual records.
+
+## Filtering and Environment Controls
+
+| Environment setting | Effect |
+| --- | --- |
+| `OPENFRAME_DEV_MODE` | Selects the user-scoped development log directory. Any present value enables the mode. |
+| `OPENFRAME_LOG_FORMAT=json` | Selects structured JSON output. Other values use compact text output. |
+| `RUST_LOG` and other `EnvFilter` inputs | Configure tracing verbosity when accepted by `EnvFilter`. |
+
+When the environment filter cannot be constructed from the default environment, the module uses `info,async_nats=warn`. This keeps normal application information visible while reducing noisy NATS internals.
+
+## Optional Log Shipping
+
+`init` accepts an optional `log_endpoint` and `agent_id`. Log shipping is enabled only when both values are present:
 
 ```mermaid
 flowchart TD
-    Event["Tracing Event"] --> Filter["Environment Filter"]
-    Filter --> Output["Text or JSON Output Layer"]
-    Filter --> MetricLayer["Metrics Layer"]
-    MetricLayer --> Store["Shared MetricsStore"]
-    Store --> Accessor["get_metrics_store"]
+    InitArgs["Initialization arguments"] --> EndpointCheck{"Endpoint present?"}
+    EndpointCheck -->|"No"| NoShip["Do not create shipper"]
+    EndpointCheck -->|"Yes"| AgentCheck{"Agent ID present?"}
+    AgentCheck -->|"No"| NoShip
+    AgentCheck -->|"Yes"| Create["Construct LogShipper"]
+    Create --> Background["Start shipper background task"]
+    Background --> ShippingReady["Log shipping initialized"]
 ```
 
-## Manual Logging Fallback
+The `LogShipper` constructor comes from the logging shipping component. Logging Core supplies the endpoint and agent identity, then records an initialization event. Transport details, batching, retry behavior, and remote delivery are outside this module.
 
-`manual_log(level, message)` is a direct-write fallback for situations where normal tracing output cannot be relied upon. It:
+## Failure Handling
 
-1. Creates a UTC RFC 3339 timestamp with microsecond precision.
-2. Formats a single-line record with the supplied level and a `manual` target.
-3. Writes to the globally retained file handle when one is available.
-4. Flushes the file after the write.
-5. Prints the same line to stdout for service-manager capture.
-
-The fallback does not depend on the tracing subscriber. It is therefore useful during startup, error handling, or subscriber setup diagnostics. The normal initialization path emits an explicit initialization record through tracing and, in non-file-only mode, emits a manual initialization record as well.
-
-## Log Shipping Integration
-
-When both optional initialization arguments are present, Logging Core constructs `shipping::LogShipper` with the endpoint and agent identifier. The shipper owns its background activity; Logging Core does not synchronously send individual records.
-
-This design keeps initialization focused on wiring and allows the shipping implementation to manage batching, transport, retries, and its relationship with log sources. Log rotation is likewise not performed directly by `init_inner`; the implementation explicitly delegates rotation timing to the log streaming run manager so records can be streamed before a file is rotated.
-
-```mermaid
-flowchart LR
-    LogFile["openframe.log"] --> Sources["Log Sources"]
-    Sources --> Parser["Log Parser"]
-    Parser --> Batch["Log Batch"]
-    Batch --> Shipper["LogShipper"]
-    Shipper --> Endpoint["Configured Log Endpoint"]
-    Rotation["Log Rotation Manager"] -.-> Sources
-```
-
-The parser, source, rotation, streaming, and shipping areas are sibling parts of the logging subsystem. Logging Core provides their initialization boundary and shared file-path and metrics access; it does not define their detailed batch or transport protocols.
-
-## Operational Behavior
-
-### Environment Variables
-
-| Variable | Effect |
+| Failure or condition | Behavior |
 | --- | --- |
-| `OPENFRAME_DEV_MODE` | Uses the user log directory and reports development-mode selection to standard error. |
-| `OPENFRAME_LOG_FORMAT` | Selects JSON output when set to `json`; all other values use compact text output. |
-| Tracing filter environment | Controls the `EnvFilter`; if unavailable or invalid, the default is `info,async_nats=warn`. |
+| Log directory health check fails | Return an I/O error and report the failure to stderr. |
+| Fallback log file cannot be opened | Return the opening error and stop subscriber setup. |
+| JSON layer cannot open the log file | Return the layer creation error. |
+| Global subscriber cannot be installed | Return an I/O error describing the subscriber failure. |
+| Manual fallback lock or write fails | Ignore the failure and continue. |
+| No shipping endpoint or agent ID | Continue with local logging only. |
+| Logging called before initialization | `manual_log` can still print, but has no file destination until the fallback handle is initialized; `get_metrics_store` returns `None`. |
+| Text writer queue encounters a write condition | The non-blocking writer is configured with `lossy(false)` and remains alive through `LOG_GUARD`. |
 
-### Process Lifetime
+The module favors preserving application execution over failing because of a best-effort fallback log write. Initialization errors are different: they are returned because the client cannot safely assume that its primary diagnostic path is available.
 
-The global `OnceLock` values and `Once` guard make the logging system process-scoped:
+## Concurrency and Shared State
 
-- The manual file handle is initialized once.
-- The non-blocking writer guard is retained once.
-- The metrics store is published once.
-- The global tracing subscriber is installed once.
-- Repeated initialization calls return without rebuilding the pipeline.
+Logging Core uses process-wide one-time state:
 
-Applications should therefore initialize Logging Core before other components begin emitting important diagnostics.
+- `LOG_FILE` is a `OnceLock` containing an `Arc<Mutex<Option<File>>>` for synchronized manual writes.
+- `LOG_GUARD` is a `OnceLock<WorkerGuard>` that retains the asynchronous text writer guard.
+- `METRICS_STORE` is a `OnceLock<Arc<RwLock<MetricsStore>>>` for shared metric access.
+- `JsonLayer` protects its direct file writer with a standard mutex and its metrics store with an async `RwLock`.
+- JSON event metrics use `try_write`, so an event does not wait indefinitely for metric access.
 
-### Failure Boundaries
+These choices allow multiple client tasks and threads to emit records concurrently while keeping file writes serialized. The global subscriber itself is installed only once.
 
-Logging Core fails initialization when it cannot validate logging directories, open the log file, create the JSON layer, or install the global tracing subscriber. It does not treat individual event serialization or write failures as fatal. This distinction protects startup correctness without allowing an isolated logging write failure to terminate normal client work.
+## Operational Guidance
 
-## Component Reference
+- Initialize Logging Core before starting NATS connections, command listeners, update managers, or other background services.
+- Keep the `OPENFRAME_DEV_MODE` setting consistent with the intended deployment permissions.
+- Use text mode for human-readable service logs and JSON mode when downstream collection expects structured records.
+- Supply both the shipping endpoint and agent identifier when remote log delivery is required.
+- Retain access to the metrics store only after initialization has completed.
+- Treat the selected `openframe.log` path as the authoritative local destination; rotation is coordinated elsewhere by the logging streaming workflow.
+- Do not install another global tracing subscriber in the same process.
 
-| Component | Role |
-| --- | --- |
-| `init` | Initializes the full logging pipeline with console output enabled in text mode. |
-| `init_file_only` | Initializes the pipeline while suppressing the text-mode stdout layer. |
-| `JsonLayer` | Converts tracing spans and events into structured JSON records. |
-| `get_log_file_path` | Resolves the platform- and mode-specific `openframe.log` path. |
-| `get_metrics_store` | Returns the process-wide metrics store handle, when initialized. |
-| `manual_log` | Writes a simple fallback record directly to the log file and stdout. |
-| `init_inner` | Performs the shared, once-only initialization workflow. |
+## Related Logging Responsibilities
 
-## Design Considerations
+Logging Core assembles, but does not replace, the other logging capabilities represented in the module tree:
 
-- **Cross-platform placement:** directory selection is delegated to `DirectoryManager`, keeping operating-system paths out of the logging orchestration code.
-- **Safe startup:** directory health is checked before the subscriber is installed.
-- **Low contention:** text file output uses a non-blocking writer, while JSON output serializes writes through a mutex-protected file handle.
-- **Context preservation:** JSON events inherit span fields, making asynchronous client activity diagnosable.
-- **Service compatibility:** console mirroring and the stdout/stderr severity split support LaunchDaemon and similar service-manager capture.
-- **Degraded operation:** manual logging provides a path for diagnostics even when tracing is unavailable.
-- **Single ownership:** initialization owns subscriber setup, while parsing, rotation, streaming, and shipping remain separate logging concerns.
+- The log parser converts incoming lines and chat-formatted messages into log entries and batches.
+- The log source registry tracks readable file sources and commit or rollback offsets.
+- The log rotation manager persists offsets and decides when rotation is ready.
+- The metrics component stores counters, gauges, and histograms.
+- NATS streaming publishes log batches over NATS.
+- The shipping component sends batches to a configured remote endpoint.
 
-## Source And Version Context
+Those components should remain independently testable. Changes to output initialization should preserve the contracts expected by these neighboring responsibilities, especially the stable `openframe.log` path, append semantics, and event context fields.
 
-This implementation is consumed from the OpenFrame OSS Library as the `openframe_agent_lib` Cargo artifact. The repository ecosystem records that dependency at version `v0.0.5`. The source link above points to the exact upstream revision represented by the provided component code.
+## Public API Summary
+
+| API | Signature shape | Notes |
+| --- | --- | --- |
+| `init` | `init(log_endpoint: Option<String>, agent_id: Option<String>) -> std::io::Result<()>` | Normal initialization with process output enabled in text mode. |
+| `init_file_only` | `init_file_only(log_endpoint: Option<String>, agent_id: Option<String>) -> std::io::Result<()>` | Initialization without the normal text stdout layer. |
+| `manual_log` | `manual_log(level: &str, message: &str)` | Direct best-effort file and stdout write. |
+| `get_log_file_path` | `get_log_file_path(dir_manager: &DirectoryManager) -> PathBuf` | Resolves the local log path. |
+| `get_metrics_store` | `get_metrics_store() -> Option<Arc<RwLock<MetricsStore>>>` | Retrieves the shared metrics store when initialized. |
+| `JsonLayer` | `JsonLayer` | Structured tracing layer used by JSON mode. |
+
+## Source Reference
+
+The implementation documented here is maintained in the OpenFrame OSS Library at [`openframe-client/src/logging/mod.rs`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/logging/mod.rs). In this repository, the consuming artifact is pinned to the OpenFrame OSS Library release line `7.0.11`.

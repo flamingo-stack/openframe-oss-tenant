@@ -1,14 +1,12 @@
 sequenceDiagram
-    participant Flow as Client Flow
-    participant Contract as EventLogsPublisher
+    participant Caller as Client Event Producer
     participant Publisher as DefaultEventLogsPublisher
     participant Producer as OssTenantRetryingKafkaProducer
     participant Kafka as OSS Tenant Kafka
-
-    Flow->>Contract: publish(key, event, headers)
-    Contract->>Publisher: Dispatch event
-    Publisher->>Producer: publish(topic, key, event, headers)
-    Producer->>Kafka: Send event with retry support
-    Kafka-->>Producer: Delivery result
-    Producer-->>Publisher: Return from publish
-    Publisher-->>Flow: Return
+    Caller->>Publisher: publish key, event, headers
+    Publisher->>Producer: publish topic, key, event, headers
+    Producer->>Kafka: Send event to configured topic
+    Kafka-->>Producer: Publish result or failure
+    Producer-->>Publisher: Return or propagate producer outcome
+    Publisher-->>Caller: Return or propagate outcome
+    Publisher->>Publisher: Write debug log after delegation

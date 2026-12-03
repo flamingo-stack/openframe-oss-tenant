@@ -1,201 +1,254 @@
 # Api Config
 
-## Purpose
+## Overview
 
-The Api Config module is the Spring configuration layer for the API service supplied by `com.openframe.oss:openframe-api-service-core`. In this repository, the service runs as `openframe-api` and consumes the OpenFrame OSS Library release line at version `7.0.11`.
+The Api Config module is the Spring configuration boundary for the OpenFrame API service. It is supplied by the `com.openframe.oss:openframe-api-service-core` artifact from the OpenFrame OSS Library at version `7.0.11` and runs in this repository's `openframe/services/openframe-api` service.
 
-The module assembles application-wide infrastructure rather than exposing business operations directly. It configures password hashing, HTTP clients, authentication argument resolution, GraphQL scalar coercion, OAuth client bootstrap data, and the gateway-backed security policy used by the API service.
+The module assembles the cross-cutting infrastructure required by the API layer:
 
-The implementation is maintained in the OpenFrame OSS Library. Each source reference below points to the exact library revision represented by the supplied components.
+- Spring beans for password hashing and outbound HTTP requests.
+- REST and GraphQL authentication principal resolution.
+- Gateway-backed security configuration.
+- Startup initialization of the default OAuth client.
+- GraphQL scalar coercion for dates, instants, JSON values, and 64-bit integers.
+
+The implementation source is maintained in the [OpenFrame OSS Library](https://github.com/flamingo-stack/openframe-oss-lib/tree/7a569d782b661df3a80986fb78063b66ec1c244b).
 
 ## Architecture Overview
 
-Api Config participates in application startup and request execution through Spring-managed beans and DGS GraphQL components.
+Api Config is loaded by Spring component scanning and imports the shared gateway security configuration. Its beans and components are then consumed by REST controllers, DGS GraphQL data fetchers, OAuth services, repositories, and other API-service modules.
 
 ```mermaid
 flowchart LR
-    Boot["Spring Application Startup"] --> Beans["Api Config Beans"]
-    Beans --> Password["BCrypt Password Encoder"]
-    Beans --> Rest["RestTemplate"]
-    Beans --> OAuth["OAuth Client Initializer"]
-    Beans --> Security["Gateway Authentication Security"]
-    Request["REST or GraphQL Request"] --> Security
-    Security --> Principal["Authenticated Principal"]
-    Request --> Scalars["GraphQL Scalar Coercion"]
-    Scalars --> GraphQL["GraphQL Data Fetchers"]
-    Principal --> Resolver["Authentication Argument Resolvers"]
-    Resolver --> GraphQL
-    OAuth --> OAuthStore["OAuth Client Repository"]
-    OAuthStore --> Audit["Audited Method Runner"]
+    Boot["Spring Boot API Service"] --> Config["Api Config"]
+    Config --> Security["Gateway Security"]
+    Config --> Auth["Authentication Resolvers"]
+    Config --> Scalars["GraphQL Scalars"]
+    Config --> Runtime["Application Beans"]
+    Config --> Init["OAuth Client Initializer"]
+    Runtime --> Controllers["REST Controllers"]
+    Runtime --> Fetchers["DGS Data Fetchers"]
+    Init --> OAuthRepo["OAuth Client Repository"]
+    Init --> Audit["Audited Method Runner"]
+    Security --> Gateway["Gateway Auth Security Config"]
 ```
 
-### Configuration Boundaries
+## Component Responsibilities
 
-- **Spring application context:** `ApiApplicationConfig`, `RestTemplateConfig`, `AuthenticationConfig`, and `SecurityConfig` register or import runtime infrastructure.
-- **GraphQL execution:** `DateScalarConfig`, `InstantScalarConfig`, `JsonScalarConfig`, and `LongScalarConfig` define DGS scalars. `DgsAuthPrincipalArgumentResolver` adapts the authenticated request into a GraphQL method argument.
-- **Persistent initialization:** `DataInitializer` reconciles the configured default OAuth client with the data store during application startup.
-- **Security integration:** `SecurityConfig` imports `GatewayAuthSecurityConfig`, allowing gateway authentication behavior to be applied to this service without duplicating the policy locally.
+| Component | Responsibility |
+| --- | --- |
+| `ApiApplicationConfig` | Registers the application-wide BCrypt `PasswordEncoder` bean. |
+| `AuthenticationConfig` | Adds the MVC authentication-principal argument resolver for REST controller methods. |
+| `DataInitializer` | Creates or updates the default OAuth client during application startup, with audit tracking. |
+| `DateScalarConfig` | Defines the DGS `Date` scalar using the `yyyy-MM-dd` format. |
+| `DgsAuthPrincipalArgumentResolver` | Resolves `@AuthenticationPrincipal AuthPrincipal` parameters for DGS GraphQL data fetchers. |
+| `InstantScalarConfig` | Defines the DGS `Instant` scalar using Java `Instant` parsing and serialization. |
+| `JsonScalarConfig` | Defines the DGS `JSON` scalar for pass-through values while rejecting inline JSON literals. |
+| `LongScalarConfig` | Defines the DGS `Long` scalar for 64-bit values, including large file sizes. |
+| `RestTemplateConfig` | Registers a default Spring `RestTemplate` bean for synchronous HTTP calls. |
+| `SecurityConfig` | Imports `GatewayAuthSecurityConfig` so API security follows the gateway authentication model. |
 
-## Component Reference
+## Application Beans and Security
 
-| Component | Responsibility | Lifecycle or execution point |
-| --- | --- | --- |
-| `ApiApplicationConfig` | Registers a BCrypt `PasswordEncoder`. | Spring context initialization |
-| `AuthenticationConfig` | Registers the MVC `AuthPrincipalArgumentResolver`. | Spring MVC setup |
-| `DataInitializer` | Creates or updates the default OAuth client from configuration properties and audits changes. | Application startup |
-| `DateScalarConfig` | Serializes and parses `LocalDate` values as `yyyy-MM-dd`. | GraphQL request and response coercion |
-| `DgsAuthPrincipalArgumentResolver` | Resolves `@AuthenticationPrincipal AuthPrincipal` parameters for DGS data fetchers. | GraphQL data-fetcher invocation |
-| `InstantScalarConfig` | Serializes and parses Java `Instant` values using the standard ISO representation. | GraphQL request and response coercion |
-| `JsonScalarConfig` | Passes JSON-shaped values through for output and variable input, while rejecting inline JSON literals. | GraphQL request and response coercion |
-| `LongScalarConfig` | Supports 64-bit values, including numeric and string input forms. | GraphQL request and response coercion |
-| `RestTemplateConfig` | Registers a default Spring `RestTemplate`. | Spring context initialization |
-| `SecurityConfig` | Imports the shared gateway authentication security configuration. | Spring context initialization |
+### Password Encoding
 
-## Startup Configuration
+`ApiApplicationConfig` exposes a `PasswordEncoder` backed by `BCryptPasswordEncoder`. Services that store or verify passwords can inject the interface rather than coupling themselves to a concrete hashing implementation. BCrypt supplies one-way password hashing with the work-factor behavior provided by Spring Security.
 
-### Application Beans
+### REST Authentication
 
-`ApiApplicationConfig` exposes a BCrypt-based `PasswordEncoder`. Components that hash or verify user credentials can depend on the Spring abstraction rather than constructing an encoder themselves. The configuration class uses constructor-generation and logging annotations, but the only explicit application bean is the password encoder.
+`AuthenticationConfig` implements `WebMvcConfigurer` and adds `AuthPrincipalArgumentResolver` to Spring MVC. REST handlers can therefore declare an `@AuthenticationPrincipal AuthPrincipal` parameter. The resolver is provided by the shared `openframe-security-core` dependency.
 
-`RestTemplateConfig` exposes a default `RestTemplate` for synchronous outbound HTTP calls. No custom interceptors, message converters, error handler, timeout policy, or authentication behavior is added in this module, so callers receive Spring's standard client behavior unless another configuration layer customizes it.
+### GraphQL Authentication
 
-### OAuth Client Reconciliation
+MVC argument resolution does not automatically apply to DGS GraphQL invocation. `DgsAuthPrincipalArgumentResolver` implements the DGS `ArgumentResolver` contract for that path.
 
-`DataInitializer` declares a `CommandLineRunner` named `initOAuthClients`. At startup it reads the following environment-backed Spring properties:
+It supports a parameter only when both conditions are true:
+
+1. The parameter has `@AuthenticationPrincipal`.
+2. The parameter type is `AuthPrincipal` or a compatible type.
+
+Resolution reads the authentication from `SecurityContextHolder`. For a `JwtAuthenticationToken`, it converts the JWT with `AuthPrincipal.fromJwt`. Unauthenticated requests and non-JWT authentication return `null`, allowing individual data fetchers to apply their own authorization or authentication checks.
+
+```mermaid
+sequenceDiagram
+    participant Request as "API Request"
+    participant Context as "Security Context"
+    participant Resolver as "Principal Resolver"
+    participant Handler as "REST or GraphQL Handler"
+
+    Request->>Context: Authenticate request
+    Handler->>Resolver: Resolve AuthPrincipal parameter
+    Resolver->>Context: Read current Authentication
+    alt JWT authentication
+        Context-->>Resolver: JwtAuthenticationToken
+        Resolver-->>Handler: AuthPrincipal from JWT
+    else Missing or non-JWT authentication
+        Context-->>Resolver: Other or absent authentication
+        Resolver-->>Handler: null
+    end
+```
+
+### Gateway Security
+
+`SecurityConfig` imports `GatewayAuthSecurityConfig` from the gateway authentication library. Api Config does not duplicate gateway rules; it activates the shared security policy in the API service. This keeps authentication behavior aligned with the gateway and the rest of the OpenFrame service deployment.
+
+### HTTP Client
+
+`RestTemplateConfig` registers a default `RestTemplate`. API services can inject this bean for synchronous calls to external services. The configuration does not add custom interceptors, converters, timeouts, or error handlers, so those concerns remain with the caller or a more specialized configuration layer.
+
+## OAuth Client Startup Initialization
+
+`DataInitializer` declares a `CommandLineRunner` named `initOAuthClients`. Spring executes it after application startup. The initializer reads the following properties from the Spring `Environment`:
 
 - `oauth.client.default.id`
 - `oauth.client.default.secret`
 
-The initializer looks up the configured client ID through `OAuthClientRepository` and takes one of three paths:
-
-1. If the client does not exist, it creates an `OAuthClient` with password and refresh-token grant types and `read` and `write` scopes.
-2. If the client exists with the same secret, it leaves the record unchanged.
-3. If the client exists with a different secret, it updates the secret.
-
-Creation and updates run through `AuditedMethodRunner` using `PLATFORM_OAUTH_CLIENT_REGISTER`. New records include audit metadata for the client ID, grant types, and scopes. Updates include the client ID and preserve the existing record identity. This makes startup reconciliation observable and prevents ordinary restarts from generating unnecessary writes when the configured values already match.
-
-The secret itself is not logged. The initializer logs only the client ID and the length of the configured secret at debug level. Operators should still treat the client ID and startup configuration as sensitive deployment data.
+It then looks up the client by ID through `OAuthClientRepository`.
 
 ```mermaid
 flowchart TD
-    Start["Application Starts"] --> Read["Read OAuth Client ID and Secret"]
-    Read --> Lookup["Find Client by ID"]
+    Start["Application Startup"] --> Read["Read OAuth Client Properties"]
+    Read --> Lookup["Find Client by Client ID"]
     Lookup --> Exists{"Client Exists?"}
-    Exists -->|"No"| Create["Create Client with Grants and Scopes"]
-    Exists -->|"Yes"| Compare["Compare Stored and Configured Secret"]
-    Compare --> Same{"Secret Matches?"}
-    Same -->|"Yes"| Noop["Log and Continue"]
-    Same -->|"No"| Update["Update Secret"]
-    Create --> Audit["Run Through Audited Method Runner"]
-    Update --> Audit
-    Audit --> Save["Persist OAuth Client"]
-    Noop --> Ready["API Ready"]
-    Save --> Ready
+    Exists -->|"No"| Create["Create Client"]
+    Exists -->|"Yes"| Compare{"Secret Matches?"}
+    Compare -->|"Yes"| Noop["Log Already Configured"]
+    Compare -->|"No"| Update["Update Client Secret"]
+    Create --> AuditCreate["Run Audited Create"]
+    Update --> AuditUpdate["Run Audited Update"]
+    AuditCreate --> Done["Initialization Complete"]
+    AuditUpdate --> Done
+    Noop --> Done
 ```
 
-## Authentication and Security
+### Creation Behavior
 
-### MVC Principal Resolution
+When the client does not exist, the initializer creates an `OAuthClient` with:
 
-`AuthenticationConfig` implements `WebMvcConfigurer` and adds `AuthPrincipalArgumentResolver` to Spring MVC's argument resolver list. This enables REST controllers to declare an authenticated `AuthPrincipal` with Spring Security's `@AuthenticationPrincipal` annotation.
+- The configured client ID and secret.
+- Grant types `password` and `refresh_token`.
+- Scopes `read` and `write`.
 
-### GraphQL Principal Resolution
+Creation is wrapped in an `AuditCall` for `PLATFORM_OAUTH_CLIENT_REGISTER`. The audit records the client ID, grant types, and scopes, disables comparison for the creation operation, and obtains the target ID from the saved entity.
 
-REST MVC argument resolution does not automatically apply to DGS GraphQL data fetchers. `DgsAuthPrincipalArgumentResolver` fills that gap by implementing the DGS `ArgumentResolver` contract. It supports parameters that have `@AuthenticationPrincipal` and whose type is assignable to `AuthPrincipal`.
+### Update Behavior
 
-During resolution it reads the current value from `SecurityContextHolder`. When the authentication is a `JwtAuthenticationToken`, the resolver converts the JWT into an `AuthPrincipal` with `AuthPrincipal.fromJwt`. For unauthenticated requests or non-JWT authentication, it returns `null`, allowing the data fetcher to apply its own authorization or authentication guard.
+When the client exists, the initializer compares its stored secret with the configured secret. If they match, no write is performed. If they differ, the secret is updated and saved through `AuditedMethodRunner` using the same registration audit action.
 
-### Gateway Security Import
+This makes startup initialization idempotent for a stable configuration while still allowing a rotated secret to be applied automatically. The implementation logs the client ID and secret length, but does not log the secret value.
 
-`SecurityConfig` imports `GatewayAuthSecurityConfig`. The API service therefore delegates gateway authentication policy to the shared security configuration rather than maintaining a second local policy. The configuration class intentionally contains no separate filter-chain or authorization rules.
+### Operational Considerations
 
-```mermaid
-sequenceDiagram
-    participant Client
-    participant Gateway
-    participant API as "API Service"
-    participant Context as "Security Context"
-    participant Resolver as "Principal Resolver"
-    participant Fetcher as "REST Controller or GraphQL Fetcher"
+The default OAuth ID and secret must be available through the service's Spring configuration before startup. The repository and audit infrastructure must also be available because initialization performs a lookup and may write to the OAuth client store. A failure in the command-line runner can affect application startup according to Spring Boot's runner failure handling.
 
-    Client->>Gateway: Send authenticated request
-    Gateway->>API: Forward request with JWT context
-    API->>Context: Establish authentication
-    Fetcher->>Resolver: Request AuthPrincipal argument
-    Resolver->>Context: Read current authentication
-    Context-->>Resolver: JwtAuthenticationToken or no principal
-    Resolver-->>Fetcher: AuthPrincipal or null
-    Fetcher-->>Client: Return protected operation result
-```
+## GraphQL Scalar Contracts
 
-## GraphQL Scalar Configuration
-
-The scalar components are DGS `@DgsScalar` Spring components. Each scalar implements GraphQL's `Coercing` contract, covering serialization of resolver results, parsing of variable values, and parsing of inline GraphQL literals where supported.
+Api Config registers four DGS scalars. Each scalar supports serialization for response values, variable parsing through `parseValue`, and literal parsing through `parseLiteral` where the implementation permits it.
 
 ### Date
 
-`DateScalarConfig` maps GraphQL `Date` to Java `LocalDate`. Values must use the `yyyy-MM-dd` format. Serialization formats a `LocalDate` with the same formatter. Variable values and inline string literals are parsed and invalid formats produce GraphQL coercion exceptions. Non-string inputs are rejected.
+`DateScalarConfig` registers the `Date` scalar and maps it to `LocalDate`.
+
+- Serialization returns `yyyy-MM-dd`.
+- Variables must be strings in `yyyy-MM-dd` format.
+- Inline GraphQL literals must be `StringValue` values in the same format.
+- Invalid dates and unsupported input types raise GraphQL coercion exceptions.
+
+The formatter is strict enough to reject values that cannot be parsed as a `LocalDate`, and the error messages identify the expected format.
 
 ### Instant
 
-`InstantScalarConfig` maps GraphQL `Instant` to Java `Instant`. Output uses `Instant.toString()`, and both variable values and inline string literals are parsed with `Instant.parse`. Invalid timestamp text and non-string inputs are rejected.
+`InstantScalarConfig` registers the `Instant` scalar and maps it to `java.time.Instant`.
+
+- Serialization uses `Instant.toString()`.
+- Variables and inline string literals are parsed with `Instant.parse`.
+- Invalid values produce coercion exceptions.
+- Non-string inputs and non-string literals are rejected.
+
+This preserves an unambiguous UTC-oriented timestamp representation suitable for API payloads and event data.
 
 ### JSON
 
-`JsonScalarConfig` is deliberately pass-through for resolver output and variable input. It does not transform the supplied object. Inline JSON literals are rejected with a `CoercingParseLiteralException`, so callers should provide JSON through variables rather than embedding arbitrary JSON syntax directly in a GraphQL document.
+`JsonScalarConfig` registers the `JSON` scalar as a pass-through `Object` value.
+
+- Serialization returns the supplied value unchanged.
+- Variable input is returned unchanged.
+- Inline GraphQL literals are explicitly rejected with `JSON literals are not supported as arguments`.
+
+Callers should provide JSON values through GraphQL variables rather than embedding JSON literals directly in a query.
 
 ### Long
 
-`LongScalarConfig` provides a 64-bit `Long` scalar for values that exceed GraphQL's normal 32-bit `Int` range, such as byte counts. Serialization accepts `Long` and other `Number` instances. Variable parsing accepts `Long`, other numeric values, and decimal strings. Inline literals accept GraphQL integer values and numeric strings. Invalid values produce coercion exceptions.
+`LongScalarConfig` registers the `Long` scalar for 64-bit numeric values that may exceed GraphQL's standard `Int` range, such as file sizes in bytes.
+
+- Serialization accepts `Long` and other `Number` instances.
+- Variables accept `Long`, other `Number` values, or numeric strings.
+- Inline literals accept GraphQL `IntValue` and numeric `StringValue` values.
+- Values that cannot be converted to a `long` raise coercion exceptions.
 
 ```mermaid
-flowchart TD
-    GraphQLRequest["GraphQL Input or Resolver Result"] --> ScalarType{"Scalar Type"}
-    ScalarType --> Date["Date: LocalDate yyyy-MM-dd"]
-    ScalarType --> Instant["Instant: ISO-8601 Timestamp"]
-    ScalarType --> Json["JSON: Variable Pass-Through"]
-    ScalarType --> Long["Long: 64-Bit Numeric Value"]
-    Date --> Coerce["Validate and Convert"]
-    Instant --> Coerce
-    Json --> Coerce
-    Long --> Coerce
-    Coerce --> GraphQLValue["GraphQL Value or Coercion Error"]
+flowchart LR
+    Input["GraphQL Input"] --> Kind{"Scalar Kind"}
+    Kind --> Date["Date: LocalDate"]
+    Kind --> Instant["Instant: java.time.Instant"]
+    Kind --> Json["JSON: Object Pass Through"]
+    Kind --> Long["Long: 64-bit Number"]
+    Date --> Validate["Validate and Coerce"]
+    Instant --> Validate
+    Json --> Validate
+    Long --> Validate
+    Validate --> Resolver["Data Fetcher or Response"]
 ```
 
-## Runtime Behavior and Failure Modes
+## Request and Startup Flows
 
-- **Missing OAuth properties:** `DataInitializer` expects the default client ID and secret to be supplied by the deployment configuration. A missing or invalid value can prevent correct client creation or reconciliation.
-- **OAuth persistence failure:** Repository or database failures occur during startup initialization and can prevent the service from reaching a ready state, depending on Spring Boot's runner handling.
-- **Authentication without a JWT:** The DGS resolver returns `null`; fetchers must not assume that a supported principal is always present.
-- **Invalid dates or instants:** GraphQL rejects the input through the relevant coercion exception rather than passing malformed text to application services.
-- **Inline JSON literals:** The JSON scalar explicitly rejects them. Use GraphQL variables for JSON-shaped input.
-- **Unsupported scalar types:** Each typed scalar checks the runtime input or result type and raises a coercion exception when the value cannot be represented safely.
-- **Outbound HTTP behavior:** The default `RestTemplate` has no module-specific resilience or timeout policy. Such requirements must be supplied by the caller or another configuration layer.
+### Authenticated API Request
 
-## Dependencies and Integration Points
+1. Gateway security configuration establishes the request authentication context.
+2. A REST controller or DGS data fetcher declares an authenticated principal parameter.
+3. The appropriate resolver reads the current security context.
+4. JWT authentication is converted to `AuthPrincipal`.
+5. The handler applies endpoint-specific authorization and performs its business operation.
 
-Api Config is part of `openframe-api-service-core` from the OpenFrame OSS Library and is consumed by this repository's `openframe-api` service. Its direct integration points are:
+### GraphQL Value Flow
 
-- Spring Boot application context and Spring MVC.
-- Spring Security OAuth2 resource-server authentication.
-- OpenFrame shared gateway authentication configuration.
-- Netflix DGS and GraphQL Java scalar and argument-resolution APIs.
-- OpenFrame OAuth persistence and audit abstractions.
-- Spring's synchronous `RestTemplate` client.
+1. DGS identifies a field argument or result using one of the custom scalar names.
+2. The matching scalar validates and converts the value.
+3. The data fetcher receives a typed Java value.
+4. On response, the scalar serializes the Java value back to the GraphQL representation.
 
-The module does not define REST endpoints, GraphQL data fetchers, repositories, or domain services. Those consumers use the beans and execution hooks registered here.
+### Startup Flow
 
-## Source References
+1. Spring discovers the configuration classes and registers their beans.
+2. The security import activates gateway authentication support.
+3. The `CommandLineRunner` reads the configured OAuth client values.
+4. The repository lookup determines whether to create, update, or skip.
+5. Mutations execute through the audit runner.
 
-All references below are to the OpenFrame OSS Library revision supplied with this module.
+## Dependencies and Integration Boundaries
 
-- [`ApiApplicationConfig.java`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-api-service-core/src/main/java/com/openframe/api/config/ApiApplicationConfig.java)
-- [`AuthenticationConfig.java`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-api-service-core/src/main/java/com/openframe/api/config/AuthenticationConfig.java)
-- [`DataInitializer.java`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-api-service-core/src/main/java/com/openframe/api/config/DataInitializer.java)
-- [`DateScalarConfig.java`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-api-service-core/src/main/java/com/openframe/api/config/DateScalarConfig.java)
-- [`DgsAuthPrincipalArgumentResolver.java`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-api-service-core/src/main/java/com/openframe/api/config/DgsAuthPrincipalArgumentResolver.java)
-- [`InstantScalarConfig.java`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-api-service-core/src/main/java/com/openframe/api/config/InstantScalarConfig.java)
-- [`JsonScalarConfig.java`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-api-service-core/src/main/java/com/openframe/api/config/JsonScalarConfig.java)
-- [`LongScalarConfig.java`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-api-service-core/src/main/java/com/openframe/api/config/LongScalarConfig.java)
-- [`RestTemplateConfig.java`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-api-service-core/src/main/java/com/openframe/api/config/RestTemplateConfig.java)
-- [`SecurityConfig.java`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-api-service-core/src/main/java/com/openframe/api/config/SecurityConfig.java)
+Api Config is part of the `openframe-api-service-core` library and is consumed by the API service assembled in this repository. Its direct integration boundaries are:
+
+- `openframe-security-core` for `AuthPrincipal` and the MVC authentication resolver.
+- Gateway authentication support for `GatewayAuthSecurityConfig`.
+- Spring MVC and Spring Security for request and principal handling.
+- Netflix DGS and GraphQL Java for scalar and argument-resolver integration.
+- Mongo-backed OAuth repositories for default client persistence.
+- OpenFrame audit infrastructure for auditable OAuth client mutations.
+
+The surrounding API service supplies controllers, data fetchers, domain services, and repositories. Api Config supplies the runtime wiring and conversion policies those components depend on; it does not define their endpoint or business behavior.
+
+## Source Components
+
+All components documented here come from the OpenFrame OSS Library artifact `com.openframe.oss:openframe-api-service-core:7.0.11`:
+
+- [ApiApplicationConfig.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-api-service-core/src/main/java/com/openframe/api/config/ApiApplicationConfig.java)
+- [AuthenticationConfig.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-api-service-core/src/main/java/com/openframe/api/config/AuthenticationConfig.java)
+- [DataInitializer.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-api-service-core/src/main/java/com/openframe/api/config/DataInitializer.java)
+- [DateScalarConfig.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-api-service-core/src/main/java/com/openframe/api/config/DateScalarConfig.java)
+- [DgsAuthPrincipalArgumentResolver.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-api-service-core/src/main/java/com/openframe/api/config/DgsAuthPrincipalArgumentResolver.java)
+- [InstantScalarConfig.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-api-service-core/src/main/java/com/openframe/api/config/InstantScalarConfig.java)
+- [JsonScalarConfig.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-api-service-core/src/main/java/com/openframe/api/config/JsonScalarConfig.java)
+- [LongScalarConfig.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-api-service-core/src/main/java/com/openframe/api/config/LongScalarConfig.java)
+- [RestTemplateConfig.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-api-service-core/src/main/java/com/openframe/api/config/RestTemplateConfig.java)
+- [SecurityConfig.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-api-service-core/src/main/java/com/openframe/api/config/SecurityConfig.java)

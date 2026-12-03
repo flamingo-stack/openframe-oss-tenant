@@ -1,6 +1,0 @@
-flowchart LR
-    Gateway["Token Endpoint"] -->|"HTTP status"| Service["Deactivation Service"]
-    Service -->|"is_suspended"| Client["OpenFrame Client"]
-    Service -->|"StopTools or RestartTools"| Manager["Tool Run Manager"]
-    Service -->|"Uninstall"| Launcher["Detached Uninstall Launcher"]
-    Launcher --> Installer["Client Service and Installation"]

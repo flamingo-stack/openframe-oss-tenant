@@ -1,24 +1,22 @@
 sequenceDiagram
-    participant User as User or Agent
+    participant User as User or API Client
     participant Gateway as OpenFrame Gateway
     participant Auth as Authorization Server
-    participant Service as OpenFrame Service
-    participant Mongo as MongoDB
-    participant Kafka as Kafka
-    participant Nats as NATS
+    participant Api as OpenFrame API
+    participant Data as MongoDB and Redis
+    participant Bus as Kafka and NATS
+    participant Agent as Managed Device Agent
     participant Stream as Stream Service
-    participant Pinot as Pinot
 
-    User->>Gateway: Request or WebSocket connection
-    Gateway->>Auth: Validate or obtain tenant-scoped credentials
-    Auth-->>Gateway: Access token or authorization result
-    Gateway->>Service: Forward authenticated request
-    Service->>Mongo: Read or write tenant data
-    Service->>Kafka: Publish domain or device event
-    Service->>Nats: Publish client or agent command
-    Kafka->>Stream: Consume event
-    Stream->>Stream: Normalize and enrich event
-    Stream->>Mongo: Store history or projection
-    Stream->>Pinot: Update analytical device data
-    Service-->>Gateway: Response
-    Gateway-->>User: API or WebSocket response
+    User->>Gateway: Send authenticated request
+    Gateway->>Auth: Validate token or session
+    Auth-->>Gateway: Return authorization result
+    Gateway->>Api: Forward tenant-scoped request
+    Api->>Data: Read or update tenant data
+    Api->>Bus: Publish command or domain event
+    Bus->>Agent: Deliver device operation
+    Agent->>Bus: Publish result, heartbeat, or status
+    Bus->>Stream: Deliver normalized event
+    Stream->>Data: Persist projections and analytics data
+    Api-->>Gateway: Return response
+    Gateway-->>User: Return tenant response

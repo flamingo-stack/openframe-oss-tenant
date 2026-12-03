@@ -1,0 +1,8 @@
+flowchart LR
+    Services["OpenFrame Services"] --> PackageSearch["Package Search Services"]
+    PackageSearch --> Repository["Package Catalog Repository"]
+    Repository --> MongoDB["MongoDB Catalog"]
+    Services --> TenantProvider["Tenant ID Provider"]
+    TenantProvider --> Environment["TENANT_ID Environment Value"]
+    Library["openframe-data-mongo-common"] --> Repository
+    Library --> TenantProvider

@@ -1,0 +1,8 @@
+flowchart LR
+    Caller["OpenFrame client caller"] --> RegistrationClient["RegistrationClient"]
+    RegistrationClient --> RequestBuilder["reqwest request builder"]
+    RequestBuilder --> LifecycleApi["Agent lifecycle API"]
+    LifecycleApi --> ResponseClassifier["Status and body classifier"]
+    ResponseClassifier --> RegistrationResponse["AgentRegistrationResponse"]
+    ResponseClassifier --> RegistrationError["RegistrationError"]
+    ResponseClassifier --> DeregistrationOutcome["DeregistrationOutcome"]

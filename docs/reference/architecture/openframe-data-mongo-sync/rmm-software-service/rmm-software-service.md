@@ -2,197 +2,264 @@
 
 ## Overview
 
-The Rmm Software Service module provides the software-inventory and vulnerability projection layer for OpenFrame’s remote monitoring and management (RMM) capabilities. It is implemented in the OpenFrame OSS Library and consumed at runtime by this repository through the pinned `com.openframe.oss:openframe-data-mongo-sync` artifact, version `7.0.11`.
+The Rmm Software Service is the software-management and vulnerability-projection portion of the OpenFrame data layer. It is supplied at runtime by the `com.openframe.oss:openframe-data-mongo-sync` artifact from the OpenFrame OSS Library, pinned by this repository to version `7.0.11`.
 
-The module has two complementary responsibilities:
+The service has two complementary responsibilities:
 
-- Translate package-management actions into platform-specific script instructions for Homebrew and WinGet.
-- Project device-level software and CVE rollups into tenant-scoped MongoDB read models used by RMM features.
+- Translate software-management actions into platform-specific package-manager scripts and arguments.
+- Project tenant-scoped software and vulnerability rollups into persisted read models used by RMM features.
 
-The source code documented here comes from the OpenFrame OSS Library rather than this repository:
+The module is implemented by four Spring-managed components:
 
-- [BrewPackageManagerHandler](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/service/rmm/software/BrewPackageManagerHandler.java)
-- [SoftwareProjector](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/service/rmm/software/SoftwareProjector.java)
-- [VulnerabilityProjector](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/service/rmm/software/VulnerabilityProjector.java)
-- [WingetPackageManagerHandler](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/service/rmm/software/WingetPackageManagerHandler.java)
+- `BrewPackageManagerHandler`
+- `WingetPackageManagerHandler`
+- `SoftwareProjector`
+- `VulnerabilityProjector`
 
-## Architecture Overview
+The source files are maintained in the OpenFrame OSS Library:
 
-The module sits between incoming device/software aggregation data, package-matching services, and tenant-scoped persistence. Package-manager handlers operate on commands, while projectors operate on already aggregated state.
+- [`BrewPackageManagerHandler.java`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/service/rmm/software/BrewPackageManagerHandler.java)
+- [`WingetPackageManagerHandler.java`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/service/rmm/software/WingetPackageManagerHandler.java)
+- [`SoftwareProjector.java`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/service/rmm/software/SoftwareProjector.java)
+- [`VulnerabilityProjector.java`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/service/rmm/software/VulnerabilityProjector.java)
+
+## Architectural Role
+
+The Rmm Software Service sits between aggregated device/software data and the persisted software and vulnerability views. It also provides the package-manager strategy used when software actions are turned into agent-deliverable scripts.
 
 ```mermaid
 flowchart LR
-    Events["Device Software and CVE Events"] --> Aggregation["Device Software Aggregation Repository"]
+    DeviceEvents["Device Software Data"] --> Aggregation["Software Aggregation Repository"]
     Aggregation --> SoftwareProjector["Software Projector"]
     Aggregation --> VulnerabilityProjector["Vulnerability Projector"]
+    SoftwareProjector --> SoftwareRepository["Software Repository"]
+    VulnerabilityProjector --> VulnerabilityRepository["Vulnerability Repository"]
     SoftwareProjector --> Matcher["Software Package Matcher"]
-    SoftwareProjector --> SoftwareRepo["Software Repository"]
-    VulnerabilityProjector --> VulnerabilityRepo["Vulnerability Repository"]
-    SoftwareRepo --> SoftwareReadModel["Tenant Software Read Model"]
-    VulnerabilityRepo --> VulnerabilityReadModel["Tenant Vulnerability Read Model"]
-    PackageAction["Package Action Request"] --> BrewHandler["Brew Package Manager Handler"]
-    PackageAction --> WingetHandler["WinGet Package Manager Handler"]
-    BrewHandler --> ScriptOrder["Software Script Order"]
-    WingetHandler --> ScriptOrder
+    PackageAction["Software Action"] --> Handler["Package Manager Handler"]
+    Handler --> Script["Script Code and Arguments"]
+    Script --> Agent["Agent Delivery or Execution"]
 ```
 
-## Runtime Boundaries
-
-The module is conditionally enabled for package-manager handlers when `openframe.rmm.software.enabled` is `true`. The projectors are Spring services and use constructor injection through Lombok’s `@RequiredArgsConstructor`.
-
-Persistence is tenant-aware. Both projectors reject incomplete identity input before accessing repositories, and both remove stale read-model records when an aggregation no longer exists.
+The projection path is tenant-scoped. A projection request without a valid tenant identifier, or without the identifying software title or CVE value, is treated as a no-op and returns `0`.
 
 ## Component Responsibilities
 
 ### Brew Package Manager Handler
 
-`BrewPackageManagerHandler` implements the package-manager abstraction for Homebrew. Its manager type is `BREW`.
+`BrewPackageManagerHandler` is the Homebrew implementation of the `PackageManagerHandler` strategy.
 
-Supported actions are translated as follows:
+Its behavior is:
 
-| Action | Script code | Behavior |
-|---|---|---|
-| Install | `BREW_INSTALL` | Generates an installation instruction |
-| Update | `BREW_UPDATE` | Generates an update instruction |
-| Adopt | Not supported | Throws a bad-request error because adoption is an order, not a script |
+- Reports `PackageManagerType.BREW` from `manager()`.
+- Maps `INSTALL` to `SoftwareScriptCode.BREW_INSTALL`.
+- Maps `UPDATE` to `SoftwareScriptCode.BREW_UPDATE`.
+- Rejects `ADOPT`, because adoption is represented as an order rather than an executable software script.
+- Validates that the package name is non-null and non-blank.
+- Validates that the Homebrew package type is present.
+- Emits `["--cask", packageName]` for a cask.
+- Emits `[packageName]` for a formula.
 
-Argument construction validates both the package name and the Homebrew package type. Formula packages produce a single package-name argument. Cask packages produce `--cask` followed by the package name.
+The handler is enabled only when the Spring property `openframe.rmm.software.enabled` is set to `true`.
+
+#### Brew Argument Construction
 
 ```mermaid
 flowchart TD
-    Request["Homebrew Package Action"] --> Validate["Validate Package Name and Type"]
-    Validate --> Decision{{"Cask Package?"}}
-    Decision -->|"Yes"| Cask["Build --cask and Package Name"]
-    Decision -->|"No"| Formula["Build Package Name"]
-    Cask --> Script["Return Homebrew Script Code and Arguments"]
-    Formula --> Script
+    BrewRequest["Brew Package Request"] --> NameCheck{{"Package Name Present?"}}
+    NameCheck -->|"No"| BadName["Bad Request"]
+    NameCheck -->|"Yes"| TypeCheck{{"Package Type Present?"}}
+    TypeCheck -->|"No"| BadType["Bad Request"]
+    TypeCheck -->|"Yes"| CaskCheck{{"Package Type Is Cask?"}}
+    CaskCheck -->|"Yes"| CaskArgs["--cask and Package Name"]
+    CaskCheck -->|"No"| FormulaArgs["Package Name"]
 ```
 
-### WinGet Package Manager Handler
+### Winget Package Manager Handler
 
-`WingetPackageManagerHandler` implements the package-manager abstraction for Windows WinGet. Its manager type is `WINGET`.
+`WingetPackageManagerHandler` is the Windows `winget` implementation of the same package-manager strategy.
 
-Supported actions are translated as follows:
+Its behavior is:
 
-| Action | Script code | Behavior |
-|---|---|---|
-| Install | `WINGET_INSTALL` | Generates an installation instruction |
-| Update | `WINGET_UPDATE` | Generates an update instruction |
-| Adopt | Not supported | Throws a bad-request error because adoption is an order, not a script |
+- Reports `PackageManagerType.WINGET` from `manager()`.
+- Maps `INSTALL` to `SoftwareScriptCode.WINGET_INSTALL`.
+- Maps `UPDATE` to `SoftwareScriptCode.WINGET_UPDATE`.
+- Rejects `ADOPT` for the same reason as the Brew handler.
+- Validates that the package name is non-null and non-blank.
+- Emits `["--id", packageName, "-e"]`, selecting an exact package identifier match.
 
-Argument construction requires a non-blank package identifier and returns `--id`, the identifier, and `-e` for exact matching. The handler receives the shared package-type parameter but does not use it because WinGet identifies packages by ID rather than Homebrew formula or cask type.
+This handler is also conditional on `openframe.rmm.software.enabled=true`.
 
 ### Software Projector
 
-`SoftwareProjector` materializes a tenant-scoped software read model from a software-title rollup.
+`SoftwareProjector` maintains the tenant-scoped software read model from a title-level aggregation.
 
-Its `project` operation follows this sequence:
+Its public operation is:
 
-1. Return `0` when the tenant ID or software-title ID is missing.
-2. Ask `DeviceSoftwareAggregationRepository` to roll up the title for the tenant.
-3. Delete the existing software projection when no rollup exists.
-4. Load or create the `Software` document.
-5. Convert the rollup into an `InstalledProgram` representation.
-6. Update display name, vendor, installer identifiers, package-family identifiers, WinGet IDs, bundle identifiers, application file names, and system-component state.
-7. Re-run package and adoption matching when identifying keys changed or both stored matches are older than one day.
-8. Calculate latest version, current version, older-version count, device count, and CVE count.
-9. Save the projection and return the number of affected devices.
-
-The one-day `MATCH_TTL` prevents matching on every host-software event while ensuring catalog changes eventually reach existing records. Matching is refreshed when either the identifying keys change or both package and adoption matches are stale.
-
-```mermaid
-sequenceDiagram
-    participant Aggregation as "Aggregation Repository"
-    participant Projector as "Software Projector"
-    participant Matcher as "Package Matcher"
-    participant Repository as "Software Repository"
-
-    Aggregation->>Projector: Roll up tenant and software title
-    alt Rollup is absent
-        Projector->>Repository: Delete tenant software projection
-        Projector-->>Aggregation: Return zero affected devices
-    else Rollup is present
-        Projector->>Projector: Build installed program
-        Projector->>Matcher: Match package and adoption candidates when stale
-        Matcher-->>Projector: Return package matches
-        Projector->>Repository: Save tenant software projection
-        Projector-->>Aggregation: Return device count
-    end
+```text
+project(String tenantId, Long softwareTitleId) -> int
 ```
 
-#### Software Identity and Naming
+The returned integer is the number of devices represented by the saved rollup. It returns `0` when the request is invalid or when the title no longer has an aggregation.
 
-The projector normalizes the rollup name with `SoftwareNames.displayable`. If the primary name is absent, it selects the first non-blank value from WinGet IDs, application file names, or package-family names. The normalized name is stored in both original and lower-case forms.
+The projector performs the following sequence:
 
-The identifying key set includes source, name, vendor, upgrade code, ARP keys, package-family names, WinGet IDs, bundle identifier, application file names, top-level-application state, and system-component state. This protects matching results from unnecessary recomputation while still responding to meaningful inventory changes.
+1. Validate `tenantId` and `softwareTitleId`.
+2. Ask `DeviceSoftwareAggregationRepository` to roll up the title for the tenant.
+3. Delete the persisted software record if no rollup exists.
+4. Load or create the tenant/title `Software` document.
+5. Convert the rollup to an `InstalledProgram` containing identity keys such as name, vendor, upgrade code, ARP keys, package-family names, Winget IDs, bundle identifier, and application file names.
+6. Update display and searchable names, source, installer types, program identity, versions, device count, and CVE count.
+7. Re-run package and adoption matching when identity keys change or the existing matches are older than one day.
+8. Persist the software document and return its device count.
+
+#### Projection and Match Freshness
+
+The match time-to-live is `MATCH_TTL = 1 day`. A match is refreshed when both stored package and adoption matches are stale, missing, or older than the TTL. If either match remains fresh, the projector avoids repeating matching on every host-software event.
+
+This permits catalog changes to reach a title within one day while avoiding unnecessary matching work for every event.
 
 #### Version Selection
 
-`latestVersion` uses `SoftwareVersions.compare`, which compares numeric version segments rather than lexical text. `currentVersion` selects the version installed on the most devices and uses the same version comparator to break ties in favor of the newer version.
+The projector stores two different version concepts:
+
+- `latestVersion`: the numerically greatest non-null version in the rollup.
+- `currentVersion`: the version installed on the greatest number of devices. When device counts tie, numeric version comparison selects the newer version.
+
+The projector also stores the number of older version entries as the number of distinct device-version groups minus one, bounded at zero.
+
+#### Software Projection Flow
+
+```mermaid
+sequenceDiagram
+    participant Caller as "Projection Caller"
+    participant Projector as "Software Projector"
+    participant Aggregation as "Device Software Aggregation"
+    participant Matcher as "Software Package Matcher"
+    participant Repository as "Software Repository"
+
+    Caller->>Projector: Project tenant and software title
+    Projector->>Aggregation: Roll up title
+    alt Rollup exists
+        Aggregation-->>Projector: Software title rollup
+        Projector->>Projector: Build installed program
+        Projector->>Projector: Check identity keys and match freshness
+        opt Keys changed or matches stale
+            Projector->>Matcher: Match package and adoption candidates
+            Matcher-->>Projector: Stored match results
+        end
+        Projector->>Repository: Save software read model
+        Projector-->>Caller: Device count
+    else Rollup missing
+        Aggregation-->>Projector: No rollup
+        Projector->>Repository: Delete software read model
+        Projector-->>Caller: Zero
+    end
+```
 
 ### Vulnerability Projector
 
-`VulnerabilityProjector` materializes a tenant-scoped vulnerability document from a CVE rollup.
+`VulnerabilityProjector` maintains the tenant-scoped vulnerability read model from a CVE aggregation.
 
-Its `project` operation:
+Its public operation is:
 
-1. Returns `0` when the tenant ID is missing or the CVE ID is blank.
-2. Requests a CVE rollup from `DeviceSoftwareAggregationRepository`.
-3. Deletes the existing vulnerability projection when no rollup exists.
-4. Converts each affected software title into a vulnerability affected-software entry.
-5. Preserves the original discovery timestamp for existing records.
-6. Updates the affected software list, device count, and update timestamp.
-7. Saves the document and returns the affected device count.
+```text
+project(String tenantId, String cveId) -> int
+```
+
+The operation returns the number of affected devices represented by the rollup. It returns `0` when the tenant is absent, the CVE identifier is blank, or the aggregation no longer exists.
+
+For an existing rollup, the projector:
+
+1. Loads the tenant/CVE vulnerability document or creates one.
+2. Converts each affected title into `Vulnerability.AffectedSoftware`.
+3. Stores the software title identifier, name, source, installed version, and affected-device count for each title.
+4. Stores the total affected-device count.
+5. Preserves the original `discoveredAt` timestamp for an existing vulnerability.
+6. Updates `updatedAt` on every successful projection.
+7. Saves the vulnerability document.
+
+When a CVE rollup disappears, the corresponding vulnerability document is deleted.
 
 ```mermaid
 flowchart TD
-    CveEvent["CVE Inventory Change"] --> Rollup["Roll Up CVE by Tenant"]
-    Rollup --> Exists{{"Rollup Exists?"}}
-    Exists -->|"No"| Delete["Delete Vulnerability Projection"]
-    Exists -->|"Yes"| Convert["Convert Affected Software Titles"]
-    Convert --> Preserve["Preserve Discovery Timestamp"]
-    Preserve --> Save["Save Device Count and Updated Timestamp"]
+    CveEvent["CVE or Software Change"] --> CveProjector["Vulnerability Projector"]
+    CveProjector --> CveRollup["Roll Up Tenant and CVE"]
+    CveRollup -->|"Exists"| Affected["Build Affected Software Entries"]
+    Affected --> Vulnerability["Save Vulnerability Read Model"]
+    CveRollup -->|"Missing"| Delete["Delete Vulnerability Read Model"]
 ```
 
-## Data and Consistency Model
+## Data and Repository Collaborations
 
-The module uses aggregation repositories as the source of truth for current device-level state and projection repositories as query-oriented tenant read models. Projection is idempotent for the same rollup: the existing document is loaded, fields are recalculated, and the document is saved.
+The module depends on the following abstractions supplied by the OpenFrame OSS Library:
 
-Deletion is explicit. A missing rollup means that the corresponding software title or CVE no longer has represented device data, so the projector removes its tenant projection rather than retaining stale information.
+| Collaborator | Used by | Responsibility |
+| --- | --- | --- |
+| `DeviceSoftwareAggregationRepository` | Both projectors | Produces title and CVE rollups for a tenant. |
+| `SoftwareRepository` | `SoftwareProjector` | Loads, saves, and deletes software read models. |
+| `VulnerabilityRepository` | `VulnerabilityProjector` | Loads, saves, and deletes vulnerability read models. |
+| `SoftwarePackageMatcher` | `SoftwareProjector` | Resolves package-catalog and adoption matches. |
+| `SoftwareNames` | `SoftwareProjector` | Produces a displayable software name. |
+| `SoftwareVersions` | `SoftwareProjector` | Compares versions numerically by segment. |
+| `PackageManagerHandler` | Both package handlers | Defines the package-manager strategy contract. |
 
-The projectors return device counts for successful saves and `0` for invalid input or deletion. This return value can be used by callers for operational accounting without exposing persistence details.
+The repository layer is intentionally behind interfaces. The projectors therefore focus on rollup-to-document transformation, freshness decisions, and lifecycle behavior rather than direct MongoDB query construction.
 
-## Error Handling and Validation
+## Error and Lifecycle Behavior
 
-The package-manager handlers use `BadRequestException` for invalid command inputs:
+### Invalid Projection Requests
 
-- Homebrew requires a non-blank package name and a non-null `BrewPackageType`.
-- WinGet requires a non-blank package name.
-- Neither handler accepts `ADOPT` as a script action.
+Invalid projection identifiers do not throw an exception in the projector classes. They return `0`:
 
-The projectors do not throw for missing tenant or entity identifiers. They treat those inputs as non-projectable and return `0`. Repository and matcher failures are not swallowed by the shown implementation and therefore remain visible to the surrounding Spring service and operational error handling.
+- `SoftwareProjector`: null tenant or null software title identifier.
+- `VulnerabilityProjector`: null tenant or blank CVE identifier.
 
-## Dependencies
+### Invalid Package Requests
 
-The module depends on the following OpenFrame OSS Library capabilities:
+Package-manager handlers reject malformed requests with `BadRequestException`:
 
-- RMM software and vulnerability document models.
-- Software and vulnerability repositories.
-- Device software aggregation and rollup queries.
-- Package and adoption matching services.
-- Shared software-name and software-version utilities.
-- Package-manager and software-script enums.
+- Missing or blank package names are invalid for both managers.
+- Missing Brew package type is invalid.
+- Adoption is not mapped to a script for either manager.
 
-In this repository, these capabilities arrive through `com.openframe.oss:openframe-data-mongo-sync:7.0.11`. The repository also consumes the broader OpenFrame OSS Library release `7.0.11`, including the related RMM, API, security, configuration, and data modules.
+### Deletion by Absence
+
+A missing rollup means the source state no longer supports the read model. Both projectors remove the previously persisted document instead of retaining stale data.
+
+### Conditional Activation
+
+The Brew and Winget handlers are registered only when `openframe.rmm.software.enabled` is `true`. This allows deployments to disable software-management handlers without changing the source code or removing the surrounding data model.
+
+## Integration with the Repository
+
+This repository consumes the Rmm Software Service through the pinned OpenFrame OSS Library dependency:
+
+- Artifact: `com.openframe.oss:openframe-data-mongo-sync`
+- Version: `7.0.11`
+- Source repository: [OpenFrame OSS Library](https://github.com/flamingo-stack/openframe-oss-lib)
+
+The service complements the tenant's RMM APIs, client software-management flows, MongoDB repositories, and agent-delivery pipeline. The handlers produce script metadata consumed by the broader software-action workflow, while the projectors create query-oriented views for software inventory and vulnerability reporting.
+
+```mermaid
+flowchart LR
+    Api["RMM API and Operations"] --> Action["Software Action"]
+    Action --> Handler["Brew or Winget Handler"]
+    Handler --> Delivery["Agent Delivery Workflow"]
+    Agent["Agent Software Inventory"] --> Rollup["Tenant Aggregation"]
+    Rollup --> Software["Software Projector"]
+    Rollup --> Vulnerability["Vulnerability Projector"]
+    Software --> Inventory["Software Inventory View"]
+    Vulnerability --> Security["Vulnerability View"]
+```
 
 ## Operational Considerations
 
-- Enable `openframe.rmm.software.enabled` before expecting Homebrew and WinGet handlers to be registered.
-- Ensure tenant-aware aggregation and projection repositories use the same tenant identifier supplied to `project`.
-- Treat the one-day match TTL as a consistency bound for catalog-driven rematching, not as a real-time guarantee.
-- Monitor projection failures separately from package command validation failures because they occur at different processing boundaries.
-- Keep version values parseable by the shared `SoftwareVersions` comparator so latest and current-version calculations remain deterministic.
+- Keep `openframe.rmm.software.enabled` enabled wherever software actions must be generated for Brew or Winget.
+- Treat package-manager arguments as structured lists, not shell-concatenated strings; the handlers deliberately preserve argument boundaries.
+- Expect projection counts to represent affected or represented devices, not the number of database writes.
+- Monitor projection freshness when package catalogs or matching rules change. The one-day match TTL bounds how long an unchanged identity can retain an older match.
+- Preserve tenant identifiers throughout aggregation and persistence operations to prevent cross-tenant read-model contamination.
 
-## Source and Ownership
+## Summary
 
-The documented implementation is maintained in the OpenFrame OSS Library. This repository runs that library code as part of its service distribution and publishes the tenant service artifacts separately. No downstream consumers are recorded in the available repository graph, and the graph coverage is partial, so that absence should not be interpreted as proof that no external consumer exists.
+The Rmm Software Service provides the software-management boundary for OpenFrame's RMM data capabilities. Its package handlers normalize Brew and Winget actions into validated script requests. Its projectors turn tenant-scoped software and CVE rollups into durable, query-friendly documents, refresh matching data on a bounded schedule, select meaningful version summaries, and remove views when their source rollups disappear.

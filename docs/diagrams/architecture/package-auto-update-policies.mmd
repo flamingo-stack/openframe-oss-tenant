@@ -1,0 +1,6 @@
+flowchart LR
+    Service["Package Policy Service"] --> Contract["Custom Package Auto Update Policy Repository"]
+    Contract --> Impl["Custom Package Auto Update Policy Repository Implementation"]
+    Impl --> Template["Package Auto Update Policy Template"]
+    Impl --> Mongo["Mongo Template"]
+    Mongo --> Collection["Package Auto Update Policy Collection"]

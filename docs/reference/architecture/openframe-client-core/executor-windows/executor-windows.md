@@ -1,275 +1,221 @@
 # Executor Windows
 
-Executor Windows is the Windows-specific script execution backend used by the OpenFrame client. It converts an execution request into a temporary PowerShell or Command Prompt script, waits for the file to become readable, and launches it either in the agent context or through the interactive-user elevation path.
+The Executor Windows module provides the Windows-specific script execution adapter for the OpenFrame client. It converts a requested shell and privilege level into a temporary Windows script, selects the appropriate interpreter, waits for Windows file-lock conditions to clear, and dispatches the script either through the agent process or through an interactive user-elevation path.
 
-The implementation is part of the `openframe_agent_lib` client code in the OpenFrame OSS Library. This repository runs it through its `clients/openframe-client` application. The source of record is [`clients/openframe-client/src/executor/windows/mod.rs`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/executor/windows/mod.rs).
+The implementation is part of the `openframe_agent_lib` artifact assembled from the OpenFrame OSS Library and consumed by the OpenFrame client in this repository. The source examined for this document is [`clients/openframe-client/src/executor/windows/mod.rs`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/executor/windows/mod.rs).
 
 ## Purpose and Scope
 
-Executor Windows provides the platform adapter behind the client executor’s common execution model. Its responsibilities are deliberately narrow:
+Executor Windows is a platform adapter rather than a complete execution service. Its public entry point, `execute_script`, coordinates the Windows-specific concerns surrounding execution:
 
-- Accept a borrowed `ScriptParams` value and return an `ExecResult` asynchronously.
-- Recognize the supported Windows shells: `powershell` and `cmd`.
-- Select the corresponding executable, flags, and temporary-file extension.
-- Write the requested script into the client application-support directory.
-- Tolerate short-lived Windows file locks, including locks commonly caused by antivirus scanning.
-- Select normal agent execution or interactive-user execution from the requested privilege.
-- Convert unsupported shells and temporary-file failures into a stable execution error result.
-- Arrange cleanup of the temporary script after the execution path returns.
+- Supports the `powershell` and `cmd` shell names.
+- Maps OpenFrame privilege modes to agent, logged-on-user, or elevated-user execution.
+- Writes the submitted script to the OpenFrame application-support directory.
+- Uses a PowerShell or `cmd.exe` interpreter with Windows-appropriate flags and file extensions.
+- Retries transient file-read failures commonly caused by antivirus or another process scanning the script.
+- Delegates normal and interactive execution to the platform process runners.
+- Returns a uniform `ExecResult`, including a deterministic spawn-failure code.
 
-It does not define the common execution request model, privilege values, or result structure. Those are supplied by the Executor Core layer, specifically `ScriptParams`, `Privilege`, and `ExecResult`.
+The module does not define the execution request model, result model, or privilege enum. Those are supplied by the Executor Core module through `ScriptParams`, `Privilege`, and `ExecResult`.
 
 ## Position in the Client
 
-Executor Windows is one operating-system implementation in the OpenFrame client’s executor family. Executor Unix provides the corresponding Unix implementation, while Executor Core defines the shared data contract used by both paths.
+Executor Windows is the Windows branch of the client executor. The surrounding client execution service is responsible for receiving and coordinating execution requests; this module performs the final Windows-specific preparation and dispatch. The Unix executor is a sibling platform implementation, while Executor Core supplies the shared contracts.
 
 ```mermaid
 flowchart LR
-    Request["Execution request"] --> Core["Executor Core"]
-    Core -->|"Windows build"| Windows["Executor Windows"]
-    Core -->|"Unix build"| Unix["Executor Unix"]
-    Windows --> PowerShell["PowerShell or cmd.exe"]
-    Windows --> Interactive["Interactive-user runner"]
-    Windows --> Result["ExecResult"]
-    Unix --> Result
+    Request["Execution request"] --> Service["Client execution service"]
+    Service --> Params["ScriptParams"]
+    Params --> Windows["Executor Windows"]
+    Windows --> Core["Executor Core contracts"]
+    Windows --> Powershell["Windows interpreter resolution"]
+    Windows --> Temp["Temporary script file"]
+    Windows --> Normal["Normal process runner"]
+    Windows --> Interactive["Interactive elevation runner"]
+    Normal --> Result["ExecResult"]
+    Interactive --> Result
 ```
 
-The module is therefore an execution boundary rather than a service with its own persistent state. Each invocation creates a script file, starts the selected process path, and returns the process outcome.
+## Architecture Overview
 
-## Core Components
+The module has one orchestration function and several small helpers. Two private submodules provide the actual process paths:
 
-### `execute_script`
+- `process` receives scripts that run with the agent process context.
+- `run_as_user` receives scripts that require the logged-on user or an elevated user context. The parent module re-exports capability checks named `cannot_elevate` and `console_user_present` from this submodule.
+- `executor::tempfile` supplies temporary-file naming, writing, and cleanup support.
+- The platform directory helper supplies the application-support directory.
+- The platform PowerShell helper resolves PowerShell and a `System32` executable path.
 
-`execute_script(params: ScriptParams<'_>) -> ExecResult` is the public asynchronous entry point. The function coordinates interpreter resolution, privilege mapping, temporary-script creation, readiness checks, cleanup, and process launch.
+```mermaid
+flowchart TD
+    Entry["execute_script"] --> Shell["resolve_interpreter"]
+    Shell -->|"supported"| Privilege["Map privilege"]
+    Shell -->|"unsupported"| Failure["spawn_error"]
+    Privilege --> TempFile["create_temp_script"]
+    TempFile -->|"write failure"| Failure
+    TempFile --> Guard["TempFileGuard"]
+    Guard --> ReadCheck["wait_until_readable"]
+    ReadCheck -->|"locked after retries"| Failure
+    ReadCheck -->|"readable"| Mode{Run mode?}
+    Mode -->|"Agent"| Normal["process::run_normal"]
+    Mode -->|"User or ElevatedUser"| User["run_as_user::run_as_interactive"]
+    Normal --> Result["ExecResult"]
+    User --> Result
+    Failure --> Result
+```
 
-The function follows this order:
+## Execution Flow
 
-1. Resolve the requested shell into an `Interpreter`.
-2. Convert the common privilege into a Windows elevation mode.
-3. Create a temporary script with a shell-specific extension.
-4. Install a `TempFileGuard` so the file is cleaned up when the function exits.
-5. Check whether the file can be opened for reading.
-6. Dispatch to either the normal process runner or the interactive-user runner.
+### 1. Resolve the Shell
 
-### `Interpreter`
+`execute_script` first calls `resolve_interpreter` with the shell name from `ScriptParams`.
 
-`Interpreter` is an internal descriptor containing:
-
-- `exe`: the executable path to launch.
-- `flags`: static command-line flags passed to the executable.
-- `ext`: the extension used for the temporary script.
-
-Keeping these values together prevents shell selection from being duplicated between script creation and process launch.
-
-### `resolve_interpreter`
-
-`resolve_interpreter` accepts a shell name and returns an `Interpreter` only for the supported values:
-
-| Shell value | Executable resolution | Flags | Script extension |
+| Shell name | Executable resolution | Flags | Temporary extension |
 | --- | --- | --- | --- |
 | `powershell` | `get_powershell_path()` | `-NonInteractive`, `-NoProfile`, `-ExecutionPolicy`, `Bypass`, `-File` | `.ps1` |
 | `cmd` | `resolve_system32_exe("System32\\cmd.exe", "cmd.exe")` | `/C` | `.bat` |
 
-Any other value produces no interpreter. `execute_script` then returns a spawn error instead of attempting to invoke an arbitrary executable.
+Any other shell name is rejected before a temporary file is created. The error states that the shell is unsupported and identifies the expected values, `powershell` or `cmd`.
 
-### Temporary-Script Helpers
+PowerShell is launched without an interactive profile and with execution-policy bypass for the generated script. The `cmd` path uses the system executable resolution helper rather than relying only on the process `PATH`.
 
-`win_tmp_dir` obtains the application-support directory and creates it when necessary. `create_temp_script` generates a shell-specific filename with `temp_script_name`, writes the supplied source with `write_temp_script`, and returns the resulting path.
+### 2. Map the Requested Privilege
 
-The temporary file is guarded by `TempFileGuard`. The guard is created immediately after successful script creation, so subsequent readiness or process failures still follow the cleanup path.
+The shared privilege value determines which execution path is used:
 
-### `wait_until_readable`
-
-`wait_until_readable` performs up to three attempts to open the generated file. It returns `false` when the file is readable and `true` when it determines that the file remains locked.
-
-Windows error codes are treated as transient when they indicate a sharing or access condition associated with a short-lived lock:
-
-- Error `32` and error `33` are recognized as file-lock conditions.
-- Error `5` is treated as a transient access failure while retrying.
-- Retries are separated by 200 milliseconds.
-- A warning records the attempt, error, and path when another try will be made.
-
-The function returns a lock failure after the final transient failure. Other non-transient errors are returned immediately as a non-lock condition; the later process path is responsible for reporting its own result.
-
-### `spawn_error`
-
-`spawn_error` standardizes failures that occur before a child process can produce normal output. It returns:
-
-- Empty standard output.
-- The supplied message as standard error.
-- Return code `85`.
-- `timed_out` set to `false`.
-
-This is used for unsupported shells, temporary-directory or script-write failures, and a script that remains locked.
-
-## Execution Architecture
-
-```mermaid
-flowchart TD
-    Params["ScriptParams"] --> Resolve["Resolve interpreter"]
-    Resolve -->|"powershell"| Ps["PowerShell Interpreter"]
-    Resolve -->|"cmd"| Cmd["Command Prompt Interpreter"]
-    Resolve -->|"unsupported"| Error["ExecResult error, code 85"]
-    Ps --> Privilege["Map privilege"]
-    Cmd --> Privilege
-    Privilege --> Temp["Create temporary script"]
-    Temp --> Guard["Install TempFileGuard"]
-    Guard --> Ready["Check file readability"]
-    Ready -->|"locked after retries"| Locked["ExecResult error, code 85"]
-    Ready -->|"readable"| Dispatch["Select execution path"]
-    Dispatch -->|"Agent"| Normal["Normal process runner"]
-    Dispatch -->|"User or ElevatedUser"| Interactive["Interactive-user runner"]
-    Normal --> Outcome["ExecResult"]
-    Interactive --> Outcome
-    Outcome --> Cleanup["Guard cleans temporary script"]
-    Error --> Cleanup
-    Locked --> Cleanup
-```
-
-## Privilege Mapping
-
-The common executor privilege is translated into the Windows-specific `Elevation` mode:
-
-| Common privilege | Windows behavior |
+| `Privilege` value | Windows behavior |
 | --- | --- |
-| `Privilege::Agent` | No elevation mode is selected. The script uses `process::run_normal`. |
-| `Privilege::User` | Uses `run_as_user::Elevation::AsLoggedOn` and the interactive runner. |
-| `Privilege::ElevatedUser` | Uses `run_as_user::Elevation::Elevated` and the interactive runner. |
+| `Agent` | No elevation object is created. The script uses `process::run_normal`. |
+| `User` | Uses `run_as_user::Elevation::AsLoggedOn` and the interactive runner. |
+| `ElevatedUser` | Uses `run_as_user::Elevation::Elevated` and the interactive runner. |
 
-This mapping separates the caller-facing privilege contract from Windows process mechanics. Executor Windows does not itself implement token acquisition or desktop-session discovery; those details belong to the `run_as_user` implementation that receives the selected elevation mode.
+This separation is important on Windows services, where the agent process context may not be the same as the logged-on desktop user. The module therefore does not treat user execution as a simple command-line flag; it delegates it to the dedicated interactive execution implementation.
 
-## Process Flow
+### 3. Create and Guard the Temporary Script
+
+`create_temp_script` obtains the application-support directory through `get_app_support_directory`, creates that directory if necessary, generates a shell-specific temporary name with `temp_script_name`, and writes the supplied script using `write_temp_script`.
+
+A `TempFileGuard` is installed immediately after successful creation. This makes cleanup part of the execution scope, including paths that return early after a subsequent failure. The module does not expose the temporary path as part of its result.
+
+### 4. Handle Windows File Locks
+
+Before launching an interpreter, `wait_until_readable` attempts to open the generated file. Windows may briefly deny access while antivirus software or another process scans the newly written script. The helper makes up to three attempts, waiting 200 milliseconds between retryable failures.
+
+The retry classification treats Windows raw error codes 32 and 33 as lock conditions and code 5 as a transient access-denied condition. If the file remains locked after the retry budget, execution stops with a spawn error. A non-transient error also stops the retry loop; it is only reported as a lock failure when the final error is classified as locked.
 
 ```mermaid
 sequenceDiagram
-    participant Caller as Client executor
-    participant Windows as Executor Windows
-    participant FS as Windows file system
-    participant Runner as Process runner
-    participant User as Interactive-user runner
-
-    Caller->>Windows: execute_script(ScriptParams)
-    Windows->>Windows: Resolve shell and privilege
-    Windows->>FS: Create application-support directory
-    Windows->>FS: Write temporary .ps1 or .bat file
-    Windows->>FS: Open file for readiness check
-    alt File remains locked
-        Windows-->>Caller: ExecResult with code 85
-    else File is readable
-        alt Agent privilege
-            Windows->>Runner: Run interpreter with temporary script
-            Runner-->>Windows: Process result
-        else User or ElevatedUser privilege
-            Windows->>User: Run interactive interpreter with elevation
-            User-->>Windows: Process result
-        end
-        Windows-->>Caller: ExecResult
+    participant E as Executor Windows
+    participant F as Script file
+    participant I as Interpreter runner
+    E->>F: Open generated script
+    alt File is readable
+        F-->>E: Open succeeds
+        E->>I: Launch with interpreter and flags
+    else Transient lock or access denial
+        F-->>E: Windows error 32, 33, or 5
+        E->>E: Wait 200 milliseconds
+        E->>F: Retry, up to three attempts
+    else Lock remains
+        F-->>E: Locked after retry budget
+        E-->>E: Return spawn error
     end
-    Windows->>FS: TempFileGuard cleanup
 ```
 
-## Shell Invocation Details
+### 5. Dispatch the Process
 
-### PowerShell
+After the file-read check succeeds, the selected execution branch receives the interpreter descriptor, temporary script path, and original `ScriptParams`:
 
-For `powershell`, the module obtains the configured PowerShell executable path and launches it with non-interactive, profile-free execution. The execution policy is set to `Bypass` for this invocation, and `-File` identifies the generated `.ps1` file.
+- Agent execution calls `process::run_normal`.
+- User or elevated-user execution calls `run_as_user::run_as_interactive` with the mapped elevation mode.
 
-The selected flags are represented as static values in the interpreter descriptor:
+The process runners are responsible for the child-process details and for producing the final `ExecResult`. Executor Windows remains responsible for selecting the correct interpreter, flags, script file, and privilege path.
 
-```text
--NonInteractive -NoProfile -ExecutionPolicy Bypass -File <temporary-script>
-```
+## Error and Result Behavior
 
-The module does not construct PowerShell source code or parse PowerShell output. It writes the caller-provided script and delegates process behavior to the normal or interactive runner.
+The private `spawn_error` helper creates an `ExecResult` with the following fixed shape:
 
-### Command Prompt
+| Field | Value on a spawn error |
+| --- | --- |
+| `stdout` | Empty string |
+| `stderr` | Human-readable failure message |
+| `retcode` | `85` |
+| `timed_out` | `false` |
 
-For `cmd`, the module resolves `cmd.exe` through the System32-aware platform helper and uses the `/C` flag with a generated `.bat` file:
+This result is used for an unsupported shell, a temporary-directory or script-write failure, and a script that remains locked. It distinguishes setup or dispatch failure from a script process that actually ran and returned its own exit status.
 
-```text
-/C <temporary-script>
-```
+The module does not convert errors from the normal or interactive process runners itself. Those paths return the runner-provided `ExecResult` directly.
 
-Using the System32 resolver avoids hard-coding a complete executable path in this module and keeps Windows executable resolution in the platform PowerShell utility.
+## Interfaces and Data Contracts
 
-## Failure and Cleanup Behavior
+### `execute_script`
 
-Failures before process launch are represented consistently by `spawn_error`:
+`execute_script(params: ScriptParams<'_>) -> ExecResult` is asynchronous and is the module's execution boundary. Its input includes the script source, requested shell, privilege, and other execution parameters consumed by the delegated process runners. Its output is the shared `ExecResult` contract.
+
+### `Interpreter`
+
+The internal `Interpreter` descriptor contains:
+
+- `exe`: the resolved executable path.
+- `flags`: a static slice of interpreter arguments.
+- `ext`: the temporary script extension.
+
+Keeping these values together prevents the shell executable, command-line flags, and generated file type from diverging.
+
+### `wait_until_readable`
+
+This helper returns `true` only when the script is still considered locked after the retry logic. A `true` result causes `execute_script` to return `spawn_error`; a `false` result permits dispatch.
+
+## Security and Operational Considerations
+
+- PowerShell runs with `-NoProfile` and `-NonInteractive`, reducing dependence on user profile state and avoiding profile-driven prompts.
+- The temporary script uses the application-support directory instead of an unspecified current working directory.
+- The temporary path is guarded for cleanup, limiting the lifetime of submitted script content.
+- User-context execution is delegated to a dedicated elevation module, preserving the distinction between service execution and desktop-user execution.
+- The PowerShell execution policy is explicitly set to `Bypass`; callers and operators should treat script input as privileged code and protect the upstream authorization and transport paths accordingly.
+- The module waits for transient Windows file access conflicts rather than immediately reporting failure, improving reliability in environments with active endpoint protection.
+- The fixed spawn error code `85` is part of the observable failure contract and should remain distinguishable from child-process exit codes.
+
+## Testing and Maintenance Boundaries
+
+The source file includes a test module at `mod_tests.rs`, but the supplied component excerpt does not include its contents. Tests for this module should preserve the observable boundaries rather than depend on implementation details:
+
+- Shell resolution accepts exactly `powershell` and `cmd` and rejects other values.
+- PowerShell and `cmd` use their expected flags and extensions.
+- Each privilege mode selects the expected dispatch path.
+- Temporary script creation uses the application-support directory and the matching extension.
+- Retryable Windows file errors receive the configured retry behavior.
+- Setup failures produce empty standard output, `timed_out = false`, and return code `85`.
+- Temporary files are cleaned up when execution returns through either success or failure paths.
+
+The actual process, interactive-user, temporary-file, directory, and interpreter-resolution implementations belong to their respective sibling or upstream modules. Changes to those contracts should be reviewed together with Executor Windows because this module relies on them for runtime behavior.
+
+## Related Module Boundaries
+
+Within the OpenFrame client, the directly relevant boundaries are:
+
+- **Executor Core**: Defines `ScriptParams`, `Privilege`, and `ExecResult`, which are the shared input and output contracts.
+- **Executor Unix**: Provides the sibling Unix-specific execution adapter and is useful for comparing cross-platform behavior.
+- **Platform PowerShell**: Resolves the PowerShell executable and the system `cmd.exe` path used here.
+- **Platform Directories**: Supplies the application-support directory used for generated scripts.
+- **Execution Service**: Coordinates higher-level client execution requests before they reach this adapter.
+
+These names identify module boundaries from the supplied module tree; implementation details for those modules are intentionally not duplicated here.
+
+## Dependency and Delivery Context
+
+The OpenFrame OSS Tenant consumes the OpenFrame OSS Library's `openframe_agent_lib` at Cargo version `v0.0.5`. The broader repository ecosystem also pins the OpenFrame OSS Library Maven components at version `7.0.11`; Executor Windows itself is Rust code from the client library. At runtime, this adapter is therefore assembled into the OpenFrame client rather than deployed as an independent service.
 
 ```mermaid
 flowchart TD
-    Start["Start execution"] --> Shell{"Supported shell?"}
-    Shell -->|"No"| Spawn["Return code 85"]
-    Shell -->|"Yes"| Write{"Temporary script written?"}
-    Write -->|"No"| Spawn
-    Write -->|"Yes"| Lock{"File remains locked?"}
-    Lock -->|"Yes"| Spawn
-    Lock -->|"No"| Launch["Launch selected runner"]
-    Launch --> Result["Return runner ExecResult"]
-    Spawn --> Cleanup["TempFileGuard cleanup"]
-    Result --> Cleanup
+    Tenant["OpenFrame OSS Tenant"] --> Client["OpenFrame client"]
+    Client --> AgentLib["openframe_agent_lib"]
+    AgentLib --> Executor["Executor Windows"]
+    Executor --> Windows["Windows process and user context"]
+    Client --> Messaging["Execution request and result services"]
+    Messaging --> Executor
 ```
 
-Important properties of this behavior are:
+## Source Reference
 
-- Unsupported shell names are rejected before a file is created.
-- A failure to create the application-support directory or write the script is reported as a spawn error.
-- A file lock is retried before being treated as fatal, reducing sensitivity to short antivirus or indexing delays.
-- The cleanup guard is held across both normal and interactive execution paths.
-- A process-level failure is not rewritten by `execute_script`; it is returned by the selected runner. The standardized code `85` applies to pre-launch errors created in this module.
-
-## Configuration and Platform Boundaries
-
-Executor Windows relies on platform and executor helpers rather than owning their policies:
-
-| Helper or type | Responsibility in the flow |
-| --- | --- |
-| `ScriptParams` | Supplies shell, source code, privilege, and other execution parameters. |
-| `Privilege` | Expresses whether the script runs as the agent, logged-on user, or elevated user. |
-| `ExecResult` | Carries standard output, standard error, return code, and timeout state. |
-| `get_app_support_directory` | Supplies the directory used for temporary scripts. |
-| `get_powershell_path` | Resolves the PowerShell executable. |
-| `resolve_system32_exe` | Resolves the System32 `cmd.exe` executable. |
-| `temp_script_name` | Creates a temporary filename using the selected extension. |
-| `write_temp_script` | Writes the script contents to disk. |
-| `TempFileGuard` | Ensures temporary-file cleanup after the operation. |
-| `process::run_normal` | Runs scripts in the agent context. |
-| `run_as_user::run_as_interactive` | Runs scripts in the requested interactive-user context. |
-
-These boundaries make the module responsible for Windows orchestration while keeping file naming, process capture, elevation, and shared request modeling reusable.
-
-## Operational Considerations
-
-### Antivirus and File Indexing
-
-The readiness loop explicitly anticipates a short period during which a newly written script cannot be opened because another process has it locked. The three-attempt, 200-millisecond retry policy adds a bounded delay of up to approximately 400 milliseconds between attempts before returning a lock error.
-
-### Script Location
-
-Temporary scripts are stored below the application-support directory rather than relying on the process-wide Windows temporary directory. The directory is created on demand, and the returned path is protected by the cleanup guard for the lifetime of the execution call.
-
-### Shell Validation
-
-Only the exact shell names `powershell` and `cmd` are accepted. Shell names are case-sensitive in the match performed by `resolve_interpreter`; callers must normalize their input if a case-insensitive interface is required.
-
-### Security Context
-
-The module supports three caller-visible privilege modes, but the actual Windows security transition is delegated to the interactive runner. Operators troubleshooting elevation should therefore inspect both the requested `Privilege` and the availability of the logged-on user session handled by `run_as_user`.
-
-## Testing and Maintenance Notes
-
-The source declares a Windows executor test module through `mod_tests.rs`. Changes to shell flags, temporary-file handling, error code `85`, retry behavior, or privilege dispatch should be accompanied by tests covering:
-
-- PowerShell interpreter resolution and `.ps1` selection.
-- Command Prompt interpreter resolution and `.bat` selection.
-- Rejection of unsupported shell values.
-- Temporary-directory creation and script writing failures.
-- Locked-file retry and final failure behavior.
-- Agent versus interactive-user privilege routing.
-- Cleanup after both successful and failed execution paths.
-
-The most sensitive compatibility points are the exact shell strings, Windows error codes used by the readiness check, and the static command-line flags passed to each interpreter.
-
-## Summary
-
-Executor Windows is a small but security-sensitive adapter that turns OpenFrame client execution parameters into Windows process launches. It validates the shell, creates a correctly typed temporary script, waits out short-lived file locks, maps privilege to the appropriate runner, and returns a common `ExecResult`. The design keeps Windows-specific concerns localized while allowing the broader client execution service to use the same executor contract across operating systems.
+The documented implementation is maintained in the OpenFrame OSS Library at [`clients/openframe-client/src/executor/windows/mod.rs`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/executor/windows/mod.rs). The OpenFrame OSS Tenant consumes the resulting client artifact; it does not duplicate this source file locally.

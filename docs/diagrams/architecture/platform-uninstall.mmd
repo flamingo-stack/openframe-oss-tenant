@@ -1,14 +1,14 @@
-flowchart TD
-    Entry["Uninstall command"] --> Detached["Detached uninstall process"]
-    Detached --> Platform["Platform Uninstall"]
-    Platform --> Service["Cross-platform service manager"]
-    Platform --> Deregistration["Deregistration service"]
-    Platform --> Tools["Integrated tool uninstall service"]
-    Platform --> Files["Directory and file cleanup"]
-    Platform --> Orbit["Orbit data cleanup"]
-    Platform --> Artifacts["Update artifact cleanup"]
-    Platform --> PlatformFinish["Platform-specific finish"]
-    Service --> Windows["Windows service removal"]
-    Service --> MacOS["macOS service removal"]
-    PlatformFinish --> Windows
-    PlatformFinish --> MacOS
+flowchart LR
+    Caller["Client Lifecycle Or Command Handler"] --> Entry["Platform Uninstall Entry Point"]
+    Entry --> Detached["Detached Uninstall Process"]
+    Entry --> Service["Cross-Platform Service Manager"]
+    Entry --> Deregister["Deregistration Service"]
+    Entry --> Tools["Integrated Tool Uninstallation"]
+    Entry --> Files["Directory And File Cleanup"]
+    Entry --> Platform["Windows Or macOS Finalization"]
+    Tools --> Installed["Installed Tools Service"]
+    Tools --> Resolver["Tool Command Parameters Resolver"]
+    Tools --> Kill["Tool Kill Service"]
+    Tools --> Connections["Tool Connection Service"]
+    Files --> Retry["Retry And Force Removal"]
+    Platform --> Binary["Binary Or Cleanup Script"]

@@ -1,0 +1,15 @@
+flowchart TD
+    Start["Identity Requested"] --> CacheCheck{{"Cached ID Available?"}}
+    CacheCheck -->|"Yes"| ReturnCache["Return Cached UUID"]
+    CacheCheck -->|"No"| PrimaryRead["Read machine_id File"]
+    PrimaryRead --> Valid{{"Valid UUID?"}}
+    Valid -->|"Yes"| SaveCopy["Save to Machine Information"]
+    Valid -->|"No"| RecoveryRead["Read Saved Machine Information"]
+    RecoveryRead --> RecoveryValid{{"Valid UUID?"}}
+    RecoveryValid -->|"Yes"| Restore["Atomically Restore UUID File"]
+    RecoveryValid -->|"No"| Generate["Generate UUID v4"]
+    Generate --> Write["Atomically Write UUID File"]
+    Restore --> SaveCopy
+    Write --> SaveCopy
+    SaveCopy --> Cache["Update In-Memory Cache"]
+    Cache --> ReturnId["Return UUID"]

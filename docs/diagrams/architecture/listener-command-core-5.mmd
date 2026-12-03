@@ -1,0 +1,11 @@
+flowchart TD
+    Context["Command Context"] --> Nats["NATS Connection Manager"]
+    Context --> Config["Agent Configuration Service"]
+    Context --> Gate["Restart Gate"]
+    Context --> Delivery["Delivery Coordinator"]
+    Delivery --> Results["Delivery Results"]
+    Delivery --> Store["Result Store"]
+    Listener["Command Listener"] --> Context
+    Listener --> Dispatch["Command Dispatch Support"]
+    Dispatch --> Handler["Command Handler"]
+    Handler --> Tool["Tool and Client Services"]

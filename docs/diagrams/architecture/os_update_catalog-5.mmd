@@ -1,0 +1,7 @@
+flowchart TD
+    Input["Catalog Update Input"] --> Validate["Validate Domain Data"]
+    Validate --> Persist["Persist Catalog Record"]
+    Persist --> Confirm["Confirm Persistence Result"]
+    Confirm --> Consumers["Higher-Level Update Workflow"]
+    Consumers --> DeviceState["Read Device Os State"]
+    DeviceState --> Decision["Make Update Decision"]

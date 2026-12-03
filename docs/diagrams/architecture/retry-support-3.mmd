@@ -1,0 +1,6 @@
+flowchart TD
+    Failure["Retry Callback Failure"] --> Classification{"Retryable Data Access Failure?"}
+    Classification -->|"OptimisticLockingFailureException"| RetryLog["Record Retry Telemetry"]
+    Classification -->|"TransientDataAccessResourceException"| RetryLog
+    Classification -->|"Any Other Throwable"| Ignore["Do Not Log As OLE Retry"]
+    RetryLog --> Lifecycle["Continue Retry Lifecycle"]

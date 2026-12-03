@@ -1,0 +1,10 @@
+flowchart TD
+    Start["Key Operation"] --> Select["Select Provider By Type"]
+    Select --> Decision{{"Log Or Registration?"}}
+    Decision -->|"LOG"| LogPath["LogAgentKeyProvider"]
+    Decision -->|"REGISTRATION"| RegistrationPath["RegistrationAgentKeyProvider"]
+    LogPath --> LogDelegate["AgentLogKeyService"]
+    RegistrationPath --> RegistrationDelegate["AgentRegistrationSecretService"]
+    LogDelegate --> Result["AgentKeyResponse"]
+    RegistrationDelegate --> Result
+    Result --> End["Return Key Response"]

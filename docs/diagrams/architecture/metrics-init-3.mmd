@@ -1,5 +1,8 @@
-flowchart LR
-    Input["No Input Parameters"] --> Function["init()"]
-    Function --> Event["Informational Tracing Event"]
-    Function --> Success["Result<()>: Ok"]
-    Function -.-> NoState["No Persistent State"]
+sequenceDiagram
+    participant Caller as Client Startup
+    participant Init as Metrics Init
+    participant Trace as Tracing Layer
+    Caller->>Init: init()
+    Init->>Trace: Emit informational event
+    Trace-->>Caller: Event handled by configured subscriber
+    Init-->>Caller: Ok(())

@@ -1,0 +1,16 @@
+sequenceDiagram
+    participant Caller as Client Caller
+    participant Service as AgentAuthService
+    participant Config as AgentConfigurationService
+    participant Auth as AuthClient
+    participant Shared as SharedTokenService
+    Caller->>Service: authenticate_initial()
+    Service->>Config: get_client_credentials()
+    Config-->>Service: client ID and client secret
+    Service->>Auth: authenticate_with_secret(credentials)
+    Auth-->>Service: AgentTokenResponse
+    Service->>Config: update_tokens(access token, refresh token)
+    Config-->>Service: persisted
+    Service->>Shared: update(access token)
+    Shared-->>Service: updated
+    Service-->>Caller: AgentTokenResponse

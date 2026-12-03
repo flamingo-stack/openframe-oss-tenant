@@ -1,11 +1,13 @@
 sequenceDiagram
-    participant Repository as "Machine Repository"
-    participant Aspect as "Machine Tag Event Aspect"
-    participant Service as "Machine Tag Event Service"
-    participant Kafka as "Kafka Producer"
+    participant Caller
+    participant Aspect as "MachineTagEventAspect"
+    participant Service as "MachineTagEventServiceImpl"
+    participant Repositories as "Device repositories"
+    participant Kafka as "Kafka producer"
 
-    Repository->>Aspect: Save machine successfully
-    Aspect->>Service: processMachineSave(machine)
-    Service->>Service: Resolve device tags and assignments
-    Service->>Service: Build MachinePinotMessage
-    Service->>Kafka: Publish to devices topic with machine ID key
+    Caller->>Aspect: save or update machine
+    Aspect->>Service: process machine after success
+    Service->>Repositories: load assignments and tags
+    Service->>Service: build MachinePinotMessage
+    Service->>Kafka: publish keyed by machine ID
+    Kafka-->>Caller: asynchronous delivery path

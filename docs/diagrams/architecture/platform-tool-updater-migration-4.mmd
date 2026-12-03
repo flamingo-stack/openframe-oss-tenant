@@ -1,14 +1,20 @@
-stateDiagram-v2
-    [*] --> TypeCheck
-    TypeCheck --> NoMigration: Same installation type
-    TypeCheck --> FactorySelection: Different installation type
-    FactorySelection --> Preparation: Supported path
-    FactorySelection --> Failed: Unsupported path
-    Preparation --> Migrating
-    Migrating --> Finalizing: New installation created
-    Migrating --> Rollback: Migration error
-    Rollback --> Failed
-    Finalizing --> Completed
-    NoMigration --> [*]
-    Failed --> [*]
-    Completed --> [*]
+sequenceDiagram
+    participant U as Tool Updater
+    participant F as Migrator Factory
+    participant M as Tool Migrator
+    participant T as Installed Tool
+    U->>F: create_migrator(current installation, target type, dependencies)
+    F-->>U: migrator or unsupported-path error
+    U->>M: prepare(tool)
+    M-->>U: MigrationContext
+    U->>M: migrate(tool, download configuration, context)
+    alt Migration succeeds
+        M-->>U: New Installation
+        U->>M: finalize(tool, new installation, context)
+        M-->>U: Success
+    else Migration fails
+        M-->>U: Error
+        U->>M: rollback(tool, context)
+        M-->>U: Recovery result
+        U-->>T: Return migration error
+    end

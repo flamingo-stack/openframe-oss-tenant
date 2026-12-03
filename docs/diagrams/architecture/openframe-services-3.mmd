@@ -1,0 +1,8 @@
+flowchart TD
+    Management["Management Service"] --> Initializers["Shared Initializers"]
+    Initializers --> BaseStreams["Base NATS Streams"]
+    Initializers --> Extension["Additional Stream Providers"]
+    Extension --> NoStreams["No Additional Streams"]
+    Management --> Catalog["Package Catalog Synchronization"]
+    Management --> Updates["OS-Update Enrichment"]
+    Management --> PinotSync["Device Pinot Resynchronization"]

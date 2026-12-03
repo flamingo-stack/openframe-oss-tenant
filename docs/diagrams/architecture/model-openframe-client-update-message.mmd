@@ -1,7 +1,0 @@
-flowchart LR
-    Producer["Update Producer"] -->|"Serialized Update Message"| Message["OpenFrameClientUpdateMessage"]
-    Message -->|"Contains"| Config["DownloadConfiguration"]
-    Message -->|"Target Version"| UpdateService["OpenFrame Client Update Service"]
-    Config -->|"Platform Options"| Selector["Configuration Selection"]
-    Selector --> Updater["Platform Updater"]
-    UpdateService --> Updater

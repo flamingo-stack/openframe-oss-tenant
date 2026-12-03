@@ -1,0 +1,8 @@
+flowchart TD
+    Start["Load Agent Configuration"] --> Identity["Read machine ID and client ID"]
+    Identity --> Credentials["Read client secret"]
+    Credentials --> Authenticate["Authenticate with client service"]
+    Authenticate --> Tokens["Receive or refresh access and refresh tokens"]
+    Tokens --> Update["Update AgentConfiguration"]
+    Update --> Persist["Persist updated configuration"]
+    Persist --> Ready["Use access token for client requests"]

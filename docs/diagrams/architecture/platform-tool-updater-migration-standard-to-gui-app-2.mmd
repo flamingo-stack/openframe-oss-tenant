@@ -1,8 +1,17 @@
-stateDiagram-v2
-    [*] --> StandardInstalled
-    StandardInstalled --> Prepared: prepare
-    Prepared --> GuiAppInstalled: migrate
-    GuiAppInstalled --> Running: finalize
-    GuiAppInstalled --> ReinstallRequired: rollback
-    Running --> [*]
-    ReinstallRequired --> [*]
+sequenceDiagram
+    participant Updater as Tool Updater
+    participant Migrator as Standard To GuiApp Migrator
+    participant Kill as Tool Kill Service
+    participant Installer as Platform Installer
+    participant Session as User Session
+    Updater->>Migrator: prepare installed tool
+    Migrator->>Kill: stop tool by agent ID
+    Kill-->>Migrator: stopped or error
+    Migrator-->>Updater: migration context
+    Updater->>Migrator: migrate tool with download configuration
+    Migrator->>Installer: replace or install GUI representation
+    Installer-->>Migrator: GuiApp installation
+    Updater->>Migrator: finalize installation
+    Migrator->>Session: launch GUI application
+    Session-->>Migrator: process ID or launch error
+    Migrator-->>Updater: migration result

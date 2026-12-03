@@ -1,10 +1,12 @@
 flowchart LR
-    TenantApps["OpenFrame Tenant Services"] --> Core["Openframe Core"]
-    Core --> Email["Email Policy"]
+    Services["OpenFrame Services"] --> Core["Openframe Core"]
+    Core --> Email["Email Domain Policy"]
     Core --> Jackson["Jackson Compatibility"]
+    Core --> Extension["Asset URL Extension"]
     Core --> Utilities["Shared Utilities"]
-    Core --> Validation["Validation"]
-    Core -.-> Assets["Asset URL Provider"]
-    Api["API and Domain Services"] --> Core
-    Client["Client and Agent Services"] --> Core
-    Gateway["Gateway and Stream Services"] --> Core
+    Email --> External["Disposable Domain API"]
+    Services --> Assets["Deployment Asset URL Provider"]
+    Assets -.-> Extension
+    Utilities --> Text["Text and String Helpers"]
+    Utilities --> Validation["Email and Tool Validation"]
+    Utilities --> Disconnect["Disconnect Classification"]

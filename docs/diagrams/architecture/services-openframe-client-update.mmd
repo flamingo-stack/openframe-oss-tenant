@@ -1,0 +1,13 @@
+flowchart LR
+    Message["OpenFrame Client Update Message"] --> Service["OpenFrame Client Update Service"]
+    Service --> Info["Client Info Service"]
+    Service --> Download["GitHub Download Service"]
+    Service --> State["Update State Service"]
+    Service --> Lkg["Last Known Good Service"]
+    Service --> Tools["Tool Run Manager"]
+    Service --> Ops["Tool Operations"]
+    Service --> Launcher["Platform Updater Launcher"]
+    Launcher --> Process["Updater Process"]
+    Process --> Binary["Running Client Binary"]
+    Service --> Handler["Update Handler Service"]
+    Handler --> Recovery["Failure Recovery"]

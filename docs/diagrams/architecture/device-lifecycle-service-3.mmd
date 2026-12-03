@@ -1,21 +1,18 @@
-sequenceDiagram
-    participant Trigger as Promotion Trigger
-    participant Service as Device Lifecycle Service
-    participant MachineRepo as Machine Repository
-    participant ToolRepo as Tool Connection Repository
-    participant Writer as Machine Writer
-    participant Events as Application Event Publisher
-
-    Trigger->>Service: promoteIfReady(machineId)
-    Service->>MachineRepo: findByMachineId(machineId)
-    MachineRepo-->>Service: Pending machine
-    Service->>ToolRepo: Find supported connected tools
-    ToolRepo-->>Service: Tool connections
-    Service->>Writer: Update status where current status is PENDING
-    alt Conditional update succeeds
-        Writer-->>Service: Updated machine
-        Service->>Events: Publish DeviceFirstConnectedEvent
-    else Another caller promoted first
-        Writer-->>Service: No matching write
-        Service-->>Trigger: No-op
-    end
+flowchart TD
+    Start["Promotion Request"] --> Enabled{"Managed Status Enabled?"}
+    Enabled -->|"No"| Stop["Return"]
+    Enabled -->|"Yes"| Lookup["Load Machine"]
+    Lookup --> Exists{"Machine Found?"}
+    Exists -->|"No"| Unknown["Warn And Return"]
+    Exists -->|"Yes"| Status{"Status Is PENDING?"}
+    Status -->|"No"| Stop
+    Status -->|"Yes"| Heartbeat{"Post-Registration Heartbeat?"}
+    Heartbeat -->|"No"| Wait["Remain PENDING"]
+    Heartbeat -->|"Yes"| Required["Remove OS-Unsupported Required Tools"]
+    Required --> Connected["Load CONNECTED Tool Connections"]
+    Connected --> Complete{"Every Required Tool Has Agent ID?"}
+    Complete -->|"No"| Wait
+    Complete -->|"Yes"| Guarded["Conditional PENDING To MANAGED Write"]
+    Guarded --> Updated{"Write Succeeded?"}
+    Updated -->|"No"| Concurrent["Another Promotion Won"]
+    Updated -->|"Yes"| Publish["Publish DeviceFirstConnectedEvent"]

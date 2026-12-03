@@ -2,106 +2,161 @@
 
 ## Purpose
 
-Openframe Api Service Core is the primary application-service module for the OpenFrame API. It is published as the Maven artifact `com.openframe.oss:openframe-api-service-core:1.0.0-SNAPSHOT` and consumed from the OpenFrame OSS Library at version `7.0.11`.
+Openframe Api Service Core is the shared Spring service layer for the OpenFrame API. It is supplied by the `com.openframe.oss:openframe-api-service-core` Maven artifact at version `7.0.11` and runs in this repository's `openframe-api` service.
 
-Within this repository, the module runs in the `openframe-api` service. It provides the API's Spring configuration, REST controllers, GraphQL data fetchers, request contracts, DataLoader integrations, Relay support, tenant-domain resolution, package search, agent-key operations, and lifecycle processors.
+The module provides the API service's:
 
-The module contains **102 components** under:
+- Spring configuration and security integration.
+- REST controllers and GraphQL data fetchers.
+- GraphQL DataLoaders and Relay node resolution.
+- Transport-oriented DTOs and validation contracts.
+- Tenant-domain resolution from gateway request headers.
+- Agent-key, package-search, and post-processing service abstractions.
+- Integration points for application services, repositories, messaging, and external providers.
 
-`openframe-oss-lib/openframe-api-service-core/src/main/java/com/openframe/api`
+The module contains 102 components under:
+
+```text
+openframe-oss-lib/openframe-api-service-core/src/main/java/com/openframe/api
+```
 
 ## Architecture Overview
 
-Openframe Api Service Core acts as the application boundary between external API clients, shared OpenFrame services, and persistence or messaging infrastructure.
+Openframe Api Service Core acts as the transport and orchestration boundary between gateway traffic and the broader OpenFrame service and data layers.
 
 ```mermaid
 flowchart LR
-    Client["REST or GraphQL Client"] --> Gateway["OpenFrame Gateway"]
-    Gateway --> ApiApp["openframe-api Service"]
-    ApiApp --> Config["API Configuration"]
-    ApiApp --> Controllers["API Controllers"]
-    ApiApp --> Fetchers["GraphQL Data Fetchers"]
-    Controllers --> Contracts["API DTOs and Contracts"]
-    Fetchers --> Contracts
-    Fetchers --> Loaders["API DataLoaders"]
-    Fetchers --> Relay["API Relay"]
-    Controllers --> Services["Application Services"]
-    Fetchers --> Services
-    Services --> Data["Data and Repository Modules"]
-    Services --> Messaging["Messaging and Integration Services"]
+    Client["API or GraphQL Client"] --> Gateway["OpenFrame Gateway"]
+    Gateway --> Security["API Security and Tenant Context"]
+    Security --> Rest["REST Controllers"]
+    Security --> GraphQL["GraphQL Data Fetchers"]
+    GraphQL --> Loaders["GraphQL DataLoaders and Relay"]
+    Rest --> Services["Application Services"]
+    GraphQL --> Services
+    Services --> Repositories["Repositories and Data Services"]
+    Services --> Messaging["Messaging and Agent Workflows"]
+    Services --> External["External Providers"]
+    Rest --> Dto["API DTOs"]
+    GraphQL --> Dto
 ```
 
-## Request and Data Flow
-
-REST requests are handled by API controllers, while GraphQL requests are routed through DGS data fetchers. Both entry points use shared contracts and delegate domain behavior to application services.
+### Request Flow
 
 ```mermaid
 sequenceDiagram
-    participant C as Client
-    participant G as Gateway
-    participant A as API Service
-    participant E as API Entry Point
-    participant S as Application Service
-    participant D as Data or Messaging Layer
+    participant Client as API Client
+    participant Gateway as OpenFrame Gateway
+    participant Api as Openframe Api Service Core
+    participant Service as Application Service
+    participant Data as Repository or Provider
 
-    C->>G: Send REST or GraphQL request
-    G->>A: Forward authenticated request
-    A->>E: Route to controller or data fetcher
-    E->>S: Validate input and invoke service
-    S->>D: Read data or publish operation
-    D-->>S: Return result
-    S-->>E: Return domain response
-    E-->>C: Serialize API response
+    Client->>Gateway: Send authenticated request
+    Gateway->>Api: Route request with tenant context
+    Api->>Api: Resolve principal and validate input
+    Api->>Service: Delegate operation
+    Service->>Data: Read or update domain data
+    Data-->>Service: Return domain result
+    Service-->>Api: Return application result
+    Api-->>Client: Serialize REST or GraphQL response
 ```
 
-## Core Component Documentation
+## Core Components
 
-The module's component documentation is organized into the following areas:
+### Api Config
 
-| Component Documentation | Responsibility |
-| --- | --- |
-| **API Config** | Configures Spring beans, security integration, password hashing, HTTP clients, OAuth initialization, authentication argument resolution, and GraphQL scalar handling. |
-| **API Controllers** | Defines the REST boundary for credentials, users, devices, organizations, invitations, SSO, knowledge-base resources, client configuration, and health checks. |
-| **API Datafetchers** | Exposes the tenant-facing GraphQL queries, mutations, and field resolvers. |
-| **API Datafetchers RMM** | Provides GraphQL operations for command execution, operating-system updates, software management, and vulnerability information. |
-| **API Dataloaders** | Batches and caches request-scoped relationship and entity lookups for GraphQL field resolution. |
-| **API DTO and Contracts** | Defines typed request, response, filtering, sorting, authentication, OAuth, and OpenID Connect contracts. |
-| **API Relay** | Integrates GraphQL Relay node loading and resolves polymorphic assignment targets. |
-| **API Domain Validation** | Supplies the domain-existence validation contract and its conditional default implementation. |
-| **API Agentkey Services** | Provides strategy-based access to registration-agent and log-agent key operations. |
-| **API Packagesearch Services** | Adapts Homebrew, Chocolatey, and WinGet package catalogs to a common package-search interface. |
-| **API Processor Services** | Provides default lifecycle processors for agent-registration secrets, invitations, SSO configuration, and users. |
-| **API Tenant Domain Provider** | Reads the gateway-provided tenant domain from the current request context. |
+Provides Spring configuration for password hashing, outbound HTTP clients, authentication principal resolution, gateway-backed security, OAuth client initialization, and GraphQL scalar coercion.
 
-## Component Relationships
+### Api Controllers
 
-```mermaid
-flowchart TD
-    Config["API Config"] --> Controllers["API Controllers"]
-    Config --> Fetchers["API Datafetchers"]
-    Config --> Security["Security and Tenant Context"]
+Defines the HTTP boundary for tenant administration, agent credentials, device operations, content operations, and health-related endpoints. Controllers validate transport inputs, delegate to application services, and produce HTTP responses.
 
-    Controllers --> Contracts["API DTO and Contracts"]
-    Controllers --> AgentKeys["API Agentkey Services"]
-    Controllers --> PackageSearch["API Packagesearch Services"]
-    Controllers --> Processors["API Processor Services"]
+### Api Datafetchers
 
-    Fetchers --> Rmm["API Datafetchers RMM"]
-    Fetchers --> Loaders["API Dataloaders"]
-    Fetchers --> Relay["API Relay"]
-    Fetchers --> Contracts
+Implements the GraphQL query, mutation, and field-resolution layer. Data fetchers handle input validation, Relay identifier conversion, pagination, sorting, authorization context, and delegation to domain services.
 
-    Security --> DomainValidation["API Domain Validation"]
-    Security --> TenantProvider["API Tenant Domain Provider"]
+### Api Datafetchers Rmm
 
-    Controllers --> Services["Shared Application Services"]
-    Fetchers --> Services
-    Rmm --> Services
-    Loaders --> Services
+Provides GraphQL resolvers for remote monitoring and management capabilities, including command execution, operating-system updates, scripts, software management, and nested device-related resources.
+
+### Api Dataloaders
+
+Provides request-scoped batching adapters for GraphQL field resolution. DataLoaders aggregate related-object lookups and preserve the order of requested keys to reduce repeated service and repository calls.
+
+### Api Dto
+
+Defines transport-oriented request, response, filter, sorting, OAuth, OpenID Connect, audit, invitation, and organization payloads used by REST and GraphQL interfaces.
+
+### Api Relay
+
+Connects GraphQL Relay global identifiers and node types to application services and repositories. It also resolves polymorphic GraphQL types such as assignable targets.
+
+### Api Domain Validation
+
+Defines the domain-existence validation contract and its default permissive implementation. Applications can replace the default behavior with tenant-specific validation logic.
+
+### Api Agentkey Services
+
+Provides provider-neutral strategies for reading and rotating agent registration keys and log keys while keeping key-specific lifecycle behavior behind a common contract.
+
+### Api Packagesearch Services
+
+Provides a common package-search abstraction across Homebrew, Chocolatey, and Windows Package Manager. Provider-specific clients return shared package-search models to the API layer.
+
+### Api Processor Services
+
+Provides default post-processing extension points for API lifecycle events. The implementations are safe defaults that can be replaced by application-specific Spring beans.
+
+### Api Tenant Domain Provider
+
+Reads the gateway-supplied `X-Tenant-Domain` request header and exposes the current tenant domain to API components through a request-aware provider contract.
+
+## Repository Structure
+
+```text
+openframe-oss-lib/
+└── openframe-api-service-core/
+    └── src/main/java/com/openframe/api/
+        ├── api-config/
+        ├── api-controllers/
+        │   ├── agent_credentials/
+        │   ├── identity_and_tenant_administration/
+        │   ├── device_and_agent_operations/
+        │   └── content_and_operations/
+        ├── api-datafetchers/
+        ├── api-datafetchers-rmm/
+        ├── api-dataloaders/
+        │   └── batch-lookups/
+        ├── api-dto/
+        │   ├── audit/
+        │   ├── force/
+        │   ├── invitation/
+        │   ├── oauth/
+        │   ├── oidc/
+        │   └── organization/
+        ├── api-relay/
+        ├── api-domain-validation/
+        ├── api-agentkey-services/
+        ├── api-packagesearch-services/
+        │   └── package_manager_clients/
+        ├── api-processor-services/
+        └── api-tenant-domain-provider/
 ```
 
-## Runtime Ownership
+## Component Documentation References
 
-The module is implemented in the OpenFrame OSS Library and consumed by this repository's `openframe-api` application. The tenant repository supplies the application entry point and deployment configuration, while Openframe Api Service Core supplies the API behavior and integration components.
+The core component documentation is organized around the following module areas:
 
-The module works with other OpenFrame OSS Library artifacts, including shared API contracts, security, data, MongoDB, Redis, and service-core modules. Its deployed API traffic is routed through `openframe-gateway`.
+- [Api Config](#api-config)
+- [Api Controllers](#api-controllers)
+- [Api Datafetchers](#api-datafetchers)
+- [Api Datafetchers Rmm](#api-datafetchers-rmm)
+- [Api Dataloaders](#api-dataloaders)
+- [Api Dto](#api-dto)
+- [Api Relay](#api-relay)
+- [Api Domain Validation](#api-domain-validation)
+- [Api Agentkey Services](#api-agentkey-services)
+- [Api Packagesearch Services](#api-packagesearch-services)
+- [Api Processor Services](#api-processor-services)
+- [Api Tenant Domain Provider](#api-tenant-domain-provider)
+
+These component areas describe the responsibilities and boundaries of the module's 102 implementation components. Runtime behavior is completed by the tenant service configuration and the shared OpenFrame data, security, messaging, and gateway modules.

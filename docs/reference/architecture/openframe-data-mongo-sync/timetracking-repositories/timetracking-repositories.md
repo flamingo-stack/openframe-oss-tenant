@@ -1,62 +1,90 @@
 # Timetracking Repositories
 
-## Overview
+## Purpose
 
-The Timetracking Repositories module provides the MongoDB persistence boundary for tenant-scoped `TimeEntry` records. It is implemented by the OpenFrame OSS Library and consumed by this service through the `openframe-data-mongo-sync` artifact. The module centralizes query construction, cursor-based pagination, aggregate reporting, sorting rules, and tenant isolation for time-tracking data.
+The Timetracking Repositories module provides the tenant-aware MongoDB persistence boundary for time-entry records. It is supplied by the `com.openframe.oss:openframe-data-mongo-sync` artifact from OpenFrame OSS Library and consumed by this repository at version `7.0.11`.
 
-The module contains two core components:
+The module has two cooperating components:
 
-- [`CustomTimeEntryRepository`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/timetracking/CustomTimeEntryRepository.java) defines the persistence contract.
-- [`CustomTimeEntryRepositoryImpl`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/timetracking/CustomTimeEntryRepositoryImpl.java) implements that contract with Spring Data MongoDB queries and aggregations.
+- `CustomTimeEntryRepository` defines the query, pagination, counting, and time-based aggregation contract.
+- `CustomTimeEntryRepositoryImpl` implements that contract with `TenantAwareMongoTemplate`, MongoDB criteria, and aggregation pipelines.
 
-The implementation is available when `openframe.tenant-isolation.enabled` is set to `true`. It extends `TenantAwareRepositorySupport`, so every operation is intended to remain within the active tenant boundary.
+Source files:
 
-## Position in the System
+- [`CustomTimeEntryRepository.java`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/timetracking/CustomTimeEntryRepository.java)
+- [`CustomTimeEntryRepositoryImpl.java`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/timetracking/CustomTimeEntryRepositoryImpl.java)
 
-The Timetracking Repositories module sits below service and API layers. Callers provide filters, cursor positions, sort options, and reporting scopes; the repository translates them into MongoDB queries or aggregation pipelines and returns domain records or summary values.
+## Module Scope
+
+Timetracking Repositories is a data-access module rather than an HTTP or messaging endpoint. It operates on `TimeEntry` documents and accepts filter and cursor abstractions from the surrounding OpenFrame data layer:
+
+- `TimeEntryQueryFilter` describes user, ticket, organization, source, date-range, search, and state filters.
+- `TimeEntryStateFilter` distinguishes active entries from completed entries.
+- `CursorPosition` and `KeysetCursor` support stable, cursor-based pagination.
+- `TenantAwareMongoTemplate` and `TenantAwareRepositorySupport` apply tenant isolation to repository operations.
+
+The implementation is enabled only when `openframe.tenant-isolation.enabled` is `true`. This conditional activation prevents the custom implementation from being used outside the tenant-isolated persistence mode.
+
+## Architecture Overview
 
 ```mermaid
 flowchart LR
-    ApiLayer["API and Service Layers"] --> RepositoryContract["CustomTimeEntryRepository"]
-    RepositoryContract --> RepositoryImpl["CustomTimeEntryRepositoryImpl"]
-    RepositoryImpl --> TenantSupport["TenantAwareRepositorySupport"]
-    TenantSupport --> MongoTemplate["TenantAwareMongoTemplate"]
-    MongoTemplate --> MongoDB["MongoDB TimeEntry Collection"]
-    RepositoryImpl --> QueryFilter["TimeEntryQueryFilter"]
-    RepositoryImpl --> CursorTypes["CursorPosition and KeysetCursor"]
+    Consumer["Time Tracking Consumer"] --> Contract["Custom Time Entry Repository"]
+    Contract --> Implementation["Custom Time Entry Repository Implementation"]
+    Implementation --> Filters["Query Filters and Cursor Types"]
+    Implementation --> TenantTemplate["Tenant Aware Mongo Template"]
+    TenantTemplate --> MongoDB[("MongoDB Time Entry Documents")]
+    Implementation --> QueryResults["Paged Rows and Aggregates"]
 ```
 
-The module is part of the `com.openframe.oss:openframe-data-mongo-sync` library at version `7.0.11`, which is an upstream dependency of OpenFrame OSS Tenant. The repository code is assembled into the running service rather than duplicated in this repository.
+The interface keeps consumers independent from MongoDB query construction. The implementation combines caller-supplied filters with tenant criteria, executes ordinary queries for row retrieval, and uses aggregation pipelines for statistics and date-aware ordering.
 
-## Responsibilities
+## Repository Contract
+
+`CustomTimeEntryRepository` exposes four functional areas.
 
 ### Query Construction
 
-`buildTimeEntryQuery` converts a `TimeEntryQueryFilter` into a Spring Data `Query`. It supports the following criteria:
+`buildTimeEntryQuery(TimeEntryQueryFilter filter)` converts a filter object into a MongoDB `Query`. It supports:
 
-- User identifiers through `userId`.
-- Ticket identifiers through `ticketId`.
-- Organization identifiers through `organizationId`.
-- Entry sources through `source`.
-- An inclusive lower and exclusive upper `startedAt` range.
-- Active entries where `endedAt` is null.
-- Completed entries where `endedAt` is not null.
-- Case-insensitive search over notes and ticket titles.
-- Numeric ticket-number matching when the search term parses as an integer.
+- Inclusion filters for user IDs, ticket IDs, organization IDs, and sources.
+- An inclusive `startedAt` lower bound and an exclusive `startedAt` upper bound.
+- Case-insensitive search over notes and ticket title.
+- Numeric ticket-number matching when the search value can be parsed as an integer.
+- Active entries, represented by a null `endedAt` value.
+- Completed entries, represented by a non-null `endedAt` value.
 
-Null filters produce an unfiltered query object. Empty collection filters are ignored, which preserves the distinction between no restriction and a non-empty inclusion list.
+A null filter produces an empty query, allowing the implementation to perform an unfiltered tenant-scoped lookup.
 
-### Tenant Isolation
+### Cursor-Based Retrieval
 
-The implementation is conditional on the tenant-isolation property and inherits tenant criteria support from `TenantAwareRepositorySupport`. Date-sorted reads explicitly add tenant criteria to the aggregation pipeline. Statistics and ticket-duration aggregation also begin with tenant criteria before applying their additional filters.
+`findTimeEntriesWithCursor(...)` retrieves a bounded page of `TimeEntry` records. The method accepts:
 
-This design keeps tenant scoping in the persistence layer instead of requiring every caller to add a tenant predicate manually.
+- A base MongoDB query.
+- A cursor position.
+- A direction flag for forward or backward paging.
+- A page limit.
+- A requested sort field and sort direction.
 
-### Cursor-Based Pagination
+The implementation uses keyset pagination rather than offset pagination. Every sort includes `_id` as a deterministic tie-breaker, preventing duplicate or skipped rows when multiple entries share the same primary sort value.
 
-`findTimeEntriesWithCursor` supports forward and backward paging using `CursorPosition` and `KeysetCursor`. The requested sort direction is combined with the paging direction to determine the MongoDB fetch direction. This allows the repository to retrieve the correct adjacent page without offset-based pagination.
+`keysetCursor(...)` converts a returned entry into the cursor needed for the next request. Cursor validation rejects malformed object IDs, incompatible sort metadata, and invalid date cursor values with `InvalidCursorException`.
 
-Supported sort fields are:
+### Counts And Duration Statistics
+
+The contract provides:
+
+- `countTimeEntries(Query query)` for tenant-scoped row counts.
+- `sumDurationSeconds(...)` for total duration of completed entries.
+- `countCompletedEntries(...)` for completed-entry counts.
+- `countDistinctActiveDays(...)` for the number of calendar days represented by completed entries.
+- `sumDurationSecondsByTicketIds(...)` for completed-duration totals grouped by ticket ID.
+
+Statistics can be constrained by user IDs, organization IDs, and a half-open time interval from `startedAt`, where `from` is inclusive and `to` is exclusive. Empty user or organization lists mean that dimension is not filtered.
+
+### Sort Metadata
+
+`isSortableField(String field)` validates requested sorting against the implementation's allowlist. The supported fields are:
 
 - `_id`
 - `date`
@@ -66,142 +94,115 @@ Supported sort fields are:
 - `createdAt`
 - `updatedAt`
 
-The default sort field is `date`. Every non-date sort adds `_id` as a deterministic tie-breaker. Invalid sort fields can be rejected by callers through `isSortableField` before a query is executed.
+`getDefaultSortField()` returns `date`.
 
-### Date Group Sorting
+## Query And Filter Flow
 
-The `date` sort is a compound ordering rather than a direct field sort. The implementation derives `_workDay` from `startedAt` using the UTC calendar day and orders by:
+```mermaid
+flowchart TD
+    Start["Time Entry Request"] --> Filter["Read Time Entry Query Filter"]
+    Filter --> Identity["Apply User, Ticket, Organization, and Source Filters"]
+    Identity --> Range["Apply Started At Range"]
+    Range --> Search["Apply Notes, Title, or Ticket Number Search"]
+    Search --> State["Apply Active or Completed State"]
+    State --> Tenant["Combine With Tenant Criteria"]
+    Tenant --> MongoQuery["Execute MongoDB Query"]
+    MongoQuery --> Page["Apply Sort, Cursor Bound, and Limit"]
+    Page --> Response["Return Time Entry Page"]
+```
+
+The filter builder itself creates the caller's query criteria. Tenant isolation is supplied by the repository support and tenant-aware template layer when the query is executed. This separation lets the module reuse the same filtering rules while retaining the tenant boundary at the persistence layer.
+
+## Date Sorting And Keyset Pagination
+
+The default `date` sort has special behavior. Instead of sorting directly by the raw `startedAt` instant, the implementation derives a UTC calendar-day key named `_workDay`. Date-sorted rows are ordered by:
 
 1. `_workDay`.
 2. `createdAt`.
 3. `_id`.
 
-This keeps entries grouped by the day on which work started. It also gives manually added and backdated entries stable positions within their day group.
+This groups entries by the calendar day of `startedAt`. The cursor stores the day key and creation timestamp together with the document ID. For descending retrieval, the next page moves toward earlier days; for ascending retrieval, it moves toward later days.
 
-```mermaid
-flowchart TD
-    Request["Page request"] --> ValidateSort["Validate sort field"]
-    ValidateSort --> ResolveCursor["Resolve cursor anchor"]
-    ResolveCursor --> DateCheck{"Sort by date?"}
-    DateCheck -->|"Yes"| DatePipeline["Aggregate by UTC work day"]
-    DateCheck -->|"No"| StandardQuery["Build query with sort and ID tie-break"]
-    DatePipeline --> ApplyBound["Apply keyset bound"]
-    StandardQuery --> ApplyBound
-    ApplyBound --> Limit["Apply page limit"]
-    Limit --> Results["Return TimeEntry page"]
-```
-
-### Cursor Validation and Compatibility
-
-The implementation accepts several cursor forms:
-
-- No cursor, which starts at the beginning of the requested ordering.
-- A `KeysetCursor`, which must match the requested sort field and direction.
-- A row-ID cursor, which is resolved to the corresponding `TimeEntry` before the keyset is built.
-- An older encoded date cursor, which is accepted only for date sorting.
-
-Malformed object identifiers, missing cursor rows, incompatible sort metadata, malformed date keys, and invalid numeric duration values result in `InvalidCursorException`. This prevents silently returning an incorrectly positioned page.
-
-For nullable sort fields, the keyset predicates explicitly account for null groups. For date sorting, the cursor stores the day key, creation timestamp, and record identifier so equal-day and equal-creation-time records remain ordered consistently.
-
-## Reporting and Aggregation
-
-The repository exposes four reporting operations in addition to ordinary reads.
-
-### Total Duration
-
-`sumDurationSeconds` sums `durationSeconds` for completed entries. It can scope the calculation by user identifiers, organization identifiers, and a half-open `startedAt` interval. Missing aggregate results return `0`.
-
-### Completed Entry Count
-
-`countCompletedEntries` counts entries whose `endedAt` is not null, using the same optional user, organization, and time-range scope as total duration.
-
-### Distinct Active Days
-
-`countDistinctActiveDays` filters completed entries, converts `startedAt` to a UTC day key in `YYYY-MM-DD` form, groups by that key, and returns the number of distinct active days.
-
-### Duration by Ticket
-
-`sumDurationSecondsByTicketIds` initializes every requested ticket identifier to zero, then aggregates completed entries by `ticketId`. This means callers receive a zero value for requested tickets with no matching completed time entries. An empty or null ticket list returns an empty map without querying MongoDB.
+Other sortable fields use a two-part ordering of the requested field followed by `_id`. Null values and duration values receive dedicated cursor handling so comparisons remain valid across pages.
 
 ```mermaid
 flowchart LR
-    Scope["Tenant and reporting scope"] --> Match["Match completed TimeEntry records"]
-    Match --> Duration["Sum duration seconds"]
-    Match --> Count["Count completed entries"]
-    Match --> Days["Group UTC start dates"]
-    Match --> Tickets["Group by ticket identifier"]
-    Duration --> Summary["Reporting results"]
-    Count --> Summary
-    Days --> Summary
-    Tickets --> Summary
+    Entry["Time Entry"] --> DateKey["UTC Started At Day Key"]
+    DateKey --> Created["Created At Tie Breaker"]
+    Created --> EntryId["MongoDB ID Tie Breaker"]
+    EntryId --> Cursor["Keyset Cursor"]
+    Cursor --> NextPage["Next Page Boundary"]
 ```
 
-## Contract Reference
+The implementation also accepts legacy or alternate cursor positions:
 
-The repository contract exposes these operations:
+- No cursor starts at the beginning of the requested ordering.
+- A `KeysetCursor` is checked against the requested sort field and direction.
+- A row-ID cursor loads the referenced entry when a compound sort requires its other sort values.
+- An unrecognised cursor is interpreted as an older date cursor only when the requested sort is `date`.
 
-| Operation | Purpose | Result |
-| --- | --- | --- |
-| `buildTimeEntryQuery` | Translate a domain filter into a MongoDB query | `Query` |
-| `findTimeEntriesWithCursor` | Read a page using keyset pagination | List of `TimeEntry` records |
-| `keysetCursor` | Create a cursor from a returned record | `KeysetCursor` |
-| `countTimeEntries` | Count records matching a query | `long` |
-| `sumDurationSeconds` | Sum completed durations by optional scope | `long` |
-| `countCompletedEntries` | Count completed records by optional scope | `long` |
-| `countDistinctActiveDays` | Count distinct UTC work days | `long` |
-| `sumDurationSecondsByTicketIds` | Sum completed duration per ticket | Map of ticket ID to seconds |
-| `isSortableField` | Check whether a requested field is supported | `boolean` |
-| `getDefaultSortField` | Return the default ordering field | `String` |
+## Statistics And Aggregations
 
-## Data and Query Semantics
+### Completed Duration
 
-The implementation uses these `TimeEntry` fields directly:
+`sumDurationSeconds(...)` matches completed entries, optional user and organization filters, and the requested `startedAt` interval. It groups all matching documents and sums `durationSeconds`. No matching aggregate produces `0`.
 
-- Identity and relationships: `_id`, `userId`, `ticketId`, and `organizationId`.
-- Work state and timing: `startedAt`, `endedAt`, `durationSeconds`, and `date`.
-- Searchable ticket context: `notes`, `ticketNumber`, and `ticketTitle`.
-- Ordering metadata: `createdAt` and `updatedAt`.
-- Origin metadata: `source`.
+### Completed Entry Count
 
-Time ranges use `startedAt >= from` and `startedAt < to` when bounds are present. Reporting methods additionally require a completed entry. The API therefore treats the upper bound as exclusive and does not include active entries in duration, completed-count, or active-day statistics.
+`countCompletedEntries(...)` uses the same completed-entry and scope criteria and counts matching documents.
+
+### Distinct Active Days
+
+`countDistinctActiveDays(...)` derives a UTC day key from `startedAt`, groups entries by that key, and counts the resulting day groups. The method is intended to measure activity across calendar days rather than the number of rows.
+
+### Duration By Ticket
+
+`sumDurationSecondsByTicketIds(...)` initializes every requested ticket ID to zero, then aggregates completed entries by `ticketId`. This preserves zero-valued results for requested tickets with no completed time entries and returns positive totals for tickets with matching records.
+
+## Data And Tenant Boundaries
+
+The implementation extends `TenantAwareRepositorySupport` and receives a `TenantAwareMongoTemplate`. Repository operations therefore participate in the OpenFrame tenant-isolation model rather than querying the `TimeEntry` collection as a global data set.
+
+The statistics match criteria always begin with tenant criteria and completed-entry criteria. Row queries use the caller's filter and are executed through the tenant-aware persistence infrastructure. Consumers should therefore pass only business filters and should not attempt to reproduce tenant predicates themselves.
+
+## Error Handling And Validation
+
+The implementation protects pagination consistency through validation at cursor boundaries:
+
+- Invalid MongoDB object IDs produce `InvalidCursorException`.
+- A keyset cursor must match the requested sort field and direction.
+- Date cursors must contain a valid `YYYY-MM-DD` day key and a numeric creation timestamp.
+- Duration cursor values must parse as numbers.
+- A row-ID cursor for a non-ID sort loads the referenced row; a missing row is invalid.
+- Unsupported sort fields can be rejected through `isSortableField(...)` before retrieval.
+
+These checks are important because a cursor is not merely a position token. It encodes the ordering assumptions used to construct the next MongoDB predicate.
+
+## Component Responsibilities
+
+| Component | Responsibility |
+| --- | --- |
+| `CustomTimeEntryRepository` | Defines the stable persistence contract for filtering, paging, sorting, counting, and duration statistics. |
+| `CustomTimeEntryRepositoryImpl` | Builds MongoDB criteria, applies cursor predicates, performs date-aware aggregation, and delegates execution to the tenant-aware template. |
+| `TimeEntryQueryFilter` | Carries optional row-query filters and the active/completed state. |
+| `CursorPosition` | Represents the starting position for a page request. |
+| `KeysetCursor` | Encodes sort metadata and the last row's values for keyset pagination. |
+| `TenantAwareRepositorySupport` | Supplies shared tenant-aware repository behavior and criteria support. |
+| `TenantAwareMongoTemplate` | Executes tenant-aware MongoDB queries and aggregations. |
+
+The last five types are dependencies supplied by the broader OpenFrame data and core modules; their implementation is not part of this module's two-component source set.
 
 ## Operational Considerations
 
-### Configuration
+- Use half-open time ranges when querying statistics: include `from` and exclude `to`.
+- Validate a requested sort field with `isSortableField(...)` before constructing a page request.
+- Preserve the returned cursor's sort field and direction when requesting the next page.
+- Treat `date` sorting as a calendar-day ordering, not a raw timestamp ordering.
+- Keep tenant isolation enabled when this implementation is expected to be active.
+- Expect empty aggregate results to be represented as zero totals rather than null values.
 
-The repository implementation is activated only when tenant isolation is enabled:
+## Dependency And Delivery Context
 
-```yaml
-openframe:
-  tenant-isolation:
-    enabled: true
-```
+Timetracking Repositories is part of the `openframe-data-mongo-sync` library consumed by OpenFrame OSS Tenant. The tenant repository consumes the OpenFrame OSS Library MongoDB synchronization artifact at version `7.0.11`; the source links above point to the exact library revision represented by the provided components.
 
-The MongoDB template supplied to the implementation must be tenant-aware. The implementation does not provide a fallback non-tenant repository in this module.
-
-### Pagination Stability
-
-Consumers should use the sort field and direction returned or expected by the API consistently when reusing a cursor. A cursor is tied to both ordering metadata and a record identifier. Changing the sort field or direction between requests can cause an invalid cursor or an incorrectly interpreted position.
-
-The date ordering uses UTC when deriving work-day keys. Consumers presenting local-calendar summaries should account for that boundary choice rather than assuming the repository groups by the caller's local timezone.
-
-### Query Performance
-
-The most selective filters should be applied before paging or aggregation. Deployments should evaluate indexes for tenant identity, `startedAt`, `endedAt`, `ticketId`, and the supported sort fields against the actual collection size and query workload. Date sorting requires an aggregation stage that derives `_workDay`, so it should be monitored separately from ordinary field sorting.
-
-## Failure Modes
-
-- A malformed or incompatible cursor raises `InvalidCursorException` rather than returning an arbitrary page.
-- A row-ID cursor referring to a missing record cannot be converted into a keyset cursor and is rejected.
-- A non-numeric ticket search term simply omits numeric ticket-number matching while still searching notes and ticket titles.
-- Empty user or organization scopes mean no additional filter for the corresponding dimension, subject to tenant isolation.
-- Empty ticket input for per-ticket aggregation returns an empty result immediately.
-- Missing aggregate output is normalized to zero for scalar statistics.
-
-## Source Components
-
-The implementation is supplied by the OpenFrame OSS Library. Refer to the verified source files for the authoritative contract and behavior:
-
-- [`CustomTimeEntryRepository.java`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/timetracking/CustomTimeEntryRepository.java)
-- [`CustomTimeEntryRepositoryImpl.java`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/timetracking/CustomTimeEntryRepositoryImpl.java)
+The module does not publish a separate endpoint or deployment unit. Its behavior is assembled into services that use the shared MongoDB data layer. Runtime connectivity and service-level deployment are configured by the consuming OpenFrame OSS Tenant services and manifests, not by these repository classes.

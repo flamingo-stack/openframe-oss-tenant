@@ -1,0 +1,14 @@
+stateDiagram-v2
+    [*] --> Pending
+    Pending --> Dispatched: publish
+    Dispatched --> Acked: agent acknowledgement
+    Dispatched --> Done: completion
+    Acked --> Done: completion
+    Dispatched --> Failed: failure
+    Acked --> Failed: failure
+    Pending --> Cancelled: cancellation
+    Dispatched --> Cancelled: cancellation
+    Acked --> Cancelled: cancellation
+    Failed --> Pending: scheduled rerun
+    Done --> Pending: scheduled rerun
+    Cancelled --> Pending: scheduled rerun

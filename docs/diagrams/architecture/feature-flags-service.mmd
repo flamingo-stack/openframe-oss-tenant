@@ -1,9 +1,0 @@
-flowchart LR
-    Tenant["OpenFrame OSS Tenant"] --> Client["OpenFrame Client"]
-    Client --> Service["Feature Flags Service"]
-    Service --> Models["Feature Flags Models"]
-    Service --> Storage["Atomic JSON Storage"]
-    Service --> Versions["Version Comparator"]
-    Service --> Delivery["Delivery Reference"]
-    Command["Feature Flags Command"] --> Service
-    Service --> Restart["Client Restart Coordination"]

@@ -1,0 +1,13 @@
+sequenceDiagram
+    participant Worker as Completion Worker
+    participant StateRepo as Device State Repository
+    participant Mongo as MongoDB
+    Worker->>StateRepo: finishInProgress tenant, request, machine, status
+    StateRepo->>Mongo: Conditional update where status is IN_PROGRESS
+    alt State is still in progress
+        Mongo-->>StateRepo: Modified document count is positive
+        StateRepo-->>Worker: true
+    else State already changed or missing
+        Mongo-->>StateRepo: No document modified
+        StateRepo-->>Worker: false
+    end

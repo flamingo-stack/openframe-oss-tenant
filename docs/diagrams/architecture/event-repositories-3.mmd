@@ -1,11 +1,4 @@
-sequenceDiagram
-    participant Service as Application Service
-    participant Repo as Event Repository
-    participant Spring as Spring Data MongoDB
-    participant DB as MongoDB
-    Service->>Repo: findByUserIdAndTimestampBetween(userId, start, end)
-    Repo->>Spring: Derive query from method name
-    Spring->>DB: Filter by userId and timestamp range
-    DB-->>Spring: Matching event documents
-    Spring-->>Repo: Map documents to ExternalApplicationEvent
-    Repo-->>Service: Return event list
+flowchart TD
+    Request["User ID and Time Window"] --> Derived["Derived Query: userId and timestamp between start and end"]
+    Derived --> Mongo["MongoDB Event Documents"]
+    Mongo --> Results["List of ExternalApplicationEvent"]

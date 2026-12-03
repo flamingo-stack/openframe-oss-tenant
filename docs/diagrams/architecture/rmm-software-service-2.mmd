@@ -1,7 +1,8 @@
 flowchart TD
-    Request["Homebrew Package Action"] --> Validate["Validate Package Name and Type"]
-    Validate --> Decision{{"Cask Package?"}}
-    Decision -->|"Yes"| Cask["Build --cask and Package Name"]
-    Decision -->|"No"| Formula["Build Package Name"]
-    Cask --> Script["Return Homebrew Script Code and Arguments"]
-    Formula --> Script
+    BrewRequest["Brew Package Request"] --> NameCheck{{"Package Name Present?"}}
+    NameCheck -->|"No"| BadName["Bad Request"]
+    NameCheck -->|"Yes"| TypeCheck{{"Package Type Present?"}}
+    TypeCheck -->|"No"| BadType["Bad Request"]
+    TypeCheck -->|"Yes"| CaskCheck{{"Package Type Is Cask?"}}
+    CaskCheck -->|"Yes"| CaskArgs["--cask and Package Name"]
+    CaskCheck -->|"No"| FormulaArgs["Package Name"]

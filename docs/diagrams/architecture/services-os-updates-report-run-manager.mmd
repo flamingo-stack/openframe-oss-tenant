@@ -1,0 +1,10 @@
+flowchart LR
+    Client["OpenFrame Client"] --> Manager["OsUpdatesReportRunManager"]
+    Manager --> Reader["Platform OS Updates Reader"]
+    Reader --> Inventory["WindowsInventory and Manageability"]
+    Manager --> Report["OS Updates Report Builder"]
+    Report --> Message["MachineOsUpdatesMessage"]
+    Manager --> Publisher["OsUpdatesReportPublisher"]
+    Publisher --> Config["Agent Configuration Service"]
+    Publisher --> Nats["NATS Message Publisher"]
+    Nats --> Backend["OS Updates Consumers"]

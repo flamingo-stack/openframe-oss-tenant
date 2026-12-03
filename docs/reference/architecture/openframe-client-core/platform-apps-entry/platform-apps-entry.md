@@ -1,197 +1,205 @@
 # Platform Apps Entry
 
-The Platform Apps Entry module maintains the Windows Apps & Features entry for the installed OpenFrame Client. It writes the client identity, installed version, executable location, icon, and uninstall commands to the machine-wide Windows registry. It also refreshes the recorded version after an update and removes the entry during uninstall.
+## Overview
 
-The implementation is supplied by the OpenFrame OSS Library's `openframe_agent_lib` artifact and is run by this repository's `clients/openframe-client` application. The source is [apps_entry.rs in OpenFrame OSS Library](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/platform/apps_entry.rs).
+The Platform Apps Entry module maintains the Windows **Apps & Features** (also known as **Add/Remove Programs**) registration for the installed OpenFrame Client binary. It creates, refreshes, and removes the client’s uninstall entry in the machine-wide Windows Registry.
 
-## Purpose And Scope
+The module is implemented by the `openframe_agent_lib` artifact from OpenFrame OSS Library and is run by this repository’s OpenFrame Client. Its source is [`clients/openframe-client/src/platform/apps_entry.rs`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/platform/apps_entry.rs).
 
-Platform Apps Entry provides a small, Windows-specific integration boundary between the OpenFrame Client installer lifecycle and **Apps & Features**:
+The public operations are:
 
-- Creates or updates the machine-level uninstall record.
-- Keeps the displayed client version aligned with the binary version compiled into the client.
-- Generates a hidden, elevated uninstall command for interactive removal.
-- Provides a quiet uninstall command for automation.
-- Removes the complete registry record during uninstall.
-- Treats an already-missing registry record as a successful unregister operation.
+- `register`: creates or updates the machine-wide Apps & Features entry.
+- `refresh`: updates the entry after a platform update, but only when the supplied path identifies the currently running installed binary.
+- `unregister`: removes the entry and treats an already-missing entry as success.
 
-The module does not perform the uninstall itself. It records commands that Windows or an operator can invoke, while the client service and the broader platform lifecycle own the actual uninstall behavior.
+## Role In the Client
 
-## Position In The Client Architecture
+Platform Apps Entry is a narrow integration boundary between the OpenFrame Client installer or updater and Windows package-management conventions. It does not install or remove the binary itself. Instead, it publishes the metadata Windows uses to display the client and invoke its uninstall flow.
 
-Platform Apps Entry is one of the platform integration modules in the `openframe-client-core` module tree. It works alongside the client installation, update, directory, permission, and uninstall services, but it has a deliberately narrow responsibility: registry metadata for Windows application discovery and removal.
+The module relies on the following runtime inputs and platform facilities:
+
+| Input or facility | Purpose |
+| --- | --- |
+| `install_path` | Identifies the client executable and supplies the icon, install location, and uninstall command. |
+| `OPENFRAME_VERSION` | Compile-time version embedded in the registry’s `DisplayVersion` value. |
+| `HKEY_LOCAL_MACHINE` | Stores the machine-wide uninstall registration. |
+| Windows PowerShell | Starts the uninstall command with elevation when launched from Apps & Features. |
+| Filesystem canonicalization | Prevents `refresh` from updating an entry for a binary other than the installed executable currently running. |
+
+## Architecture Overview
+
+The module is intentionally small: public lifecycle functions delegate registry work to private helpers, while value construction and uninstall command construction remain deterministic and testable.
 
 ```mermaid
-flowchart LR
-    ClientLifecycle["OpenFrame Client Lifecycle"] --> AppsEntry["Platform Apps Entry"]
-    AppsEntry --> Registry["Windows Registry HKLM"]
-    AppsEntry --> PowerShell["Windows PowerShell"]
-    PowerShell --> Elevation["User Account Control Elevation"]
-    Elevation --> ClientBinary["Installed Client Binary"]
-    ClientLifecycle --> InstalledBinary["Installed Binary Path"]
-    ClientLifecycle --> Version["Compiled OpenFrame Version"]
+flowchart TD
+    Caller["OpenFrame Client lifecycle caller"] --> Operation{{"Register, refresh, or unregister?"}}
+    Operation --> Register["register"]
+    Operation --> Refresh["refresh"]
+    Operation --> Unregister["unregister"]
+    Register --> RegistryWriter["Registry registration helper"]
+    Refresh --> InstalledCheck["Compare canonical executable paths"]
+    InstalledCheck -->|"Matches current executable"| RegistryWriter
+    InstalledCheck -->|"Does not match"| Skip["Return without changing registry"]
+    Unregister --> RegistryRemover["Registry removal helper"]
+    RegistryWriter --> Hklm["HKEY_LOCAL_MACHINE"]
+    RegistryRemover --> Hklm
+    Hklm --> AppsFeatures["Windows Apps & Features"]
 ```
 
-The module is implemented upstream and consumed by the tenant's client application through the OpenFrame client library. The tenant repository publishes an `openframe_client` Cargo artifact at version `0.1.0`; the supplied implementation itself is identified in the source header as part of the upstream `openframe_agent_lib` artifact.
+## Registry Entry
 
-## Registry Contract
-
-The module uses the following machine-level registry key:
+The module uses the fixed uninstall key:
 
 ```text
-HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\com.openframe.client
+HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\com.openframe.client
 ```
 
-The fixed identity values are:
+`register` creates the key when necessary and writes the complete set of values on every call. The entry identifies the product as follows:
 
-| Registry value | Meaning | Value or source |
-|---|---|---|
-| `DisplayName` | Product name shown to users | `OpenFrame Client` |
-| `DisplayVersion` | Installed client version | Compile-time `OPENFRAME_VERSION` |
-| `Publisher` | Product publisher | `Flamingo AI, Inc.` |
-| `URLInfoAbout` | Product information URL | `https://openframe.ai/` |
-| `InstallLocation` | Parent directory of the installed executable | Derived from `install_path` |
-| `DisplayIcon` | Icon and executable path | `install_path` |
-| `UninstallString` | Interactive uninstall command | PowerShell command with elevation |
-| `QuietUninstallString` | Non-interactive uninstall command | Executable followed by `uninstall` |
-| `NoModify` | Disables modification in Apps & Features | `1` |
-| `NoRepair` | Disables repair in Apps & Features | `1` |
+| Registry value | Value or derivation |
+| --- | --- |
+| `DisplayName` | `OpenFrame Client` |
+| `DisplayVersion` | The compile-time `OPENFRAME_VERSION` value |
+| `Publisher` | `Flamingo AI, Inc.` |
+| `URLInfoAbout` | `https://openframe.ai/` |
+| `InstallLocation` | The parent directory of `install_path`, or an empty string when no parent exists |
+| `DisplayIcon` | The supplied `install_path` |
+| `UninstallString` | A hidden, no-profile PowerShell command that starts the client with the `uninstall` argument and requests elevation |
+| `QuietUninstallString` | The client executable followed by the `uninstall` argument, without the PowerShell elevation wrapper |
+| `NoModify` | `1` |
+| `NoRepair` | `1` |
 
-`InstallLocation` uses the executable's parent directory. If the supplied path has no parent, the value is an empty string. `DisplayIcon` and the quiet uninstall command use the supplied executable path as rendered by Rust's path display implementation.
-
-## Public Operations
-
-### `register`
-
-`register(install_path: &Path) -> Result<()>` creates or updates the uninstall key under `HKEY_LOCAL_MACHINE`. Registry subkey creation is idempotent, so the same operation supports both first installation and metadata refresh.
-
-The operation obtains the current client version from the compile-time `OPENFRAME_VERSION` environment value, computes all registry values, writes each value, and logs successful registration. A failure to create the key or write any value is returned with contextual error information.
-
-Because the target is `HKEY_LOCAL_MACHINE`, the caller must have sufficient Windows permissions. The module does not elevate `register` itself.
-
-### `refresh`
-
-`refresh(install_path: &Path)` keeps the Apps & Features version current after a platform update.
-
-Before writing anything, it compares the canonicalized supplied path with the canonicalized path of the currently running executable. If either executable lookup or canonicalization fails, or the paths differ, the function returns without changing the registry. This prevents an arbitrary binary path from rewriting the installed client's entry.
-
-Registration errors are intentionally logged as warnings rather than returned. Refresh is therefore best-effort and does not make an otherwise successful update fail solely because registry metadata could not be refreshed.
-
-### `unregister`
-
-`unregister() -> Result<()>` deletes the complete uninstall subkey from `HKEY_LOCAL_MACHINE`. A missing key is treated as success, making the operation safe to repeat during cleanup or recovery. Other registry errors are returned with context.
+`NoModify` and `NoRepair` tell Windows that the product does not expose separate modify or repair operations through this entry.
 
 ## Registration Flow
 
-```mermaid
-flowchart TD
-    Start["Registration requested"] --> OpenRoot["Open HKEY_LOCAL_MACHINE"]
-    OpenRoot --> CreateKey["Create or open uninstall subkey"]
-    CreateKey --> BuildValues["Build product and uninstall values"]
-    BuildValues --> WriteValues["Write each registry value"]
-    WriteValues --> Written{{"All writes succeeded?"}}
-    Written -->|"Yes"| LogSuccess["Log registration success"]
-    Written -->|"No"| ReturnError["Return contextual registry error"]
-    LogSuccess --> Finish["Registration complete"]
-```
-
-The helper that writes the key is separated from the public operation so the platform-specific registry mechanics remain localized. The helper that writes each value distinguishes text values from numeric flags and attaches the value name to write failures.
-
-## Refresh Flow
-
-```mermaid
-flowchart TD
-    RefreshRequested["Refresh requested"] --> ResolveCurrent["Resolve and canonicalize current executable"]
-    ResolveCurrent --> SameBinary{{"Current binary matches install path?"}}
-    SameBinary -->|"No or resolution failed"| Skip["Return without changes"]
-    SameBinary -->|"Yes"| RegisterEntry["Register current version and metadata"]
-    RegisterEntry --> RefreshResult{{"Registration succeeded?"}}
-    RefreshResult -->|"Yes"| RefreshDone["Log success"]
-    RefreshResult -->|"No"| Warn["Log warning and continue"]
-```
-
-This identity check is the main safety property of `refresh`: update-related code can pass an intended installation path, but only the path representing the running installed binary can modify the entry through this operation.
-
-## Uninstall Command Construction
-
-The module records two distinct commands:
-
-1. **Interactive command** — launches the client executable through the system PowerShell path with `-NoProfile` and a hidden window. PowerShell invokes the executable with the `uninstall` argument using `Start-Process`, `-Verb RunAs`, and `-Wait`. This requests elevation and waits for uninstall completion.
-2. **Quiet command** — invokes the client executable directly with the `uninstall` argument. This is suitable for callers that already control elevation or need a non-interactive command line.
-
-The PowerShell executable path is derived from the `SystemRoot` environment variable and falls back to `C:\Windows` when that variable is unavailable. It then appends `System32\WindowsPowerShell\v1.0\powershell.exe`.
-
-The executable path is escaped for the PowerShell single-quoted argument by doubling embedded single quotes. The resulting command is intended for the Windows uninstall metadata contract, not as a general-purpose command shell API.
+The `register` operation opens the predefined `HKEY_LOCAL_MACHINE` root and delegates to the registry writer. The writer creates the fixed subkey, computes all entry values, and writes each value with contextual error messages.
 
 ```mermaid
 sequenceDiagram
-    participant Apps as Apps And Features
-    participant PS as Windows PowerShell
-    participant UAC as User Account Control
     participant Client as OpenFrame Client
-
-    Apps->>PS: Run UninstallString
-    PS->>UAC: Start client with uninstall and RunAs
-    UAC->>Client: Launch elevated process
-    Client-->>UAC: Complete uninstall
-    UAC-->>PS: Process exits
-    PS-->>Apps: Return after wait
+    participant Module as Platform Apps Entry
+    participant Registry as Windows Registry
+    participant Windows as Apps and Features
+    Client->>Module: register(install_path)
+    Module->>Module: Read OPENFRAME_VERSION
+    Module->>Module: Resolve PowerShell path
+    Module->>Module: Build display and uninstall values
+    Module->>Registry: Create or open HKLM uninstall key
+    Module->>Registry: Write product metadata
+    Registry-->>Module: Success or registry error
+    Module-->>Client: Result
+    Registry-->>Windows: Expose OpenFrame Client entry
 ```
 
-## Error And Idempotency Behavior
+Registration is suitable for both initial installation and correction of stale metadata because creating the same subkey again updates its values rather than creating a duplicate product entry.
 
-| Operation | Condition | Behavior |
-|---|---|---|
-| `register` | Registry key creation fails | Returns an error with key-creation context |
-| `register` | A value write fails | Returns an error naming the failed value |
-| `refresh` | Supplied path is not the running installed binary | Returns without modifying the registry |
-| `refresh` | Current executable cannot be resolved | Returns without modifying the registry |
-| `refresh` | Registration fails | Logs a warning and returns |
-| `unregister` | Key exists and deletion succeeds | Logs successful removal and returns success |
-| `unregister` | Key does not exist | Returns success |
-| `unregister` | Another registry error occurs | Returns an error with deletion context |
+## Refresh Behavior
 
-The behavior makes registration suitable for install and update paths, refresh safe to call opportunistically, and unregister safe to call during repeated cleanup attempts.
+`refresh` is intended for platform updates where the executable’s version changes but the uninstall registration remains in place. Before writing anything, it calls `is_installed_binary` to compare:
 
-## Security Considerations
+1. The canonical path of the current process executable.
+2. The canonical path of the supplied `install_path`.
 
-- **Machine-wide write scope:** Registration and removal target `HKEY_LOCAL_MACHINE`, so callers need administrative or equivalent registry permissions.
-- **Explicit elevation:** The interactive uninstall string requests elevation through PowerShell's `RunAs` verb rather than assuming the Apps & Features host is already elevated.
-- **Path validation for refresh:** Refresh requires the path to resolve to the current executable, reducing the chance that unrelated binaries can replace the product metadata.
-- **Command quoting:** The executable path is escaped for the PowerShell command construction path. Changes to this logic should preserve the distinction between PowerShell quoting and Windows executable argument parsing.
-- **Hidden PowerShell window:** The interactive command uses a hidden window and `-NoProfile`, reducing UI noise and avoiding profile-dependent command behavior.
+If either path cannot be resolved, or the paths differ, `refresh` returns without logging a failure or changing the registry. If they match, it calls `register` so the version and path-related metadata are rewritten.
 
-## Lifecycle Integration
-
-A typical client lifecycle uses the operations as follows:
+A registration failure during refresh is logged as a warning rather than returned to the caller. This makes metadata refresh best effort and avoids making an otherwise successful platform update fail solely because Apps & Features could not be updated.
 
 ```mermaid
 flowchart TD
-    Install["Install client"] --> Register["register installed binary"]
-    Register --> Listed["Client appears in Apps And Features"]
-    Listed --> Update["Update client binary"]
-    Update --> Refresh["refresh installed entry"]
-    Refresh --> Current["Displayed version matches binary"]
-    Current --> Remove["Uninstall requested"]
-    Remove --> Unregister["unregister registry entry"]
-    Unregister --> Removed["Client entry removed"]
+    Start["refresh(install_path)"] --> Current["Canonicalize current executable"]
+    Current -->|"Unavailable"| Stop["Return"]
+    Current --> Installed["Canonicalize install_path"]
+    Installed -->|"Unavailable"| Stop
+    Installed --> Compare{{"Paths are equal?"}}
+    Compare -->|"No"| Stop
+    Compare -->|"Yes"| Register["Register current metadata"]
+    Register --> Outcome{{"Registration succeeds?"}}
+    Outcome -->|"Yes"| Done["Return"]
+    Outcome -->|"No"| Warn["Log warning and return"]
 ```
 
-The module does not own binary replacement, service management, directory cleanup, or process shutdown. Those responsibilities belong to the surrounding client lifecycle. Platform Apps Entry only publishes and removes the Windows application metadata that points those lifecycle operations back to the installed client.
+## Uninstall Command Construction
 
-## Testing And Maintenance Notes
+The module derives PowerShell from the `SystemRoot` environment variable and falls back to `C:\Windows` when that variable is unavailable. The resulting path is:
 
-The source includes a dedicated `apps_entry_tests.rs` test module. The test boundary is colocated with the implementation, which allows private helpers such as command construction and registry value assembly to be tested without expanding the public API.
+```text
+<SystemRoot>\System32\WindowsPowerShell\v1.0\powershell.exe
+```
 
-When modifying this module, preserve the following invariants:
+The normal `UninstallString` uses PowerShell with these properties:
 
-- Keep the uninstall key stable so existing installations remain discoverable.
-- Keep `DisplayVersion` sourced from `OPENFRAME_VERSION` so the registry reflects the built artifact.
-- Keep `refresh` guarded by installed-binary identity.
-- Keep missing-key deletion successful for idempotent cleanup.
-- Preserve contextual errors for individual registry operations.
-- Treat the Windows registry and PowerShell behavior as Windows-only concerns; avoid introducing platform-neutral assumptions into this module.
+- `-NoProfile` avoids user profile scripts affecting the uninstall operation.
+- `-WindowStyle Hidden` keeps the helper PowerShell window hidden.
+- `Start-Process` launches the client executable.
+- The executable receives the `uninstall` argument.
+- `-Verb RunAs` requests elevation.
+- `-Wait` keeps the PowerShell process attached until the uninstall process finishes.
 
-## Source And Ownership
+Before embedding the executable path in the PowerShell command, single quotes are doubled. This is the module’s escaping strategy for paths containing single-quote characters.
 
-Platform Apps Entry is not implemented in the tenant repository. Its implementation is assembled from the OpenFrame OSS Library dependency and executed as part of the OpenFrame client. For implementation-level details, consult the verified upstream source: [OpenFrame OSS Library `apps_entry.rs`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/platform/apps_entry.rs).
+`QuietUninstallString` intentionally uses the executable directly and does not include the PowerShell elevation wrapper:
+
+```text
+"<installed-client-path>" uninstall
+```
+
+## Removal Flow
+
+`unregister` opens `HKEY_LOCAL_MACHINE` and deletes the entire fixed uninstall subkey. A missing subkey is treated as a successful no-op, which makes removal idempotent and safe to call during cleanup or repeated uninstall attempts.
+
+```mermaid
+flowchart LR
+    Caller["Uninstall or cleanup caller"] --> Remove["unregister"]
+    Remove --> Key["Open HKLM uninstall root"]
+    Key --> Delete["Delete com.openframe.client and descendants"]
+    Delete -->|"Deleted"| Success["Return success"]
+    Delete -->|"Not found"| Success
+    Delete -->|"Other registry error"| Failure["Return contextual error"]
+```
+
+## Error Handling And Observability
+
+The module uses `anyhow::Result` and adds operation-specific context to failures:
+
+- Failure to create the Apps & Features key reports that key creation failed.
+- Failure to write a particular registry value identifies the value name.
+- Failure to remove the key reports that registry removal failed.
+- `refresh` converts registration errors into a warning with the formatted error chain.
+- Successful registration and removal emit informational log messages.
+
+The module does not suppress errors from `register` or `unregister`. Only the refresh path is explicitly best effort.
+
+## Security And Permissions
+
+Writing under `HKEY_LOCAL_MACHINE` generally requires administrative privileges. The module does not elevate the caller while registering or removing the key; callers must provide the required process permissions. Elevation is requested only in the generated interactive `UninstallString`, allowing a user who launches uninstall from Apps & Features to start the client’s uninstall action with administrator privileges.
+
+The generated command uses the executable path supplied by the caller. Callers should therefore pass the trusted installed client path, and registration should occur only in a controlled installation or update flow.
+
+## Platform Scope
+
+This module is Windows-specific. Its registry types, registry root, PowerShell path, and Apps & Features key are all Windows conventions. The source file does not define an alternative implementation for macOS or Linux.
+
+## Testing Considerations
+
+The source includes a dedicated test module through `apps_entry_tests.rs`. The private helper boundaries indicate the key behaviors that should remain covered:
+
+- Registry value construction and expected product metadata.
+- Version propagation from `OPENFRAME_VERSION`.
+- PowerShell path fallback and uninstall command formatting.
+- Escaping of single quotes in executable paths.
+- Idempotent handling of a missing registry key during removal.
+- Refresh gating based on canonical executable-path equality.
+- Distinct handling of registration errors during direct registration versus best-effort refresh.
+
+Tests that exercise real `HKEY_LOCAL_MACHINE` writes require an appropriately isolated Windows environment and administrative permissions. Pure value-generation tests can validate command and metadata behavior without mutating the machine registry.
+
+## Operational Summary
+
+| Operation | Registry effect | Failure behavior | Typical lifecycle use |
+| --- | --- | --- | --- |
+| `register` | Creates or updates the complete machine-wide entry | Returns an error | Initial installation or explicit repair of metadata |
+| `refresh` | Rewrites metadata only when `install_path` matches the running installed binary | Logs a warning and returns on registration failure | Post-update version refresh |
+| `unregister` | Removes the complete entry | Missing entry succeeds; other errors are returned | Uninstallation and cleanup |
+
+Platform Apps Entry therefore provides the client with a stable Windows discovery and uninstall surface while keeping version refreshes guarded and non-blocking.

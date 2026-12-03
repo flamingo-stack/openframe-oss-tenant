@@ -1,0 +1,10 @@
+flowchart LR
+    Service["Delivery Service"] --> DeliveryRepo["Custom Machine Delivery Repository"]
+    Service --> SequenceRepo["Machine Delivery Sequence Repository"]
+    DeliveryRepo --> TenantTemplate["Tenant-Aware Mongo Template"]
+    SequenceRepo --> TenantTemplate
+    TenantTemplate --> Mongo["MongoDB"]
+    DeliveryRepo --> DeliveryCollection["Machine Delivery Documents"]
+    SequenceRepo --> SequenceCollection["Tenant Sequence Documents"]
+    DeliveryCollection --> Mongo
+    SequenceCollection --> Mongo

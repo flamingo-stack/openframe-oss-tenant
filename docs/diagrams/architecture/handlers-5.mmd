@@ -1,0 +1,13 @@
+flowchart TD
+    Result["RMM Script Result"] --> Payload["Read payload.after"]
+    Payload --> Required["Require executionId, machineId, scriptId"]
+    Required -->|"Missing"| Stop["Log and Stop"]
+    Required -->|"Present"| Lookup["Find Script Execution Row"]
+    Lookup -->|"Not Found"| Missing["Log Missing Row"]
+    Lookup -->|"Found"| Final["Check Final Status"]
+    Final -->|"Final"| Refuse["Refuse Overwrite"]
+    Final -->|"Open"| Classify["Classify Execution Outcome"]
+    Classify --> Persist["Persist Status and Output"]
+    Persist --> Aggregate["Aggregate Scheduled Run"]
+    Aggregate --> Dispatch["Mark Device-Online Dispatch Processed"]
+    Dispatch --> Record["Record Completion Metrics"]

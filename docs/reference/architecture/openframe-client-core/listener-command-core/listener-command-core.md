@@ -1,262 +1,301 @@
 # Listener Command Core
 
-Listener Command Core is the command-dispatch foundation for the OpenFrame client agent. It defines the handler contract, owns the shared command context, converts handler results into delivery outcomes, recovers interrupted work, and maintains a reconnecting NATS listener for each command kind.
+The Listener Command Core module is the command-dispatch runtime for the OpenFrame client agent. It receives typed commands from NATS, coordinates delivery recovery and result publication, prevents invalid or conflicting work from starting, and keeps listening across connection failures. The implementation is supplied by the `openframe_agent_lib` artifact from OpenFrame OSS Library and runs as part of the client packaged by OpenFrame OSS Tenant.
 
-The module is implemented in the upstream OpenFrame OSS Library and runs in this repository through the `openframe_agent_lib` Cargo artifact. The source file is [openframe-oss-lib `listener/command/mod.rs`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/listener/command/mod.rs). The tenant repository consumes `openframe_agent_lib` at version `v0.0.5`.
+The module is intentionally a generic orchestration layer. Individual command types provide a `CommandHandler` implementation, while the core supplies lifecycle, recovery, sequencing, restart, and outcome semantics.
+
+**Source:** [Listener Command Core implementation](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/listener/command/mod.rs)
 
 ## Purpose And Scope
 
-Listener Command Core provides the common runtime used by concrete command handlers, including client updates, tool installation and removal, feature flags, package adoption, package updates, and restart coordination. It does not implement the business operation for any one command. Instead, it supplies the lifecycle around each operation:
+Listener Command Core has five primary responsibilities:
 
-- Identify a command with a handler-specific `KIND` and NATS subject.
-- Deserialize an incoming command payload.
-- Acquire handler-defined work state through `begin`.
-- Execute the operation through `run`.
-- Translate the result to an `Outcome`.
-- Record or publish the delivery result.
-- Recover work interrupted by an agent stop before subscribing again.
-- Rebind the listener after NATS or connection failures.
+1. Define the handler contract for command-specific work.
+2. Construct a command context containing NATS, configuration, restart, and delivery dependencies.
+3. Recover interrupted deliveries before accepting new commands.
+4. Start a long-lived listener that subscribes, dispatches, and rebinds after errors.
+5. Normalize handler results into outcomes that the delivery layer can publish or defer.
 
-The module is therefore a protocol and lifecycle boundary between NATS command delivery, concrete handler implementations, persistent result handling, and agent restart behavior.
+The module does not implement the business operation for tool installation, tool updates, client updates, feature flags, package changes, or uninstall. Those operations are supplied by handler modules registered through the same command-listener pattern.
 
-## Architectural Position
+## Position In The Client
 
-The module sits below concrete command handlers and above the agent's NATS connection and result services. `CommandListener<H>` is generic over a `CommandHandler`, so the same lifecycle can be instantiated for different command payloads and operation types.
+The module sits between the client’s NATS connection infrastructure and command-specific handlers. It consumes command messages and produces delivery results. Configuration and restart services participate in lifecycle decisions, while the result store and delivery-results service provide durable or coordinated result handling.
 
 ```mermaid
 flowchart LR
-    Broker["NATS command subject"] --> Listener["CommandListener<H>"]
-    Listener --> Context["CommandContext"]
-    Listener --> Handler["Concrete CommandHandler"]
-    Context --> Connection["NatsConnectionManager"]
-    Context --> Config["AgentConfigurationService"]
-    Context --> Delivery["Delivery"]
-    Delivery --> Results["DeliveryResults"]
-    Delivery --> Store["ResultStore"]
-    Delivery --> Flush["Flush notification"]
-    Handler --> Restart["RestartGate"]
-    Delivery --> Broker
+    Nats["NATS Command Subject"] --> Listener["Command Listener"]
+    Listener --> Handler["Command Handler"]
+    Handler --> Services["Client Services"]
+    Listener --> Delivery["Delivery Coordinator"]
+    Delivery --> ResultStore["Result Store"]
+    Delivery --> Results["Delivery Results"]
+    Results --> NatsResult["NATS Result Subject"]
+    Listener --> Restart["Restart Gate"]
+    Listener --> Config["Agent Configuration Service"]
 ```
 
-The concrete handlers are exposed by the parent command module, while Listener Command Core supplies the shared `CommandHandler` contract and listener loop. The command-specific handler modules should be treated as the owners of payload semantics and business actions; this module owns dispatch orchestration and lifecycle guarantees.
+At runtime, the listener is created for one handler type. The handler’s `KIND` and `subject` determine which command stream it serves, so the same core can host multiple independent command listeners.
+
+## Architecture Overview
+
+The implementation is organized around four layers:
+
+| Layer | Main elements | Responsibility |
+| --- | --- | --- |
+| Contract | `CommandHandler`, `Begin`, `Outcome` | Defines typed commands, admission, execution, and result semantics. |
+| Context | `CommandContext` | Holds shared services and creates the delivery coordinator. |
+| Lifecycle | `CommandListener`, `new`, `start` | Starts recovery, restart reporting, orphan handling, and the reconnect loop. |
+| Dispatch internals | `core_nats`, `delivery`, `handlers`, `package_adopt`, `package_update`, `restart` | Implements subscription, delivery bookkeeping, concrete handlers, package operations, and restart coordination. |
+
+The source file declares the dispatch internals as private modules and re-exports the handler and restart types needed by the rest of the client. This keeps command transport policy centralized while allowing command implementations to remain separate.
 
 ## Core Types
 
 ### CommandHandler
 
-`CommandHandler` is the central extension point. It requires handlers to be cloneable, thread-safe, and `'static`, which allows a handler and its listener to be moved into a Tokio task.
+`CommandHandler` is the central extension point. It requires implementations to be cloneable, thread-safe, and suitable for `'static` asynchronous execution.
 
 A handler defines:
 
-| Member | Role |
+- `Command`: a deserializable command payload.
+- `Guard`: state acquired during admission and passed into execution.
+- `KIND`: the command family identifier used for logging and dispatch.
+- `subject(machine_id)`: the NATS subject for a machine-specific command stream.
+- `begin(command)`: admission and busy-state checking.
+- `run(machine_id, delivery, command, guard)`: asynchronous command execution.
+
+The optional policy constants and hooks extend the common lifecycle:
+
+| Policy or hook | Meaning |
 | --- | --- |
-| `Command` | Deserializable command payload type. |
-| `Guard` | Handler-specific state acquired before execution. |
-| `KIND` | Stable command-kind label used for logging and dispatch identity. |
-| `SEQUENCED` | Indicates state-like commands that must not rerun at or below the last applied sequence. |
-| `RESTARTS_AGENT` | Indicates that the command can stop the process before its future returns. |
-| `REMOVES_AGENT` | Indicates that the agent is removed after the successful result is published. |
-| `subject` | Builds the NATS subject for a machine identifier. |
-| `begin` | Attempts to accept the command and returns a guard or a busy reason. |
-| `run` | Performs the operation and returns an `Outcome`. |
-| `applied_sequence` | Supplies an external sequence floor for sequenced handlers. |
-| `DEFERRED_TYPE` | Identifies a delivery type whose answer is completed later. |
-| `owed_deliveries` | Reports deferred dispatch identifiers that still require an answer. |
-| `remove_agent` | Starts removal after a completed result for removing handlers. |
-| `awaiting_restart` | Reports a result waiting for the next process start. |
+| `SEQUENCED` | Treat commands as state-like and avoid rerunning commands at or below the last applied sequence. |
+| `RESTARTS_AGENT` | The command may stop the current process before returning; the next process start resolves its result. |
+| `REMOVES_AGENT` | Publish the completed result before removing the agent. |
+| `applied_sequence` | Supplies a sequence floor maintained outside the shared result store. |
+| `DEFERRED_TYPE` | Identifies a delivery type whose result is produced later by another workflow. |
+| `owed_deliveries` | Lists dispatch identifiers that still require a deferred answer. |
+| `remove_agent` | Performs post-result agent removal for removal commands. |
+| `awaiting_restart` | Returns the delivery being held while a restart is pending. |
 | `restart_reported` | Records or validates that restart completion has been reported. |
 
-The optional methods have safe defaults. A handler only overrides restart, removal, sequencing, or deferred-delivery behavior when that command kind needs it.
+This contract allows ordinary commands and disruptive commands to share the same listener lifecycle without making every handler implement restart or removal behavior.
 
 ### Begin
 
-`Begin<G>` represents admission control before the command runs:
+`Begin` represents command admission:
 
-- `Accepted(G)` means the handler acquired its guard and execution may proceed.
-- `Busy(String)` means the operation cannot start because a conflicting operation is already active. The string carries the reason used by the command-delivery layer.
+- `Accepted(guard)` means the command may run and carries the guard required by the handler.
+- `Busy(detail)` means the handler cannot accept the command because the relevant resource or operation is already occupied.
 
-This separates concurrency policy from the operation itself. A handler can reject duplicate or conflicting work without entering its main `run` future.
+Admission occurs before the asynchronous work begins. This gives concrete handlers a place to enforce per-tool, per-client, or per-operation exclusivity without duplicating listener logic.
 
 ### Outcome
 
 `Outcome` is the normalized result of command execution:
 
-- `Done` indicates successful completion.
-- `RestartRequired` indicates that the operation completed but a restart is required.
-- `Restarting` indicates that the command restarted the agent and the next process start must determine the final status.
-- `Deferred` indicates that the handler accepted the work and will answer later.
-- `NotSupported(String)` reports a recognized operation that the current platform or installation cannot perform.
-- `Failed(String)` reports an execution failure with formatted error context.
+| Outcome | Meaning |
+| --- | --- |
+| `Done` | The command completed successfully. |
+| `RestartRequired` | The command completed but the agent must restart. |
+| `Restarting` | The command itself restarts the agent; the next start reports the final state. |
+| `Deferred` | Another workflow owns completion and will answer later. |
+| `NotSupported(detail)` | The command was understood but is not supported in the current environment. |
+| `Failed(detail)` | Execution failed with a formatted error description. |
 
-The module provides conversions from `Result<()>` and `Result<ToolChange>`. A successful unit result becomes `Done`. A `ToolChange::Done` becomes `Done`, a `ToolChange::NotSupported` becomes `NotSupported`, and an error becomes `Failed` with its complete formatted error chain.
+The conversion implementations make common service results consistent: `Ok(())` becomes `Done`, a successful `ToolChange` becomes either `Done` or `NotSupported`, and errors become `Failed`.
 
 ### CommandContext
 
-`CommandContext` is the shared, cloneable dependency bundle passed to listeners. It contains:
+`CommandContext` is cloneable shared state for listeners. It contains:
 
-- `NatsConnectionManager` for connection access and rebinding.
-- `AgentConfigurationService` for agent and machine configuration.
+- `NatsConnectionManager` for the active NATS connection.
+- `AgentConfigurationService` for client configuration and identity data.
 - `RestartGate` for restart coordination.
-- `Delivery`, which combines `DeliveryResults`, `ResultStore`, and a flush notification.
-- A Tokio `OnceCell` used to ensure interrupted-delivery recovery occurs once per context.
+- `Delivery`, constructed from `DeliveryResults`, `ResultStore`, and a flush notification.
+- A `OnceCell` used to ensure interrupted-delivery recovery happens once per context.
 
-The context deliberately centralizes delivery and restart dependencies. Concrete handlers can share the same lifecycle services without duplicating recovery or result-publication setup.
+`CommandContext::new` assembles these dependencies. Its private `recover_once` method prevents multiple listeners sharing a context from repeating the same recovery pass.
 
 ### CommandListener
 
-`CommandListener<H>` pairs one handler with one `CommandContext`. Its `start` method creates a Tokio task and returns its join handle. The task performs startup reconciliation, then repeatedly invokes the NATS listening layer. If listening ends normally or with an error, the task waits for `RECONNECTION_DELAY_MS` before attempting to bind again.
+`CommandListener<H>` pairs one handler with one command context. Its `new` constructor is a thin composition function; its `start` method owns the long-running lifecycle.
 
-The listener does not terminate as part of its normal reconnect behavior. A caller that needs to stop the agent must use the broader service lifecycle rather than treating a returned listener task as a one-shot operation.
+`start` returns a Tokio join handle. The spawned task performs initial recovery and restart processing, then repeatedly invokes the NATS listener. A listener error does not terminate the task: it is logged, the configured reconnection delay is applied, and subscription is attempted again.
 
 ## Startup And Recovery Flow
 
-Startup ordering is significant. Before the listener subscribes to a command subject, it performs three reconciliation steps:
-
-1. `recover_once` settles commands cut short by the previous stop through `Delivery::recover`.
-2. `report_restart_completion` handles commands that intentionally restarted the agent.
-3. `fail_orphaned` handles deferred deliveries that no longer have a valid owner.
-
-Only after these steps does the listener enter the NATS binding loop. This prevents new commands from racing with recovery of persisted work.
+Startup ordering is significant. Recovery runs before subscription so commands interrupted by the previous process stop are settled before new work can be accepted.
 
 ```mermaid
 flowchart TD
-    Start["CommandListener::start"] --> Spawn["Spawn Tokio task"]
+    Start["CommandListener start"] --> Spawn["Spawn asynchronous listener task"]
     Spawn --> Recover["Recover interrupted deliveries once"]
     Recover --> RestartReport["Report restart completion"]
-    RestartReport --> Orphaned["Fail orphaned deferred deliveries"]
-    Orphaned --> Listen["Bind and listen on NATS"]
-    Listen -->|"Listener ends"| Delay["Wait reconnection delay"]
+    RestartReport --> Orphans["Fail orphaned deferred deliveries"]
+    Orphans --> Listen["Subscribe and listen on NATS"]
+    Listen --> Dispatch["Deserialize and dispatch command"]
+    Dispatch --> Outcome["Produce command outcome"]
+    Outcome --> Publish["Publish or defer delivery result"]
+    Publish --> Listen
+    Listen --> Error["Subscription or listener error"]
+    Error --> Delay["Wait configured reconnection delay"]
     Delay --> Listen
-    Listen -->|"Agent shutdown"| Stop["Stop with service lifecycle"]
 ```
 
-`OnceCell` makes recovery idempotent for all listeners sharing one context. If several command listeners start together, only the first startup path executes the recovery future; subsequent listeners await the same initialization result.
+The source explicitly calls recovery, restart completion reporting, and orphan handling before entering the reconnect loop. The latter two operations are implemented by the private NATS dispatch support and use the handler’s restart and deferred-delivery hooks.
 
-## Command Processing Lifecycle
+## Command Processing Flow
 
-The internal `core_nats` and `delivery` modules implement the subscription and delivery mechanics. From the public contract, the lifecycle is organized around admission, execution, and settlement:
+The normal command path combines admission, execution, and delivery bookkeeping. The exact subject and payload depend on the concrete handler, but the control flow is shared.
 
 ```mermaid
 sequenceDiagram
-    participant N as NATS
-    participant L as CommandListener
-    participant H as CommandHandler
+    participant Bus as NATS
+    participant L as Command Listener
+    participant H as Command Handler
     participant D as Delivery
-    participant S as ResultStore
-
-    N->>L: Command payload
-    L->>H: Deserialize and begin
-    alt command accepted
-        H-->>L: Begin::Accepted guard
-        L->>H: run machine, delivery, command, guard
+    participant S as Result Store
+    Bus->>L: Command message
+    L->>L: Deserialize typed command
+    L->>H: begin(command)
+    alt Command accepted
+        H-->>L: Accepted(guard)
+        L->>H: run(machine, delivery, command, guard)
         H-->>L: Outcome
-        L->>D: Record or publish outcome
-        D->>S: Persist delivery state
-        D-->>N: Delivery result
-    else command is busy
-        H-->>L: Begin::Busy reason
-        L->>D: Settle busy result
-        D-->>N: Delivery result
+        L->>D: Record outcome
+        D->>S: Journal or update delivery state
+        D-->>Bus: Publish result when ready
+    else Command is busy
+        H-->>L: Busy(detail)
+        L->>D: Record rejected or busy result
+        D-->>Bus: Publish result
     end
 ```
 
-The exact subscription subjects and wire payloads are selected by each handler's `subject` and `Command` type. Listener Command Core does not prescribe one payload schema for all command kinds.
+The delivery object receives the original delivery reference and coordinates result publication. This is important for commands that are deferred, restart the agent, or remove the agent, because the result may need to survive beyond the current handler call.
 
-## Sequencing And Idempotency
+## Sequencing, Restart, And Removal
 
-Handlers can opt into state-like sequencing with `SEQUENCED = true`. For these handlers, the listener can compare an incoming command's sequence against the last applied sequence and answer an already-applied or older command as complete without rerunning the operation. `applied_sequence` supplies a floor for sequence state that is maintained outside the shared result store, such as legacy service state.
+### Sequenced Commands
 
-This mechanism is important for commands delivered more than once. It keeps a state transition from being repeated merely because a message was retried or a listener reconnected. The handler remains responsible for defining the command payload and its sequence semantics.
+A sequenced handler can declare `SEQUENCED`. The core uses the handler’s sequence floor and shared delivery state to avoid replaying state transitions that have already been applied. A handler that stores its sequence outside the shared result store can override `applied_sequence`.
 
-## Deferred Work And Restart Semantics
-
-### Deferred Work
-
-A handler returns `Outcome::Deferred` when it takes ownership of a command but cannot answer immediately. `DEFERRED_TYPE` identifies the later answer type, and `owed_deliveries` supplies the dispatch identifiers that still need answers when the listener starts.
-
-During startup, orphaned deferred deliveries are identified before subscription. This gives the agent a deterministic way to fail stale work rather than leaving delivery records unresolved indefinitely.
+This behavior is designed for state-like commands where applying an older command again would be incorrect. It is not a general-purpose ordering guarantee for every command.
 
 ### Restarting Commands
 
-Commands that can stop the process set `RESTARTS_AGENT = true`. The handler can expose an `awaiting_restart` delivery, while `restart_reported` validates or records the completion of the restart transition. The startup path reports restart completion before accepting new commands, so the result of a command interrupted by the process boundary is reconciled after the next boot.
-
-### Agent Removal
-
-Commands that remove the agent set `REMOVES_AGENT = true`. Their completion path publishes the done result before invoking `remove_agent`. This ordering is essential because agent removal can take away the outbox or other resources needed to deliver the final result.
-
-## Reconnection Behavior
-
-The listener's task runs an unbounded retry loop:
-
-1. Log that the command listener is starting.
-2. Delegate subscription and message handling to `core_nats::listen`.
-3. Log whether the listener ended successfully or with an error.
-4. Wait for the configured `RECONNECTION_DELAY_MS`.
-5. Attempt to bind again.
-
-The delay is shared through the update configuration constant rather than hard-coded in the listener. This reduces reconnect pressure during transient NATS or network failures and makes the retry policy consistent with the client configuration.
+Commands that stop or restart the agent use `RESTARTS_AGENT`, `RestartGate`, `awaiting_restart`, and `restart_reported`. The current process can persist enough delivery state for the next process to determine whether the operation completed, failed, or remains unresolved. Startup invokes restart reporting before accepting new messages.
 
 ```mermaid
 stateDiagram-v2
-    [*] --> Recovering
-    Recovering --> ReportingRestart: recovery complete
-    ReportingRestart --> Listening: startup reconciliation complete
-    Listening --> WaitingToReconnect: NATS listener ended
-    WaitingToReconnect --> Listening: delay elapsed
-    Listening --> [*]: process shutdown
+    [*] --> Listening
+    Listening --> Running: command accepted
+    Running --> AwaitingRestart: command requests restart
+    AwaitingRestart --> Restarted: process starts again
+    Restarted --> ResultReported: restart result reported
+    ResultReported --> Listening
+    Running --> Listening: outcome published
+    Listening --> Recovering: process starts with pending delivery
+    Recovering --> Listening: recovery complete
 ```
 
-## Dependency Responsibilities
+### Agent Removal
 
-| Dependency | Responsibility in Listener Command Core |
+For commands that remove the agent, `REMOVES_AGENT` allows the delivery path to publish the completed result first. The handler’s `remove_agent` hook starts removal after the result is out, preventing the process or its outbox from disappearing before the caller receives confirmation.
+
+## Deferred Delivery And Orphan Handling
+
+A handler may return `Deferred` when it has accepted work but cannot produce the final answer during the current command invocation. The handler can identify the later answer type through `DEFERRED_TYPE` and report still-outstanding dispatch identifiers with `owed_deliveries`.
+
+At startup, the command core checks these outstanding obligations before subscribing. Deferred rows that cannot be reconciled with the handler’s known owed deliveries are treated as orphaned and failed by the dispatch support. This prevents an old deferred delivery from remaining indefinitely unresolved.
+
+The distinction is:
+
+- **Deferred:** intentional handoff to another workflow.
+- **Orphaned:** a deferred record that no longer has a valid owner after restart.
+- **Recovered:** an interrupted command whose delivery state is settled by startup recovery.
+
+## Reconnection Behavior
+
+The listener runs inside a Tokio task and treats the NATS subscription as restartable. Each iteration logs that the listener is starting, invokes the internal listen operation, logs a successful rebind or an error, waits for `RECONNECTION_DELAY_MS`, and retries.
+
+This design provides process-local resilience for temporary NATS failures. It does not imply that command execution is retried automatically: delivery and sequencing state determine whether a command is rerun, settled, deferred, or failed.
+
+## Handler Families
+
+The command core re-exports the following handler families from its private implementation modules:
+
+- `ClientUninstallHandler`
+- `ClientUpdateHandler`
+- `FeatureFlagsHandler`
+- `ToolInstallationHandler`
+- `ToolUninstallHandler`
+- `ToolUpdateHandler`
+- `PackageAdoptHandler`
+- `PackageUpdateHandler`
+- `RestartGate`
+
+These handlers represent the command-facing integration points for client lifecycle, feature flags, tool lifecycle, package management, and restart coordination. Their detailed business behavior belongs to their respective implementation modules; Listener Command Core provides the common transport and lifecycle contract.
+
+## Dependency Relationships
+
+```mermaid
+flowchart TD
+    Context["Command Context"] --> Nats["NATS Connection Manager"]
+    Context --> Config["Agent Configuration Service"]
+    Context --> Gate["Restart Gate"]
+    Context --> Delivery["Delivery Coordinator"]
+    Delivery --> Results["Delivery Results"]
+    Delivery --> Store["Result Store"]
+    Listener["Command Listener"] --> Context
+    Listener --> Dispatch["Command Dispatch Support"]
+    Dispatch --> Handler["Command Handler"]
+    Handler --> Tool["Tool and Client Services"]
+```
+
+The dependency direction is deliberately inward: handlers perform domain work, while the command core owns message lifecycle and delivery policy. The result store and delivery-results service are shared infrastructure and are not reimplemented by this module.
+
+## Failure And Operational Semantics
+
+| Situation | Core behavior |
 | --- | --- |
-| `NatsConnectionManager` | Provides the connection used by command subscription and reconnection. |
-| `AgentConfigurationService` | Supplies persisted agent configuration needed by command delivery and handlers. |
-| `RestartGate` | Coordinates operations that require or initiate an agent restart. |
-| `DeliveryResults` | Supports delivery-result publication and settlement. |
-| `ResultStore` | Persists result and delivery state for recovery and reliable publication. |
-| `Notify` | Signals result flushing to the delivery layer. |
-| `DeliveryRef` | Identifies a command delivery across execution and result settlement. |
-| `ToolChange` | Provides the tool-operation result mapped by `Outcome`. |
-| Tokio runtime | Supplies tasks, synchronization primitives, timers, and asynchronous execution. |
-| Serde | Deserializes handler-specific command payloads. |
+| Handler admission rejects work | Represents the rejection as a busy outcome rather than starting execution. |
+| Handler returns an error | Converts the error into `Outcome::Failed` with formatted context. |
+| Command is unsupported | Preserves the handler’s detail in `Outcome::NotSupported`. |
+| Process stops during a command | Recovers the delivery on the next context startup. |
+| Restart result is pending | Reports restart completion before normal subscription. |
+| Deferred result has no owner | Fails the orphaned delivery during startup. |
+| NATS listening fails | Logs the error, waits, and rebinds. |
+| Agent removal follows success | Publishes the result before invoking removal. |
 
-## Observability
+## Concurrency And Lifecycle Notes
 
-The listener emits structured tracing events with the handler's `KIND`:
+- `CommandHandler` requires `Clone`, `Send`, `Sync`, and `'static`, allowing handler values to move into Tokio tasks and be shared safely across asynchronous boundaries.
+- `CommandListener` is cloneable and captures a cloned listener in the spawned task.
+- `OnceCell` makes startup recovery idempotent for a shared `CommandContext`.
+- The listener task is intentionally persistent. Callers receive a join handle, while reconnect behavior remains internal to the spawned task.
+- The command core delegates resource-level exclusivity to `begin` and its returned guard rather than imposing one global lock across all command kinds.
 
-- Startup of a command listener.
-- Successful listener termination followed by rebinding.
-- Listener errors.
-- The configured reconnection delay before retrying.
+## Configuration And Integration Points
 
-Because `KIND` is attached to these events, operators can distinguish failures for different command families even when they share the same listener implementation.
+The module reads the reconnection delay constant `RECONNECTION_DELAY_MS` from the client configuration package. NATS connection acquisition is delegated to `NatsConnectionManager`, and command identity and endpoint construction are delegated to each handler’s `subject` function.
 
-## Failure And Recovery Considerations
+The module is consumed at runtime through the OpenFrame client artifact assembled by OpenFrame OSS Tenant. The pinned upstream library version recorded for this repository is `openframe_agent_lib` `v0.0.5`; the source file linked above identifies the implementation revision used for this documentation.
 
-- A failure returned by `run` is normalized into `Outcome::Failed` rather than being allowed to escape as an unstructured task error.
-- A command interrupted by a stop is recovered before any listener using the context subscribes.
-- A restart-aware command is reconciled on the next start instead of being marked failed solely because the process stopped.
-- A deferred command is explicitly represented and can be reconciled through its owed-delivery contract.
-- A NATS listener error does not permanently disable the command path; the listener logs the error, waits, and rebinds.
-- Busy work is represented before execution, allowing handlers to protect shared resources without performing partial work.
+## Testing Considerations
 
-## Testing And Maintenance Guidance
+The source file includes an integration-test module through `integration_tests.rs`. Tests for this module should validate behavior at the lifecycle boundaries rather than only individual conversions:
 
-The source file includes an integration-test module through `integration_tests.rs`. Changes to the handler contract or outcome semantics should be evaluated against at least these scenarios:
-
-1. A command is accepted and completes successfully.
-2. A handler reports a busy guard.
-3. A handler returns a failure or unsupported tool change.
-4. A sequenced command is redelivered at or below the applied sequence.
-5. A deferred delivery is recovered or identified as orphaned.
-6. A restart-aware command completes across process startup.
-7. The listener retries after a NATS error.
-8. Multiple listeners sharing a context invoke recovery only once.
-9. A removing command publishes its final result before removal begins.
-
-When adding a new command kind, implement `CommandHandler`, define a stable `KIND` and subject, choose the sequencing and lifecycle flags deliberately, and ensure the associated handler owns its payload and business-operation tests. Keep delivery, recovery, and reconnection behavior in Listener Command Core rather than duplicating it in individual handlers.
+- recovery occurs before subscription;
+- recovery runs once for a shared context;
+- busy admission does not invoke `run`;
+- each `Outcome` is delivered with the expected delivery state;
+- sequenced commands do not replay an already applied sequence;
+- deferred deliveries are retained when owned and failed when orphaned;
+- restart and removal commands publish results in the required order;
+- listener failures cause delayed rebinding instead of task termination.
 
 ## Summary
 
-Listener Command Core is the reusable execution shell for OpenFrame client commands. Its `CommandHandler` trait defines the command-specific extension points, `CommandContext` consolidates delivery and lifecycle services, `Outcome` standardizes results, and `CommandListener` provides startup recovery plus resilient NATS subscription. Together, these components make command processing restart-aware, delivery-aware, and consistent across the client agent's command families.
+Listener Command Core is the OpenFrame client’s reusable command runtime. It turns handler implementations into durable, reconnecting NATS listeners with explicit semantics for admission, sequencing, deferred completion, restart, agent removal, and result publication. Its most important invariant is startup ordering: delivery recovery and restart reconciliation happen before the listener accepts new commands. This ordering, combined with the result store and handler policy hooks, allows disruptive client operations to remain observable and recoverable across process boundaries.

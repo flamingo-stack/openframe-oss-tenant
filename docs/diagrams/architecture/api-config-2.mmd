@@ -1,14 +1,16 @@
-flowchart TD
-    Start["Application Starts"] --> Read["Read OAuth Client ID and Secret"]
-    Read --> Lookup["Find Client by ID"]
-    Lookup --> Exists{"Client Exists?"}
-    Exists -->|"No"| Create["Create Client with Grants and Scopes"]
-    Exists -->|"Yes"| Compare["Compare Stored and Configured Secret"]
-    Compare --> Same{"Secret Matches?"}
-    Same -->|"Yes"| Noop["Log and Continue"]
-    Same -->|"No"| Update["Update Secret"]
-    Create --> Audit["Run Through Audited Method Runner"]
-    Update --> Audit
-    Audit --> Save["Persist OAuth Client"]
-    Noop --> Ready["API Ready"]
-    Save --> Ready
+sequenceDiagram
+    participant Request as "API Request"
+    participant Context as "Security Context"
+    participant Resolver as "Principal Resolver"
+    participant Handler as "REST or GraphQL Handler"
+
+    Request->>Context: Authenticate request
+    Handler->>Resolver: Resolve AuthPrincipal parameter
+    Resolver->>Context: Read current Authentication
+    alt JWT authentication
+        Context-->>Resolver: JwtAuthenticationToken
+        Resolver-->>Handler: AuthPrincipal from JWT
+    else Missing or non-JWT authentication
+        Context-->>Resolver: Other or absent authentication
+        Resolver-->>Handler: null
+    end

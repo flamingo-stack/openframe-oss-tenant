@@ -1,0 +1,8 @@
+flowchart TD
+    Request["History Read Request"] --> Scope["Resolve Device Scope"]
+    Scope --> Repository["Device Os Update History Repository"]
+    Repository --> Query["Build Device And Time Query"]
+    Query --> Store["Read MongoDB History"]
+    Store --> Order["Apply Stable Ordering"]
+    Order --> Result["Return History Records"]
+    Result --> Consumer["Service Or API Consumer"]

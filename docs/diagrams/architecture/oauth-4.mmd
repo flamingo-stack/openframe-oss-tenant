@@ -1,0 +1,5 @@
+flowchart LR
+    Tenant["OpenFrame OSS Tenant"] -->|"consumes 7.0.11"| Library["openframe-api-service-core"]
+    Library --> Oauth["Oauth DTOs"]
+    Oauth --> ApiBoundary["API HTTP Boundary"]
+    ApiBoundary --> Auth["Authentication and Security Logic"]

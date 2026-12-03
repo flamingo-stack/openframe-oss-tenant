@@ -1,0 +1,9 @@
+flowchart LR
+    CommandListener["Package Update Command"] --> UpdateRun["Package Update Run Manager"]
+    UpdateRun --> StatusModel["Models Package Update Status"]
+    StatusModel --> Publisher["NATS Message Publisher"]
+    Publisher --> Subject["Machine Scoped Status Subject"]
+    Subject --> Consumers["Server And Client Consumers"]
+    PackageRef["Package Reference"] --> StatusModel
+    UpdateSource["Update Source"] --> StatusModel
+    Gate["Update Gate And Lock State"] --> UpdateRun

@@ -1,269 +1,296 @@
 # Doctor Checks
 
-The Doctor Checks module provides focused preflight diagnostics for the OpenFrame client. It validates installation prerequisites, local permissions, storage availability, name resolution, transport connectivity, proxy configuration, and the Windows WebView2 runtime. Each check returns a shared `CheckResult`, allowing the Doctor subsystem to present consistent pass, warning, failure, and informational outcomes.
+Doctor Checks is the diagnostic check layer for the OpenFrame client. It evaluates installation prerequisites, local permissions and storage, network reachability, proxy configuration, and the Windows WebView2 runtime. Each applicable check returns a `CheckResult`, allowing the broader Doctor workflow to present a consistent report with pass, warning, failure, informational, and remediation outcomes.
 
-The implementation is part of the `openframe_agent_lib` artifact in the OpenFrame OSS Library and is consumed by the OpenFrame client in this repository. Source reference: [checks.rs](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/doctor/checks.rs).
+The implementation is supplied by the OpenFrame OSS Library artifact `openframe_agent_lib` and runs as part of this repository's OpenFrame client. The source file is [`checks.rs`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/doctor/checks.rs).
 
-## Purpose and Scope
+## Purpose And Scope
 
-Doctor Checks is a diagnostic layer rather than an installer or repair engine. It answers whether the current machine and installation inputs satisfy conditions that the client needs before installation, authentication, health checks, or normal operation.
+Doctor Checks provides small, focused probes rather than a single monolithic diagnostic operation. The checks are designed to answer four operational questions:
 
-The module covers four broad areas:
+1. **Can the requested installation proceed?** Required arguments, administrator privileges, service configuration access, and writable directories are examined.
+2. **Can the host store and run the client?** Disk availability and write access are verified.
+3. **Can the client reach the OpenFrame server?** DNS, TCP, TLS, and WebSocket upgrade behavior are tested.
+4. **Are platform prerequisites visible?** Proxy environment variables and, on Windows, the Edge WebView2 Runtime are detected.
 
-- **Command validation:** required installation arguments are present and non-blank.
-- **Host readiness:** administrative privileges, writable directories, service configuration storage, and available disk space.
-- **Network readiness:** DNS resolution, TCP reachability, TLS negotiation, WebSocket upgrade behavior, and proxy detection.
-- **Runtime readiness:** the Windows Edge WebView2 Runtime, when running on Windows.
-
-Remediation text is included in failed or warning results when an operator can take a meaningful corrective action. Actual remediation is owned by the broader Doctor healing functionality, not by these checks.
+The module does not perform authentication, registration, healing, or installation itself. Those responsibilities belong to the surrounding Doctor, authentication, registration, configuration, and healing components in the OpenFrame client module tree.
 
 ## Architecture Overview
 
+Doctor Checks is a leaf diagnostic module. It consumes installation parameters, platform permission helpers, operating-system services, and network libraries, then emits normalized results consumed by the Doctor orchestration layer.
+
 ```mermaid
-flowchart LR
-    Inputs["Install configuration and server URL"] --> Checks["Doctor Checks"]
-    Checks --> Local["Local system probes"]
-    Checks --> Network["Network probes"]
-    Checks --> Runtime["Platform runtime probes"]
-    Local --> Result["CheckResult"]
-    Network --> Result
-    Runtime --> Result
-    Result --> Report["Doctor report and presentation"]
-    Result --> Healing["Optional Doctor healing"]
+flowchart TD
+    DoctorCore["Doctor Core"] --> Checks["Doctor Checks"]
+    Checks --> InstallParams["Installation Configuration Parameters"]
+    Checks --> Permissions["Platform Permission Utilities"]
+    Checks --> Filesystem["Filesystem And Disk APIs"]
+    Checks --> Resolver["DNS And Socket Resolver"]
+    Checks --> Http["HTTP Client"]
+    Checks --> Registry["Windows Registry"]
+    Checks --> Results["Check Result"]
+    Results --> Report["Doctor Report"]
 ```
 
-The module depends on shared Doctor types such as `CheckCategory`, `CheckResult`, and `Remediation`. It also uses client platform services for privilege detection, installation paths, and the machine identifier header. The report and healing layers consume the results; they are not implemented here.
+The module is part of the Rust client supplied by the OpenFrame OSS Library. The repository consumes the corresponding client library artifact at the version recorded for this service, while the implementation and source ownership remain in the linked library file.
 
-## Check Inventory
+## Check Categories
 
-| Function | Category | Outcome behavior | Main evidence |
-| --- | --- | --- | --- |
-| `check_required_args` | Command | Pass or fail | `server_url`, `initial_key`, and `org_id` |
-| `check_admin_privileges` | Admin | Pass or fail | Current process privileges |
-| `check_dir_writable` | Disk | Pass or fail | Temporary write probe |
-| `check_service_config_writable` | Disk | Pass or fail | Platform service configuration directory |
-| `check_disk_space` | Disk | Pass or fail | Available space on the matching mounted disk |
-| `check_dns_resolve` | Network | Pass or fail | Address resolution for the server host |
-| `check_tcp_connect` | Network | Pass or warning | Five-second TCP connection attempt |
-| `check_tls_handshake` | Network | Pass or warning | HTTPS request using a ten-second client timeout |
-| `check_websocket_upgrade` | Network | Pass, warning, or fail | HTTP WebSocket upgrade probe at `/ws/nats` |
-| `check_proxy_env` | Network | Optional information result | Common HTTP proxy environment variables |
-| `check_webview2_runtime` | Runtime | Optional pass or warning | Windows EdgeUpdate registry entries |
+Every result is assigned one of the categories exposed by Doctor Core:
 
-Functions that return `Option<CheckResult>` intentionally return `None` when the check is not applicable or has no condition to report. In particular, WebView2 is only checked on Windows, and proxy detection is silent when no supported proxy variable is set.
+| Category | Checks | Operational concern |
+| --- | --- | --- |
+| `Command` | Required arguments | Whether the install command contains the required values |
+| `Admin` | Administrator privileges | Whether the process has sufficient elevation |
+| `Disk` | Writable directories, disk space, service configuration | Whether local paths can be written and have enough capacity |
+| `Network` | DNS, TCP, TLS, WebSocket, proxy detection | Whether the client can reach and communicate with the server |
+| `Runtime` | WebView2 on Windows | Whether the chat-window runtime is available |
 
-## Command And Privilege Checks
+The checks use the result constructors supplied by Doctor Core, including pass, fail, warn, and info outcomes. `check_webview2_runtime` may also attach a remediation requesting WebView2 installation.
 
-### Required Installation Arguments
+## Installation And Host Checks
 
-`check_required_args` validates the `InstallConfigParams` values used by the installation flow. It treats a missing value and a value containing only whitespace as equivalent.
+### Required Arguments
 
-The required inputs are:
+`check_required_args` accepts `InstallConfigParams` and validates three values:
 
-- `--serverUrl`, identifying the OpenFrame server.
-- `--initialKey`, providing the initial installation credential.
-- `--orgId`, identifying the organization.
+- `server_url`, exposed to users as `--serverUrl`
+- `initial_key`, exposed as `--initialKey`
+- `org_id`, exposed as `--orgId`
 
-When all values are present, the function returns a command-category pass result. Otherwise it returns one failure containing the missing argument names and a complete usage hint. The check does not validate URL syntax, credential validity, or organization existence; those concerns belong to later stages.
+A value is considered missing when it is absent or contains only whitespace. The check passes when all three values are present. Otherwise it returns a command failure listing the missing arguments and shows the expected install command shape.
 
-### Administrative Privileges
+This check validates presence only. It does not validate URL syntax, key authenticity, organization existence, or server availability; those concerns are covered by later checks or by installation and authentication services.
 
-`check_admin_privileges` delegates to the platform permission utility. A privileged process produces an admin-category pass result. An unprivileged process produces a failure with platform-specific guidance:
+### Administrator Privileges
 
-- Windows operators are told to run the installer as Administrator.
-- Unix-like operators are told to run the install command with `sudo`.
+`check_admin_privileges` delegates elevation detection to `PermissionUtils::is_admin`. A successful test returns an administrative pass. A failed test returns a platform-specific remediation hint:
 
-This check is intentionally independent of any particular installation path. It verifies the capability needed by subsequent installation and service-registration operations.
+- Windows users are directed to run the installer as Administrator.
+- Unix-like users are directed to run the install command with `sudo`.
 
-## Filesystem And Storage Checks
+The check does not attempt to elevate the current process. It reports the missing capability so the caller can stop or ask the operator to restart the command with appropriate privileges.
 
-### Writable Directory Probe
+### Writable Directory Checks
 
-`check_dir_writable` checks a requested path using the following strategy:
+`check_dir_writable` verifies that a target path can be written to without requiring the target directory to already exist. Its behavior is:
 
-1. Use the requested path if it exists.
-2. Otherwise walk its ancestors and select the first existing directory.
-3. Fail if neither the path nor any ancestor exists.
+1. Use the target path if it exists.
+2. Otherwise walk ancestors until it finds an existing directory.
+3. Fail if no accessible ancestor exists.
 4. Write a temporary `.openframe_write_test` file.
 5. Remove the probe after a successful write.
-6. Return a failure when the write cannot be completed.
+6. Return a disk pass or failure with a permissions-oriented diagnostic.
 
-The result label identifies the logical disk check and the caller-provided label. The failure message displays the requested path, which helps distinguish an inaccessible target from an inaccessible parent.
-
-The probe tests effective write access rather than only inspecting permission bits. As a result, it can detect restrictions caused by ownership, ACLs, read-only mounts, or other filesystem policy.
+The probe is intentionally small and temporary. A successful result proves that the selected directory or an existing parent accepted a write at check time; it does not guarantee that later operations will have sufficient quota, unchanged permissions, or exclusive access.
 
 ### Service Configuration Directory
 
-`check_service_config_writable` obtains the platform-specific service configuration directory and delegates to `check_dir_writable`:
+`check_service_config_writable` selects the platform-specific service configuration directory and delegates to `check_dir_writable`:
 
-- macOS: `/Library/LaunchDaemons`
-- Linux: `/etc/systemd/system`
-- Windows: the client installation `bin` directory
+| Platform | Directory checked |
+| --- | --- |
+| macOS | `/Library/LaunchDaemons` |
+| Linux | `/etc/systemd/system` |
+| Windows | The client installation directory's `bin` child |
 
-This keeps platform path selection separate from the generic write-probe behavior.
+This check is important for installation and service-management flows because the client may need to create or update service configuration artifacts.
 
 ### Disk Space
 
-`check_disk_space` uses `sysinfo::Disks` to locate the mounted disk whose mount point is the longest matching prefix of the requested path. It converts available bytes to megabytes and compares the result with the caller-provided `min_mb` threshold.
+`check_disk_space` uses `sysinfo::Disks` to find the longest matching mounted path for the supplied location. It compares available space, converted to megabytes, with the caller-provided `min_mb` threshold.
 
-The check passes when available space meets or exceeds the threshold. It fails when space is below the threshold or when no matching disk can be identified. Successful labels display free space in gigabytes, while low-space diagnostics retain megabyte precision and include the recommended minimum.
+- At or above the threshold, it returns a disk pass and reports free space in gigabytes.
+- Below the threshold, it returns a disk failure and reports both the available and recommended amounts.
+- If no matching disk can be identified, it returns a disk failure explaining that available space could not be determined.
 
-```mermaid
-flowchart TD
-    Path["Requested path"] --> Exists{"Path or parent exists?"}
-    Exists -->|"No"| Missing["Fail: no accessible path"]
-    Exists -->|"Yes"| Write["Write temporary probe"]
-    Write --> Writable{"Write succeeds?"}
-    Writable -->|"No"| Permission["Fail: directory is not writable"]
-    Writable -->|"Yes"| Cleanup["Remove temporary probe"]
-    Cleanup --> Space["Find matching mounted disk"]
-    Space --> Threshold{"Available space meets threshold?"}
-    Threshold -->|"Yes"| Pass["Pass"]
-    Threshold -->|"No"| Low["Fail: low disk space"]
-```
+Matching the longest mount point helps select the most specific filesystem when mount points overlap. The check measures available space at diagnostic time and does not reserve capacity for the installation.
 
 ## Network Checks
 
-### Host Normalization
+Network checks deliberately progress from inexpensive reachability tests to protocol-level probes. This makes failures easier to interpret: name resolution, transport reachability, TLS, and WebSocket upgrade are reported separately.
 
-The network checks share small normalization helpers:
+```mermaid
+flowchart LR
+    ServerUrl["Server URL"] --> Dns["DNS Resolution"]
+    Dns --> Tcp["TCP Connection"]
+    Tcp --> Tls["TLS Handshake"]
+    Tls --> WebSocket["WebSocket Upgrade"]
+    WebSocket --> NetworkResult["Network Check Result"]
+    MachineId["Optional Machine ID"] --> Tls
+    MachineId --> WebSocket
+```
 
-- `strip_scheme` removes an `https://` or `http://` prefix.
-- `ensure_https` adds `https://` when the caller provides only a host.
-- `strip_port` formats a host for human-readable messages.
+### URL Normalization
 
-For DNS and TCP checks, a host without a port is assigned port `443`. A supplied port is retained. These helpers are intentionally lightweight and do not perform full URL parsing.
+The checks use small internal helpers:
+
+- `strip_scheme` removes an `https://` or `http://` prefix for host and diagnostic formatting.
+- `strip_port` removes the suffix after the first colon for display purposes.
+- `ensure_https` preserves an explicit scheme and otherwise prefixes the URL with `https://`.
+
+The helpers are formatting and request-construction utilities. They do not perform complete URL validation. In particular, callers should provide a server value in the format expected by the client configuration layer.
 
 ### DNS Resolution
 
-`check_dns_resolve` converts the normalized server host into a socket address and asks the operating system resolver for at least one address. A successful result is a network pass. Resolution errors and empty results produce a failure with guidance to verify DNS settings or the server URL.
+`check_dns_resolve` removes the URL scheme and adds port `443` when the remaining value does not contain a colon. It then calls `ToSocketAddrs` and passes when at least one address is returned.
 
-This check confirms name resolution only. It does not prove that the resolved endpoint is reachable or that it serves OpenFrame traffic.
+A failure reports the host and recommends checking DNS settings or the server URL. DNS failure is a hard failure because subsequent network checks cannot reliably identify a destination.
 
 ### TCP Connectivity
 
-`check_tcp_connect` resolves the target and attempts a TCP connection to each returned address, using a five-second timeout per attempt. A single successful connection is sufficient for a pass.
+`check_tcp_connect` resolves the same host-and-port representation used by the DNS check, then attempts each returned address with a five-second connection timeout.
 
-TCP failure is represented as a warning rather than a hard failure because network policy, firewalls, proxies, and transient conditions can prevent a direct socket probe even when higher-level connectivity may still work. Resolution failure during this check also produces a warning.
+- If any address connects, the check passes.
+- If addresses resolve but none accepts a connection, the check warns about firewall or outbound-port access.
+- If address resolution fails, the check warns that the host cannot be resolved for the TCP probe.
+
+TCP problems are warnings rather than failures because an environment may intentionally restrict direct transport while still supporting access through a proxy or a different network path.
 
 ### TLS Handshake
 
-`check_tls_handshake` creates a `reqwest` client with a ten-second timeout and sends a request to the normalized HTTPS URL. When a machine identifier is available, the request includes the client-specific `MACHINE_ID_HEADER`; the gateway firewall requires this header for probe requests to reach the gateway.
+`check_tls_handshake` normalizes the server URL to HTTPS and creates a `reqwest` client with a ten-second timeout. It sends a GET request and, when supplied, adds the machine identifier using the `MACHINE_ID_HEADER` header.
 
-The result interpretation is:
+The response status is not interpreted as an application-level success condition. A response means the TLS connection was established, so any response received by the request is treated as a successful handshake. Connection errors produce warnings that distinguish likely certificate or corporate-proxy issues from general server connectivity problems.
 
-- A completed request is a TLS pass, regardless of the HTTP response status.
-- A connection error is a warning that highlights TLS or corporate CA issues.
-- Other request errors produce a warning that the server may not be running or reachable.
-- Failure to construct the HTTP client also produces a warning.
-
-The function tests transport establishment, not authentication or endpoint authorization.
+The machine identifier is included because the platform firewall can drop requests that do not carry this header. This makes the probe representative of the client's actual gateway path rather than a generic HTTPS test.
 
 ### WebSocket Upgrade
 
-`check_websocket_upgrade` probes the server's `/ws/nats` endpoint using an HTTPS-based URL and sends the standard WebSocket upgrade headers, including a fixed test key and version `13`. The machine identifier header is added when available.
+`check_websocket_upgrade` probes the `/ws/nats` path using HTTPS and sends an HTTP WebSocket upgrade request. It includes:
 
-The endpoint is intentionally probed without authentication. Any of the following statuses is treated as evidence that the path is reachable and the upgrade request was processed:
+- `Upgrade: websocket`
+- `Connection: Upgrade`
+- `Sec-WebSocket-Version: 13`
+- A fixed `Sec-WebSocket-Key`
+- The optional machine identifier header
 
-- `101 Switching Protocols`
-- `400 Bad Request`
-- `401 Unauthorized`
-- `403 Forbidden`
-- `426 Upgrade Required`
+The check treats status `101`, `400`, `401`, `403`, and `426` as evidence that the endpoint is reachable and understood the upgrade request sufficiently to respond. Authentication is intentionally omitted; even an authorization response proves that the route is reachable.
 
-An unexpected HTTP status produces a warning, while a connection error produces a failure indicating that a proxy or firewall may be blocking WebSocket traffic. This distinction allows the diagnostic output to separate endpoint reachability from successful authenticated WebSocket negotiation.
+Unexpected HTTP statuses produce a warning. Connection errors produce a failure because they indicate that a proxy, firewall, or intermediary blocked the WebSocket path. This distinction is useful because ordinary HTTPS access can work while WebSocket forwarding remains disabled.
 
-```mermaid
-sequenceDiagram
-    participant Doctor as Doctor Checks
-    participant Resolver as Operating System Resolver
-    participant Server as OpenFrame Server
-    Doctor->>Resolver: Resolve server host
-    Resolver-->>Doctor: One or more addresses
-    Doctor->>Server: TCP connect with timeout
-    Server-->>Doctor: Connection result
-    Doctor->>Server: HTTPS request with machine ID when available
-    Server-->>Doctor: TLS or HTTP result
-    Doctor->>Server: WebSocket upgrade probe to /ws/nats
-    Server-->>Doctor: 101, expected rejection, or connection error
-    Doctor-->>Doctor: Convert observations to CheckResult values
-```
+## Runtime And Environment Checks
+
+### WebView2 Runtime
+
+`check_webview2_runtime` is compiled only for Windows and returns an optional result. On non-Windows platforms it returns `None`, indicating that the check is not applicable rather than successful or failed.
+
+On Windows, the check reads the EdgeUpdate client version value `pv` from the WebView2 client registry key. It checks both the 32-bit-on-64-bit path and the standard path in each of these hives:
+
+- `HKEY_LOCAL_MACHINE`
+- `HKEY_CURRENT_USER`
+
+The outcomes are:
+
+| Detection result | Outcome |
+| --- | --- |
+| Machine-wide version found | Runtime pass |
+| Only per-user version found | Runtime warning with install remediation |
+| No valid version found | Runtime warning with install remediation |
+
+Empty values and `0.0.0.0` are ignored. A per-user installation is reported as insufficient because the OpenFrame agent cannot verify that it is available to other accounts. A missing installation includes the Microsoft WebView2 Evergreen Runtime vendor URL in the diagnostic message.
 
 ### Proxy Environment Detection
 
-`check_proxy_env` inspects `HTTP_PROXY`, `HTTPS_PROXY`, `http_proxy`, and `https_proxy`. It does not expose proxy values, preserving the diagnostic output from leaking credentials commonly embedded in proxy URLs. When one or more variables are present, it returns an informational network result listing only the variable names.
+`check_proxy_env` looks for these environment variables:
 
-When no supported variable is present, it returns `None`. The check does not determine whether the proxy is valid, reachable, authenticated, or actually selected by the HTTP client.
+- `HTTP_PROXY`
+- `HTTPS_PROXY`
+- `http_proxy`
+- `https_proxy`
 
-## Windows Runtime Check
+If none are present, it returns `None`. If one or more are present, it returns an informational network result naming the detected variables. It does not expose proxy values, modify the environment, or test whether the proxy is reachable.
 
-`check_webview2_runtime` is compiled with platform-specific behavior:
+Returning `None` for no proxy and for non-Windows WebView2 keeps optional checks distinguishable from checks that ran and passed.
 
-- On Windows, it checks the EdgeUpdate registry entries for the WebView2 client in both the local-machine and current-user hives.
-- On non-Windows platforms, it returns `None` because WebView2 is not required by the platform implementation.
+## Result And Control Flow
 
-The Windows lookup checks both the standard and `WOW6432Node` client paths and reads the `pv` value. Empty values and `0.0.0.0` are ignored.
+The module returns three forms of result behavior:
 
-The outcome rules are:
-
-1. A machine-wide version produces a runtime pass.
-2. A per-user-only version produces a warning and an `InstallWebview2` remediation.
-3. No version produces a warning and the same remediation.
-
-The warning explains that the Tauri chat window requires WebView2 and that a per-user installation may not be available to other accounts or verifiable by the OpenFrame agent.
-
-## Result Semantics And Error Policy
-
-Doctor Checks uses the shared `CheckResult` constructors rather than defining a second result model. This provides a consistent interface to report generation and healing:
-
-- **Pass:** the required condition was observed.
-- **Fail:** the condition is missing or a prerequisite cannot be established.
-- **Warn:** the check found a potentially blocking or ambiguous condition, but the broader workflow may still proceed.
-- **Info:** useful environmental context was detected without indicating a fault.
-- **Optional result:** `None` means the check is not applicable or has nothing to report.
-
-The module favors actionable diagnostics over low-level error propagation. Filesystem, resolver, socket, HTTP-client construction, and request failures are converted into categorized results with operator-facing messages. Sensitive values such as proxy URLs and initial credentials are not included in the generated messages.
-
-## Process Flow
+1. **Required result:** Most checks always return `CheckResult`, including checks that fail. This lets Doctor Core count and print their outcomes consistently.
+2. **Optional result:** Proxy detection and WebView2 detection may return `None` when the check is not applicable or has no notable condition.
+3. **Asynchronous result:** TLS and WebSocket checks are `async` because they use asynchronous HTTP requests.
 
 ```mermaid
-flowchart TD
-    Start["Doctor run starts"] --> Args["Validate required install arguments"]
-    Args --> Privileges["Check administrative privileges"]
-    Privileges --> Filesystem["Check service directory and target storage"]
-    Filesystem --> Disk["Check available disk space"]
-    Disk --> Proxy["Report proxy environment if present"]
-    Proxy --> DNS["Resolve server host"]
-    DNS --> TCP["Probe TCP port"]
-    TCP --> TLS["Probe TLS transport"]
-    TLS --> WebSocket["Probe /ws/nats upgrade"]
-    WebSocket --> WebView["Check WebView2 when applicable"]
-    WebView --> Report["Aggregate CheckResult values"]
+sequenceDiagram
+    participant Caller
+    participant Checks
+    participant Platform
+    participant Network
+    participant Doctor
+    Caller->>Checks: Run local or network check
+    Checks->>Platform: Read permissions, paths, or registry
+    Checks->>Network: Resolve, connect, or send HTTP probe
+    Platform-->>Checks: Local observation
+    Network-->>Checks: Network observation
+    Checks-->>Doctor: CheckResult or optional result
+    Doctor-->>Caller: Report status and remediation
 ```
 
-The exact ordering of checks is controlled by the Doctor core orchestration functions. The diagram describes the logical progression and dependencies among observations, not a promise that every caller executes every check in this order.
+The checks do not aggregate results themselves. Aggregation, failure counting, warning counting, printing, and selection of preinstall or healthcheck flows are responsibilities of Doctor Core's report and orchestration functions.
+
+## Failure Interpretation
+
+| Symptom | Likely meaning | Suggested operator action |
+| --- | --- | --- |
+| Missing command arguments | Installation input is incomplete | Supply `--serverUrl`, `--initialKey`, and `--orgId` |
+| Admin failure | The process lacks required elevation | Re-run with the platform's administrative mechanism |
+| Write failure | Target directory or an existing parent is not writable | Correct permissions or choose a permitted installation location |
+| Low disk space | The selected filesystem is below the requested threshold | Free space before continuing |
+| DNS failure | The server host cannot be resolved | Verify the URL and host DNS configuration |
+| TCP warning | The host resolves but the port is unreachable | Check firewall and outbound port policy |
+| TLS warning | TLS or server connection could not be established | Check certificates, proxy CA trust, and server availability |
+| WebSocket failure | The `/ws/nats` route is blocked | Configure the intermediary to permit WebSocket upgrades |
+| WebView2 warning | Windows chat runtime is missing or only per-user | Install or repair a machine-wide WebView2 Runtime |
+| Proxy info result | Proxy-related environment variables are configured | Confirm that the proxy supports the client's HTTPS and WebSocket traffic |
+
+## Security And Operational Considerations
+
+- The required-argument check reports which values are missing but does not echo supplied secrets such as the initial key.
+- Proxy detection reports variable names rather than proxy values, reducing accidental exposure in diagnostic output.
+- TLS and WebSocket probes may send the machine identifier header. Callers should treat that identifier as diagnostic identity data and use the same handling rules as normal client requests.
+- The writable-directory probe creates a predictable temporary filename, `.openframe_write_test`. The implementation removes it after a successful probe, but a pre-existing file or concurrent process can affect the result.
+- WebSocket probing intentionally does not authenticate. HTTP authorization responses are considered useful reachability evidence, not proof that the client is authorized for normal operation.
+- Network timeouts are bounded at five seconds for TCP and ten seconds for HTTP-based probes so diagnostics do not wait indefinitely on unavailable infrastructure.
 
 ## Integration Boundaries
 
-Doctor Checks is most closely associated with these neighboring areas in the OpenFrame client module tree:
+Doctor Checks is most closely related to these module-tree areas:
 
-- **Doctor core:** owns check categories, result aggregation, report printing, and health-check or preinstall orchestration.
-- **Doctor healing:** can use failed results and remediation metadata to perform supported repairs.
-- **Configuration and installation services:** provide `InstallConfigParams`, server URLs, and installation paths.
-- **Platform permissions and directories:** provide privilege detection, service paths, and platform-specific filesystem behavior.
-- **Client services:** define the machine identifier header required by gateway-facing probes.
+- **Doctor Core:** Defines `CheckCategory`, `CheckResult`, report aggregation, status counting, printing, and the flows that invoke diagnostics.
+- **Configuration Core and Installation Initial Configuration Service:** Supply installation values, including `InstallConfigParams`.
+- **Platform Permissions:** Provides administrative-capability detection through `PermissionUtils`.
+- **Platform Directories and Service Core:** Consume the local path and service configuration assumptions validated here.
+- **Doctor Healing and WebView2 Healing:** Can act on remediation outcomes, especially the `InstallWebview2` remediation.
+- **Authentication and Registration Clients:** Run after prerequisite checks when the host and server are ready for client enrollment.
 
-These boundaries keep checks observable and composable. A check does not install WebView2, alter proxy settings, change permissions, or repair network policy; it reports evidence for the caller or a separate healing operation.
+These relationships describe the module's role in the supplied client architecture; the implementation in this file remains limited to observation and result construction.
 
-## Operational Considerations
+## API Summary
 
-- Run the administrative and writable-directory checks in the same privilege context used for installation; checking from a different shell can produce misleading results.
-- Interpret TCP warnings alongside TLS and WebSocket results. A blocked direct TCP probe does not necessarily mean an HTTP proxy cannot provide connectivity.
-- Treat a successful TLS request as transport success, not as proof that credentials or authorization are correct.
-- A WebSocket status such as `401` or `403` is considered useful reachability evidence because the probe intentionally omits authentication.
-- On Windows, prefer a machine-wide WebView2 installation when the client can be launched by multiple accounts or as a service.
-- Disk-space thresholds are supplied by callers, so the same check can support different installation or health-check policies.
+| Function | Return type | Purpose |
+| --- | --- | --- |
+| `check_required_args` | `CheckResult` | Validate required installation arguments |
+| `check_admin_privileges` | `CheckResult` | Verify administrative privileges |
+| `check_dir_writable` | `CheckResult` | Probe write access to a path or existing ancestor |
+| `check_disk_space` | `CheckResult` | Compare available space with a minimum threshold |
+| `check_service_config_writable` | `CheckResult` | Probe the platform service configuration directory |
+| `check_dns_resolve` | `CheckResult` | Resolve the configured server host |
+| `check_tcp_connect` | `CheckResult` | Test TCP reachability with a five-second timeout |
+| `check_tls_handshake` | `async CheckResult` | Test HTTPS connectivity and optional machine identity forwarding |
+| `check_websocket_upgrade` | `async CheckResult` | Test reachability of the `/ws/nats` upgrade endpoint |
+| `check_webview2_runtime` | `Option<CheckResult>` | Detect machine-wide or per-user WebView2 on Windows |
+| `check_proxy_env` | `Option<CheckResult>` | Report configured HTTP proxy environment variables |
 
-## Source And Ownership
+## Maintenance Guidance
 
-The implementation documented here is supplied by the OpenFrame OSS Library at version `7.0.11` through the `openframe_agent_lib` client artifact. The repository's OpenFrame client assembles and runs that library code. For implementation details, consult the verified upstream source link in the introduction; for orchestration and report semantics, consult the Doctor core implementation associated with the client module tree.
+When extending Doctor Checks:
+
+1. Keep each probe focused on one observable prerequisite.
+2. Assign the result to the most specific existing `CheckCategory`.
+3. Prefer a diagnostic message that explains both the observed condition and the next operator action.
+4. Avoid leaking credentials, proxy values, or other sensitive configuration into result text.
+5. Preserve platform gating for platform-specific checks.
+6. Use bounded timeouts for all network operations.
+7. Decide explicitly whether a condition is a failure, warning, informational result, or not-applicable `None`.
+8. Keep aggregation and remediation execution in Doctor Core and Doctor Healing rather than embedding those responsibilities in an individual check.

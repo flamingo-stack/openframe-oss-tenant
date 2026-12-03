@@ -1,0 +1,14 @@
+flowchart TD
+    Start["Run Manager"] --> Load["Load Installed Tools"]
+    Load --> Empty{{"Tools Present?"}}
+    Empty -->|"No"| Done["Return Successfully"]
+    Empty -->|"Yes"| Inspect["Inspect Installing Records"]
+    Inspect --> Artifact{{"Binary and Command Asset Present?"}}
+    Artifact -->|"No"| Await["Leave Awaiting Reinstall"]
+    Artifact -->|"Yes"| Service{{"Operating-System Service?"}}
+    Service -->|"Yes"| AwaitService["Leave Installing for Verified Repair"]
+    Service -->|"No"| Mark["Mark Installed"]
+    Await --> Launch["Start Eligible Supervisors"]
+    AwaitService --> Launch
+    Mark --> Launch
+    Launch --> End["Supervisors Running"]
