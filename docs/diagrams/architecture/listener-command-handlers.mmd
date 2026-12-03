@@ -1,0 +1,11 @@
+flowchart LR
+    CommandListener["Command Listener"] --> Handlers["Listener Command Handlers"]
+    Handlers --> FeatureFlags["Feature Flags Service"]
+    Handlers --> ToolInstall["Tool Installation Service"]
+    Handlers --> ToolUpdate["Tool Agent Update Service"]
+    Handlers --> ToolUninstall["Tool Uninstall Service"]
+    Handlers --> ClientUpdate["OpenFrame Client Update Service"]
+    Handlers --> Deactivation["Deactivation Service"]
+    Handlers --> ToolOps["Tool Operation Coordination"]
+    Handlers --> RunManager["Tool Run Manager"]
+    Handlers --> Outcome["Command Outcome"]

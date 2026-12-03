@@ -1,0 +1,20 @@
+sequenceDiagram
+    participant Runner as "JUnit Runner"
+    participant Frontend as "Frontend Support Tests"
+    participant Flags as "Feature Flag API"
+    participant Events as "Tenant Event API"
+    participant Tools as "Integrated Tools Tests"
+    participant Registry as "Tool API"
+
+    Runner->>Frontend: Run ordered feature and event checks
+    Frontend->>Flags: Read all known flags
+    Flags-->>Frontend: Names and enabled values
+    Frontend->>Flags: Read selected or empty names
+    Flags-->>Frontend: Ordered values or complete map
+    Frontend->>Events: Publish invalid and valid event requests
+    Events-->>Frontend: 400 validation or 202 accepted
+    Runner->>Tools: Run registry checks
+    Tools->>Registry: Read tools and facets
+    Registry-->>Tools: Tool DTOs and distinct values
+    Tools->>Registry: Apply filters and search
+    Registry-->>Tools: Matching or empty result sets

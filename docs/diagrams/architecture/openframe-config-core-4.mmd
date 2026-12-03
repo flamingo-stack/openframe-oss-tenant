@@ -1,7 +1,6 @@
-flowchart TD
-    Bootstrap["Config Server Application"] --> Core["Openframe Config Core"]
-    Core --> CloudConfig["Spring Cloud Config Server"]
-    Core --> Logback["Logging XML Resources"]
-    CloudConfig --> GitRepo["Tenant Git Repository"]
-    CloudConfig --> SharedConfig["Base and Profile Configuration"]
-    Logback --> Consumers["Openframe Service Applications"]
+flowchart LR
+    Boot["Spring Boot startup"] --> Discover["Discover module configuration"]
+    Discover --> Enable["Enable Spring Cloud Config Server"]
+    Enable --> Repair["Repair persistent Git cache"]
+    Repair --> Web["Start web server"]
+    Web --> Requests["Serve configuration requests"]

@@ -1,11 +1,10 @@
 flowchart LR
-    ClientRuntime["OpenFrame client runtime"] --> Pool["Timed Permit Pool"]
-    Pool --> Semaphore["Tokio semaphore"]
-    Pool --> Timeout["Tokio timeout"]
-    Pool --> BlockingExecutor["Tokio blocking executor"]
-    BlockingExecutor --> Closure["Synchronous closure"]
-    Semaphore --> Permit["Owned permit"]
-    Permit --> Closure
-    Closure --> Result["Value or task failure"]
-    Timeout --> CallerResult["Pooled call result"]
-    Result --> CallerResult
+    Caller["Async caller"] --> Pool["TimedPermitPool"]
+    Pool --> Acquire["Semaphore permit acquisition"]
+    Acquire -->|"capacity available"| Blocking["Tokio blocking task"]
+    Acquire -->|"timeout"| Busy["PermitPoolError::Busy"]
+    Blocking -->|"returns before timeout"| Value["Successful value"]
+    Blocking -->|"timeout"| TimedOut["PermitPoolError::TimedOut"]
+    Blocking -->|"join failure"| TaskFailed["PermitPoolError::TaskFailed"]
+    Blocking --> Permit["Permit released when closure returns"]
+    Pool -->|"closed semaphore"| Closed["PermitPoolError::Closed"]

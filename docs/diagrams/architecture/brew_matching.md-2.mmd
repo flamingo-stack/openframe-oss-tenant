@@ -1,0 +1,8 @@
+flowchart TD
+    Start["Reported Homebrew Program"] --> Token["Normalize Program Name"]
+    Token --> HasToken{"Token present?"}
+    HasToken -->|"No"| NoMatch["Return no package"]
+    HasToken -->|"Yes"| Query["Query catalog by package identifiers"]
+    Query --> Valid["Keep entries with identifier and version"]
+    Valid --> Type["Prefer reported Brew package type"]
+    Type --> Result["Return package match"]

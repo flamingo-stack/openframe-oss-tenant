@@ -1,0 +1,13 @@
+sequenceDiagram
+    participant Test as Test Flow
+    participant Scripts as Scripts Page
+    participant Run as Run Script Page
+    participant App as OpenFrame Web App
+
+    Test->>Scripts: Search and select a script
+    Scripts->>App: Open run route
+    App-->>Run: Render script configuration
+    Test->>Run: Set timeout and variables
+    Test->>Run: Filter and select devices
+    Run-->>Test: Enable Run Script when selection is non-empty
+    Test->>Run: Submit script run

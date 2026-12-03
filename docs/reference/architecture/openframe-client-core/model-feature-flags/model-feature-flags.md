@@ -1,182 +1,215 @@
 # Model Feature Flags
 
-Model Feature Flags defines the wire format and local evaluation rules used by the OpenFrame client agent to selectively enable delivery and package-management capabilities. It is implemented by the `openframe_agent_lib` dependency from the OpenFrame OSS Library and runs in this repository's OpenFrame client deployment.
+The Model Feature Flags module defines the feature-toggle vocabulary and resolution rules used by the OpenFrame client. It converts server-provided flag data into a compact, typed runtime view that client services can query before processing deliveries, package updates, client updates, or operating-system reports.
 
-The module is deliberately fail-closed: every defined feature defaults to disabled, absent or malformed configuration does not enable it, and a version-ineligible flag resolves to the feature default. The implementation is in the [OpenFrame OSS Library feature flags source](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/clients/openframe-client/src/models/feature_flags.rs).
+The implementation is provided by the `openframe_agent_lib` artifact from OpenFrame OSS Library and is consumed by this repository's OpenFrame client. See the [feature flags source file](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/models/feature_flags.rs) for the authoritative implementation.
 
-## Responsibilities
+## Purpose and Scope
 
-- Name the finite set of agent-controlled features.
-- Represent a server-delivered flag as an `enabled` value plus a minimum client version.
-- Resolve the effective, in-memory feature set for the currently running agent version.
-- Preserve the received state, delivery sequence, machine identity, and restart acknowledgement state through the companion feature-flag service.
-- Keep new or malformed configuration from silently turning on privileged agent functionality.
+Model Feature Flags has four responsibilities:
 
-## Supported Features
+- Define the finite set of features understood by the client.
+- Provide stable wire names and built-in defaults for those features.
+- Deserialize a flag update message and persist the resolved state, including its sequence and restart dependency.
+- Resolve server configuration against the running client version and expose constant-time enabled checks.
 
-`Feature::ALL` is the authoritative list of features evaluated by this module. Every entry currently has a default of `false`.
+The module is a domain model rather than a transport or persistence layer. It does not fetch flags, publish messages, write state to disk, or restart the client. Those responsibilities belong to surrounding client services, including the feature-flags service and command handlers represented elsewhere in the client module tree.
 
-| Feature enum value | Wire name | Default | Effect when enabled |
-|---|---|---:|---|
-| `DeliveryToolInstallation` | `delivery-tool-installation` | Disabled | Allows the agent's tool-installation delivery path to be considered enabled. |
-| `DeliveryClientUninstall` | `delivery-client-uninstall` | Disabled | Allows client-uninstall delivery to be considered enabled. |
-| `DeliveryClientUpdate` | `delivery-client-update` | Disabled | Allows client-update delivery to be considered enabled. |
-| `PackageAutoUpdate` | `package-auto-update` | Disabled | Allows the package automatic-update path to be considered enabled. |
+## Architecture Overview
 
-Only these names affect `FeatureFlags::is_enabled`. The payload map is string-keyed, so an unrecognized but syntactically valid flag can be retained in persisted state; it has no effect until the client adds a matching `Feature` variant.
-
-## Architecture and System Placement
-
-The Rust model is not a standalone service. It is used by the client command-handling and persistence layers supplied by the OpenFrame OSS Library. In the tenant deployment, the client service runs the library; management and client-core services supply the broader control-plane integration that initializes and delivers configuration.
+The model separates externally received data, persisted state, per-feature rules, and the runtime query object.
 
 ```mermaid
 flowchart LR
-    Management["Management initialization"] --> ControlPlane["Client control plane"]
-    ControlPlane --> Delivery["Feature flag delivery"]
-    Delivery --> Handler["Feature Flags Handler"]
-    Handler --> Service["Feature Flags Service"]
-    Service --> State["Feature Flags State file"]
-    Service --> Resolver["Feature Flags resolver"]
-    Resolver --> Runtime["Running client feature set"]
-    Runtime --> DeliveryPaths["Delivery and package paths"]
+    Server["Feature Flag Source"] --> Message["FeatureFlagsMessage"]
+    Message --> State["FeatureFlagsState"]
+    State --> Rules["BTreeMap of FeatureFlag Rules"]
+    Rules --> Resolve["FeatureFlags::resolve"]
+    Version["Running Client Version"] --> Resolve
+    Resolve --> Runtime["FeatureFlags Runtime View"]
+    Runtime --> Query["is_enabled Feature Query"]
 ```
 
-### Component Roles
+### Main Types
 
-| Component | Role |
-|---|---|
-| `Feature` | Closed enum identifying the capabilities that can be switched on. `name` produces the protocol key and `default_enabled` supplies fail-closed defaults. |
-| `FeatureFlag` | Per-key payload with `enabled` and `min_version`; its internal evaluation determines whether the payload applies to the running client. |
-| `FeatureFlagsMessage` | Incoming, deserialized message wrapper. Its map values are generic JSON so each item can be validated independently. |
-| `FeatureFlags` | Resolved runtime set backed by a hash set of enabled enum values. Callers use `is_enabled` rather than reading raw payloads. |
-| `FeatureFlagsState` | Persisted snapshot containing the registration's machine identifier, delivery sequence, accepted flag map, and optional delivery awaiting restart completion. |
-| `FeatureFlagsService` | Loads and persists state, validates incoming entries, detects when a restart is required, and exposes sequence and restart status to command-delivery infrastructure. |
-| `FeatureFlagsHandler` | Command handler that connects delivered feature-flag commands to the service. |
+| Type | Role | Important data |
+| --- | --- | --- |
+| `Feature` | Closed set of supported client capabilities | Five enum variants, stable names, and defaults |
+| `FeatureFlagsMessage` | Incoming flag payload | A `BTreeMap<String, serde_json::Value>` named `flags` |
+| `FeatureFlagsState` | Serializable client-side state | Machine identity, sequence, typed flags, and optional restart reference |
+| `FeatureFlag` | Rule for one named feature | `enabled` and `minVersion` values |
+| `FeatureFlags` | Resolved runtime view | A `HashSet<Feature>` containing enabled features |
 
-## Flag Payload Contract
+## Supported Features
 
-The message contains a map under `flags`. Each usable entry must deserialize to a `FeatureFlag` and have a parseable semantic-version `minVersion` value. Rust's camel-case serialization maps the `min_version` field to `minVersion` on the wire.
+`Feature::ALL` is the canonical enumeration of supported flags. The current feature set is:
 
-```json
-{
-  "flags": {
-    "delivery-client-update": {
-      "enabled": true,
-      "minVersion": "1.2.0"
-    },
-    "package-auto-update": {
-      "enabled": false,
-      "minVersion": "1.2.0"
-    }
-  }
-}
-```
+| Feature | Wire name | Default |
+| --- | --- | --- |
+| `DeliveryToolInstallation` | `delivery-tool-installation` | Disabled |
+| `DeliveryClientUninstall` | `delivery-client-uninstall` | Disabled |
+| `DeliveryClientUpdate` | `delivery-client-update` | Disabled |
+| `PackageAutoUpdate` | `package-auto-update` | Disabled |
+| `OsUpdateReport` | `os-update-report` | Enabled |
 
-An entry lacking a boolean `enabled`, lacking `minVersion`, or carrying an unparsable minimum version is ignored during application and logged as invalid. The remaining valid entries are persisted. A missing known feature, an invalid entry, or an insufficient or unparsable running version yields that feature's default, which is disabled.
+The wire names are part of the protocol contract. A server-provided map key must exactly match the value returned by `Feature::name()` to override a known feature. Unknown keys are retained in the serialized state map but are ignored when constructing the typed runtime view.
 
-## Resolution Rules
+### Default Policy
 
-For every member of `Feature::ALL`, `FeatureFlags::resolve` looks up the feature's wire name and evaluates the associated entry. The result is independent for each known feature.
+The defaults are deliberately conservative for operations that install, remove, or update software. Operating-system update reporting is enabled by default. When a feature is absent from the supplied map, `FeatureFlags::resolve` uses this built-in policy.
 
 ```mermaid
 flowchart TD
-    Start["Resolve a known feature"] --> Present{"Flag present?"}
-    Present -->|"no"| DefaultMissing["Use disabled default"]
-    Present -->|"yes"| Dev{"Development client version?"}
-    Dev -->|"yes"| DevValue["Use enabled value"]
-    Dev -->|"no"| Versions{"Both versions parse and running version meets minimum?"}
-    Versions -->|"yes"| EligibleValue["Use enabled value"]
-    Versions -->|"no"| DefaultIneligible["Use disabled default"]
-    DefaultMissing --> Result["Store feature only when true"]
-    DevValue --> Result
-    EligibleValue --> Result
-    DefaultIneligible --> Result
+    Feature["Known Feature"] --> Present{{"Rule Present?"}}
+    Present -->|"No"| Default["Use Feature Default"]
+    Present -->|"Yes"| Version["Evaluate Minimum Version"]
+    Version --> Eligible{{"Running Version Eligible?"}}
+    Eligible -->|"No"| Default
+    Eligible -->|"Yes"| Configured["Use Rule Enabled Value"]
+    Default --> Result["Resolved Runtime State"]
+    Configured --> Result
 ```
 
-The special development version is `DEV_CLIENT_VERSION` from the client configuration module. When the running version exactly matches it, the minimum-version gate is bypassed and the flag's `enabled` value is used directly. For ordinary releases, the module parses both versions and requires the running version's precedence to be greater than or equal to the minimum version.
+## Message and State Representation
 
-### Effective State Versus Stored State
+### Incoming Messages
 
-The stored flag map records the accepted configuration. The runtime `FeatureFlags` set represents the configuration effective at process start. `FeatureFlagsService::apply` compares newly resolved flags to that fixed running set:
+`FeatureFlagsMessage` represents an incoming payload with a `flags` map. Values are initially represented as `serde_json::Value`, which keeps the transport boundary flexible. The typed `FeatureFlag` representation is used by `FeatureFlagsState` after the surrounding service validates or converts the message contents.
 
-- If they are equal, the service persists the new state and returns `Unchanged`.
-- If they differ, it persists the new state, returns `RestartRequired`, and records the delivery reference in `awaiting_restart`.
-- A restart loads the persisted state and recomputes the runtime set, making the changed configuration active.
+This distinction allows the message model to mirror an external payload while the persisted state model provides a stable, typed representation for resolution.
 
-This separation prevents a process from partially changing behavior while handlers and background services are already running.
+### Persisted State
 
-## Delivery, Persistence, and Restart Flow
+`FeatureFlagsState` is serializable and deserializable. Its fields are:
+
+- `machine_id`: machine identity associated with the state. It defaults to an empty string when absent during deserialization.
+- `sequence`: ordering value used by the surrounding delivery or state-management logic.
+- `flags`: ordered map from wire name to `FeatureFlag`.
+- `awaiting_restart`: optional `DeliveryRef` identifying a delivery whose effect requires a client restart. The field is omitted during serialization when it is absent.
+
+The map uses `BTreeMap`, giving serialized state deterministic key ordering. The state derives equality, which supports comparison in persistence and service-level tests.
+
+### Per-Feature Rules
+
+`FeatureFlag` uses camel-case field names at the serialization boundary. Its logical fields are:
+
+- `enabled`: whether the feature should be active when the client is eligible.
+- `minVersion`: the minimum client version for which the rule applies. In Rust code, this is stored as `min_version` and serialized using the module's `camelCase` naming rule.
+
+The rule does not independently determine whether a feature exists. Resolution always starts from `Feature::ALL`, so only known features become queryable runtime capabilities.
+
+## Version-Aware Resolution
+
+`FeatureFlags::resolve` accepts the typed flag map and the running client version. It iterates over every member of `Feature::ALL`, looks up the feature's wire name, and applies the following decision process:
+
+1. If no rule exists, use the feature's default.
+2. If a rule exists and the running version meets or exceeds `min_version`, use the rule's `enabled` value.
+3. If either version cannot be parsed, fall back to the feature's default.
+4. If the running version equals the development-client sentinel, bypass minimum-version gating and use the rule's `enabled` value directly.
+5. Add the feature to the runtime `HashSet` only when the final result is enabled.
+
+Version comparison is delegated to the client's shared version-comparator utilities, specifically `parse_version` and `precedence`. This keeps feature resolution consistent with other client version decisions.
 
 ```mermaid
 sequenceDiagram
-    participant CP as Control Plane
-    participant H as Feature Flags Handler
-    participant S as Feature Flags Service
-    participant F as State File
-    participant A as Client Agent
-    CP->>H: Deliver flags with sequence and delivery reference
-    H->>S: Apply message for machine
-    S->>S: Validate entries and resolve against running version
-    S->>F: Persist machine, sequence, and accepted flags
-    alt Effective flags changed
-        S->>F: Persist awaiting restart reference
-        S-->>H: Restart required
-        H-->>A: Request restart through delivery flow
-        A->>S: Report restart completion
-        S->>F: Clear awaiting restart reference
-    else Effective flags unchanged
-        S-->>H: Unchanged
-    end
+    participant Service as Feature Flags Service
+    participant State as Feature Flags State
+    participant Resolver as Feature Flags Resolver
+    participant Comparator as Version Comparator
+    participant Consumer as Client Consumer
+    Service->>State: Receive or load typed rules
+    Service->>Resolver: resolve flags and running version
+    Resolver->>Resolver: Iterate through Feature::ALL
+    Resolver->>Comparator: Parse running and minimum versions
+    Comparator-->>Resolver: Comparable versions or parse failure
+    Resolver->>Resolver: Apply default or configured enabled value
+    Resolver-->>Service: FeatureFlags runtime view
+    Service-->>Consumer: Query is_enabled(feature)
 ```
 
-At startup, `FeatureFlagsService::load` reads the state file and resolves its flags for the running client version. A missing file starts from the default state. Read or JSON-deserialization failures are logged and also fall back to an empty, disabled state rather than retaining uncertain capabilities.
+### Development Version Behavior
 
-The saved `machine_id` scopes the saved sequence number to a specific registration. `applied_sequence` returns the saved value only when the supplied machine identifier matches; when it does not, it returns zero so the new registration can accept deliveries without inheriting ordering from another machine. `restart_reported` clears the persisted pending restart marker only after restart completion is reported.
+The resolver treats the configured development-client version specially. When the running version equals `DEV_CLIENT_VERSION`, a valid `FeatureFlag` uses its `enabled` value without requiring the running version to satisfy `min_version`. This supports development and testing against rules that may target a released client version.
 
-## State Model
+This bypass does not change the behavior for missing rules or malformed version values: missing features still use their defaults, and a rule must still be present for its configured `enabled` value to be considered.
+
+## Runtime Queries
+
+The resolved `FeatureFlags` type stores only enabled features in a `HashSet`. Consumers call `is_enabled(feature)` with a typed `Feature` value. This design provides:
+
+- Compile-time restriction to known feature identifiers.
+- Fast membership checks.
+- No repeated parsing or version comparison during normal client operations.
+- A clear separation between configuration resolution and feature use.
+
+A consumer should resolve flags when configuration changes or when state is loaded, then pass the resulting runtime view to the service that needs to gate behavior. Consumers should not recreate wire-name strings or duplicate the minimum-version policy.
+
+## End-to-End Processing Flow
 
 ```mermaid
 flowchart TD
-    Load["Load persisted state"] --> Valid{"State readable?"}
-    Valid -->|"no"| Defaults["Empty state and all features disabled"]
-    Valid -->|"yes"| Resolve["Resolve flags for current version"]
-    Delivery["Receive flag delivery"] --> Validate["Validate each map value"]
-    Validate --> Persist["Persist machine, sequence, and valid flags"]
-    Persist --> Changed{"Effective flags differ from running set?"}
-    Changed -->|"yes"| Pending["Record delivery awaiting restart"]
-    Changed -->|"no"| Settled["No restart marker"]
-    Pending --> Restarted["Restart completion reported"]
-    Restarted --> Clear["Clear restart marker"]
+    Input["Incoming Flags Payload"] --> Decode["Decode Message Values"]
+    Decode --> Typed["Build Typed Feature Flag State"]
+    Typed --> Ordered["Track Sequence and Machine Identity"]
+    Ordered --> Restart["Track Optional Restart Delivery"]
+    Restart --> Resolve["Resolve Against Running Version"]
+    Resolve --> Enabled["Store Enabled Features"]
+    Enabled --> Gate["Gate Client Operations"]
+    Gate --> Delivery["Tool Installation, Client Update, or Uninstall"]
+    Gate --> Package["Package Auto Update"]
+    Gate --> Report["Operating-System Update Report"]
 ```
 
-`FeatureFlagsState` uses a `BTreeMap`, which gives a stable key order for state and diagnostic output. The resolved runtime representation instead uses a `HashSet<Feature>` because callers only need efficient membership checks.
+The model itself stops at the resolved runtime state. Applying the state to operations, persisting it, acknowledging deliveries, and honoring `awaiting_restart` are responsibilities of the surrounding feature-flags service and command-processing components.
 
-## Integration Guidance
+## Integration Boundaries
 
-Consumers should obtain the resolved `FeatureFlags` from `FeatureFlagsService::flags` and guard a specific behavior with `is_enabled(Feature::...)`. Do not use raw message fields to make runtime decisions, because that would bypass known-feature filtering, semantic-version gating, defaults, and restart coordination.
+### Feature Flags Service
 
-When adding a feature:
+The module tree identifies a feature-flags service with operations for loading flags, applying updates, inspecting flags, tracking applied sequences, and reporting restart state. Model Feature Flags supplies that service with the types and pure resolution operations needed to implement those workflows:
+
+- `FeatureFlagsState` is suitable for loaded or persisted state.
+- `FeatureFlagsMessage` represents the incoming payload boundary.
+- `FeatureFlags::resolve` creates the effective runtime policy.
+- `FeatureFlags::is_enabled` supplies consumer queries.
+- `FeatureFlagsState::awaiting_restart` carries restart-related delivery context.
+
+### Command Handlers
+
+The client tree also identifies a feature-flags command handler. That handler is expected to translate a command or delivery into service operations. The model does not know about command acknowledgement, retries, transport subjects, or process lifecycle decisions.
+
+### Related Client Models
+
+`FeatureFlagsState` refers to `DeliveryRef`, which is defined in the client's delivery model. The optional reference allows feature-flag application to be associated with a delivery without coupling the feature model to the delivery-processing implementation.
+
+## Invariants and Edge Cases
+
+- **Closed feature vocabulary:** Only variants listed in `Feature::ALL` can be enabled in the runtime set.
+- **Unknown map entries:** Unknown keys do not cause a runtime feature to appear because resolution only iterates over known features.
+- **Missing rules:** Missing entries use the feature-specific default.
+- **Invalid versions:** If the running or minimum version cannot be parsed, resolution uses the feature-specific default rather than guessing eligibility.
+- **Equal versions:** A running version equal to `min_version` is eligible because the comparison accepts equality.
+- **Older versions:** An older running version cannot use the configured rule value and falls back to the default.
+- **Disabled rules:** A valid, eligible rule can explicitly disable a feature even when its default is enabled.
+- **Development builds:** The development sentinel bypasses the minimum-version comparison for present rules.
+- **Deterministic state:** `BTreeMap` provides stable ordering for state representation, while `HashSet` provides efficient runtime membership checks.
+- **Restart metadata:** `awaiting_restart` is optional and omitted from serialized output when not needed.
+
+## Maintenance Guidance
+
+When adding a feature, update the feature model as one cohesive change:
 
 1. Add a new `Feature` variant.
 2. Add it to `Feature::ALL`.
-3. Assign a stable wire name in `name`.
-4. Choose an explicit safe default in `default_enabled`.
-5. Gate the relevant delivery or package behavior through the resolved feature set.
-6. Ensure the server emits an `enabled` value and a valid `minVersion` for that name.
-7. Consider upgrade behavior: a change that alters the currently effective set requires a client restart before the new behavior is active.
+3. Add its stable wire name in `name()`.
+4. Define its default in `default_enabled()`.
+5. Add or update resolution and serialization tests.
+6. Update the server-side producer and the client consumer that use the new wire name.
 
-Because these flags guard client-side delivery capabilities, maintainers should preserve the fail-closed default and version gate when extending the module. A server rollout alone cannot enable a feature on an older client whose version does not meet the declared minimum.
+Do not add a feature only to the enum. Resolution deliberately depends on `Feature::ALL`; a variant omitted from that array will never be resolved or exposed as enabled.
 
-## Operational Diagnostics
+When changing version behavior, preserve the fallback behavior for malformed versions and verify the development-client exception. Version policy changes can affect every feature because all rules pass through the same `FeatureFlag::effective` method.
 
-The feature-flag service logs the running version, applied sequence, received flag map, and resolved effective set on load and after persistence. Investigate the following conditions when a feature is unexpectedly unavailable:
+## Summary
 
-| Observation | Likely interpretation |
-|---|---|
-| The feature is absent from the effective set | No matching known key was supplied, the default applies, or the value resolved as disabled. |
-| A flag is ignored during application | The value is not a valid feature-flag object or its minimum version is not parseable. |
-| A valid enabled flag remains inactive | The running release does not meet the flag's minimum version, unless it is the configured development version. |
-| A delivery is awaiting restart | The persisted configuration differs from the in-memory set; restart completion must be reported to clear the marker. |
-| A sequence appears to reset | The state was saved for a different machine identifier, so the service intentionally returns zero for the current registration. |
-
-For support and contribution discussions, use the OpenMSP Slack community rather than GitHub Issues.
+Model Feature Flags is the typed policy layer for client-side feature gating. It defines five stable capabilities, preserves server and persistence metadata, applies minimum-version and default rules, and exposes an efficient typed query API. Its implementation is part of OpenFrame OSS Library's `openframe_agent_lib` artifact at version `v0.0.5`, while this repository runs it as part of the OpenFrame client.

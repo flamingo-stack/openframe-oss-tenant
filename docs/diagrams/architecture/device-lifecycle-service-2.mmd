@@ -1,0 +1,10 @@
+flowchart TD
+    Start["Load Pending Machine"] --> Reported{"Heartbeat after registration?"}
+    Reported -->|"No"| StayPending["Remain PENDING"]
+    Reported -->|"Yes"| Required["Load Required Tool Types"]
+    Required --> Filter["Remove OS-Unsupported Tools"]
+    Filter --> Connected["Find CONNECTED Tool Connections"]
+    Connected --> AgentId["Keep Connections with Agent Tool IDs"]
+    AgentId --> Complete{"All Supported Required Types Present?"}
+    Complete -->|"No"| StayPending
+    Complete -->|"Yes"| Promote["Attempt Atomic Promotion"]

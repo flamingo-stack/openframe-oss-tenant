@@ -1,108 +1,98 @@
-## First Steps
 
-This page covers the first things to do right after you have an OpenFrame OSS Tenant deployment running, the configuration you typically need to touch next, the key platform surfaces worth exploring, and where to ask for help. If you have not deployed anything yet, start with [Introduction](./introduction.md), [Prerequisites](./prerequisites.md), and [Quick Start](./quick-start.md) first — this page assumes the services from `manifests/apps` are already applied to a cluster, or that you are running services locally against the configuration in `configs/base`.
+# First Steps
 
-> **Scope reminder:** OpenFrame OSS Tenant is the deployable distribution — Spring Boot service entry points, shared configuration, and Kubernetes/Argo CD manifests. Most of the actual domain behavior (authentication, RMM, GraphQL, ticketing, device data) is implemented in the upstream **OpenFrame OSS Library** (`com.openframe.oss:*`, pinned at `7.0.11`) and consumed here as Maven dependencies. When you need implementation detail for a feature, this page points you to the matching reference document rather than repeating library internals.
+This page walks through what to do right after you have an OpenFrame OSS Tenant deployment running: the handful of checks worth doing immediately, the configuration you should review, a tour of the services you now have, and where to ask for help if something does not match what you expected. It assumes you have already completed installation as described in [Introduction](./introduction.md), [Prerequisites](./prerequisites.md), and [Quick Start](./quick-start.md).
 
-### System at a glance
+[![Getting Started with OpenFrame - Organization Setup Basics](https://img.youtube.com/vi/-_56_qYvMWk/maxresdefault.jpg)](https://www.youtube.com/watch?v=-_56_qYvMWk)
+
+## What You Now Have Running
+
+OpenFrame OSS Tenant is a multi-service platform assembled from Spring Boot applications, shared OpenFrame OSS Library modules, and Kubernetes/Helm manifests. A successful install brings up the following tenant services, each backed by a published Maven artifact and a container image under `ghcr.io/flamingo-stack/openframe-oss-tenant`:
+
+| Service | Role |
+| --- | --- |
+| `openframe-gateway` | North-south entry point; routes `/api/**`, `/clients/**`, `/sas/**`, `/api-docs/**`, and `/**` (frontend) |
+| `openframe-api` | Main tenant API (REST and GraphQL) |
+| `openframe-authorization-server` | OAuth2 / OpenID Connect authorization server |
+| `openframe-external-api` | Authenticated external REST API for programmatic/API-key access |
+| `openframe-client` | Client and agent service runtime |
+| `openframe-management` | Initialization, scheduled maintenance, feature flags, IdP reconciliation |
+| `openframe-stream` | Kafka event processing and enrichment (device, software, RMM result events) |
+| `openframe-config` | Spring Cloud Config Server, serving shared and per-service configuration |
+
+Alongside these, the tenant deployment brings up datasource and platform charts: MongoDB, Redis Cluster, Kafka, NATS, Cassandra, Pinot, Zookeeper, ingress-nginx, Fleet MDM, and MeshCentral. The full inventory and how traffic moves between them is diagrammed in [Ecosystem](../reference/architecture/ecosystem.md) and [Architecture Overview](../reference/architecture/README.md).
 
 ```mermaid
-flowchart LR
-    User["Browser, API Client, or Managed Endpoint"] --> Gateway["OpenFrame Gateway"]
+flowchart TD
+    Users["Users and API Clients"] --> Gateway["OpenFrame Gateway"]
     Gateway --> Auth["Authorization Server"]
     Gateway --> Api["OpenFrame API"]
-    Gateway --> ExternalApi["External API"]
-    Gateway --> ClientService["Client Service"]
+    Gateway --> External["External API"]
+    Gateway --> Client["OpenFrame Client"]
     Gateway --> Frontend["OpenFrame Frontend"]
-    Config["Config Service"] --> Api
-    Config --> ClientService
-    Config --> Gateway
-    Config --> Stream["Stream Service"]
-    Management["Management Service"] --> ClientService
-    Stream --> Api
+    Config["Config Server"] --> Gateway
+    Config --> Api
+    Config --> Auth
+    Api --> Mongo["MongoDB"]
+    Api --> Redis["Redis Cluster"]
+    Api --> Kafka["Kafka"]
+    Stream["Stream Service"] --> Kafka
+    Stream --> Mongo
 ```
 
-The gateway (`configs/base/openframe-gateway.yml`) is the single entry point. It routes `/sas/**` to the authorization server, `/api/**` to the main API, `/api-docs/**` to the External API, `/clients/**` to the Client service, and all remaining browser traffic to the frontend.
+## The First 5 Things To Do
 
----
+### 1. Confirm Every Service Reached A Healthy State
 
-## The first 5 things to do after installation
+Each Spring Boot service exposes actuator endpoints under a version-prefixed management base path. The shared configuration in `configs/base/application.yml` sets:
 
-### 1. Confirm every service came up against the Config Server
+```yaml
+management:
+  base-path: /management
+  endpoints:
+    web:
+      base-path: /management/${RELEASE_VERSION:v1}
+      exposure:
+        include: health,info,metrics,prometheus
+```
 
-Every tenant service (`openframe-api`, `openframe-client`, `openframe-authorization-server`, and the rest) boots by importing configuration from `openframe-config` before it does anything else. For example, `openframe/services/openframe-api/src/main/resources/application.yml` sets:
+Check the health endpoint of each service (`openframe-api`, `openframe-gateway`, `openframe-authorization-server`, `openframe-external-api`, `openframe-client`, `openframe-management`, `openframe-stream`, `openframe-config`) through your cluster's internal routing or port-forwarding tooling. A service that never reports healthy almost always means one of its datasources (MongoDB, Redis, Kafka, NATS) is not reachable yet — check that first.
+
+### 2. Verify The Config Server Is Serving Configuration
+
+`openframe-config` is a Spring Cloud Config Server built from `openframe-config-core`. Every other service imports configuration from it at startup:
 
 ```yaml
 spring:
-  application:
-    name: openframe-api
   config:
     import: "optional:configserver:${SPRING_CONFIG_URL:http://openframe-config.microservices.svc.cluster.local:8888}"
 ```
 
-If `openframe-config` (the `com.openframe:openframe-config` artifact, built from `openframe-config-core`) isn't reachable, dependent services will either fail to start or run with incomplete configuration. Check the Config Server's health first — it serves from `configs/base` plus a profile-specific directory (`configs/base,configs/{profile}`), cloned from this repository's Git source. The Argo CD wave ordering in `manifests/apps/values.yaml` already places `manifests/platform/openframe-config` before the tenant services for this reason.
+Because the `import` is `optional:`, a service will still start if the config server is briefly unreachable, but it will run with incomplete configuration. Confirm `openframe-config` started first (wave 0 in the platform Argo CD application group) and that dependent services picked up their expected values. The config server also serves shared Logback XML resources at `/logging/{filename}` for centralized logging configuration — this is a useful smoke test: a successful fetch confirms the server and its Git-backed cache are both functioning.
 
-### 2. Verify the shared datastores are healthy
+### 3. Check The Gateway Routes
 
-The platform depends on several datasources defined under `manifests/datasources`: MongoDB, Redis Cluster, Cassandra, Kafka, NATS, Pinot, and (for Fleet MDM/MeshCentral) MySQL and a second MongoDB instance. `configs/base/application.yml` wires the shared addresses, for example:
+`openframe-gateway` is the single ingress point. Its routes, defined in `configs/base/openframe-gateway.yml`, are:
 
-```yaml
-spring:
-  data:
-    redis:
-      cluster:
-        nodes: ${REDIS_CLUSTER_NODES:redis-cluster-0.redis-cluster-headless.datasources.svc.cluster.local:6379,redis-cluster-1.redis-cluster-headless.datasources.svc.cluster.local:6379,redis-cluster-2.redis-cluster-headless.datasources.svc.cluster.local:6379}
-    cassandra:
-      contact-points: cassandra.datasources.svc.cluster.local
-      keyspace-name: openframe_events
-```
-
-Confirm each datasource Argo CD application (`cassandra`, `kafka`, `mongodb`, `mongodb-meshcentral`, `mysql-fleetmdm`, `nats`, `pinot`, `redis-cluster`, `zookeeper`) is synced and healthy before expecting API, Client, or Stream services to behave normally.
-
-### 3. Check the gateway routes are resolving
-
-`configs/base/openframe-gateway.yml` defines the routing table the whole UI and API surface depends on:
-
-| Route id | Path | Target service |
-|---|---|---|
+| Route ID | Path | Destination |
+| --- | --- | --- |
 | `sas` | `/sas/**` | `openframe-authorization-server` |
 | `swagger-api-docs` | `/api-docs/**` | `openframe-external-api` |
 | `openframe-api` | `/api/**` | `openframe-api` |
 | `openframe-client` | `/clients/**` | `openframe-client` |
 | `openframe-ui-spa` | `/**` | `openframe-frontend` |
 
-Hit the gateway's root path and confirm the frontend loads, then confirm `/api/**` and `/sas/**` are reachable before moving further — a broken route here manifests as failures across almost every later step.
+Confirm the ingress-nginx platform application is up and that a request through the gateway to `/api-docs/**` or `/api/**` reaches the right backing service. If the frontend is not loading, this is the first place to check: it is the catch-all route behind the gateway.
 
-### 4. Confirm the gateway's OAuth client was bootstrapped
+### 4. Confirm The OAuth Client Was Provisioned
 
-The Management service runs `IdpConfigurationScheduler` (from `openframe-idp-configuration`) once at startup, gated by `openframe.management.idp.init.enabled`. It creates (or reconciles) the confidential OAuth client the gateway uses to talk to the authorization server, using `openframe.gateway.oauth.client-id`, `openframe.gateway.oauth.client-secret`, and `openframe.gateway.oauth.redirect-uri`. If this scheduler hasn't run successfully, gateway-to-authorization-server authentication will fail with an invalid-client error. Check Management service logs for its initialization message before troubleshooting login issues elsewhere. See [Openframe Idp Configuration](../reference/architecture/openframe-idp-configuration/openframe-idp-configuration.md) for the full reconciliation behavior, including secret-rotation semantics.
+On first boot, `openframe-management` runs an identity-provider reconciliation step (`IdpConfigurationScheduler`, delivered via the `openframe-idp-configuration` library) that creates the gateway's registered OAuth client in MongoDB if it does not already exist, using `openframe.gateway.oauth.client-id`, `openframe.gateway.oauth.client-secret`, and `openframe.gateway.oauth.redirect-uri`. This runs once, five seconds after startup, coordinated by a ShedLock so only one management replica performs it.
 
-### 5. Log in and create your organization
+If login or OAuth token exchange fails right after install, check the `openframe-management` logs for this initialization step before assuming the authorization server itself is misconfigured — a mismatched or not-yet-reconciled client secret between the gateway and the stored hash is a common first-boot cause.
 
-Once the gateway, authorization server, and API are reachable, open the frontend route (`/**` on the gateway) and complete the tenant/organization setup flow — tenant discovery, registration, or SSO depending on how your deployment is configured (see [Authentication And Sso Flows](../reference/architecture/openframe-authorization-service-core/authentication_and_sso_flows.md)). Refer to your environment configuration for the actual tenant domain and any bootstrap credentials your deployment was provisioned with; this repository does not define default credentials.
+### 5. Review Tenant Isolation And Security Defaults
 
-For a guided walkthrough of this first-login experience, see the video below.
-
-[![Getting Started with OpenFrame - Organization Setup Basics](https://img.youtube.com/vi/-_56_qYvMWk/maxresdefault.jpg)](https://www.youtube.com/watch?v=-_56_qYvMWk)
-
----
-
-## Common initial configuration
-
-### Logging
-
-All services point at the Config Server's `/logging` endpoint for their Logback configuration:
-
-```yaml
-logging:
-  config: ${SPRING_CONFIG_URL:http://openframe-config.platform.svc.cluster.local:8888}/logging/shared-logback-spring-logfmt.xml
-```
-
-This is served by `LoggingConfigController` (part of `openframe-config-core`), which only serves files matching `[a-z0-9-]+\.xml` and rewrites nested `logging/` includes into fully qualified Config Server URLs. If you need a custom logging profile, add a new XML resource following that naming convention rather than trying to serve an arbitrary classpath file. See [Openframe Config Core](../reference/architecture/openframe-config-core/openframe-config-core.md).
-
-### Tenant isolation flag
-
-`configs/base/application.yml` sets:
+The shared configuration enables tenant isolation by default:
 
 ```yaml
 openframe:
@@ -112,11 +102,53 @@ openframe:
     tenant-id: default
 ```
 
-OSS single-tenant deployments must run the shared libraries in tenant-isolation mode: library versions `>= 6.16` register services (notifications, tickets, knowledge base, and others) that require `@TenantAwareRepository` beans, and those beans only exist when this flag is enabled. Leaving it disabled causes every Java service to crash-loop at startup with unsatisfiable bean dependencies. Do not turn this flag off.
+This flag must stay enabled for a single-tenant OSS deployment: OpenFrame OSS Library 7.0.11 registers services that require tenant-aware repositories, and disabling the flag leaves those beans unsatisfiable, crash-looping every Java service at startup. Also review (and replace for any non-trial environment) the encryption password and salt:
 
-### Feature toggles
+```yaml
+security:
+  encryption:
+    password: ${ENCRYPTION_PASSWORD:kdCJxik7VWRlG5L8jKHBeJQK5unssi7u1uHOd01b75ilr8n}
+    salt: ${ENCRYPTION_SALT:74f62c51327175b05abe1ad78030565c}
+```
 
-Also in `configs/base/application.yml`:
+These values protect encrypted fields at rest. Do not keep the shipped defaults in any deployment beyond a local evaluation.
+
+## Common Initial Configuration
+
+### Shared Datasource Endpoints
+
+Most tenant services inherit the same datasource configuration from `configs/base/application.yml` rather than declaring it per service:
+
+- MongoDB: `spring.mongodb.uri` (and the legacy `spring.data.mongodb.uri` key, kept for Spring Boot 3 services during the migration to Spring Boot 4).
+- Redis Cluster: three nodes under `spring.data.redis.cluster.nodes`.
+- Cassandra: `spring.data.cassandra.contact-points`, keyspace `openframe_events`.
+- Pinot: `pinot.controller.url` and `pinot.broker.url`.
+
+Per-service configuration files (`configs/base/openframe-api.yml`, `configs/base/openframe-client.yml`, `configs/base/openframe-external-api.yml`, `configs/base/openframe-management.yml`, `configs/base/openframe-stream.yml`) layer Kafka (`spring.oss-tenant.kafka.bootstrap-servers`) and NATS (`nats.spring.server`) endpoints on top of the shared file. If you need to point a service at infrastructure outside the bundled datasource charts, these are the files to override.
+
+### Delivery Engine Defaults
+
+The shared configuration also configures the machine-delivery engine used for dispatching work to agents:
+
+```yaml
+openframe:
+  delivery:
+    dispatch-topic: delivery-dispatch
+    sweep:
+      enabled: false
+      interval: 30000
+    defaults:
+      ack-threshold-seconds: 30
+      max-attempts: 3
+      offline-behavior: RETRY_ON_RECONNECT
+      ttl-seconds: 604800
+```
+
+Review `defaults.max-attempts`, `defaults.ttl-seconds`, and `defaults.offline-behavior` if your environment has agents that are frequently offline — these values govern how long a dispatched command waits for an agent before giving up.
+
+### Feature Flags
+
+Two feature toggles are on by default and affect what client-facing functionality is active:
 
 ```yaml
 openframe:
@@ -130,117 +162,65 @@ openframe:
         enabled: true
 ```
 
-These control whether forced client updates and tool-agent updates (exposed through the Force Agent REST endpoints — see [Api Controllers](../reference/architecture/openframe-api-service-core/api-controllers/api-controllers.md)) are active. Disable them only if you intentionally want to prevent remote update dispatch during initial rollout.
+### Logging
 
-### Delivery and sweep settings
-
-The machine-delivery engine (how commands and tool work reach managed endpoints) has its defaults under `openframe.delivery` in `configs/base/application.yml` — dispatch topic, sweep interval, retry/backoff policy, and TTLs. The sweep job itself is disabled by default (`sweep.enabled: false`); enable it only once you understand the retry and offline-behavior semantics, since it controls re-delivery of commands to endpoints that were offline.
-
-### Encryption secrets
+All services point at the config server for a shared Logback configuration:
 
 ```yaml
-security:
-  encryption:
-    password: ${ENCRYPTION_PASSWORD:kdCJxik7VWRlG5L8jKHBeJQK5unssi7u1uHOd01b75ilr8n}
-    salt: ${ENCRYPTION_SALT:74f62c51327175b05abe1ad78030565c}
+logging:
+  config: ${SPRING_CONFIG_URL:http://openframe-config.platform.svc.cluster.local:8888}/logging/shared-logback-spring-logfmt.xml
 ```
 
-Override `ENCRYPTION_PASSWORD` and `ENCRYPTION_SALT` for any real deployment rather than relying on the committed defaults in `configs/base/application.yml`. Treat these as sensitive values the same way you would treat the gateway OAuth client secret.
+If you need service-specific log levels beyond what is already set (most packages default to `INFO`), adjust the `logging.level` block in `configs/base/application.yml` or the relevant per-service file.
 
-### OAuth token lifetimes
+## Exploring Key Features
 
-```yaml
-security:
-  oauth2:
-    token:
-      access:
-        expiration-seconds: 3600
-      refresh:
-        expiration-seconds: 604800
-        max-refresh-count: 10080
-```
+### API And GraphQL Surface
 
-These feed both the authorization server's registered-client defaults (created by `IdpConfigurationScheduler` on first boot) and general OAuth2 behavior. Changing them after a client is already registered affects only newly created registrations — see [Openframe Idp Configuration](../reference/architecture/openframe-idp-configuration/openframe-idp-configuration.md) for exactly which fields the scheduler reconciles versus leaves untouched on an existing client.
+`openframe-api` is the main tenant API, assembled from the `openframe-api-service-core` and `openframe-api-lib` library modules. It exposes both REST controllers (credentials, users, devices, organizations, invitations, SSO, knowledge-base resources, client configuration, health) and a GraphQL surface with data fetchers for devices, tickets, RMM operations (command execution, OS update management, software management, vulnerability data), and Relay-style node resolution. See [Openframe Api Service Core](../reference/architecture/openframe-api-service-core/openframe-api-service-core.md) and [Openframe Api Lib](../reference/architecture/openframe-api-lib/openframe-api-lib.md) for the full component map.
 
-### Per-service datasource bindings
+### External, API-Key-Authenticated API
 
-Each service's own config file under `configs/base` (`openframe-api.yml`, `openframe-client.yml`, `openframe-external-api.yml`, `openframe-management.yml`, `openframe-stream.yml`) binds that service's Kafka bootstrap servers and NATS server address, e.g. `spring.oss-tenant.kafka.bootstrap-servers` and `nats.spring.server`. If a given service isn't picking up events, check its specific file rather than assuming the shared `application.yml` covers everything.
+`openframe-external-api` exposes a separate REST surface at `/api/v1/**` for programmatic integrations: customers, devices, tickets, knowledge base, logs, and an integrated-tool proxy (currently Fleet MDM, allow-listed and tenant-scoped). This is the service to reach for if you are building automation against OpenFrame rather than using the dashboard. Details are in [Openframe External Api Service Core](../reference/architecture/openframe-external-api-service-core/openframe-external-api-service-core.md).
 
----
+### RMM: Commands, Scripts, And Software
 
-## Exploring key features
+Through the API's RMM data fetchers you can dispatch shell commands and scripts to managed machines, and install, update, or adopt software packages (Homebrew, Chocolatey, WinGet) across a device fleet. Execution results flow back through Kafka and are reconciled into execution-history and device-software projections by `openframe-stream`. Explore [Api Datafetchers RMM](../reference/architecture/openframe-api-service-core/api-datafetchers-rmm/api-datafetchers-rmm.md) and the stream-side handling in [Event Handlers And Destinations](../reference/architecture/openframe-stream-service-core/event_handlers_and_destinations.md).
 
-Once the platform is up, these are the areas worth exploring first, organized by the capability they expose.
+### Agent Enrollment And Client Lifecycle
 
-### Managed endpoints and the agent
+`openframe-client` runs the server-side agent enrollment, authentication, configuration delivery, and lifecycle services (registration, heartbeats, OS/package update reporting, remote-access commands) that the OpenFrame agent binary — built from `openframe_client` (Cargo) over `openframe-agent-lib` — talks to. Start with [Openframe Client Core Java](../reference/architecture/openframe-client-core-java/openframe-client-core-java.md) for the server side, and [Openframe Client Core](../reference/architecture/openframe-client-core/openframe-client-core.md) for the Rust agent foundation.
 
-The Rust-based OpenFrame agent (published from this repository as the `openframe_client` cargo crate, `clients/openframe-client`) is a thin binary over `openframe-agent-lib`, consumed from the **OpenFrame OSS Library** at tag `v0.0.5`:
+### Event Streaming
 
-```toml
-[dependencies]
-openframe-agent-lib = { git = "https://github.com/flamingo-stack/openframe-oss-lib.git", tag = "v0.0.5" }
-```
+`openframe-stream` consumes Debezium change-data-capture events from Kafka and performs three kinds of work: converting general tool events into analytical events (Kafka + Loki), completing tracked command/script execution history from RMM results, and reconciling Fleet host software changes into the device-software projection. It also runs a Kafka Streams topology that joins Fleet activity and host-activity events within a five-second window to enrich policy and fleet events. See [Configuration And Kafka Streams](../reference/architecture/openframe-stream-service-core/configuration_and_kafka_streams.md) and [Event Handlers And Destinations](../reference/architecture/openframe-stream-service-core/event_handlers_and_destinations.md).
 
-The CLI used to install and manage this agent locally is maintained in the separate **openframe-cli** repository (https://github.com/flamingo-stack/openframe-cli); see its installation docs at https://github.com/flamingo-stack/openframe-cli#installation. The server-side counterpart — registration, telemetry processing, delivery, and RMM orchestration — is documented in [Openframe Client Core Java](../reference/architecture/openframe-client-core-java/openframe-client-core-java.md), with the registration and authentication flow broken out in [Registration And Authentication](../reference/architecture/openframe-client-core-java/registration_and_authentication.md).
+### Authorization And Identity
 
-### Authentication and SSO
+`openframe-authorization-server` is the tenant-aware OAuth 2.0 / OpenID Connect server behind `/sas/**`. It handles login, registration, invitation, password recovery, and session flows. The OAuth client used by the gateway is provisioned and kept in sync by the `openframe-idp-configuration` module running inside `openframe-management` — see [Openframe Idp Configuration](../reference/architecture/openframe-idp-configuration/openframe-idp-configuration.md) for the full reconciliation lifecycle, and [Openframe Authorization Server App](../reference/architecture/openframe-authorization-server-app/openframe-authorization-server-app.md) for the service entry point.
 
-Explore tenant discovery, password registration, invitation acceptance, and provider-based SSO through `/sas/**` on the gateway. This is covered end to end in [Authentication And Sso Flows](../reference/architecture/openframe-authorization-service-core/authentication_and_sso_flows.md) and the token/client-registration layer in [Oauth Tokens And Client Registration](../reference/architecture/openframe-authorization-service-core/oauth_tokens_and_client_registration.md). Tenant and request-scoped security context is described in [Security And Tenant Context](../reference/architecture/openframe-authorization-service-core/security_and_tenant_context.md).
+### CLI Tooling
 
-### The main API — REST and GraphQL
+Day-to-day operational tasks against an OpenFrame deployment are handled by the separate **OpenFrame CLI** tool, maintained at [flamingo-stack/openframe-cli](https://github.com/flamingo-stack/openframe-cli). Installation and usage instructions live in that repository's own [installation guide](https://github.com/flamingo-stack/openframe-cli#installation) and [documentation](https://github.com/flamingo-stack/openframe-cli/tree/main/docs); it is not part of this repository and is not bundled with the tenant services above.
 
-`/api/**` on the gateway reaches `openframe-api`, which combines REST controllers (agent bootstrap, API keys, invitations, organizations, devices, knowledge-base images, health — see [Api Controllers](../reference/architecture/openframe-api-service-core/api-controllers/api-controllers.md)) with GraphQL data fetchers for operational data ([Graphql Datafetchers](../reference/architecture/openframe-api-service-core/graphql-datafetchers/graphql-datafetchers.md)) and RMM-specific operations ([Graphql Rmm Datafetchers](../reference/architecture/openframe-api-service-core/graphql-rmm-datafetchers/graphql-rmm-datafetchers.md)). Start here if you are building anything against the primary OpenFrame data model.
+## A Note On The Repository's Architecture
 
-### External/integration API
+Almost all of the domain behavior you will interact with — controllers, data fetchers, security, persistence, messaging — is implemented in the pinned OpenFrame OSS Library at version `7.0.11`, not in this repository's own source. This repository's Java application classes (for example `ApiApplication`, `ExternalApiApplication`, `ConfigServerApplication`) are deliberately thin: they start Spring Boot and declare which library packages to scan. What this repository *does* own directly is application composition, tenant configuration under `configs/base/`, the Kubernetes/Helm manifests under `manifests/`, and release automation. Keep this in mind when exploring: a question about *how* a feature behaves is usually answered by the architecture docs under `docs/reference/architecture/`, while a question about *where it runs or how it's wired* is answered by this repository's configuration and manifests. The full picture, including the delivery chain to container images and Argo CD applications, is in [Architecture Overview](../reference/architecture/README.md) and [Ecosystem](../reference/architecture/ecosystem.md).
 
-For API-key-based programmatic access (as opposed to interactive browser sessions), `/api-docs/**` on the gateway reaches `openframe-external-api`, documented in [Openframe External Api Service Core](../reference/architecture/openframe-external-api-service-core/openframe-external-api-service-core.md). It exposes customers, devices, tickets, knowledge base content, logs, and integrated-tool proxying under `/api/v1`.
+## Where To Go Next
 
-### RMM, software, and vulnerability management
+- For local development workflows, environment setup, and running services outside a full cluster, see [Development](../development/README.md), [Environment Setup](../development/setup/environment.md), and [Local Development](../development/setup/local-development.md).
+- To understand the platform's security posture (tenant isolation, encryption, OAuth) in more depth, see [Security](../development/security/README.md).
+- To run or write tests against these services, see [Testing](../development/testing/README.md).
+- To contribute changes, read [Contributing Guidelines](../development/contributing/guidelines.md) first.
+- For the full architectural reference across every module, start at [Architecture Overview](../reference/architecture/README.md).
 
-Remote command execution, software bundle dispatch, and CVE tracking are implemented across [Openframe Api Contracts](../reference/architecture/openframe-api-contracts/openframe-api-contracts.md) (dispatch, read models, catalog matching) and the stream-side processing in [Rmm Execution Processing](../reference/architecture/openframe-stream-service-core/rmm_execution_processing.md) and [Fleet Software Projection](../reference/architecture/openframe-stream-service-core/fleet_software_projection.md).
+## Where To Get Help
 
-### Event and log pipeline
+OpenFrame does not use GitHub Issues or GitHub Discussions for support or feature requests. All community support, questions, and discussion happen on the **OpenMSP Slack community**: join at [openmsp.ai](https://www.openmsp.ai/) or directly via the [Slack invite link](https://join.slack.com/t/openmsp/shared_invite/zt-36bl7mx0h-3~U2nFH6nqHqoTPXMaHEHA).
 
-Kafka-based event enrichment (Fleet activity + host data joins, message-type header classification) is documented in [Kafka Configuration And Activity Streams](../reference/architecture/openframe-stream-service-core/kafka_configuration_and_activity_streams.md). Related topics: [Event Deserialization](../reference/architecture/openframe-stream-service-core/event_deserialization.md), [Enrichment Services](../reference/architecture/openframe-stream-service-core/enrichment_services.md), and [Routing And Log Storage](../reference/architecture/openframe-stream-service-core/routing_and_log_storage.md) (which covers the Cassandra/Loki dual-store audit-log lookup also described in [Api Dto Audit](../reference/architecture/openframe-api-service-core/api-dto-audit/api-dto-audit.md)).
+If you believe you've found a reproducible bug in this repository's code, you can still open a pull request against [flamingo-stack/openframe-oss-tenant](https://github.com/flamingo-stack/openframe-oss-tenant/pulls) with a fix, but general questions, "how do I..." requests, and setup troubleshooting should go to the Slack community first — it is the fastest path to an answer and keeps the project's shared knowledge in one place.
 
-### Integrated tools — Fleet MDM and MeshCentral
-
-The tenant Helm chart (`manifests/tenant`) deploys Fleet MDM (`ghcr.io/flamingo-stack/fleetmdm/fleet`) and MeshCentral (`ghcr.io/flamingo-stack/meshcentral/meshcentral`) alongside the OpenFrame services. The SDK-level Fleet integration is documented in [Openframe Sdk Fleetmdm](../reference/architecture/openframe-sdk-fleetmdm/openframe-sdk-fleetmdm.md).
-
-### Development tools in the cluster
-
-`manifests/platform/dev-tools` deploys Kafka UI (`kafbat/kafka-ui`) and Telepresence OSS, useful for inspecting Kafka topics and tunneling into the cluster while developing against a live deployment.
-
-### Product walkthroughs
-
-If you'd rather see the platform than read about it first, these two videos cover a general product walkthrough and the latest GA release:
+For a broader look at what OpenFrame does and the wider Flamingo platform it is part of, the following product walkthrough is also available:
 
 [![OpenFrame Product Walkthrough (Beta Access)](https://img.youtube.com/vi/awc-yAnkhIo/maxresdefault.jpg)](https://www.youtube.com/watch?v=awc-yAnkhIo)
-
-[![OpenFrame v1.0.4 GA Release: Free Until Aug 15, Native RMM Agent &amp; More](https://img.youtube.com/vi/u1vTrTNo0-4/maxresdefault.jpg)](https://www.youtube.com/watch?v=u1vTrTNo0-4)
-
----
-
-## Architecture reference while you explore
-
-If you want the full map of services, modules, and their responsibilities before diving into a specific feature, start at [Reference Architecture](../reference/architecture/README.md) and [Ecosystem](../reference/architecture/ecosystem.md). The published Maven artifacts from this repository — `openframe-api`, `openframe-authorization-server`, `openframe-client`, `openframe-config`, `openframe-external-api`, `openframe-gateway`, `openframe-management`, `openframe-stream`, and `openframe-test`, all at `1.0.0-SNAPSHOT` — are thin composition layers over the pinned `7.0.11` OpenFrame OSS Library modules; the ecosystem graph for this repository confirms no other repository currently consumes these artifacts, so you're working with the full source tree of what runs in this stack.
-
----
-
-## Where to get help
-
-This project does not use GitHub Issues or GitHub Discussions. All community support, questions, and discussion happen on the **OpenMSP Slack community**:
-
-- Join at https://www.openmsp.ai/ or directly via https://join.slack.com/t/openmsp/shared_invite/zt-36bl7mx0h-3~U2nFH6nqHqoTPXMaHEHA
-
-For deeper technical and architectural detail beyond this page:
-
-- [Reference Architecture](../reference/architecture/README.md) — full repository structure, module list, and deployment architecture
-- [Development overview](../development/README.md), [environment setup](../development/setup/environment.md), and [local development](../development/setup/local-development.md) — if you're moving from "running it" to "changing it"
-- [Development architecture notes](../development/architecture/README.md)
-- [Security](../development/security/README.md) and [testing](../development/testing/README.md) documentation
-- [Contributing guidelines](../development/contributing/guidelines.md)
-
-For the CLI used to install and manage the agent outside this repository, see the external **openframe-cli** project documentation at https://github.com/flamingo-stack/openframe-cli/tree/main/docs.
-
-If you want to see what's shipped recently, check https://github.com/flamingo-stack/openframe-oss-tenant/releases.

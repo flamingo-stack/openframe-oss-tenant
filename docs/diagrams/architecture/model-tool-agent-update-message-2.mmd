@@ -1,0 +1,14 @@
+sequenceDiagram
+    participant Transport as "Message Transport"
+    participant Model as "ToolAgentUpdateMessage"
+    participant Service as "Tool Agent Update Service"
+    participant Selector as "Configuration Selector"
+    participant Updater as "Tool Updater"
+
+    Transport->>Model: Deserialize camelCase payload
+    Model-->>Service: Provide typed update envelope
+    Service->>Service: Inspect agent and asset targets
+    Service->>Selector: Select compatible download configuration
+    Selector-->>Service: Return selected configuration
+    Service->>Updater: Apply agent or asset update
+    Updater-->>Service: Report update outcome

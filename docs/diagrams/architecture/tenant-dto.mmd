@@ -1,6 +1,7 @@
 flowchart LR
-    TestFixtures["Test Fixtures and DTO Builders"] --> TenantPlan["TenantPlan"]
-    TestFixtures --> TenantStatus["TenantStatus"]
-    TenantPlan --> TestService["OpenFrame Test Service"]
-    TenantStatus --> TestService
-    TestService --> Platform["OpenFrame Tenant Platform"]
+    TestScenarios["Tenant Test Scenarios"] --> TenantDto["Tenant Dto"]
+    TenantDto --> TenantPlan["TenantPlan"]
+    TenantDto --> TenantStatus["TenantStatus"]
+    TenantPlan --> Assertions["Test Data and Assertions"]
+    TenantStatus --> Assertions
+    Library["OpenFrame OSS Library"] --> TenantDto

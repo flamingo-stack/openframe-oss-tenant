@@ -1,0 +1,7 @@
+flowchart TD
+    Response["Service Response"] --> Jackson["Jackson"]
+    Jackson --> Edge["SoftwareActionRunEdge"]
+    Edge --> Run["SoftwareActionRun"]
+    Edge --> Cursor["String Cursor"]
+    Lombok["Lombok"] --> Edge
+    Consumer["Test Consumer"] --> Edge

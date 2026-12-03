@@ -1,10 +1,10 @@
-flowchart TD
-    Caller["Application service or GraphQL data fetcher"] --> Repository["Notification Repositories"]
-    Repository --> TenantSupport["TenantAwareRepositorySupport"]
-    TenantSupport --> MongoTemplate["TenantAwareMongoTemplate"]
-    MongoTemplate --> ReadState["Notification read-state documents"]
-    MongoTemplate --> Notification["Notification documents"]
-    MongoTemplate --> Settings["Notification settings documents"]
-    ReadState --> Page["Notification page with recipient status"]
-    Notification --> Page
-    Settings --> PreferenceResult["Stored user preferences"]
+flowchart LR
+    Service["OpenFrame Service"] --> Contract["Notification Repository Contract"]
+    Contract --> Read["Notification Read Repository"]
+    Contract --> State["Read State Repository"]
+    Contract --> Settings["Settings Repository"]
+    Read --> Mongo["TenantAwareMongoTemplate"]
+    State --> Mongo
+    Settings --> Mongo
+    Mongo --> Database["Tenant-scoped MongoDB"]
+    Projection["CategoryCount Projection"] -.-> Read

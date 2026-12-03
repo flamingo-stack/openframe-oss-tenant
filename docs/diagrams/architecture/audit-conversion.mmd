@@ -1,0 +1,8 @@
+flowchart LR
+    Application["Audit Values"] --> ConversionContext["MongoConversionContext"]
+    ConversionContext --> Converter["AuditJsonTextConverter"]
+    Converter --> JsonText["JSON Text"]
+    JsonText --> Mongo["MongoDB Field"]
+    Mongo --> JsonText
+    JsonText --> Converter
+    Converter --> MapValue["Map Values"]

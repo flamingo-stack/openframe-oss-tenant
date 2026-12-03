@@ -1,7 +1,10 @@
 flowchart LR
-    ControlPlane["Control plane"] -->|"supplies download configuration"| ClientRuntime["OpenFrame client runtime"]
-    ClientRuntime -->|"invokes"| DownloadService["Github Download Service"]
-    DownloadService -->|"HTTP GET"| ArtifactHost["Configured artifact host"]
-    DownloadService -->|"extracts payload"| ArchiveSupport["ZIP, tar-gzip, or DMG support"]
-    DownloadService -->|"writes executable"| BinaryWriter["Platform binary writer"]
-    BinaryWriter -->|"persists"| DeviceStorage["Device tool or agent storage"]
+    Caller["Client Installation Or Update Workflow"] --> Service["Github Download Service"]
+    Config["Download Configuration"] --> Service
+    Service --> Http["Injected HTTP Client"]
+    Http --> Archive["Downloaded Archive Bytes"]
+    Service --> Extract["Platform Archive Extraction"]
+    Extract --> Validate["Size And Target Validation"]
+    Validate --> Writer["Platform Binary Writer"]
+    Validate --> Folder["Extracted Tool Folder"]
+    Service --> Dmg["macOS DMG Extractor"]

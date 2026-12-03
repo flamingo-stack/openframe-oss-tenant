@@ -1,0 +1,9 @@
+flowchart TD
+    Start["BeforeAll: find online Windows device"] --> Crud["Run ordered script CRUD tests"]
+    Crud --> Echo["Create marker echo script"]
+    Echo --> Dispatch["Run saved script and batch script"]
+    Dispatch --> Negative["Validate unknown-device refusal"]
+    Negative --> Commands["Run command and batch command"]
+    Commands --> Cancel["Cancel in-flight command"]
+    Cancel --> Cleanup["AfterAll: delete echo script"]
+    Cleanup --> Finish["Execution rows remain as history"]

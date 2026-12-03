@@ -1,159 +1,270 @@
 # Device Data Fetcher
 
-Device Data Fetcher is a small, stateless service in the Rust OpenFrame client agent. It reads four pieces of local machine identity and environment data: hostname, IANA timezone, agent build version, and an operating-system classification. The module is implemented by the `openframe_agent_lib` artifact supplied by the OpenFrame OSS Library and runs as part of this repository's OpenFrame client deployment.
+The Device Data Fetcher module is a small, synchronous system-information service used by the OpenFrame client. It collects the device identity and environment values that other client services can publish or use during registration and runtime reporting:
 
-The implementation source is maintained in the OpenFrame OSS Library: [device data fetcher source](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/clients/openframe-client/src/services/device_data_fetcher.rs).
+- A validated hostname
+- The system IANA timezone
+- The OpenFrame agent version
+- A normalized operating-system label
 
-## Responsibilities
+The module is implemented by the `DeviceDataFetcher` type in the OpenFrame OSS Library's Rust client. In this repository, it runs as part of the `openframe-client` service through the pinned `openframe_agent_lib` dependency. The implementation source is available in the [OpenFrame OSS Library](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/services/device_data_fetcher.rs).
 
-- Construct a cloneable, zero-state fetcher.
-- Resolve a useful hostname while rejecting empty values, IP addresses, and loopback-style hostnames.
-- Obtain the local IANA timezone when the platform can provide it.
-- Expose the compile-time `OPENFRAME_VERSION` value as the agent version.
-- Report the operating-system category expected by the current implementation.
+## Purpose And Scope
 
-The module does not persist data, call the network, publish messages, or decide when reporting occurs. Its callers own those responsibilities.
+Device Data Fetcher provides a narrow abstraction over operating-system and process metadata APIs. It does not persist values, publish messages, contact the gateway, or modify host state. Callers decide when to collect the values and which downstream message or service should receive them.
 
-## Position in the Client Agent
+Its design emphasizes graceful degradation:
 
-The fetcher is a local information boundary: platform APIs and compile-time metadata enter on one side, while higher-level client services receive normalized string values or an unavailable result on the other. The surrounding client contains dedicated hostname, timezone, heartbeat, registration, and messaging services that can use such device facts when assembling their own messages.
+- Hostname resolution tries the platform's standard hostname API first.
+- macOS has additional `scutil` fallbacks when the standard lookup fails or returns an unusable value.
+- Timezone lookup returns an optional value when the platform library cannot resolve it.
+- Agent version lookup uses the compile-time `OPENFRAME_VERSION` value.
+- Operating-system detection returns a stable wire-style label rather than exposing Rust target names.
+
+## Module Position In The Client
+
+Device Data Fetcher belongs to the service layer of `openframe-client`. It is a dependency of broader client workflows rather than an independent process.
 
 ```mermaid
 flowchart LR
-    Kernel["Operating system hostname API"] --> Fetcher["Device Data Fetcher"]
-    MacSystem["macOS system configuration"] --> Fetcher
-    TimezoneApi["IANA timezone library"] --> Fetcher
-    BuildMetadata["Compile-time agent version"] --> Fetcher
-    Fetcher --> Identity["Hostname and operating system facts"]
-    Fetcher --> Timezone["Timezone fact"]
-    Fetcher --> Version["Agent version fact"]
-    Identity --> ClientServices["OpenFrame client services"]
-    Timezone --> ClientServices
-    Version --> ClientServices
+    ClientRuntime["OpenFrame Client Runtime"] --> DeviceDataFetcher["Device Data Fetcher"]
+    DeviceDataFetcher --> Hostname["Hostname"]
+    DeviceDataFetcher --> Timezone["IANA Timezone"]
+    DeviceDataFetcher --> Version["Agent Version"]
+    DeviceDataFetcher --> OsType["Operating System Type"]
+    Hostname --> Reporting["Registration And Reporting Workflows"]
+    Timezone --> Reporting
+    Version --> Reporting
+    OsType --> Reporting
 ```
 
-## Public Operations
+The module is supplied by the `openframe_agent_lib` artifact from the OpenFrame OSS Library. The tenant repository consumes that library at version `v0.0.5` for the Rust client and also pins the related OpenFrame OSS Library Maven artifacts at version `7.0.11` for its JVM services.
 
-| Operation | Result | Behavior |
-|---|---|---|
-| Constructor | Fetcher instance | Creates an empty `DeviceDataFetcher`. The default implementation delegates to this constructor. |
-| Hostname retrieval | Optional string | Uses the kernel hostname first, validates it, and on macOS tries additional system configuration values if needed. |
-| Timezone retrieval | Optional string | Reads the system timezone through the IANA timezone library. |
-| Agent-version retrieval | Optional string | Returns the `OPENFRAME_VERSION` value embedded at compile time. |
-| Operating-system retrieval | String | Returns `WINDOWS` for Windows builds and `MAC_OS` for every other build target. |
+## Architecture Overview
 
-All data-access operations take an immutable reference. Because the type has no fields and derives `Clone`, callers can safely hold independent fetcher values without synchronization or shared mutable state.
-
-## Component Design
-
-### Construction and Lifetime
-
-The fetcher has no configuration, caches, or external clients. Construction therefore cannot fail and does not perform I/O. The default trait implementation calls the normal constructor, keeping explicit and default construction semantically identical.
+`DeviceDataFetcher` is intentionally stateless. Its constructor returns a zero-sized value, and the type implements `Clone` and `Default`, allowing it to be passed into client services without shared mutable state or lifecycle management.
 
 ```mermaid
 flowchart TD
-    Caller["Client service"] --> Create["Create or clone fetcher"]
-    Create --> Fetcher["Stateless Device Data Fetcher"]
-    Fetcher --> Hostname["Retrieve hostname"]
-    Fetcher --> Timezone["Retrieve timezone"]
-    Fetcher --> Version["Retrieve agent version"]
-    Fetcher --> OsType["Retrieve operating system type"]
+    Service["Client Service"] --> New["DeviceDataFetcher::new()"]
+    New --> Fetch["Synchronous Collection"]
+    Fetch --> Host["get_hostname()"]
+    Fetch --> Zone["get_timezone()"]
+    Fetch --> Agent["get_agent_version()"]
+    Fetch --> Platform["get_os_type()"]
+    Host --> HostResult["Optional Hostname"]
+    Zone --> ZoneResult["Optional Timezone"]
+    Agent --> AgentResult["Optional Version"]
+    Platform --> PlatformResult["OS Label"]
 ```
 
-### Hostname Resolution
+There is no background task, cache, retry loop, network request, file write, or configuration object in this module. Every getter performs its collection logic when called.
 
-Hostname retrieval is defensive because a hostname becomes device identity data. The primary source is the hostname exposed by the operating system. The returned value is converted lossily to text and trimmed before validation.
+## Public API
 
-A hostname is accepted only when it is non-empty, is not parseable as an IP address, and is not `localhost` or `localhost.localdomain`, case-insensitively. This prevents placeholder and address-like values from being represented as a meaningful device name.
+| Component | Return value | Responsibility |
+| --- | --- | --- |
+| `new` | `DeviceDataFetcher` | Creates the stateless fetcher. |
+| `get_hostname` | `Option<String>` | Resolves and validates a host name, with macOS fallbacks. |
+| `get_timezone` | `Option<String>` | Resolves the system timezone through the IANA timezone library. |
+| `get_agent_version` | `Option<String>` | Returns the compile-time `OPENFRAME_VERSION` value. |
+| `get_os_type` | `String` | Maps the compilation target to `WINDOWS` or `MAC_OS`. |
 
-On macOS only, primary resolution failure or rejection activates ordered fallback lookups through `/usr/sbin/scutil`:
 
-1. Query `LocalHostName`, append `.local`, then validate the resulting name.
-2. Query `ComputerName`, then validate it.
-3. Return no hostname if both candidates are unavailable or invalid.
+The methods take `&self`, so a caller can reuse one fetcher instance for multiple collections. The optional return values make lookup failure explicit to callers instead of forcing placeholder values into registration or reporting payloads.
 
-On non-macOS builds, there are no fallback commands. An unsuccessful or invalid kernel lookup returns no hostname.
+## Hostname Resolution
+
+`get_hostname` follows a layered resolution process.
+
+1. It calls the `hostname` crate's system lookup.
+2. It converts the result lossily to UTF-8, trims surrounding whitespace, and validates the resulting string.
+3. If the value is invalid or the lookup fails, macOS builds try `/usr/sbin/scutil --get LocalHostName`.
+4. A valid `LocalHostName` is normalized by appending `.local`.
+5. If that also fails, macOS builds try `/usr/sbin/scutil --get ComputerName`.
+6. If no candidate is valid, the method logs a warning and returns `None`.
+
+The standard lookup is preferred because it reflects the kernel-level hostname. The `scutil` paths are compiled only for macOS and are not invoked on Windows or other targets.
 
 ```mermaid
 flowchart TD
-    Start["Request hostname"] --> Kernel["Read kernel hostname"]
-    Kernel --> ValidKernel{"Valid hostname?"}
-    ValidKernel -->|"yes"| ReturnKernel["Return kernel hostname"]
-    ValidKernel -->|"no"| MacBuild{"macOS build?"}
-    MacBuild -->|"no"| Missing["Return unavailable"]
-    MacBuild -->|"yes"| LocalName["Read LocalHostName with scutil"]
-    LocalName --> ValidLocal{"Valid local hostname?"}
-    ValidLocal -->|"yes"| ReturnLocal["Append local suffix and return"]
-    ValidLocal -->|"no"| ComputerName["Read ComputerName with scutil"]
-    ComputerName --> ValidComputer{"Valid computer hostname?"}
-    ValidComputer -->|"yes"| ReturnComputer["Return computer hostname"]
-    ValidComputer -->|"no"| Missing
+    Start["get_hostname()"] --> Kernel["Read Hostname From System API"]
+    Kernel --> ValidKernel{{"Valid Hostname?"}}
+    ValidKernel -->|"Yes"| ReturnKernel["Return Kernel Hostname"]
+    ValidKernel -->|"No"| Macos{{"macOS Build?"}}
+    Macos -->|"No"| NoHost["Log Warning And Return None"]
+    Macos -->|"Yes"| LocalName["Run scutil LocalHostName"]
+    LocalName --> ValidLocal{{"Valid LocalHostName?"}}
+    ValidLocal -->|"Yes"| ReturnLocal["Append .local And Return"]
+    ValidLocal -->|"No"| ComputerName["Run scutil ComputerName"]
+    ComputerName --> ValidComputer{{"Valid ComputerName?"}}
+    ValidComputer -->|"Yes"| ReturnComputer["Return ComputerName"]
+    ValidComputer -->|"No"| NoHost
 ```
 
-Failures of the operating-system lookup or macOS command are logged as warnings. Successful source selection is logged at information level, including the selected hostname.
+### Hostname Validation
 
-### Timezone, Version, and Operating System
+The private `is_valid_hostname` helper rejects values that are not useful device names:
 
-Timezone collection delegates to the IANA timezone library. A successful lookup returns its value and produces a debug log. Failure produces a warning and returns no value, allowing higher-level reporting code to choose how to handle missing timezone data.
+- Empty strings
+- Values that parse as an IP address
+- `localhost`
+- `localhost.localdomain`
 
-Version retrieval is deterministic at runtime: the build process supplies `OPENFRAME_VERSION`, and the fetcher returns that embedded value while logging it at information level. This function currently wraps the value in an optional result even though the embedded compile-time value is always present for a successful build.
+The validation is case-insensitive for the two localhost values. The implementation does not perform a DNS lookup or enforce a complete DNS hostname grammar. Its purpose is to prevent common placeholder and address values from being reported as the device hostname.
 
-Operating-system retrieval is compile-target based rather than a runtime probe. Its present two-way rule is significant for maintainers:
+### macOS Fallback Details
 
-- Windows targets return `WINDOWS`.
-- Every target other than Windows returns `MAC_OS`.
+The private `scutil_get` helper executes `scutil` with a requested key and accepts output only when:
 
-Consequently, support for an additional target requires revisiting this classification before relying on the result as authoritative platform inventory.
+- The process starts successfully
+- The process exits successfully
+- Standard output contains a non-empty trimmed value
 
-## Data Flow
+Command failures, unsuccessful exit statuses, and empty output are logged and converted to `None`. The helper reads standard error for diagnostic logging but does not expose process details to callers.
 
-The fetcher normalizes each source independently. It never combines the values into a report, and unavailable hostname or timezone data does not prevent retrieval of version or operating-system data.
+## Timezone Collection
+
+`get_timezone` delegates to `iana_time_zone::get_timezone()`. On success, it returns the resolved IANA identifier, such as a region-based timezone name, and emits a debug log. On failure, it emits a warning and returns `None`.
+
+```mermaid
+flowchart LR
+    Caller["Caller"] --> TimezoneGetter["get_timezone()"]
+    TimezoneGetter --> IanaLibrary["iana_time_zone"]
+    IanaLibrary -->|"Success"| IanaValue["IANA Timezone String"]
+    IanaLibrary -->|"Failure"| MissingValue["None"]
+```
+
+The module does not convert timezone identifiers, apply a default timezone, or infer a timezone from the hostname. Consumers must decide how to handle an unavailable value.
+
+## Agent Version Reporting
+
+`get_agent_version` reads the compile-time `OPENFRAME_VERSION` environment value with Rust's `env!` macro and returns it as an owned `String`.
+
+This has two important operational consequences:
+
+- The value must be available when the client is compiled.
+- The method itself does not perform runtime environment validation or fallback handling.
+
+The method's return type is optional for API consistency with the other device-data getters, but the source expression is compile-time required. A successfully built binary therefore always has a version value available from this method.
+
+## Operating-System Classification
+
+`get_os_type` uses compile-time target detection:
+
+| Build target | Returned value |
+| --- | --- |
+| Windows | `WINDOWS` |
+| Any non-Windows target handled by this implementation | `MAC_OS` |
+
+The implementation explicitly checks `target_os = "windows"`; every other target follows the `MAC_OS` branch. This is a deliberate wire-level mapping in the current client code, but it means the method should be revisited before introducing a supported non-Windows target other than macOS.
+
+```mermaid
+flowchart TD
+    OsGetter["get_os_type()"] --> WindowsCheck{{"Windows Target?"}}
+    WindowsCheck -->|"Yes"| WindowsLabel["WINDOWS"]
+    WindowsCheck -->|"No"| MacLabel["MAC_OS"]
+```
+
+## End-To-End Collection Flow
+
+A typical caller can collect the four values independently. Because each getter is synchronous and independent, a failure in hostname or timezone resolution does not prevent collection of the version, operating-system label, or other available fields.
 
 ```mermaid
 sequenceDiagram
     participant Service as Client Service
     participant Fetcher as Device Data Fetcher
-    participant Host as Host Operating System
-    participant Tz as Timezone Library
-    Service->>Fetcher: Request device facts
-    Fetcher->>Host: Resolve hostname
-    Host-->>Fetcher: Hostname or failure
-    Fetcher->>Tz: Resolve IANA timezone
-    Tz-->>Fetcher: Timezone or failure
-    Fetcher-->>Service: Valid hostname or unavailable result
-    Fetcher-->>Service: Timezone or unavailable result
-    Fetcher-->>Service: Embedded version and operating system type
+    participant Host as Host OS
+    participant Zone as Timezone Library
+    Service->>Fetcher: Create fetcher
+    Service->>Fetcher: get_hostname()
+    Fetcher->>Host: Read kernel hostname
+    Host-->>Fetcher: Candidate or error
+    Fetcher-->>Service: Optional hostname
+    Service->>Fetcher: get_timezone()
+    Fetcher->>Zone: Resolve IANA timezone
+    Zone-->>Fetcher: Timezone or error
+    Fetcher-->>Service: Optional timezone
+    Service->>Fetcher: get_agent_version()
+    Fetcher-->>Service: Compiled version
+    Service->>Fetcher: get_os_type()
+    Fetcher-->>Service: WINDOWS or MAC_OS
 ```
 
-## Error Handling and Observability
+## Logging And Failure Semantics
 
-The module makes absence explicit for operations that can fail due to local environment state:
+The module uses the `tracing` facade with three levels:
 
-| Data item | Failure behavior | Log level |
-|---|---|---|
-| Hostname | Tries applicable fallback sources, then returns no value. | Warning for failure or invalid candidate; information for a selected candidate. |
-| Timezone | Returns no value. | Warning for failure; debug for a successful value. |
-| Agent version | Returns the embedded version. | Information. |
-| Operating system type | Returns a compile-target category. | No log emitted by this operation. |
+- `info`: successful hostname resolution and the agent version
+- `debug`: successful timezone resolution
+- `warn`: lookup failures, invalid hostname candidates, failed macOS commands, and exhausted hostname fallbacks
 
-Logging does not alter the return path. Consumers should treat absent hostname and timezone values as expected recoverable conditions, rather than assuming that local environment discovery always succeeds.
+The getters do not return error types. Their failure contract is:
 
-## Maintainer Notes
+- `get_hostname`: `None` when every available hostname source fails validation or cannot be read
+- `get_timezone`: `None` when the timezone library cannot resolve the system timezone
+- `get_agent_version`: an available compile-time version for a successfully built binary
+- `get_os_type`: always returns one of the implementation's normalized labels
 
-- Preserve hostname validation whenever adding new sources so fallback sources cannot reintroduce loopback, blank, or IP-address values.
-- Keep macOS fallback ordering intentional: the local hostname is converted to a `.local` name before validation, while the computer name is returned unchanged.
-- The macOS command location is fixed to `/usr/sbin/scutil`; command launch failure, non-success status, empty output, and invalid text all advance the fallback path.
-- Treat the operating-system result as a protocol value. If Linux or other targets are introduced, add an explicit category and coordinate any consumers that interpret the existing values.
-- Ensure build configuration provides `OPENFRAME_VERSION`; the Rust compile-time environment macro requires it during compilation.
+This keeps device-data collection non-fatal for larger client workflows. Callers should preserve the distinction between an unavailable optional value and a valid value rather than replacing `None` with a misleading placeholder.
 
-## Dependencies and Boundaries
+## Dependencies And Platform Boundaries
 
-| Dependency or boundary | Purpose in Device Data Fetcher |
-|---|---|
-| `hostname` crate | Provides the primary operating-system hostname lookup. |
-| IANA timezone crate | Supplies the current system timezone. |
-| Rust compile-time environment | Supplies the agent version. |
-| macOS `scutil` utility | Supplies macOS-only hostname fallback values. |
-| Tracing | Emits debug, information, and warning diagnostics. |
+| Dependency or platform API | Used by | Role |
+| --- | --- | --- |
+| `hostname` crate | `get_hostname` | Reads the primary system hostname. |
+| `iana_time_zone` crate | `get_timezone` | Resolves the host's IANA timezone. |
+| `OPENFRAME_VERSION` | `get_agent_version` | Supplies the build-time agent version. |
+| Rust target configuration | `get_os_type` | Selects the normalized operating-system label. |
+| `/usr/sbin/scutil` | macOS hostname fallback | Reads `LocalHostName` and `ComputerName`. |
+| `tracing` | All getters | Emits diagnostic and success logs. |
 
-The implementation itself belongs to the OpenFrame OSS Library rather than this repository. This repository consumes the library as `openframe_agent_lib` version `v0.0.5` and deploys the client runtime that executes it.
+The `scutil` dependency is protected by a macOS compilation condition. Consequently, non-macOS builds do not contain or attempt to execute that fallback code.
+
+## Integration Guidance
+
+When integrating Device Data Fetcher into another client service:
+
+1. Construct it with `DeviceDataFetcher::new()` or use `Default`.
+2. Call only the getters needed by the target message or workflow.
+3. Treat hostname and timezone as optional data.
+4. Avoid interpreting `MAC_OS` as a generic Unix label; it is the implementation's non-Windows output.
+5. Ensure the build pipeline defines `OPENFRAME_VERSION`.
+6. Use the existing tracing configuration so lookup diagnostics are visible without converting normal lookup failures into process failures.
+
+Device Data Fetcher should remain a collection boundary. Publishing, persistence, retry policy, and payload shaping belong to the calling service and its message models.
+
+## Operational Considerations
+
+### Availability
+
+The module has no network or storage dependency. It can collect local values even when the client cannot connect to the OpenFrame platform.
+
+### Permissions
+
+The standard hostname and timezone lookups do not require administrator privileges. The macOS fallback invokes a read-only system utility and does not change system settings.
+
+### Consistency
+
+Values are collected at call time. Hostname and timezone can change while the client is running, so callers that publish periodic reports should choose an appropriate collection cadence rather than assuming the values are immutable.
+
+### Observability
+
+A missing hostname or timezone is observable through warning logs, while successful collection is visible at info or debug level. The module does not maintain counters or metrics itself.
+
+## Limitations And Extension Points
+
+The current implementation intentionally has a small scope, but maintainers should account for these boundaries when extending it:
+
+- The operating-system mapping has only two output branches and defaults every non-Windows target to `MAC_OS`.
+- Hostname validation excludes IP addresses and common localhost values but does not validate every hostname syntax rule.
+- The macOS fallback depends on the absolute path `/usr/sbin/scutil`.
+- Agent version retrieval is compile-time only and has no runtime override.
+- There is no caching, so repeated calls repeat the underlying local lookups.
+- There is no explicit error detail in the return types; diagnostics are available through tracing logs.
+
+Any extension should preserve the module's stateless behavior and optional-value failure semantics unless the calling contracts are updated together.
+
+## Source And Ownership
+
+Device Data Fetcher is not implemented in the tenant repository itself. It is assembled at runtime from the OpenFrame OSS Library's `openframe_agent_lib` Rust artifact, which this repository consumes for the OpenFrame client. The authoritative implementation and platform-specific behavior are documented in the linked source file above.

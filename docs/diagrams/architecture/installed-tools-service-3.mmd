@@ -1,9 +1,12 @@
-flowchart TD
-    Request["Tool installation or update request"] --> Prepare["Resolve assets and command parameters"]
-    Prepare --> Reserve["Record tool as Installing"]
-    Reserve --> Apply["Download, install, or update assets"]
-    Apply --> Outcome{"Operation successful?"}
-    Outcome -->|"yes"| Complete["Set record state to Installed"]
-    Outcome -->|"no"| Recover["Caller performs failure handling"]
-    Complete --> Runtime["Runtime services use stored tool metadata"]
-    Runtime --> Remove["Uninstall service removes record"]
+sequenceDiagram
+    participant Caller
+    participant Service as Installed Tools Service
+    participant Lock as Writer Mutex
+    participant File as JSON File
+    Caller->>Service: save(tool)
+    Service->>Lock: Acquire lock
+    Service->>File: Read current inventory
+    Service->>Service: Replace matching record or append record
+    Service->>File: Serialize and atomic write
+    File-->>Service: Write result
+    Service-->>Caller: Success or error

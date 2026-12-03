@@ -1,15 +1,16 @@
 sequenceDiagram
+    participant Config as Initial Configuration
     participant Service as Remote Access Mode Service
-    participant Retry as Shared Retry Helper
+    participant Retry as Retry Helper
     participant Client as Remote Access Client
-    participant Config as Agent Configuration Service
     participant Backend as OpenFrame Backend
-    Service->>Retry: Apply selected mode
-    Retry->>Client: Set device mode
-    Client->>Config: Get access token
-    Config-->>Client: Access token
-    Client->>Backend: PUT device mode with bearer token
-    Backend-->>Client: Response status
-    Client-->>Retry: Applied, Not Supported, Override Exists, or error
+
+    Service->>Config: Read pending wire name
+    Config-->>Service: Valid mode name
+    Service->>Retry: Submit operation with retry timing
+    Retry->>Client: set_device_mode(mode)
+    Client->>Backend: Apply device override
+    Backend-->>Client: Terminal device mode outcome
+    Client-->>Retry: DeviceModeOutcome
     Retry-->>Service: Settled outcome
-    Service->>Service: Clear pending mode
+    Service->>Config: Clear pending wire name

@@ -1,0 +1,13 @@
+sequenceDiagram
+    participant Gateway as Shared Gateway
+    participant Api as openframe-api
+    participant Provider as GatewayTenantDomainProvider
+    participant Service as TenantDomainService
+
+    Gateway->>Api: Forward request with X-Tenant-Domain
+    Api->>Provider: currentTenantDomain()
+    Provider-->>Api: Optional containing tenant domain
+    Api->>Service: Resolve tenant using domain
+    Service-->>Api: Tenant record
+
+    Note over Provider,Service: Without a servlet request or header, the provider returns an empty optional and the service uses its tenant-record fallback.

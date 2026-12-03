@@ -1,0 +1,8 @@
+flowchart LR
+    Request["Package Update Request"] --> Snapshot["Capture Process Snapshot"]
+    Snapshot --> Decide["Evaluate Update Gate"]
+    Decide --> Clear["Clear"]
+    Decide --> Running["Blocked: Running Holders"]
+    Clear --> Install["Proceed with Package Installation"]
+    Running --> Wait["Wait, notify, or retry"]
+    Wait --> Snapshot

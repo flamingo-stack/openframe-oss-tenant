@@ -1,0 +1,8 @@
+flowchart LR
+    CommandBus["Command Message"] --> Decoder["Serde Decoder"]
+    Decoder --> Message["PackageAdoptMessage"]
+    Message --> Handler["Package Adopt Handler"]
+    Handler --> Runner["Package Adopt Runner"]
+    Runner --> PackageManager["Package Manager"]
+    Runner --> Status["Package Adopt Status"]
+    Status --> Publisher["Client Message Publisher"]

@@ -1,0 +1,12 @@
+sequenceDiagram
+    participant Transport as Command Transport
+    participant Router as Command Router
+    participant Serde as Serde Decoder
+    participant Model as PackageAdoptMessage
+    participant Handler as Package Adopt Handler
+
+    Transport->>Router: Receive package-adopt command
+    Router->>Serde: Decode camelCase body
+    Serde-->>Router: PackageAdoptMessage value
+    Router->>Handler: Dispatch decoded message
+    Handler-->>Router: Adoption processing outcome

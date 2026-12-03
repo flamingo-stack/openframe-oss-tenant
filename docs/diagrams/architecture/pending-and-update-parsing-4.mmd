@@ -1,0 +1,11 @@
+sequenceDiagram
+    participant Report as Report Processor
+    participant Gate as Reported Pending Updates Parser
+    participant Updates as OS Update Parser
+    participant State as Device Pending Update Parser
+    Report->>Gate: Check and normalize UpdateSet
+    Gate-->>Report: Ordered unique UpdateItem list
+    Report->>Updates: Parse ReportingDevice and items
+    Updates-->>Report: OsUpdate records
+    Report->>State: Parse ReportingDevice and items
+    State-->>Report: DeviceOsPendingUpdate records

@@ -1,0 +1,15 @@
+sequenceDiagram
+    participant Client
+    participant DGS as "DGS Resolver"
+    participant Codec as "Relay ID Codec"
+    participant Service as "RMM Service"
+    participant Store as "Repository or Read Model"
+
+    Client->>DGS: GraphQL query or mutation
+    DGS->>Codec: Decode global ids when required
+    DGS->>Service: Validate, normalize, and delegate
+    Service->>Store: Query or update tenant-scoped data
+    Store-->>Service: Domain result
+    Service-->>DGS: Response or page result
+    DGS->>Codec: Encode ids in facet and list outputs
+    DGS-->>Client: GraphQL response

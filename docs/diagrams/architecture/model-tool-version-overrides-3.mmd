@@ -1,15 +1,9 @@
 sequenceDiagram
-    participant Message as Tool installation message
-    participant Overrides as Model Tool Version Overrides
-    participant Resolver as Effective version resolver
-    participant Download as Download configuration
-    participant Workflow as Installation workflow
-    Message->>Resolver: Provide tool identifier and declared version
-    Resolver->>Overrides: Lookup tool identifier
-    alt override present
-        Overrides-->>Resolver: Embedded version
-    else no override
-        Overrides-->>Resolver: No value
-    end
-    Resolver->>Download: Resolve download link version
-    Download-->>Workflow: Configuration with resolved link
+    participant Build as "Client Build"
+    participant Compiler as "Rust Compiler"
+    participant Module as "Model Tool Version Overrides"
+    participant Caller as "Client Caller"
+    Build->>Compiler: Enable feature and provide version environment variable
+    Compiler->>Module: Compile matching env! value into lookup
+    Caller->>Module: Call lookup with tool key
+    Module-->>Caller: Return Some(static version) or None

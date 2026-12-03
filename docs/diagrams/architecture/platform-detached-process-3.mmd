@@ -1,19 +1,9 @@
-sequenceDiagram
-    participant Service as OpenFrame Client Service
-    participant Uninstall as Uninstall Flow
-    participant Detached as Platform Detached Process
-    participant Child as Detached Client Process
-    participant Manager as Service Manager
-    Service->>Uninstall: Start self-uninstall
-    Uninstall->>Detached: Launch installed executable with uninstall subcommand
-    alt macOS
-        Detached->>Child: Spawn with new session and null streams
-    else Windows
-        Detached->>Child: Spawn with detached and no-window flags
-    else unsupported target
-        Detached-->>Uninstall: Return unsupported-platform error
-    end
-    Detached-->>Uninstall: Return child handle
-    Uninstall-->>Service: Log child process identifier and continue
-    Manager->>Service: Stop client service
-    Child->>Child: Continue independently
+flowchart TD
+    Input["Executable path and subcommand"] --> Command["Build structured process command"]
+    Command --> Platform{{"Supported platform?"}}
+    Platform -->|"macOS"| Session["Create new session with setsid"]
+    Platform -->|"Windows"| Flags["Apply detached creation flags"]
+    Platform -->|"Other"| Error["Return unsupported error"]
+    Session --> Spawn["Spawn child"]
+    Flags --> Spawn
+    Spawn --> Result["Return Child handle"]

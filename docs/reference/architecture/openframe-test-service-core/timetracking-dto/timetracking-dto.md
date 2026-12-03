@@ -1,134 +1,215 @@
 # Timetracking Dto
 
-Timetracking Dto supplies the test-side cursor edge used to read time-entry results returned by the OpenFrame API. It is intentionally small: `TimeEntryEdge` pairs one time-entry test DTO with the opaque cursor needed to traverse a paginated connection. The module belongs to the `com.openframe.oss:openframe-test-service-core` library, version `7.0.11`, which this repository consumes when running its OpenFrame test service.
+The Timetracking Dto module defines the test-service representation of a cursor-paginated time-entry record. Its core component, `TimeEntryEdge`, wraps one `TimeEntry` node with the cursor associated with that node. This shape allows the OpenFrame test service to consume GraphQL-style connection responses while preserving pagination metadata at the edge level.
 
-The implementation is provided by the OpenFrame OSS Library at [`TimeEntryEdge.java`](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/openframe-test-service-core/src/main/java/com/openframe/test/data/dto/timetracking/TimeEntryEdge.java).
+The implementation is supplied by the OpenFrame OSS Library's `openframe-test-service-core` artifact, version `7.0.11`, which this repository consumes at runtime through the OpenFrame test service.
 
 ## Purpose and Scope
 
-The Timetracking Dto module models one **edge** in a connection-style time-entry response. It does not query, persist, validate, or mutate time entries. Instead, it gives integration tests a JSON-deserializable shape that preserves both:
+Timetracking Dto is a small data-contract module rather than a business-logic module. It provides a strongly typed Java object for one element of a time-entry connection:
 
-- the `node`, represented by the neighboring `TimeEntry` test DTO; and
-- the `cursor`, represented as a `String` and treated as an opaque pagination token.
+- `node` contains the time-entry payload.
+- `cursor` identifies the edge's position in a paginated result.
 
-This boundary model lets tests assert time-entry content and request the next result page without coupling the test code to the server's internal persistence representation.
+The module does not perform persistence, filtering, pagination requests, validation, or time calculation. Those concerns belong to the surrounding test-service data and test components.
 
-## Component Contract
+## Module Position
 
-`TimeEntryEdge` is a Lombok-backed Java data class with two fields.
+The module belongs to the `openframe-test-service-core` test-support library. In the supplied module tree, it sits beside other test DTO groups such as ticket, script, schedule, and remote-access DTOs. Its direct role is to model the edge used by time-tracking queries and assertions.
 
-| Field | Type | Responsibility |
-|---|---|---|
-| `node` | `TimeEntry` | Carries the time-entry DTO for this position in the result set. |
-| `cursor` | `String` | Carries the server-provided continuation position for cursor pagination. |
+```mermaid
+flowchart TD
+    Library["OpenFrame OSS Library"] --> Artifact["openframe-test-service-core"]
+    Artifact --> Timetracking["Timetracking Dto"]
+    Timetracking --> Edge["TimeEntryEdge"]
+    Edge --> Node["TimeEntry node"]
+    Edge --> Cursor["Pagination cursor"]
+```
 
-The class is annotated with the following behavior:
+## Core Component
 
-| Annotation | Effect |
-|---|---|
-| `@Data` | Generates accessors and standard data-class methods used by test assertions and JSON-oriented handling. |
-| `@Builder` | Supports explicit fixture construction when a test needs to compose an edge. |
-| `@NoArgsConstructor` | Supports frameworks that instantiate the object before populating fields. |
-| `@AllArgsConstructor` | Supports direct construction with a node and cursor. |
-| `@JsonIgnoreProperties(ignoreUnknown = true)` | Makes response parsing forward-compatible when the API adds fields that this DTO does not model. |
+### TimeEntryEdge
 
-### JSON Shape
+Source: [TimeEntryEdge.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-test-service-core/src/main/java/com/openframe/test/data/dto/timetracking/TimeEntryEdge.java)
 
-The conceptual payload accepted by the module is:
+`TimeEntryEdge` is a Java DTO in the `com.openframe.test.data.dto.timetracking` package. It has two properties:
+
+| Property | Type | Meaning |
+| --- | --- | --- |
+| `node` | `TimeEntry` | The time-entry record represented by this edge. |
+| `cursor` | `String` | The opaque pagination position returned for this edge. |
+
+The class uses Lombok and Jackson annotations:
+
+- `@Data` generates accessors and standard object methods.
+- `@Builder` supports fluent construction in tests and fixtures.
+- `@NoArgsConstructor` supports serializer and framework instantiation.
+- `@AllArgsConstructor` supports complete construction with both fields.
+- `@JsonIgnoreProperties(ignoreUnknown = true)` makes deserialization tolerant of additional response properties.
+
+```java
+@Data
+@Builder
+@NoArgsConstructor
+@AllArgsConstructor
+@JsonIgnoreProperties(ignoreUnknown = true)
+public class TimeEntryEdge {
+    private TimeEntry node;
+    private String cursor;
+}
+```
+
+## Data Model Relationship
+
+`TimeEntryEdge` is one layer in the connection model used by the test service. A connection contains a list of edges, and each edge contains a node and cursor. The node itself carries the time-entry fields, while the cursor belongs to the result-set position rather than to the business record.
+
+```mermaid
+classDiagram
+    class TimeEntryConnection {
+        +List~TimeEntryEdge~ edges
+        +PageInfo pageInfo
+        +Integer filteredCount
+        +nodes() List~TimeEntry~
+        +ids() List~String~
+    }
+    class TimeEntryEdge {
+        +TimeEntry node
+        +String cursor
+    }
+    class TimeEntry {
+        +String id
+        +String userId
+        +String ticketId
+        +String organizationId
+        +String startedAt
+        +String endedAt
+        +Long durationSeconds
+        +Long breakSeconds
+        +String state
+        +String source
+    }
+    TimeEntryConnection "1" o-- "0..*" TimeEntryEdge
+    TimeEntryEdge "1" --> "0..1" TimeEntry
+```
+
+The surrounding connection DTO can flatten edges into nodes and extract identifiers. This makes `TimeEntryEdge` useful both for pagination-aware assertions and for tests that only need the returned records.
+
+## Serialization and Deserialization
+
+The DTO is designed for Jackson-based response mapping. A response edge can contain the expected `node` and `cursor` properties plus additional fields. Unknown fields are ignored, which reduces coupling between test code and additive API changes.
+
+```mermaid
+sequenceDiagram
+    participant Api as API response
+    participant Jackson as Jackson mapper
+    participant Edge as TimeEntryEdge
+    participant Test as Test assertion
+    Api->>Jackson: Read edge object
+    Jackson->>Edge: Populate node and cursor
+    Jackson-->>Edge: Ignore unknown properties
+    Edge->>Test: Expose getters and cursor
+```
+
+The class does not declare custom serializers, deserializers, date parsing, or cursor validation. The timestamp and time-entry semantics remain inside the nested `TimeEntry` DTO and the API contract being tested.
+
+## Construction Patterns
+
+The generated constructors and builder support several test-fixture styles.
+
+### Builder Construction
+
+```java
+TimeEntryEdge edge = TimeEntryEdge.builder()
+    .node(timeEntry)
+    .cursor("cursor-value")
+    .build();
+```
+
+### Constructor Construction
+
+```java
+TimeEntryEdge edge = new TimeEntryEdge(timeEntry, "cursor-value");
+```
+
+### Deserialization Construction
+
+Jackson can instantiate the no-argument form and populate the properties from a response payload.
 
 ```json
 {
   "node": {
-    "...": "time-entry fields are represented by TimeEntry"
+    "id": "time-entry-id"
   },
-  "cursor": "opaque-pagination-token"
+  "cursor": "cursor-value",
+  "serverMetadata": "ignored by the DTO"
 }
 ```
 
-The cursor must be passed back unchanged when a query requests subsequent results. Tests should not parse, synthesize, sort, or otherwise derive meaning from it.
+The JSON example illustrates the DTO's tolerant boundary. The exact response envelope and query are owned by the surrounding test-service API clients and are not defined by this module.
 
-## Architecture and Dependencies
+## Data Flow
 
-Timetracking Dto is a leaf DTO within the OpenFrame test library. Its direct code-level dependencies are Lombok, Jackson, and the adjacent `TimeEntry` DTO. At runtime, it acts between a paginated API payload and test assertions.
-
-```mermaid
-flowchart LR
-    ApiResponse["Paginated time-entry response"] -->|"deserializes"| Edge["Timetracking Dto: TimeEntryEdge"]
-    Edge -->|"node"| Entry["TimeEntry test DTO"]
-    Edge -->|"cursor"| Cursor["Opaque pagination cursor"]
-    Edge -->|"consumed by"| TestCode["Time-tracking integration tests"]
-    TestCode -->|"uses cursor for next page"| ApiResponse
-```
-
-### System Placement
-
-The platform's API layer includes a time-entry data fetcher, while Mongo persistence exposes time-entry repository support. Timetracking Dto does not depend on either implementation directly. It consumes the API-facing connection result in the test layer, keeping test fixtures isolated from production document classes.
-
-```mermaid
-flowchart TD
-    TestService["OpenFrame test service"] -->|"uses"| TestLibrary["OpenFrame test service core library"]
-    TestLibrary -->|"contains"| TimetrackingDto["Timetracking Dto"]
-    TimetrackingDto -->|"models edge from"| ApiLayer["API time-entry query"]
-    ApiLayer -->|"reads through"| RepositoryLayer["Time-entry repository support"]
-    RepositoryLayer -->|"stores"| MongoDb["MongoDB"]
-```
-
-The API and repository layers are shown to explain data ownership, not as direct Java dependencies of `TimeEntryEdge`.
-
-## Pagination Data Flow
-
-A connection response can contain multiple Timetracking Dto instances. Each instance retains the entry at one result position and the cursor associated with that position.
-
-```mermaid
-sequenceDiagram
-    participant Test as Time-tracking test
-    participant Api as API query layer
-    participant Mapper as JSON mapper
-    participant Edge as Timetracking Dto
-    Test->>Api: Request first time-entry page
-    Api-->>Mapper: Return connection payload
-    Mapper->>Edge: Populate node and cursor
-    Edge-->>Test: Expose entry and opaque cursor
-    Test->>Api: Request next page with cursor
-```
-
-### Processing Rules
-
-1. Deserialize the `node` and `cursor` from the same edge object.
-2. Assert business-relevant values through the `node` object.
-3. Preserve the cursor exactly as supplied by the response.
-4. Use the preserved cursor only as pagination input for a subsequent API request.
-5. Tolerate unrecognized response fields, because the JSON annotation ignores them.
-
-## Component Interaction
-
-The following diagram distinguishes the responsibilities of the connection model from the edge model. `TimeEntryEdge` owns neither the surrounding collection nor page metadata; it contributes one navigable item to that higher-level response.
+The normal flow starts with a time-tracking query and ends with test code inspecting either the complete edge or its nested node.
 
 ```mermaid
 flowchart LR
-    Connection["Time-entry connection response"] -->|"contains"| EdgeOne["TimeEntryEdge"]
-    Connection -->|"contains"| EdgeTwo["TimeEntryEdge"]
-    EdgeOne -->|"contains"| NodeOne["TimeEntry node"]
-    EdgeOne -->|"contains"| CursorOne["Cursor"]
-    EdgeTwo -->|"contains"| NodeTwo["TimeEntry node"]
-    EdgeTwo -->|"contains"| CursorTwo["Cursor"]
+    Query["Time-tracking query"] --> Response["Connection response"]
+    Response --> Mapping["Jackson mapping"]
+    Mapping --> Edge["TimeEntryEdge"]
+    Edge --> Cursor["Cursor for pagination"]
+    Edge --> Entry["TimeEntry business data"]
+    Entry --> Assertions["Test assertions"]
+    Cursor --> NextPage["Next-page request"]
 ```
 
-## Maintenance Guidance
+`TimeEntryEdge` itself is passive in this flow. It does not issue the next-page request; it only retains the cursor needed by the caller or test helper.
 
-- Keep `node` aligned with the neighboring `TimeEntry` test DTO rather than duplicating time-entry fields in the edge.
-- Preserve the field names `node` and `cursor` unless the API contract changes in lockstep; they represent the serialized boundary expected by tests.
-- Retain the no-argument constructor and unknown-field tolerance when changing annotations, because these support resilient JSON deserialization.
-- Add a field only when tests need a stable API contract value. Unknown payload fields already deserialize safely without requiring an immediate DTO change.
-- Treat cursor values as opaque data. Any semantic interpretation belongs to the API pagination implementation, not to Timetracking Dto.
+## Operational Invariants
 
-## Verification Focus
+The class is intentionally permissive, so most invariants are contractual rather than enforced in Java code:
 
-Tests that exercise this module should cover the following outcomes:
+1. An edge represents one position in a connection.
+2. `node` is the time-entry payload associated with that position.
+3. `cursor` is opaque and should be passed through rather than interpreted by the DTO.
+4. Unknown serialized properties must not prevent the edge from being read.
+5. Pagination metadata should be handled by the connection and query layers, not by `TimeEntryEdge`.
 
-- an edge deserializes when both `node` and `cursor` are present;
-- a response carrying additional fields still deserializes successfully;
-- the deserialized cursor can be reused unchanged in a next-page request; and
-- fixture construction works through both the generated builder and the all-arguments constructor.
+Because the fields are nullable by default, callers should account for missing nodes or cursors when testing incomplete, empty, or partially mocked responses.
 
-The `TimeTrackingTest` integration test in the same OpenFrame test service core library is the relevant end-to-end test area for time-entry behavior. Timetracking Dto itself remains a passive transport model: its correctness is primarily the fidelity of deserialization and cursor preservation.
+## Failure and Boundary Behavior
+
+The DTO has no explicit error handling. Its observable boundary behavior is determined by the mapping framework and generated methods:
+
+- An absent `node` or `cursor` can result in a `null` property.
+- An unknown JSON property is ignored because of `@JsonIgnoreProperties(ignoreUnknown = true)`.
+- Malformed JSON or incompatible property types are reported by Jackson before a usable DTO is returned.
+- A cursor's validity is not checked by this class.
+- A missing or empty edge list is handled by the surrounding connection object, not by `TimeEntryEdge`.
+
+## Testing Guidance
+
+Tests using this module should focus on contract shape and pagination behavior:
+
+- Verify that an edge's node is mapped to the expected time-entry record.
+- Preserve and pass the cursor when requesting subsequent pages.
+- Confirm that additive response fields do not break deserialization.
+- Distinguish edge-level assertions, such as cursor checks, from node-level assertions, such as ticket or duration checks.
+- Include null and empty-result cases where the API contract permits them.
+
+The module does not provide its own test class or business operations. Higher-level time-tracking tests should exercise it through the test service's API response and connection DTOs.
+
+## Dependencies and Ownership
+
+| Dependency or relationship | Role |
+| --- | --- |
+| `openframe-test-service-core` | Provides the Java test DTO package containing `TimeEntryEdge`. |
+| `TimeEntry` | Nested node type referenced by the edge. |
+| Jackson annotations | Define tolerant JSON deserialization behavior. |
+| Lombok | Generates boilerplate methods, constructors, and the builder. |
+| Time-entry connection layer | Owns edge collections, page information, and flattening to nodes. |
+
+The consuming tenant repository publishes and runs the OpenFrame test service, while the DTO implementation is maintained in the linked OpenFrame OSS Library source. The library dependency is pinned to version `7.0.11` in the repository ecosystem metadata.
+
+## Summary
+
+Timetracking Dto supplies the edge-level contract for paginated time-entry results. `TimeEntryEdge` combines a `TimeEntry` node with its opaque cursor, supports builder and serialization-based construction, and ignores unknown JSON properties for forward-compatible test responses. It is deliberately free of business logic, leaving pagination orchestration, filtering, time calculations, and assertions to surrounding modules.

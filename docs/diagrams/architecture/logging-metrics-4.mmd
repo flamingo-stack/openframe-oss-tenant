@@ -1,8 +1,8 @@
 flowchart TD
-    CreateLayer["Create MetricsLayer and shared store"] --> InstallLayer["Install layer in tracing subscriber"]
-    InstallLayer --> EmitEvent["Emit tracing event"]
-    EmitEvent --> Recognized{"Recognized metric field?"}
-    Recognized -->|"No"| IgnoreEvent["Ignore for metrics"]
-    Recognized -->|"Yes"| VisitFields["Visit fields and collect labels"]
-    VisitFields --> WriteStore["Write record to MetricsStore"]
-    WriteStore --> ReadStore["Read metrics under read lock"]
+    Construct["Call MetricsLayer::new"] --> Pair["Receive Layer And Shared Store"]
+    Pair --> Install["Install Layer In Tracing Subscriber"]
+    Install --> Emit["Client Emits Tracing Event"]
+    Emit --> Capture["Visitor Captures Recognized Metric"]
+    Capture --> Write["Layer Writes To Store"]
+    Write --> Inspect["Caller Reads get_metrics"]
+    Inspect --> Export["Caller May Export Or Report Values"]

@@ -1,154 +1,229 @@
 # Ui Login Flow
 
-Ui Login Flow is a Playwright page-object workflow that signs an end-to-end test user into the OpenFrame web application through the built-in OpenFrame single sign-on path. It packages the navigation, form interaction, redirect, and ready-state assertion into one `login` operation and returns a `NavigationSidebar` only after the dashboard is usable.
+The Ui Login Flow module provides the reusable Playwright workflow for authenticating a browser session in the OpenFrame user interface. It coordinates the page-object transitions required to reach the OpenFrame SSO login form, submits the supplied credentials, waits until the dashboard is loaded, and returns a navigation object for subsequent UI operations.
 
-The implementation belongs to the `openframe-test-service-core` library from OpenFrame OSS Library. This tenant repository runs that library as part of its OpenFrame test service. The authoritative implementation is [`UILoginFlow.java`](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/openframe-test-service-core/src/main/java/com/openframe/test/pages/flow/UILoginFlow.java).
+The implementation belongs to the `openframe-test-service-core` artifact in the OpenFrame OSS Library and is consumed by this repository through the OpenFrame test service. The flow is intentionally small: page objects own UI interactions, while Ui Login Flow owns the end-to-end ordering and readiness check.
 
-## Purpose and Contract
+**Source:** [Ui Login Flow implementation](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-test-service-core/src/main/java/com/openframe/test/pages/flow/UILoginFlow.java)
 
-`UILoginFlow` accepts an existing Playwright `Page` and provides:
+## Purpose and Scope
 
-- A repeatable route from the authentication entry screen to the OpenFrame SSO credential form.
-- Submission of the same email to the application login screen and the SSO credential form.
-- A dashboard readiness wait that verifies more than a redirect.
-- A `NavigationSidebar` page object for test steps that follow successful authentication.
+Ui Login Flow standardizes the login sequence used by browser-based tests and other test automation. Its responsibilities are:
 
-The flow is deliberately an orchestration layer. It does not own selectors or authentication protocol logic. Those concerns remain in the page objects and authorization services that it coordinates.
+- Accept a Playwright `Page` during construction.
+- Navigate to the authentication entry point.
+- Switch from the entry screen to the login form.
+- Submit the email address.
+- Select OpenFrame SSO sign-in.
+- Complete credential authentication.
+- Wait for the dashboard to report that it is loaded.
+- Return a `NavigationSidebar` bound to the same browser page.
 
-| Input or result | Meaning |
+The flow does not define authentication policy, persist credentials, implement the page objects it calls, or expose a new browser page. Those concerns remain in the authentication and page-object layers.
+
+## Component Structure
+
+The module contains one core component:
+
+| Component | Role |
 | --- | --- |
-| `Page` | Browser tab or page supplied when the flow is constructed. |
-| `email` | Identifier entered in the application login form and again in the SSO form. |
-| `password` | Credential entered only in the SSO password field. |
-| `NavigationSidebar` | Postcondition object returned after the dashboard is confirmed ready. |
+| `UILoginFlow` | Orchestrates the browser login journey and returns the post-login navigation surface. |
 
-## Architecture
+The implementation uses these collaborating page objects:
 
-Ui Login Flow runs in the test process, while the browser communicates with the tenant deployment through the gateway. The gateway routes the application request and the authorization request to different services. The page-object workflow observes the rendered application; it does not call authorization APIs directly.
+| Collaborator | Observed responsibility in the flow |
+| --- | --- |
+| `Page` | Playwright browser-page context retained by the flow and passed to each page object. |
+| `AuthEntryPage` | Starts navigation, switches to the login form, submits the email, and selects OpenFrame SSO. |
+| `DashboardPage` | Represents the authenticated destination and supplies the `isLoaded` readiness predicate. |
+| `NavigationSidebar` | Returned after login so callers can continue navigating the authenticated UI. |
+
+The detailed behavior of these collaborators is defined outside this component. The flow relies only on the methods visible in its implementation.
+
+## Architecture Overview
+
+Ui Login Flow is an orchestration boundary between a test and the page-object model. The test provides a browser page and credentials. The flow delegates screen-specific operations to page objects and uses the dashboard as the synchronization point before returning control to the test.
 
 ```mermaid
 flowchart LR
-    TestCase["End-to-end test"] --> UiLoginFlow["Ui Login Flow"]
-    UiLoginFlow --> PlaywrightPage["Playwright Page"]
-    UiLoginFlow --> AuthEntryPage["Authentication entry page"]
-    AuthEntryPage --> AuthMethodPage["Authentication method page"]
-    AuthMethodPage --> SsoLoginPage["SSO login page"]
-    SsoLoginPage --> DashboardPage["Dashboard page"]
-    DashboardPage --> NavigationSidebar["Navigation sidebar"]
-    PlaywrightPage --> Gateway["OpenFrame gateway"]
-    Gateway --> Frontend["OpenFrame frontend"]
-    Gateway --> AuthorizationServer["Authorization server"]
-    AuthorizationServer --> OAuthBff["OAuth backend for frontend"]
+    Test["UI Test"] --> Flow["UILoginFlow"]
+    Flow --> Browser["Playwright Page"]
+    Flow --> Auth["AuthEntryPage"]
+    Auth --> Sso["OpenFrame SSO Login"]
+    Sso --> Dashboard["DashboardPage"]
+    Dashboard --> Sidebar["NavigationSidebar"]
+    Flow --> Sidebar
 ```
 
-### Component Responsibilities
+This arrangement keeps tests from duplicating selectors and transition order. It also makes the login completion condition explicit: the flow returns only after `DashboardPage.isLoaded()` evaluates successfully.
 
-| Component | Responsibility in Ui Login Flow |
-| --- | --- |
-| `UILoginFlow` | Chains page-object actions, waits for `DashboardPage.isLoaded`, and returns the sidebar abstraction. |
-| `AuthEntryPage` | Navigates to the authentication entry route, selects Login, fills the email field, and waits for the OpenFrame SSO provider control. Its email entry routine re-fills until the client-side controlled input retains the expected value. |
-| `AuthMethodPage` | Clicks **Continue with OpenFrame** and waits for a URL containing `/sas/login`. |
-| `SsoLoginPage` | Fills `#username` and `#password`, submits `#submitBtn`, and waits until the browser leaves the SSO login route. |
-| `DashboardPage` | Defines the stronger ready check: a dashboard URL, a visible main navigation sidebar, and an active Dashboard navigation item. |
-| `NavigationSidebar` | Provides stable navigation actions for subsequent test steps after authentication. |
-| Authorization server | Renders the credential login endpoint and validates local or configured identity-provider authentication flows. |
-| OAuth backend for frontend | Starts authorization redirects, handles callback token exchange, writes authentication cookies, refreshes tokens, and processes logout. |
+## Public Contract
 
-## Login Process
+### Constructor
 
-The `login(email, password)` method executes the following ordered interaction. Each page object supplies its own navigation or visibility synchronization, and Ui Login Flow adds the final application-readiness condition.
-
-```mermaid
-sequenceDiagram
-    participant Test as Test case
-    participant Flow as Ui Login Flow
-    participant Entry as Authentication entry page
-    participant Methods as Authentication method page
-    participant Sso as SSO login page
-    participant Auth as Authorization server
-    participant App as Frontend dashboard
-
-    Test->>Flow: login(email, password)
-    Flow->>Entry: navigate()
-    Entry->>App: Load authentication entry route
-    Flow->>Entry: switchToLogin()
-    Entry->>App: Render login email form
-    Flow->>Entry: submitEmail(email)
-    Entry->>Methods: Wait for OpenFrame provider
-    Flow->>Methods: clickSignInWithOpenFrameSso()
-    Methods->>Auth: Navigate to SSO login route
-    Flow->>Sso: login(email, password)
-    Sso->>Auth: Submit credentials
-    Auth-->>App: Redirect after successful authentication
-    Flow->>App: Wait until dashboard is loaded
-    App-->>Flow: Dashboard URL, sidebar, active Dashboard item
-    Flow-->>Test: Navigation sidebar
+```java
+public UILoginFlow(Page page)
 ```
 
-### State and Synchronization
+The constructor stores the supplied Playwright `Page` in the package-visible final field `page`. The same page instance is used for navigation, authentication, readiness polling, and creation of the returned sidebar.
 
-```mermaid
-stateDiagram-v2
-    [*] --> AuthEntry
-    AuthEntry --> LoginForm: Login tab selected
-    LoginForm --> ProviderAvailable: Email retained and provider visible
-    ProviderAvailable --> SsoCredentials: OpenFrame provider selected
-    SsoCredentials --> DashboardLoading: Credentials accepted
-    DashboardLoading --> Authenticated: Dashboard checks pass
-    SsoCredentials --> LoginRejected: Credentials rejected
-    LoginRejected --> SsoCredentials: Retry credentials
-    Authenticated --> [*]
+### Login Method
+
+```java
+public NavigationSidebar login(String email, String password)
 ```
 
-The workflow has two distinct success checks:
+The `login` method accepts the credentials needed by the page-object sequence and returns a `NavigationSidebar` associated with the authenticated page.
 
-1. `SsoLoginPage` waits until the browser URL no longer contains `/sas/login` after submission.
-2. Ui Login Flow then polls `DashboardPage.isLoaded`. That predicate requires a dashboard URL, a visible main navigation sidebar, and the Dashboard navigation item marked as the current page.
+The method does not return the dashboard object. Instead, it uses the dashboard as a readiness gate and exposes the sidebar as the caller's next navigation surface.
 
-This second check prevents a test from proceeding after a redirect that has occurred before the single-page application has rendered its usable shell.
+## Login Sequence
 
-## Authorization Interaction
+The implementation forms a fluent chain beginning with `AuthEntryPage`:
 
-The visible credential form is served by the authorization service `LoginController` at `/login`. An `error` query parameter causes the server to expose an **Invalid credentials** message, and an optional password-reset page configuration exposes a reset link.
+1. `navigate()` moves the page to the authentication entry point.
+2. `switchToLogin()` selects the login path from the entry page.
+3. `submitEmail(email)` supplies the user's email address.
+4. `clickSignInWithOpenFrameSso()` selects the OpenFrame SSO option.
+5. `login(email, password)` completes credential submission and produces a `DashboardPage`.
+6. `page.waitForCondition(dashboardPage::isLoaded)` waits for the authenticated dashboard to become ready.
+7. `new NavigationSidebar(this.page)` creates the post-login navigation object.
 
-For external identity-provider callbacks, `SsoFlowSuccessHandler` identifies the activated SSO flow by state and delegates it to the appropriate handler. `LoginSsoHandler` is the regular login finalizer. It:
+The exact navigation URL, selectors, timeout configuration, and authentication-provider behavior are not implemented in `UILoginFlow`; they are delegated to the referenced page objects and the Playwright configuration used by the test service.
 
-- Validates the SSO flow cookie and returned identity.
-- Prefers an existing provider-subject link over email matching.
-- Requires a trusted email signal before using an identity-provider email to locate an account.
-- Checks tenant activity and prevents generic-provider sign-in where tenant-specific provider configuration is required.
-- Binds the authenticated user to the session and redirects only after the login is fully allowed.
-
-The OAuth backend for frontend creates the authorization redirect, stores temporary state in a cookie, handles the callback, writes access and refresh authentication cookies, and clears the temporary state. It also offers refresh and logout endpoints. Ui Login Flow does not inspect cookies or tokens; its observable contract is the dashboard-ready browser state.
-
-## Failure Behavior
+## Process Flow
 
 ```mermaid
 flowchart TD
-    Start["Start login"] --> EntryReady{"Entry form ready?"}
-    EntryReady -->|"no"| EntryTimeout["Fail on page-object wait"]
-    EntryReady -->|"yes"| ProviderReady{"OpenFrame provider visible?"}
-    ProviderReady -->|"no"| ProviderTimeout["Fail on visibility wait"]
-    ProviderReady -->|"yes"| SsoRoute{"SSO route reached?"}
-    SsoRoute -->|"no"| SsoRouteTimeout["Fail on URL wait"]
-    SsoRoute -->|"yes"| CredentialsAccepted{"Browser leaves SSO route?"}
-    CredentialsAccepted -->|"no"| CredentialFailure["Credential form remains or wait expires"]
-    CredentialsAccepted -->|"yes"| DashboardReady{"Dashboard predicate passes?"}
-    DashboardReady -->|"no"| DashboardTimeout["Fail before sidebar is returned"]
-    DashboardReady -->|"yes"| Success["Return navigation sidebar"]
+    Start["Receive Page and Credentials"] --> Create["Create AuthEntryPage"]
+    Create --> Navigate["Navigate to Authentication Entry"]
+    Navigate --> Switch["Switch to Login"]
+    Switch --> Email["Submit Email"]
+    Email --> Select["Select OpenFrame SSO"]
+    Select --> Credentials["Submit Email and Password"]
+    Credentials --> Dashboard["Receive DashboardPage"]
+    Dashboard --> Wait["Wait for Dashboard Loaded"]
+    Wait --> Sidebar["Create NavigationSidebar"]
+    Sidebar --> Return["Return Authenticated Navigation"]
 ```
 
-Important diagnostic boundaries:
+The readiness wait occurs after the credential operation and before the sidebar is returned. This ordering prevents callers from immediately interacting with an incompletely initialized dashboard.
 
-- A provider control that never appears indicates that the login screen did not accept or retain the submitted email, or that its expected SSO option is unavailable.
-- A timeout waiting for `/sas/login` isolates the failure to provider selection or the redirect into the authorization server.
-- Remaining on the SSO route after submission represents an unsuccessful login from the browser's perspective. `SsoLoginPage` retains helpers that let a caller inspect the email value and whether the browser is still on that route.
-- A dashboard readiness failure after leaving the SSO route points to a post-authentication redirect or frontend rendering problem rather than merely an invalid credential.
+## Interaction Details
 
-## Maintenance Notes
+### Page Ownership
 
-- Keep the public `login` method focused on orchestration. Update selectors, URL waits, and rendering-specific synchronization in the dedicated page objects.
-- Preserve the final `DashboardPage.isLoaded` condition when changing redirects or frontend routing. URL-only waiting is insufficient because the dashboard must render the main navigation and mark Dashboard as active.
-- The flow currently selects the OpenFrame SSO option. Google, Microsoft, Apple, invitation, registration, password-reset, and native-mobile paths require their own explicit workflow and assertions.
-- Treat provider labels and route fragments as externally visible test contracts. The supporting page objects deliberately use resilient selectors because frontend markup may render navigation entries as either links or buttons.
-- Keep browser-level tests separate from token-level tests. The authorization service and OAuth backend for frontend enforce session, provider, tenant, redirect, and cookie policy; Ui Login Flow verifies the user-facing result of those policies.
+`UILoginFlow` does not create or close a browser context or page. The caller owns the lifecycle of the supplied Playwright `Page`. Ui Login Flow uses that page throughout the workflow and returns an object attached to it.
+
+### Fluent Page-Object Transitions
+
+The authentication sequence is expressed as a fluent chain. Each transition returns the next page-object type needed by the following operation. This keeps the sequence readable while preserving page-specific interaction logic in the page objects.
+
+### Dashboard Readiness
+
+After authentication, the flow stores the resulting `DashboardPage` and passes its method reference to Playwright's `waitForCondition`. The dashboard's `isLoaded` method is therefore the authoritative completion predicate visible to this component.
+
+If the predicate does not become true within the configured Playwright wait behavior, the login method does not reach its return statement. The resulting timeout or page interaction failure is propagated to the caller rather than converted into a successful login result.
+
+### Returned Navigation Surface
+
+Once the dashboard is ready, the method constructs a new `NavigationSidebar` using the original page. The returned object gives later tests a stable entry point for authenticated navigation without exposing the intermediate authentication page objects.
+
+## Data and Control Flow
+
+```mermaid
+sequenceDiagram
+    participant Test as UI Test
+    participant Flow as UILoginFlow
+    participant Auth as AuthEntryPage
+    participant Sso as OpenFrame SSO
+    participant Dash as DashboardPage
+    participant Playwright as Playwright Page
+
+    Test->>Flow: login(email, password)
+    Flow->>Auth: navigate()
+    Auth-->>Flow: login entry state
+    Flow->>Auth: switchToLogin()
+    Auth-->>Flow: login form state
+    Flow->>Auth: submitEmail(email)
+    Auth-->>Flow: email submitted
+    Flow->>Auth: clickSignInWithOpenFrameSso()
+    Auth-->>Sso: open SSO login
+    Flow->>Sso: login(email, password)
+    Sso-->>Flow: DashboardPage
+    Flow->>Playwright: waitForCondition(isLoaded)
+    Playwright->>Dash: evaluate dashboard readiness
+    Dash-->>Playwright: loaded or not loaded
+    Playwright-->>Flow: readiness completed
+    Flow->>Flow: create NavigationSidebar(page)
+    Flow-->>Test: NavigationSidebar
+```
+
+The sequence shows the distinction between interactions and synchronization. Authentication is delegated to page objects, while the flow explicitly waits on the dashboard before returning.
+
+## Failure and Boundary Behavior
+
+The implementation has no local error handling or recovery branch. Failures therefore remain observable to the caller. Relevant failure boundaries include:
+
+- Authentication-entry navigation failure.
+- Login-form transition failure.
+- Email or credential submission failure.
+- OpenFrame SSO interaction failure.
+- Dashboard construction or readiness failure.
+- Playwright condition timeout.
+- Construction failure for the returned navigation object.
+
+Because the flow does not catch or wrap these failures, test runners can apply their normal reporting, retry, screenshot, and trace policies. A failed readiness condition must not be interpreted as a successful login.
+
+## Usage Pattern
+
+A caller supplies an existing Playwright page, creates the flow, and uses the returned sidebar for authenticated actions.
+
+```java
+Page page = browserContext.newPage();
+NavigationSidebar navigation = new UILoginFlow(page).login(email, password);
+```
+
+The example intentionally leaves browser setup and credential sourcing to the surrounding test framework. Credentials should be provided through the test environment's approved secret mechanism rather than hard-coded in test sources.
+
+## Testing Considerations
+
+Tests that use Ui Login Flow should verify behavior after the method returns, not merely that the login form was submitted. The return contract means the dashboard readiness condition has completed successfully.
+
+Recommended checks include:
+
+- Use an isolated Playwright page or browser context for each independent login scenario.
+- Supply credentials through controlled test configuration.
+- Confirm that the returned `NavigationSidebar` can perform the next authenticated navigation action.
+- Capture Playwright traces, screenshots, or page state when an authentication step fails.
+- Keep assertions about dashboard contents and application features in the relevant UI tests rather than adding them to this orchestration class.
+- Exercise invalid credentials and unavailable-dashboard cases at the test-suite level so propagated failures remain covered.
+
+## Design Characteristics
+
+### Single Responsibility
+
+The class coordinates one business-level browser workflow: UI login. It does not own individual selectors, browser lifecycle management, or post-login feature behavior.
+
+### Readiness-Oriented Return Contract
+
+Returning only after `DashboardPage.isLoaded()` succeeds gives callers a stronger guarantee than returning immediately after credential submission. This reduces race conditions between authentication and the first authenticated UI action.
+
+### Reusable Authentication Abstraction
+
+By centralizing the sequence in one flow object, tests can share the same authentication behavior and remain focused on the feature under test. Changes to the login sequence can be implemented in the flow or its page objects instead of being repeated across tests.
+
+## Maintenance Guidance
+
+When modifying Ui Login Flow:
+
+1. Preserve the dashboard readiness wait unless the authenticated destination contract changes.
+2. Keep page-specific selectors and UI details in the corresponding page objects.
+3. Preserve use of the original Playwright page when constructing the returned `NavigationSidebar`.
+4. Update callers if the returned navigation type or authentication path changes.
+5. Validate both successful authentication and propagated failure behavior.
+6. Keep credential handling external to the flow implementation.
+
+## Summary
+
+Ui Login Flow is a compact but important test-infrastructure component. It turns a multi-step OpenFrame browser authentication sequence into one reusable `login` operation. Its key invariant is that a caller receives a `NavigationSidebar` only after the dashboard reports that it is loaded. The implementation is hosted by the OpenFrame OSS Library's test service core and uses Playwright page objects to isolate browser interactions from test scenarios.

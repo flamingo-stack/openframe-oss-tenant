@@ -1,9 +1,11 @@
 flowchart LR
     Runner["OpenFrame Test Service"] --> Suite["External Api Tests"]
-    Suite --> KeySetup["API Key Setup and Cleanup"]
-    Suite --> Gateway["OpenFrame Gateway"]
-    Gateway --> KeyGate["API Key Authentication Filter"]
-    KeyGate --> ExternalApi["External API Service"]
-    ExternalApi --> Resources["Customers, Devices, Logs, Tickets, Tools, Knowledge Base"]
-    Resources --> Tenant["Shared QA Tenant"]
-    Suite --> Cleanup["Archive or Restore Test Data"]
+    Suite --> Base["External Api Base Test"]
+    Base --> Key["External API Key Configuration"]
+    Base --> Clients["External API Client Helpers"]
+    Clients --> Gateway["OpenFrame Gateway"]
+    Gateway --> Resources["External API Resources"]
+    Resources --> Mongo["Mongo-backed Resources"]
+    Resources --> Pinot["Pinot-backed Logs"]
+    Suite --> Cleanup["Ordered Teardown"]
+    Cleanup --> Resources

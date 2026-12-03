@@ -1,0 +1,10 @@
+flowchart LR
+    Coordinator["Tool Updater Coordinator"] --> Decision["Migration Decision"]
+    Decision --> Migrator["Standard To Gui App Migrator"]
+    Migrator --> Kill["Tool Kill Service"]
+    Migrator --> Download["Download And Installation Services"]
+    Migrator --> Paths["Directory Manager"]
+    Migrator --> Params["Command Parameters Resolver"]
+    Migrator --> Session["User Session Launcher"]
+    Migrator --> Result["GUI App Installation"]
+    Result --> Coordinator

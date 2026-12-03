@@ -1,0 +1,5 @@
+stateDiagram-v2
+    [*] --> Uninitialized
+    Uninitialized --> Initialized: First session_id() call
+    Initialized --> Initialized: Later session_id() calls
+    Initialized --> [*]: Process exits

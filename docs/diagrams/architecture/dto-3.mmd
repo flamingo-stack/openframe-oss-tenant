@@ -1,0 +1,10 @@
+sequenceDiagram
+    participant Agent as "Machine or Agent"
+    participant Service as "OpenFrame Client Service"
+    participant Message as "MetricsMessage"
+    participant Pipeline as "Metrics Pipeline"
+
+    Agent->>Service: Report CPU and memory values
+    Service->>Message: Bind machine ID, values, and timestamp
+    Service->>Pipeline: Publish metrics message
+    Pipeline-->>Service: Accept or process message

@@ -1,0 +1,7 @@
+flowchart LR
+    ScheduleEdge["ScriptScheduleEdge"] --> ScheduleNode["ScriptSchedule"]
+    ScheduleEdge --> Pagination["Cursor pagination"]
+    ScheduleNode --> Criteria["ScheduleDeviceCriteria when schedule type is CRITERIA"]
+    Criteria --> Organizations["Organization whitelist"]
+    Criteria --> Devices["Device type whitelist"]
+    Criteria --> OperatingSystems["OS type whitelist"]

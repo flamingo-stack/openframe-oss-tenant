@@ -1,6 +1,8 @@
 flowchart LR
-    ClientLifecycle["OpenFrame Client lifecycle"] -->|"register, refresh, or unregister"| AppsEntry["Platform Apps Entry"]
-    AppsEntry -->|"create or remove values"| Registry["Windows machine registry"]
-    Registry -->|"lists installed software"| WindowsUI["Apps and Features"]
-    WindowsUI -->|"runs uninstall command"| ElevatedShell["Elevated PowerShell"]
-    ElevatedShell -->|"invokes uninstall"| ClientBinary["OpenFrame Client binary"]
+    ClientLifecycle["OpenFrame Client Lifecycle"] --> AppsEntry["Platform Apps Entry"]
+    AppsEntry --> Registry["Windows Registry HKLM"]
+    AppsEntry --> PowerShell["Windows PowerShell"]
+    PowerShell --> Elevation["User Account Control Elevation"]
+    Elevation --> ClientBinary["Installed Client Binary"]
+    ClientLifecycle --> InstalledBinary["Installed Binary Path"]
+    ClientLifecycle --> Version["Compiled OpenFrame Version"]

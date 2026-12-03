@@ -1,0 +1,18 @@
+sequenceDiagram
+    participant Worker as Package Update Run Manager
+    participant Store as Order Store
+    participant File as State File
+    Worker->>Store: pending(machine_id)
+    Store-->>Worker: Ordered snapshot
+    Worker->>Store: start_installing(request_id)
+    Store-->>Worker: Accepted or not pending
+    Worker->>Worker: Execute package update
+    alt Permanent completion
+        Worker->>Store: finish(request_id, Done)
+        Store->>File: Persist finished sequence
+        Store-->>Worker: Delivery references
+    else Retryable failure
+        Worker->>Store: finish(request_id, Retry)
+        Store->>File: Persist failed dispatch IDs
+        Store-->>Worker: Delivery references
+    end

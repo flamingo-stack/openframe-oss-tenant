@@ -1,30 +1,26 @@
 sequenceDiagram
-    participant Caller
-    participant Pool as Timed Permit Pool
-    participant Semaphore
-    participant Executor as Tokio Blocking Executor
-    participant Work as Blocking Closure
-    Caller->>Pool: call(what, timeout, closure)
-    Pool->>Semaphore: acquire owned permit
-    alt permit acquired before timeout
-        Semaphore-->>Pool: owned permit
-        Pool->>Executor: spawn blocking task with permit
-        Executor->>Work: run closure
-        alt closure returns before timeout
-            Work-->>Executor: value
-            Executor-->>Pool: task result
-            Pool-->>Caller: Ok(value)
-        else execution wait expires
-            Pool-->>Caller: TimedOut
-            Note over Work: Closure continues and retains permit until it returns
-        else task fails
-            Executor-->>Pool: join error
-            Pool-->>Caller: TaskFailed
+    participant C as Caller
+    participant P as TimedPermitPool
+    participant S as Semaphore
+    participant B as Blocking task
+    C->>P: call(what, timeout, closure)
+    P->>S: acquire_owned with timeout
+    alt permit unavailable
+        S-->>P: acquisition timeout
+        P-->>C: Busy
+    else permit acquired
+        S-->>P: owned permit
+        P->>B: spawn_blocking closure with permit
+        alt closure completes in time
+            B-->>P: value
+            P-->>C: Ok(value)
+            Note over B: Permit is dropped after the closure returns
+        else execution timeout
+            P-->>C: TimedOut
+            Note over B: Task may continue and retains the permit
+            B-->>S: Permit is released when the task finally returns
+        else task join fails
+            B-->>P: JoinError
+            P-->>C: TaskFailed
         end
-    else permit wait expires
-        Pool-->>Caller: Busy
-        Note over Caller: Closure was not scheduled
-    else semaphore is closed
-        Semaphore-->>Pool: acquire error
-        Pool-->>Caller: Closed
     end

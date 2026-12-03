@@ -1,0 +1,7 @@
+flowchart LR
+    Command["Package Adoption Command"] --> Handler["Package Adopt Handler"]
+    Handler --> Runner["Package Adopt Runner"]
+    Runner --> State["Adopt State"]
+    State --> Message["Package Adopt Status Message"]
+    Message --> Subject["Machine Scoped NATS Subject"]
+    Subject --> ControlPlane["OpenFrame Control Plane"]

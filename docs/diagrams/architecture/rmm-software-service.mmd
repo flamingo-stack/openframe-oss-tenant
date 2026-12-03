@@ -1,0 +1,13 @@
+flowchart LR
+    Events["Device Software and CVE Events"] --> Aggregation["Device Software Aggregation Repository"]
+    Aggregation --> SoftwareProjector["Software Projector"]
+    Aggregation --> VulnerabilityProjector["Vulnerability Projector"]
+    SoftwareProjector --> Matcher["Software Package Matcher"]
+    SoftwareProjector --> SoftwareRepo["Software Repository"]
+    VulnerabilityProjector --> VulnerabilityRepo["Vulnerability Repository"]
+    SoftwareRepo --> SoftwareReadModel["Tenant Software Read Model"]
+    VulnerabilityRepo --> VulnerabilityReadModel["Tenant Vulnerability Read Model"]
+    PackageAction["Package Action Request"] --> BrewHandler["Brew Package Manager Handler"]
+    PackageAction --> WingetHandler["WinGet Package Manager Handler"]
+    BrewHandler --> ScriptOrder["Software Script Order"]
+    WingetHandler --> ScriptOrder

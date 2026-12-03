@@ -1,0 +1,16 @@
+stateDiagram-v2
+    [*] --> Unknown
+    Unknown --> OriginalCaptured: read progress
+    OriginalCaptured --> Clean: reset
+    Clean --> Partial: complete one or more steps
+    Partial --> AllSteps: complete every user step
+    AllSteps --> Finished: finish onboarding
+    Finished --> Clean: reset
+    Clean --> Skipped: skip onboarding after partial progress
+    Skipped --> Clean: reset
+    Clean --> TourStarted: set tour dialog
+    TourStarted --> Clean: reset
+    Clean --> Restored: restore original progress
+    Skipped --> Restored: restore original progress
+    Finished --> Restored: restore original progress
+    Restored --> [*]

@@ -1,18 +1,20 @@
 sequenceDiagram
     participant Caller
-    participant Utility
-    participant Platform
-    participant Command
-    Caller->>Utility: run_as_admin
-    Utility->>Utility: check flag and admin state
-    alt elevated
-        Utility->>Command: run_command
-        Command-->>Utility: exit status
-    else prompt needed
-        Utility->>Platform: ensure_admin
-        Platform-->>Utility: prompt outcome
-        Utility->>Utility: set granted flag
-        Utility->>Command: run_command
-        Command-->>Utility: exit status
+    participant Utils as PermissionUtils
+    participant OS as Operating System
+    participant Command as Privileged Helper
+    Caller->>Utils: ensure_admin()
+    Utils->>Utils: Check cached flag and current privilege
+    alt Already privileged
+        Utils-->>Caller: Ok
+    else Needs elevation
+        Utils->>OS: Request administrator authorization
+        OS->>Command: Run elevation probe
+        Command-->>OS: Exit status
+        alt Probe succeeds
+            Utils->>Utils: Set process-local granted flag
+            Utils-->>Caller: Ok
+        else Probe fails
+            Utils-->>Caller: PermissionError
+        end
     end
-    Utility-->>Caller: success or error

@@ -1,151 +1,242 @@
 # Utils Fs
 
-Utils Fs is the OpenFrame Client agent's small persistence boundary for JSON state. It is implemented by the `openframe_agent_lib` Cargo dependency from OpenFrame OSS Library and is assembled into the client runtime by this repository. Its design protects state readers from partially written files and lets callers recover from malformed persisted state without preventing a fresh write.
+## Overview
 
-**Source:** [OpenFrame OSS Library `fs.rs`](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/clients/openframe-client/src/utils/fs.rs)
+The Utils Fs module provides defensive filesystem primitives for the OpenFrame client. It is implemented in the upstream OpenFrame OSS Library and consumed at runtime by the client bundled with OpenFrame OSS Tenant. Its responsibilities are deliberately narrow:
 
-## Responsibilities
+- Write bytes safely through a same-directory temporary file and an atomic replacement.
+- Read JSON files while distinguishing missing, valid, and corrupt state.
+- Quarantine malformed JSON without exposing file contents in diagnostic messages.
+- Preserve platform-specific behavior for Unix and Windows filesystem semantics.
 
-- Write byte content atomically in the target directory.
-- Synchronize temporary-file content before replacement to reduce the risk of a renamed but incomplete file after power loss.
-- Restore Unix permissions to `0644` for persisted files so normal user processes can read files created through the helper.
-- Read deserializable JSON while distinguishing missing, corrupt, and successfully parsed state.
-- Quarantine malformed JSON as a sibling file with a `.corrupt` suffix and emit structured warnings instead of repeatedly consuming the broken file.
-- On Windows, retry replacement when a target is temporarily held by another process and report lock-holder diagnostics if retries are exhausted.
+The module is part of the `openframe_agent_lib` client artifact. The pinned dependency recorded for OpenFrame OSS Tenant is `openframe_agent_lib` version `v0.0.5`.
 
-Utils Fs deliberately does not define state schemas, choose persistence paths, or retry general I/O errors. Callers own those policies and supply the concrete type through Serde deserialization.
+Source implementation: [OpenFrame OSS Library `fs.rs`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/utils/fs.rs).
 
-## Architecture and Boundaries
+## Architectural Role
+
+Utils Fs sits below client services that persist configuration, state, credentials, update metadata, and other JSON-backed records. It does not own a database or a long-running process. Instead, it establishes filesystem safety and recovery behavior used by higher-level services.
 
 ```mermaid
 flowchart LR
-    ClientRuntime["OpenFrame Client runtime"] --> StateOwner["State-owning service"]
-    StateOwner --> JsonApi["Utils Fs JSON read API"]
-    StateOwner --> WriteApi["Utils Fs atomic write API"]
-    JsonApi --> LocalFile["Persistent JSON file"]
-    WriteApi --> TempFile["Same-directory temporary file"]
-    TempFile --> Replace["Atomic replacement"]
-    Replace --> LocalFile
-    JsonApi --> Quarantine["Sibling corrupt file"]
-    Quarantine --> LocalDirectory["Persistent state directory"]
-    LocalFile --> LocalDirectory
+    Services["OpenFrame Client Services"] --> JsonApi["JSON Read APIs"]
+    Services --> WriteApi["Atomic Write API"]
+    JsonApi --> Parser["JSON Parser"]
+    Parser --> Outcome["Parsed, Missing, or Corrupt"]
+    WriteApi --> Temp["Same-Directory Temporary File"]
+    Temp --> Sync["Flush and Sync"]
+    Sync --> Replace["Atomic Replacement"]
+    Replace --> State["Persistent Client State"]
+    Outcome --> Recovery["Service Recovery Decision"]
+    Corrupt["Malformed JSON"] --> Quarantine["Corrupt Sidecar"]
+    Parser --> Corrupt
 ```
 
-The caller-facing portion consists of `atomic_write`, `read_json_or_quarantine`, and `parse_json_or_quarantine`. `JsonFile<T>` represents the result of a tolerant read, while its `parsed` convenience method projects either a parsed value or `None`. The internal quarantine-path helper derives the sibling name used for a malformed file.
+The module is intentionally independent of OpenFrame API, gateway, authorization, and service-layer protocols. Those layers decide what a persisted value means; Utils Fs decides how the value is safely written and how damaged state is reported.
 
-The module is part of the OpenFrame Client Core utility layer. It complements platform directory and permission facilities, which decide where durable agent data belongs and establish the containing directory's access policy. Utils Fs only creates the direct parent directory necessary for an atomic write.
+## Core Components
 
-## Component Model
+### `atomic_write`
 
-| Component | Role | Observable result |
-|---|---|---|
-| `atomic_write` | Creates a same-directory temporary file, writes content, synchronizes it, and persists it over the destination. | The destination changes as a replacement operation rather than exposing an in-place partial write. |
-| `JsonFile<T>` | Result enum for tolerant JSON reads. | `Missing`, `Corrupt`, or `Parsed(T)`. |
-| `JsonFile::parsed` | Consumes a read result and extracts a value when present. | `Some(T)` only for the parsed variant. |
-| `read_json_or_quarantine` | Reads a path and delegates JSON decoding and malformed-file handling. | Missing files are normal; other read failures retain context and return an error. |
-| `parse_json_or_quarantine` | Deserializes supplied bytes and quarantines invalid source content. | Parsed data or a corrupt result after a rename attempt and warning. |
+`atomic_write(path, contents)` writes byte content to `path` without allowing readers to observe a partially written file.
 
-## Atomic Write Process
+The operation is implemented as follows:
 
-The write path places the temporary file in the same directory as the destination. This is essential because the final persistence step can replace the destination atomically only when both paths are on the same filesystem.
+1. Resolve the destination parent directory and create it when necessary.
+2. Create a temporary file in the destination directory.
+3. Write the complete byte sequence to the temporary file.
+4. On Unix, change the temporary file mode from the temporary-file default of `0o600` to `0o644`, matching the stated readability behavior of a normal filesystem write.
+5. Call `sync_all` before replacement so a successful rename does not leave a newly named file with missing or zero-filled data after a power loss.
+6. Persist the temporary file over the destination path.
+7. On Windows, retry replacement when the target is briefly held by another process.
 
-```mermaid
-flowchart TD
-    Start["Caller supplies destination and content"] --> Parent["Resolve parent directory"]
-    Parent --> Ensure["Create parent directory if needed"]
-    Ensure --> Temp["Create same-directory temporary file"]
-    Temp --> Write["Write all content bytes"]
-    Write --> Permissions["Apply Unix read permissions"]
-    Permissions --> Sync["Synchronize temporary file"]
-    Sync --> Persist["Persist temporary file over destination"]
-    Persist --> Success{"Persist succeeded?"}
-    Success -->|"yes"| Complete["Return success"]
-    Success -->|"no on Windows lock"| Retry["Retry rename with delays"]
-    Success -->|"no otherwise"| Failure["Return contextual error"]
-    Retry --> RetryResult{"Rename succeeded?"}
-    RetryResult -->|"yes"| Complete
-    RetryResult -->|"no"| Diagnose["Log lock-holder diagnostics and remove temporary file"]
-    Diagnose --> Failure
-```
-
-### Durability and replacement semantics
-
-`atomic_write` calls `sync_all` before the replacement step. The documented intent is to avoid a power-loss case where a rename becomes visible but file content has not reached durable storage, which can manifest as a zero-filled file. It then persists the named temporary file over the destination. On Unix, the temporary file's default restrictive permissions are changed to `0644` before persistence.
-
-On Windows, a failed replacement caused by access-denied or sharing-violation errors triggers a bounded retry sequence. The fallback uses rename attempts separated by increasing delays of 100, 200, 400, 800, and 1600 milliseconds. If all attempts fail, the module logs diagnostics for both the target and temporary paths, tries to remove the temporary file, and returns the underlying failure with destination context.
-
-## JSON Read and Recovery Flow
-
-`read_json_or_quarantine` treats a missing file as expected state, not as an error. It returns `JsonFile::Missing`. A readable file is decoded through `parse_json_or_quarantine`; non-not-found read failures instead propagate as contextual errors because the module cannot safely classify them as absent or malformed state.
-
-```mermaid
-flowchart TD
-    ReadStart["Read requested JSON path"] --> ReadFile{"Read succeeded?"}
-    ReadFile -->|"not found"| Missing["Return Missing"]
-    ReadFile -->|"other error"| ReadError["Return contextual read error"]
-    ReadFile -->|"bytes read"| Decode["Deserialize JSON bytes"]
-    Decode --> Valid{"Valid JSON for target type?"}
-    Valid -->|"yes"| ParsedValue["Return Parsed value"]
-    Valid -->|"no"| Rename["Rename source to sibling corrupt file"]
-    Rename --> Warn["Emit warning with size and parse error"]
-    Warn --> Corrupt["Return Corrupt"]
-```
-
-### Quarantine behavior
-
-For invalid JSON, Utils Fs appends `.corrupt` to the original file name in the same directory and attempts a rename. It returns `JsonFile::Corrupt` whether or not that rename succeeds, because the supplied content has already failed deserialization. The warning records the source path, byte count, parser error, and whether the bytes were entirely zeroes. The latter is useful when investigating interrupted or damaged persistence.
-
-A subsequent state save can therefore create a clean replacement file while preserving the malformed content when the rename succeeded. If a `.corrupt` sibling already exists, the rename itself may fail; that failure is warned about rather than converted into a read error.
-
-## Component Interaction
+A same-directory temporary file is important because replacement within one filesystem can be atomic, while a temporary file in another filesystem could require a non-atomic copy.
 
 ```mermaid
 sequenceDiagram
-    participant Owner as State-owning service
+    participant Caller
     participant Fs as Utils Fs
-    participant Disk as Local filesystem
-    Owner->>Fs: read_json_or_quarantine(path)
-    Fs->>Disk: read(path)
-    alt file missing
-        Fs-->>Owner: JsonFile::Missing
-    else valid JSON
-        Fs-->>Owner: JsonFile::Parsed(value)
-    else invalid JSON
-        Fs->>Disk: rename(path, path.corrupt)
-        Fs-->>Owner: JsonFile::Corrupt
-    end
-    Owner->>Fs: atomic_write(path, serialized state)
-    Fs->>Disk: create temp, write, sync, replace
-    Fs-->>Owner: success or contextual error
+    participant Temp as Temporary File
+    participant Target as Destination
+    Caller->>Fs: atomic_write(path, bytes)
+    Fs->>Fs: Create parent directory
+    Fs->>Temp: Create temp file in destination directory
+    Fs->>Temp: Write all bytes
+    Fs->>Temp: Sync file contents
+    Fs->>Target: Atomically replace destination
+    Target-->>Caller: Success or contextual error
 ```
 
-## Integration Guidance
+On Windows, a replacement can fail because antivirus software, backup software, or another process temporarily holds the destination. The platform-specific `held_target` helper recognizes sharing and access-denied errors, then retries with delays of 100, 200, 400, 800, and 1,600 milliseconds. If replacement still fails, it reports the locking processes when possible and attempts to remove the temporary file.
 
-Use Utils Fs for small local state whose loss or reset can be recovered by higher-level client services. Typical callers should:
+### `JsonFile<T>`
 
-1. Select and secure an application-owned directory through the platform directory and permission facilities.
-2. Call `read_json_or_quarantine` with the desired deserialization type.
-3. Treat `Missing` and `Corrupt` as inputs to initialization or recovery, while preserving operational visibility through the emitted warnings.
-4. Serialize the replacement state in the owning service.
-5. Use `atomic_write` to publish the complete replacement document.
+`JsonFile<T>` is the result type for tolerant JSON reads:
 
-Do not assume that `Corrupt` contains a recoverable value: the type intentionally exposes only the state classification. Do not use this helper for multi-file transactions, concurrent state merging, or durable database semantics; atomic replacement protects a single destination file, not coordination across independent writers.
+- `Missing`: the path does not exist.
+- `Parsed(T)`: the file exists and deserializes successfully.
+- `Corrupt`: the file exists but cannot be parsed. The module attempts to move it aside first.
 
-## Failure Handling Summary
+The `parsed` method converts only `Parsed(T)` into `Some(T)`. Both `Missing` and `Corrupt` become `None`, which is useful for services whose recovery behavior is to recreate state from defaults or from a remote source.
 
-| Situation | Module behavior | Caller responsibility |
-|---|---|---|
-| Parent directory does not exist during write | Creates it. | Ensure the selected path and directory permissions are appropriate. |
-| Write, synchronization, or replacement fails | Returns an error enriched with the affected path where applicable. | Surface, retry, or degrade according to the owning service's policy. |
-| Destination is temporarily held on Windows | Retries bounded rename attempts. | Handle the returned failure after retry exhaustion. |
-| JSON file is absent | Returns `Missing`. | Initialize default state if appropriate. |
-| JSON content is malformed | Attempts quarantine, logs a warning, and returns `Corrupt`. | Rebuild state and write a clean replacement if safe. |
-| JSON path cannot be read for another reason | Returns a contextual error. | Investigate access, filesystem, or device failures. |
+This type keeps absence and corruption distinguishable until the caller explicitly chooses to collapse them.
 
-## Maintenance Notes
+### `CorruptJson`
 
-- Keep temporary files in the destination directory; moving them elsewhere can invalidate atomic replacement assumptions.
-- Preserve the explicit synchronization step when changing write behavior, because it addresses a durability failure mode rather than merely flushing language-level buffers.
-- Maintain the distinction between missing, corrupt, and unreadable files. Collapsing these states would hide operational faults or remove recovery behavior.
-- Any change to Windows replacement handling should retain bounded retries and meaningful diagnostics, as antivirus and backup software can transiently hold agent files open.
-- Quarantine preserves evidence only when its rename succeeds. Operational tooling should collect warnings and `.corrupt` files when investigating recurring state damage.
+`CorruptJson` is the structured error produced when JSON parsing fails through `read_json` or the internal parser. Its diagnostic representation includes:
+
+- The path.
+- The JSON error classification.
+- The line and column of the parsing failure.
+- The byte size.
+- Whether the file consists entirely of zero bytes.
+
+It does not include the file contents. This is important because JSON files handled by the client can contain credentials, tokens, identifiers, or other sensitive state.
+
+### `read_json`
+
+`read_json<T>(path)` is the strict read path:
+
+- Returns `Ok(None)` when the file is absent.
+- Returns `Ok(Some(value))` when the file parses.
+- Returns `Err(CorruptJson)` when parsing fails.
+- Returns a contextual filesystem error for failures other than a missing file.
+
+The original malformed file remains in place. This behavior is appropriate when the caller needs the failure to remain visible or wants to decide independently how to recover.
+
+### `read_json_or_quarantine`
+
+`read_json_or_quarantine<T>(path)` is the recovery-oriented read path. It reads the file and delegates parsing to `parse_json_or_quarantine`:
+
+- Missing files return `JsonFile::Missing`.
+- Valid files return `JsonFile::Parsed(value)`.
+- Invalid files return `JsonFile::Corrupt` after an attempted quarantine.
+
+The function itself returns an `anyhow::Result` only for filesystem failures that prevent reading. A JSON syntax or deserialization failure is represented as a `JsonFile::Corrupt` outcome rather than propagated as a normal read error.
+
+### `parse_json_or_quarantine`
+
+`parse_json_or_quarantine(path, bytes)` parses already-read bytes and handles malformed content. When parsing fails, the source is renamed to a sidecar path formed by appending `.corrupt` to the filename. For example, a file named `state.json` is quarantined as `state.json.corrupt`.
+
+The function logs:
+
+- The original path.
+- The file size.
+- Whether all bytes were zero.
+- The quarantine path when the rename succeeds.
+- The parser error classification and position.
+
+When the rename fails, the function still returns `JsonFile::Corrupt` and logs the rename failure. This means callers can start fresh even when the damaged file could not be moved aside, while operators retain a diagnostic signal.
+
+### `parsed`
+
+`parsed(self)` is a convenience conversion on `JsonFile<T>`. It is not a second read or recovery operation. It consumes the result and returns the contained value only for `JsonFile::Parsed`.
+
+## Read And Recovery Flow
+
+```mermaid
+flowchart TD
+    Start["Request JSON Read"] --> Read["Read File Bytes"]
+    Read --> Missing{{"File Missing?"}}
+    Missing -->|"Yes"| MissingResult["Return Missing"]
+    Missing -->|"No"| Decode["Deserialize JSON"]
+    Decode --> Valid{{"Parse Successful?"}}
+    Valid -->|"Yes"| Parsed["Return Parsed Value"]
+    Valid -->|"No, strict path"| Error["Return CorruptJson Error"]
+    Valid -->|"No, quarantine path"| Rename["Rename to .corrupt"]
+    Rename --> Corrupt["Return Corrupt"]
+```
+
+The strict and recovery-oriented APIs share the same byte-reading and parsing model. Their difference is the policy applied after a parse failure:
+
+| API | Missing file | Valid JSON | Invalid JSON |
+| --- | --- | --- | --- |
+| `read_json` | `Ok(None)` | `Ok(Some(value))` | `Err(CorruptJson)` |
+| `read_json_or_quarantine` | `JsonFile::Missing` | `JsonFile::Parsed(value)` | `JsonFile::Corrupt` |
+
+## Filesystem Safety Properties
+
+### Atomic Replacement
+
+The writer never writes directly to the destination. A reader therefore sees either the old complete file or the new complete file, rather than an intermediate prefix. The temporary file is created beside the destination so the final replacement remains a same-filesystem operation.
+
+### Durability Before Rename
+
+`sync_all` is called before the temporary file is persisted. This reduces the risk that the directory entry points to a file whose content was not durably flushed before a crash or power interruption.
+
+### Parent Directory Creation
+
+`atomic_write` creates the destination parent directory before creating the temporary file. A missing directory is therefore part of normal setup rather than a separate prerequisite for callers.
+
+### Permission Handling
+
+On Unix, the temporary file starts with restrictive temporary-file permissions and is changed to `0o644` before replacement. The code does not apply this Unix-specific permission operation on Windows.
+
+### Windows Held-File Recovery
+
+Windows file-sharing rules can prevent a direct replacement even when the destination is otherwise valid. The retry helper gives short-lived holders time to release the file and emits holder information when the retry budget is exhausted.
+
+### Diagnostic Privacy
+
+Corruption diagnostics report metadata and parser location, not raw file bytes. This allows logs to support troubleshooting without copying persisted secrets into log output.
+
+## Supporting Internal Helpers
+
+The source file also contains internal helpers that support the public behavior:
+
+- `read_bytes` maps a not-found filesystem error to `None` and adds path context to other read failures.
+- `parse_json` converts a `serde_json` parsing failure into `CorruptJson` and records size and all-zero metadata.
+- `quarantine_path` constructs the `.corrupt` sibling path.
+- `open_regular_file` opens a file for reading only when it is a regular file. On Unix it rejects symlink traversal and files with more than one hard link; on Windows it opens with a reparse-point flag, though the hard-link count is not checked.
+
+`open_regular_file` is not listed among the module's core exported components, but it documents an additional defense available within the source against user-writable paths redirecting file access elsewhere.
+
+## Usage Guidance
+
+Use `atomic_write` for state that may be read concurrently or must not be observed half-written. Serialize the value before calling it, and treat its returned error as a failed persistence operation.
+
+Use `read_json` when corruption should remain an explicit error and the caller needs to decide whether to alert, retry, or stop.
+
+Use `read_json_or_quarantine` when a malformed local file should not prevent the client from recreating state. Inspect `JsonFile::Corrupt` separately when telemetry or user-facing diagnostics need to distinguish corruption from a first run.
+
+Use `JsonFile::parsed` only when missing and corrupt state are intentionally equivalent for the caller. Keeping the full enum until the recovery decision is made preserves useful operational information.
+
+## Failure Modes And Recovery
+
+| Failure | Behavior | Caller Consideration |
+| --- | --- | --- |
+| Destination parent is unavailable | `atomic_write` returns a contextual error | Do not treat the write as committed |
+| Temporary file cannot be created | Returns an error naming the parent directory | Check permissions and filesystem availability |
+| Bytes cannot be written or synced | Returns the underlying error | The previous destination remains in place when replacement has not occurred |
+| Destination is briefly held on Windows | Replacement is retried | The caller blocks for the bounded retry period |
+| Destination remains held on Windows | Logs holder details when available and returns an error | Preserve or retry at a higher level as appropriate |
+| JSON file is absent | Returns `None` or `Missing` | Initialize defaults or request remote state |
+| JSON is malformed | Returns `CorruptJson` or quarantines and returns `Corrupt` | Decide whether to recreate state and report the incident |
+| Quarantine rename fails | Logs the failure and returns `Corrupt` | A later write may still replace the original path |
+
+## Integration Boundaries
+
+Utils Fs is a lower-level utility used by the OpenFrame client artifact supplied by the OpenFrame OSS Library. It does not define the client configuration schema, authentication protocol, NATS subjects, update workflow, or service lifecycle. Those concerns belong to the higher-level client components that call these primitives.
+
+The module's main integration boundary is therefore a path and serialized byte representation:
+
+```mermaid
+flowchart LR
+    Model["Client State Model"] --> Serialize["Serialize to JSON Bytes"]
+    Serialize --> Atomic["atomic_write"]
+    Atomic --> Disk["Complete JSON File"]
+    Disk --> Read["read_json or read_json_or_quarantine"]
+    Read --> Deserialize["Deserialize to Client State Model"]
+    Read --> Recovery["Missing or Corrupt Recovery"]
+```
+
+## Source And Ownership
+
+- **Runtime consumer:** OpenFrame client in OpenFrame OSS Tenant.
+- **Library source:** OpenFrame OSS Library.
+- **Artifact:** `openframe_agent_lib`.
+- **Pinned version:** `v0.0.5`.
+- **Implementation file:** `clients/openframe-client/src/utils/fs.rs`.
+- **Primary dependencies visible in the implementation:** Rust standard filesystem and I/O APIs, `anyhow`, `serde`, `serde_json`, `tempfile`, and `tracing`.
+
+The source link above points to the verified upstream implementation used to assemble this module; it is not duplicated in the tenant repository.

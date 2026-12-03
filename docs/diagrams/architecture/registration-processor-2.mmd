@@ -1,12 +1,17 @@
 flowchart TD
-    Start["Process invoked"] --> ReadMachineId["Read machine identifier"]
-    ReadMachineId --> HasMachineId{{"Machine identifier present?"}}
-    HasMachineId -->|"yes"| AlreadyRegistered["Log already registered"]
-    AlreadyRegistered --> Complete["Return success"]
-    HasMachineId -->|"no"| Attempt["Call registration service"]
-    Attempt --> Successful{{"Registration succeeded?"}}
-    Successful -->|"yes"| SuccessLog["Log registration succeeded"]
-    SuccessLog --> Complete
-    Successful -->|"no"| FailureLog["Log contextual registration error"]
-    FailureLog --> Delay["Wait 60 seconds"]
-    Delay --> Attempt
+    Start["Start process"] --> ReadId["Read machine ID"]
+    ReadId --> Corrupt{"Configuration is corrupt?"}
+    Corrupt -->|"Yes"| ReadCredentials["Read persisted credentials"]
+    ReadCredentials --> ReplaceConfig["Replace corrupt configuration"]
+    ReplaceConfig --> ReadIdAgain["Read machine ID again"]
+    ReadIdAgain --> HasId{"Machine ID is non-empty?"}
+    Corrupt -->|"No"| ReadError{"Read succeeded?"}
+    ReadError -->|"No"| ReturnError["Return error"]
+    ReadError -->|"Yes"| HasId
+    HasId -->|"Yes"| AlreadyRegistered["Log already registered and return"]
+    HasId -->|"No"| Attempt["Attempt registration"]
+    Attempt --> Success{"Registration succeeded?"}
+    Success -->|"Yes"| Registered["Log success and return"]
+    Success -->|"No"| LogFailure["Log failure"]
+    LogFailure --> Wait["Wait 60 seconds"]
+    Wait --> Attempt

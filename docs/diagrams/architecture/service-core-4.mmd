@@ -1,0 +1,19 @@
+sequenceDiagram
+    participant SCM as Service Manager
+    participant Core as Service Core
+    participant Dirs as Directory Manager
+    participant Config as Initial Configuration
+    participant Client as Client Runtime
+    SCM->>Core: Start service
+    Core->>Dirs: Select directories and run health check
+    Core->>Config: Check configuration
+    alt configuration is absent
+        Core->>Core: Poll until auth writes configuration
+        Config-->>Core: Configuration detected
+    else configuration is present
+        Config-->>Core: Configuration available
+    end
+    Core->>Client: Construct client
+    Core->>Client: Start asynchronous runtime
+    Client-->>Core: Completion or failure
+    Core-->>SCM: Stop status

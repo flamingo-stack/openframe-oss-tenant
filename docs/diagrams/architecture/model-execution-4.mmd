@@ -1,0 +1,17 @@
+sequenceDiagram
+    participant Sender as Control Plane
+    participant Listener as Client Listener
+    participant Model as Model Execution
+    participant Service as Execution Service
+    participant Host as Platform Executor
+    participant Results as Result Publisher
+    Sender->>Listener: Send execution payload
+    Listener->>Model: Parse message payload
+    Model-->>Listener: ExecutionMessage
+    Listener->>Model: Convert to requests
+    Model-->>Listener: ExecutionRequest values
+    Listener->>Service: Submit normalized request
+    Service->>Host: Execute code with shell and policy
+    Host-->>Service: Output, exit code, timing, timeout state
+    Service->>Results: Build RMM result
+    Results-->>Sender: Publish execution result

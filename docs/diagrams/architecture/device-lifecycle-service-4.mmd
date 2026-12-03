@@ -1,0 +1,5 @@
+stateDiagram-v2
+    [*] --> PENDING
+    PENDING --> PENDING: Missing heartbeat or tool connection
+    PENDING --> MANAGED: Feature enabled and all prerequisites met
+    MANAGED --> MANAGED: Repeated promotion request ignored

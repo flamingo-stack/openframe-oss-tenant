@@ -1,0 +1,7 @@
+flowchart TD
+    Start["Receive UpdaterParams"] --> LogStep["Emit Informational Log"]
+    LogStep --> Decision{{"Linux Launcher Implemented?"}}
+    Decision -->|"No"| ErrorStep["Construct anyhow Error"]
+    ErrorStep --> ReturnError["Return Err"]
+    Decision -->|"Future"| LaunchStep["Start Linux Updater"]
+    LaunchStep --> ReturnSuccess["Return LaunchedUpdater"]

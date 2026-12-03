@@ -1,0 +1,7 @@
+flowchart TD
+    Message["Remote-access NATS message"] --> Receive["Subscription receives message"]
+    Receive --> Log["Log message subject"]
+    Log --> Spawn["Spawn non-blocking launch task"]
+    Spawn --> Ensure["Ensure chat GUI is running"]
+    Ensure --> Ready["Chat application available"]
+    Ensure --> Failure["Launch failure logged as warning"]

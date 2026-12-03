@@ -1,0 +1,16 @@
+sequenceDiagram
+    participant Pipeline as Pipeline Runner
+    participant Test as Remote Access Policy Test
+    participant Policy as Remote Access Policy API
+    participant Context as Pipeline Context
+    Pipeline->>Test: Run setup case
+    Test->>Policy: Set tenant mode to SILENT_ACCESS
+    Policy-->>Test: Return previous mode
+    Test->>Context: Store previous mode
+    Test-->>Pipeline: Confirm silent access
+    Pipeline->>Pipeline: Run unattended remote-session tests
+    Pipeline->>Test: Run teardown case
+    Test->>Context: Read previous mode
+    Test->>Policy: Restore previous mode
+    Policy-->>Test: Confirm restored mode
+    Test-->>Pipeline: Finish with tenant state preserved

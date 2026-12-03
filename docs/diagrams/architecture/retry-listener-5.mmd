@@ -1,0 +1,9 @@
+stateDiagram-v2
+    [*] --> Initial
+    Initial --> RetryAttemptFailed: onError with retryable exception
+    RetryAttemptFailed --> RetryAttemptFailed: another retryable failure
+    RetryAttemptFailed --> Recovered: close with null throwable
+    RetryAttemptFailed --> Exhausted: close with retryable throwable
+    Initial --> [*]: close with zero retries
+    Recovered --> [*]
+    Exhausted --> [*]

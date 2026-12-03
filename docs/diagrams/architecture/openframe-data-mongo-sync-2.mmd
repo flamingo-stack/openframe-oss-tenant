@@ -1,12 +1,23 @@
-flowchart LR
-    Application["Application request"] --> Context["Tenant context"]
-    Context --> TenantMode{"Tenant isolation enabled?"}
+flowchart TD
+    Root["Openframe Data Mongo Sync"] --> Config["Mongo Sync Configuration"]
+    Root --> Repositories["Repository Components"]
+    Root --> Publishing["Publishing Repositories"]
+    Root --> Services["Mongo-Backed Services"]
+    Root --> Operations["Operational Components"]
 
-    TenantMode -->|"yes"| TenantTemplate["Tenant-aware MongoTemplate"]
-    TenantMode -->|"no"| StandardTemplate["MongoTemplate"]
+    Repositories --> Domain["Domain Repository Groups"]
+    Domain --> Devices["Devices and Assignments"]
+    Domain --> Users["Users and Authentication"]
+    Domain --> Tickets["Tickets and Time Tracking"]
+    Domain --> Rmm["RMM and Software"]
+    Domain --> Notifications["Notifications and Events"]
 
-    TenantTemplate --> TenantQuery["Tenant-scoped query"]
-    StandardTemplate --> StandardQuery["Standard query"]
+    Publishing --> Projections["Event Projections"]
+    Publishing --> Events["Aggregate Events"]
 
-    TenantQuery --> MongoDb["MongoDB"]
-    StandardQuery --> MongoDb
+    Services --> Machine["Machine Services"]
+    Services --> RmmServices["RMM Services"]
+
+    Operations --> Retry["Retry Listener"]
+    Operations --> Sequences["Sequence Repositories"]
+    Operations --> Auditing["Audit and Change Logging"]

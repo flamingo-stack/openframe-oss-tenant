@@ -1,0 +1,11 @@
+flowchart LR
+    Files["Log Files"] --> Sources["FileLogSource"]
+    Sources --> Parser["Log Parser"]
+    Parser --> Entries["LogEntry Values"]
+    Entries --> Registry["LogSourceRegistry"]
+    Registry --> Pipeline["Logging Pipeline"]
+    Sources --> Offsets["Offset Files"]
+    Offsets --> Sources
+    Pipeline --> Decision{{"Commit or Rollback?"}}
+    Decision -->|"commit_all"| Sources
+    Decision -->|"rollback_all"| Sources

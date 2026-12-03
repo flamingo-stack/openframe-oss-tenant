@@ -1,23 +1,26 @@
 sequenceDiagram
-    participant Timer as Batch timer
-    participant Registry as Log source registry
-    participant Connection as NATS log connection
-    participant Broker as JetStream broker
-    Timer->>Registry: Read up to 50 logs
-    alt No logs available
-        Registry-->>Timer: Empty result
-        Timer->>Timer: Check log rotation
-    else Logs available
-        Registry-->>Timer: Log entries
-        Timer->>Connection: Publish serialized log batch
-        Connection->>Broker: Publish to agents.logs
-        Broker-->>Connection: Publish acknowledgment
-        alt Acknowledgment received
-            Connection-->>Timer: Success
-            Timer->>Registry: Commit all source positions
-            Timer->>Timer: Save main log offset
+    participant Timer as Batch Timer
+    participant Registry as Source Registry
+    participant Parser as Log Parser
+    participant Connection as NATS Connection
+    participant Server as Logs Endpoint
+    participant Rotation as Rotation Manager
+
+    Timer->>Registry: Read up to 50 pending entries
+    Registry->>Parser: Parse source data
+    Parser-->>Registry: Log entries
+    alt No entries
+        Registry->>Rotation: Evaluate rotation
+    else Entries available
+        Registry-->>Connection: LogBatchMessage
+        Connection->>Server: Publish agents.logs
+        Server-->>Connection: Publish acknowledgment
+        alt Acknowledgment succeeds
+            Connection-->>Registry: Delivery accepted
+            Registry->>Registry: Commit offsets
+            Registry->>Rotation: Reload offset and evaluate rotation
         else Publish or acknowledgment fails
-            Connection-->>Timer: Error
-            Timer->>Registry: Roll back all source positions
+            Connection-->>Registry: Delivery failed
+            Registry->>Registry: Roll back offsets
         end
     end

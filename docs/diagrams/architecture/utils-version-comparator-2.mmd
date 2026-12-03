@@ -1,11 +1,12 @@
 flowchart TD
-    Start["Receive source and target strings"] --> ParseSource["Normalize and parse source"]
-    ParseSource --> SourceValid{"Source valid?"}
-    SourceValid -->|"no"| Invalid["Return None"]
-    SourceValid -->|"yes"| ParseTarget["Normalize and parse target"]
-    ParseTarget --> TargetValid{"Target valid?"}
-    TargetValid -->|"no"| Invalid
-    TargetValid -->|"yes"| Compare["Compare target against source"]
-    Compare --> Components["Use major, minor, patch, and prerelease"]
-    Components --> IgnoreBuild["Ignore build metadata"]
-    IgnoreBuild --> Ordered["Return Less, Equal, or Greater"]
+    RawInput["Raw Version Strings"] --> ParseFrom["Parse from Version"]
+    RawInput --> ParseTo["Parse to Version"]
+    ParseFrom --> ParsedFrom["Parsed from Version"]
+    ParseTo --> ParsedTo["Parsed to Version"]
+    ParsedFrom --> Compare["Compare Versions"]
+    ParsedTo --> Compare
+    Compare --> Precedence["Semantic Precedence"]
+    Precedence --> Ordering["Ordering"]
+    ParseFrom --> Invalid["Invalid Input"]
+    ParseTo --> Invalid
+    Invalid --> NoneResult["No Result"]

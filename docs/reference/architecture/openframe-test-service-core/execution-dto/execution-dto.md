@@ -1,80 +1,170 @@
 # Execution Dto
 
-Execution Dto supplies test-side Java data-transfer objects for deserializing GraphQL execution and schedule-history responses. It is implemented by the `com.openframe.oss:openframe-test-service-core` library (version `7.0.11`), which this repository runs as part of its OpenFrame test service. The objects deliberately model response data rather than execute work: they make end-to-end tests able to assert dispatch progress, per-device script outcomes, and cursor-based pagination.
+## Overview
 
-## Scope
+The Execution Dto module defines the test-service data-transfer objects used to represent script execution activity and scheduled execution runs. It belongs to the `openframe-test-service-core` artifact in the OpenFrame OSS Library and is consumed by this repository through the `openframe-test` service.
 
-The module contains three response-shaping types:
+The module contains three supplied DTOs:
 
-- [`ScheduleRun`](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/openframe-test-service-core/src/main/java/com/openframe/test/data/dto/execution/ScheduleRun.java) represents one firing of a schedule across its assigned devices.
-- [`ScheduleRunEdge`](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/openframe-test-service-core/src/main/java/com/openframe/test/data/dto/execution/ScheduleRunEdge.java) wraps a schedule-run node and the cursor used by a GraphQL connection.
-- [`ScriptExecutionEdge`](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/openframe-test-service-core/src/main/java/com/openframe/test/data/dto/execution/ScriptExecutionEdge.java) wraps a per-machine `ScriptExecution` record and its pagination cursor.
+- `ScheduleRun` represents one firing of a schedule against assigned devices.
+- `ScheduleRunEdge` wraps a `ScheduleRun` in a cursor-based collection edge.
+- `ScriptExecutionEdge` wraps a `ScriptExecution` in the same connection-oriented shape.
 
-## Architecture
+`ScriptExecution` is the node type referenced by `ScriptExecutionEdge`. It describes the script, schedule, target machine, execution status, timing, process result, and captured output.
+
+## Module Position
+
+Execution Dto is a small contract layer inside the test-service DTO model. It does not execute scripts, schedule work, persist results, or make network requests. It provides Java objects that can be populated from and serialized to execution-related GraphQL response shapes.
+
+The implementation is supplied by the OpenFrame OSS Library at version `7.0.11` through `com.openframe.oss:openframe-test-service-core`. The verified source files are:
+
+- [ScheduleRun source](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-test-service-core/src/main/java/com/openframe/test/data/dto/execution/ScheduleRun.java)
+- [ScheduleRunEdge source](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-test-service-core/src/main/java/com/openframe/test/data/dto/execution/ScheduleRunEdge.java)
+- [ScriptExecutionEdge source](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-test-service-core/src/main/java/com/openframe/test/data/dto/execution/ScriptExecutionEdge.java)
+
+## Architecture Overview
+
+Node objects carry execution data, while edge objects add cursor metadata for connection pagination.
 
 ```mermaid
-flowchart LR
-    TestCase["Integration Test"] -->|"requests execution history"| GraphQL["GraphQL API"]
-    GraphQL -->|"connection response"| ScheduleEdge["ScheduleRunEdge"]
-    ScheduleEdge -->|"node"| ScheduleRun["ScheduleRun"]
-    GraphQL -->|"connection response"| ScriptEdge["ScriptExecutionEdge"]
-    ScriptEdge -->|"node"| ScriptExecution["ScriptExecution"]
-    ScheduleEdge -->|"cursor"| PageCursor["Pagination Cursor"]
-    ScriptEdge -->|"cursor"| PageCursor
+flowchart TD
+    Response["GraphQL response"] --> ScheduleEdge["ScheduleRunEdge"]
+    Response --> ScriptEdge["ScriptExecutionEdge"]
+    ScheduleEdge --> ScheduleNode["ScheduleRun"]
+    ScriptEdge --> ScriptNode["ScriptExecution"]
+    ScheduleEdge --> ScheduleCursor["Cursor metadata"]
+    ScriptEdge --> ScriptCursor["Cursor metadata"]
+    ScheduleNode --> ScheduleData["Schedule identity, status, timing, and machine counts"]
+    ScriptNode --> ScriptData["Script identity, machine, status, timing, output, and result"]
 ```
 
-The edge types follow the GraphQL connection convention: `node` retains the domain response while `cursor` identifies that item’s position for a subsequent page request. `ScheduleRun` is an aggregate view of one schedule dispatch; `ScriptExecution` is its device-level execution detail.
+The connection envelope is separate from the node payload. Consumers can process execution data while retaining the cursor needed to traverse a larger result set.
 
 ## Component Responsibilities
 
-### ScheduleRun
+### Schedule Run
 
-`ScheduleRun` captures the lifecycle and aggregate response state for one schedule fire:
+`ScheduleRun` models one scheduled dispatch. Its fields are:
 
-| Field group | Fields | Test purpose |
-|---|---|---|
-| Identity and linkage | `id`, `executionId`, `scheduleId` | Correlate the run with its execution and schedule. |
-| Lifecycle | `status`, `dispatchedAt`, `finishedAt` | Assert that dispatch occurred and that the run reaches an expected terminal or in-progress state. |
-| Aggregate progress | `totalMachineCount`, `respondedMachineCount` | Verify the number of targets and recorded device responses. |
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `id` | `String` | Schedule-run identifier. |
+| `executionId` | `String` | Identifier connecting the run to an execution. |
+| `scheduleId` | `String` | Originating schedule identifier. |
+| `status` | `String` | Current scheduled-run status. |
+| `totalMachineCount` | `Integer` | Number of targeted machines. |
+| `respondedMachineCount` | `Integer` | Number of machines that have responded. |
+| `dispatchedAt` | `String` | Dispatch timestamp. |
+| `finishedAt` | `String` | Completion timestamp. |
 
-The timestamps are represented as strings, preserving the API response format for assertions without imposing a client-side time parser.
+The total and responded counts allow a consumer to distinguish intended fan-out from observed responses. Timestamps are strings because the DTO preserves the service representation without adding local date parsing or timezone policy.
 
-### ScheduleRunEdge
+### Schedule Run Edge
 
-`ScheduleRunEdge` is a minimal connection element containing:
+`ScheduleRunEdge` is a connection edge for scheduled runs. It contains a `ScheduleRun` `node` and a `String` `cursor`. It does not duplicate schedule-run fields, keeping pagination metadata separate from the business payload.
 
-- `node`: the associated `ScheduleRun`.
-- `cursor`: the opaque pagination position associated with that node.
+### Script Execution Edge
 
-Tests can inspect `node` for execution state and retain `cursor` when validating traversal of paginated schedule-run history.
+`ScriptExecutionEdge` is the corresponding connection edge for script executions. It contains a `ScriptExecution` `node` and a `String` `cursor`.
 
-### ScriptExecutionEdge
+The referenced `ScriptExecution` node exposes the following data:
 
-`ScriptExecutionEdge` applies the same connection shape to `ScriptExecution`. The referenced execution record includes identifiers, script and schedule associations, state timestamps, the target machine, requested privilege level, process output, error details, exit code, and timeout status. This supports assertions for both successful and failed device-level script activity without embedding those fields again in the edge.
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `id` | `String` | Script-execution identifier. |
+| `executionId` | `String` | Execution correlation identifier. |
+| `scriptId` | `String` | Script identifier. |
+| `scriptName` | `String` | Script display name. |
+| `scheduleId` | `String` | Associated schedule identifier, when applicable. |
+| `source` | `String` | Origin of the execution. |
+| `status` | `String` | Current execution status. |
+| `dispatchedAt` | `String` | Dispatch timestamp. |
+| `statusChangedAt` | `String` | Latest status-transition timestamp. |
+| `machine` | `Machine` | Target machine object. |
+| `privilegeLevel` | `String` | Privilege level used for execution. |
+| `finishedAt` | `String` | Completion timestamp. |
+| `exitCode` | `Integer` | Process exit code, when available. |
+| `timedOut` | `Boolean` | Whether execution timed out. |
+| `stdout` | `String` | Captured standard output. |
+| `stderr` | `String` | Captured standard error. |
+| `error` | `String` | Execution error information. |
+
+`ScriptExecution` is a dependency read to document the edge's node type; it is not one of the three supplied core component files for this module.
+
+## Serialization And Construction Model
+
+All three supplied DTO classes use the same conventions:
+
+- `@Data` provides accessors, mutators, equality, hash-code, and string representation.
+- `@Builder` supports fluent construction in tests and fixtures.
+- `@NoArgsConstructor` supports Jackson-style deserialization and framework instantiation.
+- `@AllArgsConstructor` supports complete construction when required.
+- `@JsonIgnoreProperties(ignoreUnknown = true)` makes deserialization tolerant of response fields added by the service.
+
+The DTOs use mutable fields and nullable wrapper types such as `Integer` and `Boolean`. Consumers should not assume that counts, timestamps, timeout flags, nodes, or nested machine data are always present.
 
 ## Data Flow
 
+A typical response-mapping flow is represented below.
+
 ```mermaid
 sequenceDiagram
-    participant Test as "Integration Test"
-    participant API as "GraphQL API"
-    participant Mapper as "Response Deserialization"
-
-    Test->>API: Query schedule or script execution history
-    API->>Test: Connection response with nodes and cursors
-    Test->>Mapper: Deserialize response payload
-    Mapper->>Test: ScheduleRunEdge or ScriptExecutionEdge
-    Test->>Test: Assert status, counts, timing, and output
+    participant Service as "Test service"
+    participant Mapper as "Jackson mapper"
+    participant Edge as "Execution edge DTO"
+    participant Test as "Test consumer"
+    Service-->>Mapper: "Execution connection response"
+    Mapper->>Edge: "Create edge and node objects"
+    Edge-->>Test: "Expose node and cursor"
+    Test->>Test: "Inspect status, timing, counts, or output"
+    Test->>Test: "Use cursor for connection traversal"
 ```
 
-## Serialization and Construction
+The DTO layer does not define the service query or pagination algorithm. It supplies the object shape after the response has been mapped into Java objects.
 
-All three types use the same interoperability pattern:
+## Relationship Between The DTOs
 
-- `@JsonIgnoreProperties(ignoreUnknown = true)` accepts forward-compatible API responses by ignoring fields that the test model does not currently declare.
-- Lombok `@Data` generates accessors and value-oriented methods used by test assertions.
-- Lombok `@Builder`, `@NoArgsConstructor`, and `@AllArgsConstructor` support both JSON deserialization and concise fixture construction.
+1. A schedule identifies a planned operation through `scheduleId`.
+2. A `ScheduleRun` captures one dispatch and aggregate response progress across machines.
+3. A `ScriptExecution` captures execution-level details, including the script, target machine, process result, and captured streams.
+4. `ScheduleRunEdge` and `ScriptExecutionEdge` add cursor positions around their respective nodes.
+5. `executionId` can correlate schedule-level and execution-level records when the service supplies matching values.
 
-## Maintenance Notes
+The DTOs do not enforce this correlation. They preserve service-provided identifiers for higher-level assertions and reporting.
 
-Keep these classes aligned with the GraphQL response fragments consumed by test code. Add a field when tests need to observe a newly exposed response value, but preserve tolerance for unknown fields so server-side schema additions do not break existing response deserialization. Changes to the paging contract should update both edge types consistently because each is a GraphQL connection element.
+## Nullability And Compatibility Considerations
+
+The classes deliberately use nullable fields and ignore unknown JSON properties:
+
+- A missing `finishedAt` can represent an active run or an omitted service value.
+- A missing `exitCode` is valid when no process result exists or the service omits it.
+- A missing `machine` node must be handled before machine details are read.
+- A missing `node` or `cursor` should be tolerated when processing partial connection data.
+- New server-side fields do not automatically break deserialization, but existing field names and compatible JSON types remain part of the practical contract.
+
+## Testing Guidance
+
+Tests using this module should focus on contract behavior:
+
+- Verify schedule-run identifiers and machine counts.
+- Verify dispatch and completion timestamps.
+- Verify script status, timeout state, exit code, and error data.
+- Verify that standard output and standard error remain distinct.
+- Verify that each cursor remains associated with its node.
+- Exercise partial responses with absent optional values.
+- Include unknown response fields when validating forward-compatible deserialization.
+
+Changes to these DTOs should be reviewed against the pinned OpenFrame OSS Library version and the GraphQL contracts consumed by the test service.
+
+## Summary
+
+Execution Dto is a focused transport model for scheduled runs and script executions. `ScheduleRun` represents aggregate progress for one scheduled dispatch, while the two edge DTOs adapt schedule-run and script-execution nodes to cursor-based connection results. Lombok supplies construction and data methods, and Jackson configuration provides tolerant deserialization. Execution behavior remains outside this module.
+
+## Source Components
+
+- `ScheduleRun` — `com.openframe.test.data.dto.execution.ScheduleRun`
+- `ScheduleRunEdge` — `com.openframe.test.data.dto.execution.ScheduleRunEdge`
+- `ScriptExecutionEdge` — `com.openframe.test.data.dto.execution.ScriptExecutionEdge`
+- Referenced dependency: `com.openframe.test.data.dto.execution.ScriptExecution`
+
+No child documentation files are generated because this module consists of three closely related DTO classes and has no independently deployable or behaviorally separate sub-module.

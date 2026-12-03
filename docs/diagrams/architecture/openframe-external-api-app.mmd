@@ -1,0 +1,18 @@
+flowchart TD
+    Launcher["JVM Process Launcher"] --> EntryPoint["ExternalApiApplication"]
+    EntryPoint --> Boot["Spring Boot Auto-Configuration"]
+    EntryPoint --> Scan["Explicit Component Scan"]
+    Scan --> External["com.openframe.external"]
+    Scan --> Data["com.openframe.data"]
+    Scan --> Core["com.openframe.core"]
+    Scan --> Api["com.openframe.api"]
+    Scan --> Kafka["com.openframe.kafka"]
+    External --> Controllers["External API Controllers"]
+    Data --> Persistence["Tenant-Aware Data Access"]
+    Core --> CrossCutting["Shared Core Services"]
+    Api --> DomainApi["API Domain Services And DTOs"]
+    Kafka --> Messaging["Kafka Integration"]
+    Controllers --> Persistence
+    Controllers --> DomainApi
+    Controllers --> CrossCutting
+    Controllers --> Messaging

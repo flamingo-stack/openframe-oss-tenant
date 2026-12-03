@@ -1,15 +1,10 @@
-flowchart TD
-    Start["Client startup"] --> HealthCheck["perform health check"]
-    HealthCheck --> Ensure["ensure directories"]
-    Ensure --> CreateLogs["Create logs directory"]
-    Ensure --> CreateSupport["Create application support directory"]
-    Ensure --> CreateSecure["Create secured directory"]
-    CreateLogs --> ApplyRegular["Apply regular permissions"]
-    CreateSupport --> ApplyRegular
-    CreateSecure --> ModeCheck{"Development mode?"}
-    ModeCheck -->|"yes"| ApplyRegular
-    ModeCheck -->|"no"| ApplySecure["Apply secured permissions"]
-    ApplyRegular --> Writable["Verify directory is writable"]
-    ApplySecure --> Validate["Validate permissions"]
-    Writable --> Validate
-    Validate --> Ready["Directory layout ready"]
+flowchart LR
+    Constructor["DirectoryManager Constructor"] --> ModeDecision{{"Selected Mode?"}}
+    ModeDecision -->|"Default"| SystemPaths["System Application, Log, and Secured Paths"]
+    ModeDecision -->|"Custom"| CustomPaths["Caller-Provided Paths"]
+    ModeDecision -->|"User Logs"| MixedPaths["System Paths Plus User Logs"]
+    ModeDecision -->|"Development"| UserPaths["User Paths for All Categories"]
+    SystemPaths --> ManagerState["DirectoryManager State"]
+    CustomPaths --> ManagerState
+    MixedPaths --> ManagerState
+    UserPaths --> ManagerState

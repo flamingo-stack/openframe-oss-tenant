@@ -1,9 +1,10 @@
 flowchart LR
-    ToolDefinition["Tool command definition"] --> Resolver["Tool Command Params Resolver"]
-    InitialConfig["Initial Configuration Service"] --> Resolver
-    AgentConfig["Agent Configuration Service"] --> Resolver
-    DirectoryManager["Directory Manager"] --> Resolver
-    Resolver --> ResolvedArgs["Resolved command arguments"]
-    ResolvedArgs --> ToolRuntime["Tool runtime and process launch"]
-    DirectoryManager --> ToolAssets["Per-tool asset directory"]
-    DirectoryManager --> SecuredStorage["Secured client storage"]
+    ToolDefinition["Installed Tool Command Arguments"] --> Resolver["Tool Command Params Resolver"]
+    Resolver --> DirectoryManager["Directory Manager"]
+    Resolver --> InitialConfig["Initial Configuration Service"]
+    Resolver --> AgentConfig["Agent Configuration Service"]
+    Resolver --> SharedToken["Shared Token Module"]
+    DirectoryManager --> ResolvedArgs["Resolved Command Arguments"]
+    InitialConfig --> ResolvedArgs
+    AgentConfig --> ResolvedArgs
+    SharedToken --> ResolvedArgs

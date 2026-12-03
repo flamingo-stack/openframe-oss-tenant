@@ -1,0 +1,9 @@
+flowchart LR
+    EventBus["Spring message binding"] --> ConnectionListener["ClientConnectionListener"]
+    ConnectionListener --> ObjectMapper["ObjectMapper"]
+    ObjectMapper --> ConnectionEvent["ClientConnectionEvent"]
+    ConnectionEvent --> StatusService["MachineStatusService"]
+    Nats["NATS connection"] --> HeartbeatListener["MachineHeartbeatListener"]
+    HeartbeatListener --> SubjectExtractor["NatsTopicMachineIdExtractor"]
+    SubjectExtractor --> StatusService
+    StatusService --> Presence["Machine presence and status"]

@@ -1,7 +1,7 @@
 flowchart TD
-    Begin["Installed tool"] --> InstallType{"Installation type?"}
-    InstallType -->|"Standard"| Standard["Standard tool updater"]
-    InstallType -->|"Service"| Service["Service tool updater"]
-    InstallType -->|"Graphical application"| GuiCheck{"macOS build?"}
-    GuiCheck -->|"Yes"| Gui["Graphical application updater"]
-    GuiCheck -->|"No"| Fallback["Standard tool updater fallback"]
+    Installation["Installed Tool Installation"] --> Kind{"Installation Type?"}
+    Kind -->|"Standard"| Standard["Standard Tool Updater"]
+    Kind -->|"Service"| Service["Service Tool Updater"]
+    Kind -->|"GUI App"| Platform{"Target Platform?"}
+    Platform -->|"macOS"| MacGui["GUI App Tool Updater"]
+    Platform -->|"Other"| Fallback["Standard Tool Updater Fallback"]

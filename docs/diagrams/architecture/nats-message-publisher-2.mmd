@@ -1,13 +1,13 @@
-sequenceDiagram
-    participant Caller
-    participant Publisher as Nats Message Publisher
-    participant Manager as NATS Connection Manager
-    participant Nats as NATS server
-    Caller->>Publisher: publish subject and serializable value
-    Publisher->>Publisher: Serialize payload as JSON
-    Publisher->>Manager: get client
-    Manager-->>Publisher: Active client or error
-    Publisher->>Nats: Publish subject and JSON bytes
-    Publisher->>Nats: Flush client
-    Nats-->>Publisher: Flush complete or error
-    Publisher-->>Caller: Success or contextual error
+flowchart TD
+    Start["Caller invokes publish operation"] --> Mode{{"Typed or raw payload?"}}
+    Mode -->|"Typed"| Serialize["Serialize with serde_json"]
+    Mode -->|"Raw"| Bytes["Use supplied bytes"]
+    Serialize --> Client["Get current NATS client"]
+    Bytes --> Client
+    Client --> Publish["Publish to subject"]
+    Publish --> Flush["Flush core NATS client"]
+    Flush --> Success["Return success"]
+    Serialize -->|"Serialization error"| Failure["Return contextual error"]
+    Client -->|"Connection error"| Failure
+    Publish -->|"Publish error"| Failure
+    Flush -->|"Flush error"| Failure

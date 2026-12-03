@@ -1,20 +1,26 @@
 sequenceDiagram
-    participant Installer as Tool Installation Service
-    participant Killer as Tool Kill Service
-    participant Inspector as Process Inspector
-    participant Process as Tool Process
-    Installer->>Killer: stop_for_installation(tool identifier, standard installation)
-    Killer->>Inspector: find matches for executable path
-    Inspector-->>Killer: matching process identifiers
-    Killer->>Process: request normal termination
-    Killer->>Inspector: poll for process exit
-    alt Process exits during graceful timeout
-        Inspector-->>Killer: process absent
-    else Process remains present
-        Killer->>Process: send forced kill signal
-        Killer->>Inspector: poll for process exit
-        Inspector-->>Killer: process absent or retry required
+    participant Caller
+    participant Kill as Tool Kill Service
+    participant Table as Process Table
+    participant OS as Platform Kill API
+
+    Caller->>Kill: stop_process or stop by target
+    Kill->>Table: Find matching process
+    Table-->>Kill: PID and executable image
+    Kill->>OS: Send termination request
+    Kill->>Table: Poll for process exit
+    alt Process exits within graceful timeout
+        Table-->>Kill: Process absent
+        Kill-->>Caller: Success
+    else Process remains active
+        loop Configured retry count
+            Kill->>OS: Send retry termination request
+            Kill->>Table: Poll for process exit
+            Table-->>Kill: Exit or still present
+        end
+        alt Process exits after retry
+            Kill-->>Caller: Success
+        else Process remains active
+            Kill-->>Caller: Error
+        end
     end
-    Killer->>Inspector: find matches for tool command pattern
-    Inspector-->>Killer: matching process identifiers or none
-    Killer-->>Installer: success or stop failure

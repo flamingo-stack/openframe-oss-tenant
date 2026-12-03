@@ -1,0 +1,16 @@
+sequenceDiagram
+    participant JetStream as NATS JetStream
+    participant Listener as Timezone Listener
+    participant Extractor as Machine ID Extractor
+    participant Service as Timezone Service
+    JetStream->>Listener: Deliver machine timezone message
+    Listener->>Extractor: Extract ID from subject
+    Extractor-->>Listener: Machine ID
+    Listener->>Listener: Deserialize timezone payload
+    alt Timezone is blank
+        Listener-->>JetStream: Acknowledge without update
+    else Timezone is present
+        Listener->>Service: Update timezone
+        Service-->>Listener: Return
+        Listener-->>JetStream: Acknowledge message
+    end

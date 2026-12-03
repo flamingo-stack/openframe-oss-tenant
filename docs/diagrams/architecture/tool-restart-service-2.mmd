@@ -1,20 +1,20 @@
 flowchart TD
-    Start["Restart request with tool agent identifier"] --> Lock{"Tool lock available?"}
-    Lock -->|"no"| Busy["Return Busy"]
-    Lock -->|"yes"| MarkBusy["Mark operation busy"]
-    MarkBusy --> TimedCall["Run restart with 600 second cap"]
-    TimedCall --> Lookup{"Installed record found?"}
-    Lookup -->|"no"| Missing["Return Not Installed"]
-    Lookup -->|"yes"| Stop["Stop installed tool"]
-    Stop --> InstallType{"Installation is service?"}
-    InstallType -->|"yes"| StartService["Start operating system service"]
-    InstallType -->|"no"| Supervise["Request run manager supervision"]
-    StartService --> Restarted["Return Restarted"]
-    Supervise --> Restarted
-    TimedCall -->|"timeout"| Timeout["Return timeout error"]
-    TimedCall -->|"panic"| Panic["Return panic error"]
-    Busy --> Release["Return and release state"]
-    Missing --> Release
-    Restarted --> Release
-    Timeout --> Release
-    Panic --> Release
+    Start["Receive Tool-Agent Identifier"] --> Lock{"Acquire Tool Lock?"}
+    Lock -->|"No"| Busy["Return Busy"]
+    Lock -->|"Yes"| Mark["Mark Operation Busy"]
+    Mark --> Timeout["Run Restart Under Hard Timeout"]
+    Timeout --> Panic{"Panicked?"}
+    Panic -->|"Yes"| Error["Return Restart Error"]
+    Panic -->|"No"| TimedOut{"Timed Out?"}
+    TimedOut -->|"Yes"| Error
+    TimedOut -->|"No"| Lookup["Look Up Installed Tool"]
+    Lookup --> Found{"Installed Record Exists?"}
+    Found -->|"No"| Missing["Return Not Installed"]
+    Found -->|"Yes"| Stop["Stop Tool"]
+    Stop --> StopOk{"Stop Succeeded?"}
+    StopOk -->|"No"| Recovery["Attempt Service Recovery, Then Return Error"]
+    StopOk -->|"Yes"| Kind{"Service Installation?"}
+    Kind -->|"Yes"| StartService["Start Service Explicitly"]
+    Kind -->|"No"| Supervise["Ask Run Manager To Relaunch"]
+    StartService --> Success["Return Restarted"]
+    Supervise --> Success

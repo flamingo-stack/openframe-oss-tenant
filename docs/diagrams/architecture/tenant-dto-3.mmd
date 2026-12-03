@@ -1,0 +1,4 @@
+flowchart LR
+    TenantService["OpenFrame OSS Tenant Test Service"] -->|"uses 7.0.11"| TestCore["openframe-test-service-core"]
+    TestCore --> TenantPlanNode["TenantPlan"]
+    TestCore --> TenantStatusNode["TenantStatus"]

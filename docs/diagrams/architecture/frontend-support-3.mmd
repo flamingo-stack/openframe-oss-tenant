@@ -1,0 +1,9 @@
+flowchart TD
+    EventStart["Build tenant event request"] --> TypeCheck{"Supported event type?"}
+    TypeCheck -->|"No"| RejectType["Return HTTP 400"]
+    TypeCheck -->|"Yes"| SubtypeCheck{"Subtype has text?"}
+    SubtypeCheck -->|"No"| RejectSubtype["Return HTTP 400"]
+    SubtypeCheck -->|"Yes"| RepeatCheck{"Repeat mode present?"}
+    RepeatCheck -->|"No"| RejectRepeat["Return HTTP 400"]
+    RepeatCheck -->|"Yes"| Accept["Return HTTP 202 with empty body"]
+    Accept --> Handoff["Hand off for asynchronous processing"]

@@ -1,0 +1,19 @@
+flowchart TD
+    Params["ScriptParams"] --> Resolve["Resolve interpreter"]
+    Resolve -->|"powershell"| Ps["PowerShell Interpreter"]
+    Resolve -->|"cmd"| Cmd["Command Prompt Interpreter"]
+    Resolve -->|"unsupported"| Error["ExecResult error, code 85"]
+    Ps --> Privilege["Map privilege"]
+    Cmd --> Privilege
+    Privilege --> Temp["Create temporary script"]
+    Temp --> Guard["Install TempFileGuard"]
+    Guard --> Ready["Check file readability"]
+    Ready -->|"locked after retries"| Locked["ExecResult error, code 85"]
+    Ready -->|"readable"| Dispatch["Select execution path"]
+    Dispatch -->|"Agent"| Normal["Normal process runner"]
+    Dispatch -->|"User or ElevatedUser"| Interactive["Interactive-user runner"]
+    Normal --> Outcome["ExecResult"]
+    Interactive --> Outcome
+    Outcome --> Cleanup["Guard cleans temporary script"]
+    Error --> Cleanup
+    Locked --> Cleanup

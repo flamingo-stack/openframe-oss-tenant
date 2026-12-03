@@ -1,0 +1,11 @@
+flowchart TD
+    Start["settle_now Called"] --> Direct["Publish Immediately"]
+    Direct --> Published{{"Published?"}}
+    Published -->|"Yes"| Record{{"Result Store Enabled?"}}
+    Published -->|"No"| Fallback{{"Result Store Enabled?"}}
+    Fallback -->|"Yes"| Queue["Queue Result In Outbox"]
+    Fallback -->|"No"| Failed["Return False"]
+    Record -->|"Yes"| Repeat["Record For Repeats"]
+    Record -->|"No"| Success["Return True"]
+    Queue --> QueueResult["Return Queue Outcome"]
+    Repeat --> Success

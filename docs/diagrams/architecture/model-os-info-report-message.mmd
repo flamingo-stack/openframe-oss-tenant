@@ -1,0 +1,7 @@
+flowchart LR
+    PlatformInfo["Platform OS Information"] --> VersionValue["OsVersionNumber"]
+    VersionValue --> ReportModel["OsInfoReportMessage"]
+    BuildValue["OS Build String"] --> ReportModel
+    ReportModel --> Serializer["Serde Serialization"]
+    Serializer --> Publisher["OS Info Report Publisher"]
+    Publisher --> Transport["Client Message Transport"]

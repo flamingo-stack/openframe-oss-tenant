@@ -1,8 +1,6 @@
 flowchart LR
-    RunManager["Machine Timezone Run Manager"] -->|"starts reporting"| Publisher["Machine Timezone Publisher"]
-    Fetcher["Device Data Fetcher"] -->|"IANA timezone"| RunManager
-    Config["Agent Configuration Service"] -->|"machine identifier"| Publisher
-    Publisher -->|"MachineTimezoneMessage JSON"| NatsPublisher["NATS Message Publisher"]
-    NatsPublisher -->|"acknowledged publish"| JetStream["NATS JetStream"]
-    JetStream -->|"machine.*.timezone"| Listener["Machine Timezone Listener"]
-    Listener -->|"timezone update"| Platform["Machine Timezone Service"]
+    Fetcher["Device Data Fetcher"] -->|"IANA timezone string"| Runner["Machine Timezone Run Manager"]
+    Runner -->|"publish_timezone(timezone)"| Publisher["Machine Timezone Publisher"]
+    Config["Agent Configuration Service"] -->|"machine ID"| Publisher
+    Publisher -->|"MachineTimezoneMessage JSON"| Nats["NATS Message Publisher"]
+    Nats -->|"acknowledged publish"| Subject["machine.<machine-id>.timezone"]

@@ -1,0 +1,7 @@
+flowchart LR
+    Test["Script Schedule Tests"] --> DTO["Schedule And Script DTOs"]
+    Test --> API["GraphQL Test API Clients"]
+    Test --> Data["Data Generators"]
+    Test --> JUnit["JUnit 5 And AssertJ"]
+    API --> Service["OpenFrame Test Service"]
+    Service --> GraphQL["Tenant GraphQL API"]

@@ -1,114 +1,161 @@
 # Openframe Tool Agent Nats Installation
 
-Openframe Tool Agent Nats Installation is a small Spring component library used when the OpenFrame integrated-tool feature is enabled. It prepares tool command arguments by resolving a registration-secret placeholder at execution time. Its Fleet MDM implementation obtains the current Fleet enrollment secret from the configured integrated-tool API rather than storing that secret in command definitions.
+## Overview
 
-The module is supplied by the OpenFrame OSS Library artifact `com.openframe.oss:openframe-tool-agent-nats-installation` at version `7.0.11`. It runs as part of this tenant deployment when included by an application. Although its artifact name identifies the tool-agent NATS installation path, these two classes do not create NATS connections or subscriptions; they provide command-parameter resolution used by that wider workflow.
+The Openframe Tool Agent Nats Installation module supplies runtime command-argument preparation for integrated tool agents. Its primary responsibility is to resolve the `${server.registrationSecret}` placeholder in tool installation or management commands before those commands are executed.
 
-## Scope and activation
+The module is delivered by the OpenFrame OSS Library Maven artifact `com.openframe.oss:openframe-tool-agent-nats-installation` at version `7.0.11`. In this tenant repository, it is consumed as part of the service runtime rather than implemented locally.
 
-Both Spring components are conditional on `openframe.integration.tool.enabled=true`. When the property is absent or false, neither the resolver nor the Fleet MDM retriever is registered.
+The module currently contains two collaborating components:
 
-The Fleet MDM retriever additionally reads:
+- `ToolCommandParamsResolver` scans command arguments and performs tool-specific placeholder substitution.
+- `FleetMdmAgentRegistrationSecretRetriever` obtains the enrollment secret for the `fleetmdm-server` integrated tool from Fleet MDM.
 
-| Setting | Purpose | Default |
-| --- | --- | --- |
-| `TENANT_ID` | Tenant identifier forwarded to Fleet MDM when configured | Empty value |
-| `openframe.fleet.multi-tenancy.enabled` | Declares whether a tenant identifier is mandatory | `false` |
+## Architectural Role
 
-At bean initialization, `FleetTenantHeader.validate` rejects a multi-tenant configuration with a blank `TENANT_ID`. This prevents the module from making an unscoped Fleet MDM request in a deployment that requires tenant isolation.
-
-## Architecture
+The module sits between command construction and tool-specific credential retrieval. Callers provide a tool identifier and a list of command arguments. The resolver preserves ordinary arguments, replaces the supported registration-secret placeholder, and delegates secret retrieval to the first registered retriever matching the tool identifier.
 
 ```mermaid
 flowchart LR
-    CommandDefinition["Tool command arguments"] --> Resolver["Tool Command Params Resolver"]
-    Resolver -->|"placeholder present"| Retriever["Fleet MDM Secret Retriever"]
-    Resolver -->|"no placeholder"| ResolvedArgs["Unchanged arguments"]
-    Retriever --> ToolConfig["Integrated Tool Service"]
-    Retriever --> ToolUrl["Tool URL Service"]
-    ToolConfig --> FleetClient["Fleet MDM Client"]
-    ToolUrl --> FleetClient
-    FleetClient --> FleetApi["Fleet MDM API"]
-    FleetApi --> Secret["Enrollment secret"]
-    Secret --> Resolver
-    Resolver --> ResolvedArgs
+    Caller["Tool command caller"] --> Resolver["ToolCommandParamsResolver"]
+    Resolver --> Match["Match tool identifier"]
+    Match --> FleetRetriever["FleetMdmAgentRegistrationSecretRetriever"]
+    FleetRetriever --> IntegratedTool["Integrated tool configuration"]
+    FleetRetriever --> ToolUrl["Tool API URL"]
+    FleetRetriever --> FleetClient["Fleet MDM client"]
+    FleetClient --> EnrollSecret["Fleet enrollment secret"]
+    EnrollSecret --> Resolver
+    Resolver --> PreparedArgs["Prepared command arguments"]
 ```
 
-The components have distinct responsibilities:
+## Activation and Configuration
 
-- **Tool Command Params Resolver** selects a secret retriever by tool identifier and replaces the literal placeholder `${server.registrationSecret}` in each supplied argument.
-- **Tool Agent Registration Secret Retriever** is the extension contract. Implementations declare the tool identifier they support and supply its secret.
-- **Fleet MDM Agent Registration Secret Retriever** is the provided implementation for `fleetmdm-server`. It discovers Fleet's API endpoint and API key from integrated-tool configuration, then calls Fleet MDM for an enrollment secret.
+Both components are Spring components guarded by the same condition:
 
-## Command parameter resolution
+- `openframe.integration.tool.enabled` must be set to `true`.
 
-[`ToolCommandParamsResolver`](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/openframe-tool-agent-nats-installation/src/main/java/com/openframe/data/service/ToolCommandParamsResolver.java) exposes `process(toolId, commandArgs)`.
+When the property is not enabled, Spring does not register these components and the module does not participate in command processing.
 
-1. A null argument list produces null.
-2. Each non-null argument is examined independently.
-3. An argument without `${server.registrationSecret}` is returned unchanged.
-4. For an argument containing the placeholder, the resolver finds the first registered retriever whose `getToolId()` exactly matches `toolId`.
-5. The resolved secret replaces every occurrence of the placeholder in that argument.
-6. If no matching retriever exists, processing fails with `IllegalStateException`.
+`FleetMdmAgentRegistrationSecretRetriever` additionally reads:
 
-This design keeps command templates declarative while resolving sensitive enrollment data as late as possible. It also means a command definition for a tool without a registered retriever must not use the registration-secret placeholder.
+- `TENANT_ID`, defaulting to an empty value when absent.
+- `openframe.fleet.multi-tenancy.enabled`, defaulting to `false`.
 
-## Fleet MDM secret retrieval
+During bean initialization, `FleetTenantHeader.validate` checks whether the tenant configuration is valid for the selected multi-tenancy mode. This makes invalid tenant settings fail during startup rather than during a later command execution.
 
-[`FleetMdmAgentRegistrationSecretRetriever`](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/openframe-tool-agent-nats-installation/src/main/java/com/openframe/data/service/secretretriver/FleetMdmAgentRegistrationSecretRetriever.java) implements the retrieval contract for the fixed tool identifier `fleetmdm-server`.
+## Command Argument Resolution
+
+`ToolCommandParamsResolver.process` applies the following behavior:
+
+1. If the argument list is `null`, return `null`.
+2. Process each argument independently.
+3. Preserve `null` arguments as `null`.
+4. If an argument contains `${server.registrationSecret}`, replace every occurrence with the secret returned for the supplied tool identifier.
+5. Return a new list containing the processed arguments.
+6. Return arguments unchanged when they do not contain the placeholder.
+
+The resolver does not parse shell syntax, tokenize arguments, redact values, or alter unrelated strings. Replacement is string-based and occurs within each individual argument.
+
+```mermaid
+flowchart TD
+    Start["Process command arguments"] --> HasArgs{{"Argument list is null?"}}
+    HasArgs -->|"yes"| NullResult["Return null"]
+    HasArgs -->|"no"| EachArg["Process each argument"]
+    EachArg --> IsNull{{"Argument is null?"}}
+    IsNull -->|"yes"| KeepNull["Keep null"]
+    IsNull -->|"no"| HasPlaceholder{{"Contains registration-secret placeholder?"}}
+    HasPlaceholder -->|"no"| KeepArg["Keep argument unchanged"]
+    HasPlaceholder -->|"yes"| Resolve["Resolve secret for tool identifier"]
+    Resolve --> Replace["Replace placeholder"]
+    KeepNull --> Result["Return processed list"]
+    KeepArg --> Result
+    Replace --> Result
+```
+
+## Fleet MDM Secret Retrieval
+
+`FleetMdmAgentRegistrationSecretRetriever` implements the module's tool-specific secret lookup contract and advertises the fixed tool identifier `fleetmdm-server`.
+
+When asked for a secret, it performs these operations:
+
+1. Load the integrated tool whose key is `fleetmdm-server` through `IntegratedToolService`.
+2. Fail if no matching integrated tool is configured.
+3. Locate the tool's API URL through `ToolUrlService` using `ToolUrlType.API`.
+4. Fail if an API URL is unavailable.
+5. Build the API endpoint by combining the URL and port from the configured `ToolUrl`.
+6. Read the API key from the integrated tool credentials.
+7. Construct a `FleetMdmClient` with the API endpoint, API key, and tenant identifier.
+8. Request the Fleet MDM enrollment secret.
+9. Log successful retrieval and return the enrollment secret.
+
+Any exception in this sequence is translated into an `InternalException` with `ErrorCode.INTERNAL_ERROR` and the message `Failed to retrieve Fleet MDM enroll secret`. This gives callers a stable application-level failure while retaining the original exception as the cause.
 
 ```mermaid
 sequenceDiagram
-    participant Resolver as "Tool Command Params Resolver"
-    participant Retriever as "Fleet MDM Secret Retriever"
-    participant Tools as "Integrated Tool Service"
-    participant Urls as "Tool URL Service"
-    participant Fleet as "Fleet MDM API"
+    participant Resolver as "Command resolver"
+    participant Retriever as "Fleet secret retriever"
+    participant ToolService as "Integrated tool service"
+    participant UrlService as "Tool URL service"
+    participant Fleet as "Fleet MDM client"
+
     Resolver->>Retriever: Request secret for fleetmdm-server
-    Retriever->>Tools: Find integrated tool configuration
-    Tools-->>Retriever: API key
-    Retriever->>Urls: Find API tool URL
-    Urls-->>Retriever: Host and port
-    Retriever->>Fleet: Get enrollment secret
+    Retriever->>ToolService: Find integrated tool
+    ToolService-->>Retriever: Tool configuration
+    Retriever->>UrlService: Find API URL
+    UrlService-->>Retriever: URL and port
+    Retriever->>Fleet: Create client with API key and tenant
     Fleet-->>Retriever: Enrollment secret
-    Retriever-->>Resolver: Registration secret
+    Retriever-->>Resolver: Return secret
 ```
 
-The retriever performs the following operation for each secret request:
+## Component Responsibilities
 
-1. Looks up the `fleetmdm-server` integrated-tool record.
-2. Locates that tool's API URL and combines its URL and port into the Fleet MDM base address.
-3. Reads the configured API key from the integrated-tool credentials.
-4. Constructs the OpenFrame OSS Library `FleetMdmClient`, passing the tenant identifier when one is configured.
-5. Requests Fleet MDM's enrollment secret and returns it to the resolver.
+### ToolCommandParamsResolver
 
-Any missing tool record, missing API URL, invalid response, or Fleet MDM client failure is wrapped as an `IllegalStateException`. The success log confirms retrieval only; it does not log the enrollment secret.
+`ToolCommandParamsResolver` is the orchestration component for command arguments. It receives a list of `ToolAgentRegistrationSecretRetriever` implementations through constructor injection, selects a retriever by exact tool-ID equality, and performs placeholder substitution.
 
-## Operational behavior and failure boundaries
+Important properties:
 
-| Boundary | Behavior | Maintainer consideration |
-| --- | --- | --- |
-| Integrated-tool feature disabled | Neither component exists in the Spring context. | Enable the feature before configuring command templates that require secret substitution. |
-| Null command argument list | The resolver returns null. | Callers must decide whether a null list is valid for their command model. |
-| Null individual argument | The resolver preserves the null entry. | Preserve list position without attempting substitution. |
-| Placeholder is absent | The argument passes through unchanged. | Secret lookup is avoided for ordinary arguments. |
-| Unknown tool identifier with placeholder | Resolution fails. | Register an implementation of the retriever contract for that tool before using the placeholder. |
-| Multi-tenant Fleet setup without tenant ID | Application initialization fails. | Supply `TENANT_ID` whenever Fleet multi-tenancy is enabled. |
-| Fleet configuration or API failure | Retrieval fails and command processing cannot complete. | Verify the tool record, API URL, API key, tenant context, and Fleet API availability. |
+- The retriever collection supports additional tool-specific implementations without changing the resolver.
+- Matching uses Apache Commons Lang `StringUtils.equals`, so matching is exact and null-safe.
+- No matching retriever produces an `IllegalStateException` identifying the requested tool ID.
+- A placeholder-free command does not trigger secret retrieval.
 
-## Relationship to the tenant system
+Source: [`ToolCommandParamsResolver`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-tool-agent-nats-installation/src/main/java/com/openframe/data/service/ToolCommandParamsResolver.java)
 
-This repository deploys NATS as a datasource and provides the OpenFrame client service with NATS configuration. The broader tenant platform uses the OpenFrame client and management services for agent lifecycle and integrated-tool operations. Openframe Tool Agent Nats Installation contributes the secret-resolution capability needed where that workflow builds Fleet MDM agent command arguments; it does not own the NATS transport configuration, persistence, or tool-installation orchestration itself.
+### FleetMdmAgentRegistrationSecretRetriever
 
-The module relies on OpenFrame data services for integrated-tool metadata and on the OpenFrame Fleet MDM SDK for the enrollment-secret API call. Those services and SDK types are supplied by the OpenFrame OSS Library dependency set, while this tenant repository supplies the runtime configuration and service deployment.
+`FleetMdmAgentRegistrationSecretRetriever` is the Fleet MDM implementation of the secret-retrieval contract. It bridges OpenFrame's integrated-tool configuration and the Fleet MDM SDK, converting stored tool credentials and URL metadata into an enrollment-secret request.
 
-## Extension guidance
+Its startup validation depends on the tenant-header rules represented by `FleetTenantHeader`. Its runtime lookup depends on the integrated-tool and tool-URL services, while enrollment-secret retrieval depends on `FleetMdmClient`.
 
-To add registration-secret substitution for another integrated tool, provide a Spring implementation of the `ToolAgentRegistrationSecretRetriever` contract that:
+Source: [`FleetMdmAgentRegistrationSecretRetriever`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-tool-agent-nats-installation/src/main/java/com/openframe/data/service/secretretriver/FleetMdmAgentRegistrationSecretRetriever.java)
 
-1. Returns the exact integrated-tool identifier from `getToolId()`.
-2. Retrieves the secret required by that tool in `getSecret()`.
-3. Handles its configuration and upstream API failures without exposing secret material in logs or exception messages.
-4. Is available only under the same feature conditions expected by its command-processing path.
+## Data and Error Boundaries
 
-The resolver will select the first registered implementation whose tool identifier exactly matches the command's tool identifier. Keep identifiers unique among retrievers to make selection deterministic.
+The module handles two categories of failure:
+
+- **Configuration or selection failure:** no integrated tool, no API URL, or no matching secret retriever. These failures stop preparation rather than silently producing an incomplete command.
+- **Fleet MDM or infrastructure failure:** client construction or enrollment-secret retrieval errors are wrapped as an internal application exception.
+
+Secrets are retrieved only when a command contains the supported placeholder. The resolver itself does not persist the secret or expose a separate caching layer; each placeholder-containing argument processing operation can cause the selected retriever to obtain the current secret.
+
+## Operational Considerations
+
+- Enable `openframe.integration.tool.enabled` before expecting the resolver or Fleet retriever to be available.
+- Configure the `fleetmdm-server` integrated tool with an API URL, port, and API key.
+- Set `TENANT_ID` when Fleet multi-tenancy requires a tenant header.
+- Verify `openframe.fleet.multi-tenancy.enabled` matches the deployment's tenant model.
+- Treat enrollment-secret retrieval failures as configuration or connectivity issues at the integrated-tool and Fleet MDM boundary.
+- Avoid placing the placeholder in arguments unless the command requires a Fleet enrollment secret, because its presence triggers secret retrieval.
+
+## Component Reference
+
+| Component | Responsibility | Source |
+|---|---|---|
+| `ToolCommandParamsResolver` | Replace supported registration-secret placeholders in command arguments | [OpenFrame OSS Library source](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-tool-agent-nats-installation/src/main/java/com/openframe/data/service/ToolCommandParamsResolver.java) |
+| `FleetMdmAgentRegistrationSecretRetriever` | Retrieve the Fleet MDM enrollment secret for `fleetmdm-server` | [OpenFrame OSS Library source](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-tool-agent-nats-installation/src/main/java/com/openframe/data/service/secretretriver/FleetMdmAgentRegistrationSecretRetriever.java) |
+
+## Dependency Context
+
+The module is part of the OpenFrame OSS Library dependency consumed by Openframe Tool Agent Nats Installation at Maven version `7.0.11`. The tenant service supplies the surrounding runtime and configuration, while the library module supplies the resolver and Fleet-specific implementation documented here.

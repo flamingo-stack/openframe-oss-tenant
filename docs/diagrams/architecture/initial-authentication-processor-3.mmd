@@ -1,13 +1,25 @@
-flowchart TD
-    Start["Process initial authentication"] --> ReadToken["Read persisted access token"]
-    ReadToken --> ReadOk{"Read succeeded?"}
-    ReadOk -->|"no"| ReturnReadError["Return contextual configuration error"]
-    ReadOk -->|"yes"| HasToken{"Token is nonempty?"}
-    HasToken -->|"yes"| Skip["Log skip and return success"]
-    HasToken -->|"no"| Attempt["Authenticate with stored client credentials"]
-    Attempt --> AttemptOk{"Authentication succeeded?"}
-    AttemptOk -->|"yes"| Persist["Persist tokens through auth service"]
-    Persist --> Success["Log success and return"]
-    AttemptOk -->|"no"| Warn["Log warning with failure"]
-    Warn --> Delay["Asynchronously wait 60 seconds"]
-    Delay --> Attempt
+sequenceDiagram
+    participant Runtime as OpenFrame Client Runtime
+    participant Processor as Initial Authentication Processor
+    participant Config as Agent Configuration Service
+    participant Auth as Agent Authentication Service
+
+    Runtime->>Processor: process()
+    Processor->>Config: get_access_token()
+    Config-->>Processor: access token or error
+    alt access token exists
+        Processor-->>Runtime: Ok()
+    else access token is empty
+        loop until authentication succeeds
+            Processor->>Auth: authenticate_initial()
+            alt authentication succeeds
+                Auth-->>Processor: success
+                Processor-->>Runtime: Ok()
+            else authentication fails
+                Auth-->>Processor: error
+                Processor-->>Processor: wait 60 seconds
+            end
+        end
+    else configuration read fails
+        Processor-->>Runtime: contextual error
+    end

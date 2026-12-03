@@ -1,48 +1,15 @@
-classDiagram
-    class ExecutionService {
-        running: Arc AtomicUsize
-        +new() ExecutionService
-        +running_scripts() RunningScripts
-        +execute(request, machineId) RmmResult
-    }
-    class RunningScripts {
-        running: Arc AtomicUsize
-        +any() bool
-    }
-    class RunningGuard {
-        running: Arc AtomicUsize
-        +drop()
-    }
-    class ExecutionRequest {
-        executionId
-        code
-        shell
-        args
-        timeoutSecs
-        privilege
-        privilegePolicy
-        environmentVariables
-    }
-    class ScriptParams {
-        code
-        shell
-        args
-        timeoutSecs
-        privilege
-        environmentVariables
-    }
-    class RmmResult {
-        executionId
-        machineId
-        stdout
-        stderr
-        exitCode
-        executionTimeMs
-        timedOut
-        error
-    }
-    ExecutionService --> RunningScripts : creates
-    ExecutionService --> RunningGuard : tracks
-    ExecutionService --> ExecutionRequest : accepts
-    ExecutionService --> ScriptParams : builds
-    ExecutionService --> RmmResult : returns
+sequenceDiagram
+    participant L as Execution Listener
+    participant S as Execution Service
+    participant E as Platform Executor
+    participant R as Result Store
+    participant P as NATS Publisher
+    L->>S: Receive ExecutionRequest
+    S->>S: Increment running counter
+    S->>S: Normalize timeout and privilege
+    S->>E: Execute ScriptParams
+    E-->>S: Return ExecResult
+    S->>S: Measure elapsed time
+    S-->>L: Return RmmResult
+    L->>R: Enqueue execution result
+    R->>P: Publish when delivery is available

@@ -1,11 +1,13 @@
 flowchart LR
-    Browser["Browser or native client"] --> Gateway["Openframe Gateway"]
-    Agent["OpenFrame agent"] --> Gateway
-    ExternalClient["External API client"] --> Gateway
-    Gateway --> Auth["Authorization server"]
-    Gateway --> Api["Openframe API"]
-    Gateway --> ClientService["Openframe client service"]
-    Gateway --> ExternalApi["External API service"]
-    Gateway --> Frontend["Frontend"]
-    Gateway --> Mesh["MeshCentral upstream"]
-    Gateway --> Fleet["Fleet MDM upstream"]
+    Client["Browser, agent, mobile client"] --> Gateway["Openframe Gateway"]
+    Gateway --> Security["JWT, API key, CORS, upgrade gates"]
+    Gateway --> Routing["HTTP and WebSocket routing"]
+    Gateway --> Policy["NATS and MeshCentral policy"]
+    Gateway --> Audit["Audit and traffic metrics"]
+    Routing --> Api["OpenFrame API"]
+    Routing --> Tools["Integrated tools"]
+    Routing --> ClientService["OpenFrame client service"]
+    Routing --> Auth["Authorization server"]
+    Policy --> Nats["NATS and JetStream"]
+    Policy --> Mesh["MeshCentral"]
+    Audit --> Data["MongoDB, Redis, metrics"]

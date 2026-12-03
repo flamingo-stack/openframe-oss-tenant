@@ -1,11 +1,8 @@
-sequenceDiagram
-    participant Lifecycle as Client Lifecycle
-    participant Entry as Platform Apps Entry
-    participant Registry as Windows Registry
-    Lifecycle->>Entry: register installed binary path
-    Entry->>Entry: resolve version and PowerShell path
-    Entry->>Entry: build metadata and uninstall values
-    Entry->>Registry: create uninstall subkey
-    Entry->>Registry: write display and uninstall values
-    Registry-->>Entry: write success
-    Entry-->>Lifecycle: registration success
+flowchart TD
+    RefreshRequested["Refresh requested"] --> ResolveCurrent["Resolve and canonicalize current executable"]
+    ResolveCurrent --> SameBinary{{"Current binary matches install path?"}}
+    SameBinary -->|"No or resolution failed"| Skip["Return without changes"]
+    SameBinary -->|"Yes"| RegisterEntry["Register current version and metadata"]
+    RegisterEntry --> RefreshResult{{"Registration succeeded?"}}
+    RefreshResult -->|"Yes"| RefreshDone["Log success"]
+    RefreshResult -->|"No"| Warn["Log warning and continue"]

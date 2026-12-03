@@ -1,0 +1,8 @@
+flowchart LR
+    UpdateService["OpenFrame Client Update Service"] --> Launcher["Windows Updater Launcher"]
+    Launcher --> Script["UPDATE_SCRIPT_WINDOWS"]
+    Script --> Service["Windows Service"]
+    Script --> Binary["Target Executable"]
+    Script --> State["Update State File"]
+    Script --> Marker["Boot Marker"]
+    Script --> Reserve["Last-Known-Good or Previous Binary"]

@@ -1,0 +1,15 @@
+sequenceDiagram
+    participant Agent as "OpenFrame Agent"
+    participant NATS as "NATS or JetStream"
+    participant Listener as "Core Listener"
+    participant Service as "Domain Service"
+    participant Store as "Persistent State"
+
+    Agent->>NATS: Publish event
+    NATS->>Listener: Deliver payload and subject
+    Listener->>Listener: Extract identifier and deserialize JSON
+    Listener->>Service: Apply machine, agent, or tool update
+    Service->>Store: Persist state
+    Store-->>Service: Confirm update
+    Service-->>Listener: Return success
+    Listener-->>NATS: Acknowledge message

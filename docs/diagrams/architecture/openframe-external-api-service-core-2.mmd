@@ -1,15 +1,14 @@
 sequenceDiagram
-    participant Client as External Client
-    participant Gateway as OpenFrame Gateway
-    participant API as External API Service
-    participant Domain as Shared Domain Services
-    participant Store as Tenant Data Stores
+    participant Client as "API Client"
+    participant Gateway as "Gateway"
+    participant MVC as "Spring MVC"
+    participant Controller as "External Controller"
+    participant Service as "Domain Service"
+
     Client->>Gateway: Request with X-API-Key
-    Gateway->>Gateway: Validate key and enforce rate limits
-    Gateway->>API: Forward identity headers
-    API->>API: Bind ApiCaller and validate request
-    API->>Domain: Execute domain operation
-    Domain->>Store: Query or update tenant data
-    Store->>Domain: Return result
-    Domain->>API: Return domain result
-    API->>Client: REST response with millisecond timestamps
+    Gateway->>MVC: Authenticated request with identity headers
+    MVC->>MVC: Resolve ApiCaller from X-User-ID and X-API-Key-ID
+    MVC->>Controller: Invoke validated controller method
+    Controller->>Service: Apply filters, principal, and domain command
+    Service-->>Controller: Domain result
+    Controller-->>Client: External DTO response

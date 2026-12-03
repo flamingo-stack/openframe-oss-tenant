@@ -1,80 +1,204 @@
 # Sequence Repositories
 
-Sequence Repositories provide monotonic, database-backed integer counters for the MongoDB persistence layer. The module exposes one sequence operation, `getNextValue(sequenceName)`, through the shared `SequenceRepository` contract and selects exactly one implementation at application startup according to tenant-isolation configuration.
+## Overview
 
-The implementation is supplied by the OpenFrame OSS Library artifact `com.openframe.oss:openframe-data-mongo-sync` at version `7.0.11`. It runs as part of this repository's services rather than being implemented in this repository.
+The Sequence Repositories module provides atomic, MongoDB-backed counters for OpenFrame. Its `getNextValue` operation increments a named sequence and returns the newly assigned integer. The module supports two deployment modes:
 
-## Purpose and Guarantees
+- **Non-isolated deployments:** `DefaultSequenceRepository` stores one counter per sequence name.
+- **Tenant-isolated deployments:** `SequenceRepositoryImpl` uses tenant-aware MongoDB access so the same sequence name can have an independent counter for each tenant.
 
-A caller supplies a logical sequence name. The active repository locates that sequence's `TenantSequence` document, atomically increments its `value` field, creates the document when it is absent, and returns the incremented value. The use of MongoDB `findAndModify` with `returnNew` and `upsert` means the returned value is the post-increment value from the same database operation.
+Both implementations belong to the `com.openframe.data.repository.sequence` package and implement the shared `SequenceRepository` contract supplied by the OpenFrame OSS Library's `openframe-data-mongo-sync` artifact.
 
-The module deliberately changes its scope, not its public operation, between deployment modes:
+The source files are maintained in the upstream library repository:
 
-- **Default mode:** `DefaultSequenceRepository` is active when `openframe.tenant-isolation.enabled` is `false` or unspecified. A sequence is identified by its name alone, providing one counter per name for a single-tenant or OSS deployment.
-- **Tenant-isolated mode:** `SequenceRepositoryImpl` is active only when `openframe.tenant-isolation.enabled` is `true`. It delegates to `TenantAwareMongoTemplate`, which automatically adds the current tenant scope to queries for `TenantSequence` and stamps the tenant when an upsert creates the document. This gives each tenant an independent counter for the same sequence name.
+- [`DefaultSequenceRepository.java`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/sequence/DefaultSequenceRepository.java)
+- [`SequenceRepositoryImpl.java`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/sequence/SequenceRepositoryImpl.java)
 
-## Architecture
+## Purpose and Scope
+
+Sequence counters are useful when OpenFrame needs a monotonically increasing value for a logical sequence, such as a generated identifier or an ordered domain value. The repository hides the MongoDB query and atomic update details behind one method:
+
+```java
+int getNextValue(String sequenceName)
+```
+
+The module is deliberately small. It does not define sequence business rules, expose an HTTP endpoint, or select the active implementation at runtime. Spring Boot conditional configuration selects one repository bean based on `openframe.tenant-isolation.enabled`.
+
+## Architecture Overview
 
 ```mermaid
 flowchart TD
-    Application["Service code"] --> Contract["SequenceRepository contract"]
-    Property["Tenant isolation property"] --> Selection{"Tenant isolation enabled?"}
-    Selection -->|"false or missing"| DefaultRepository["Default Sequence Repository"]
-    Selection -->|"true"| TenantRepository["Tenant Sequence Repository"]
-    Contract --> DefaultRepository
-    Contract --> TenantRepository
-    DefaultRepository --> MongoTemplate["MongoTemplate"]
-    TenantRepository --> TenantTemplate["Tenant Aware Mongo Template"]
-    MongoTemplate --> Collection["TenantSequence collection"]
-    TenantTemplate --> Collection
+    Caller["OpenFrame Service"] --> Contract["SequenceRepository Contract"]
+    Contract --> Decision{{"Tenant Isolation Enabled?"}}
+    Decision -->|"false or missing"| Default["DefaultSequenceRepository"]
+    Decision -->|"true"| Tenant["SequenceRepositoryImpl"]
+    Default --> MongoTemplate["MongoTemplate"]
+    Tenant --> TenantTemplate["TenantAwareMongoTemplate"]
+    MongoTemplate --> Counter["TenantSequence Counter Document"]
+    TenantTemplate --> Counter
+    Counter --> Value["Atomic Incremented Value"]
 ```
 
-Spring evaluates the conditional repository annotations during bean creation. The conditions are complementary: the default implementation matches an absent property as well as an explicit `false` value, while the tenant-aware implementation requires explicit `true`. Consequently, normal configuration produces one active `SequenceRepository` bean rather than two competing implementations.
+The two implementations share the same persistence operation but differ in the MongoDB template used:
 
-## Components
+| Deployment mode | Implementation | Template | Counter scope |
+| --- | --- | --- | --- |
+| Non-isolated, single-tenant, or OSS pod | `DefaultSequenceRepository` | `MongoTemplate` | Sequence name only |
+| Tenant-isolated pod | `SequenceRepositoryImpl` | `TenantAwareMongoTemplate` | Tenant and sequence name |
 
-### Default Sequence Repository
+## Common Counter Operation
 
-[`DefaultSequenceRepository`](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/sequence/DefaultSequenceRepository.java) is the repository for non-isolated deployments.
+Both repositories implement the same four-step operation:
 
-- Uses Spring `MongoTemplate` directly.
-- Queries a `TenantSequence` by `name` only.
-- Increments `value` by one through an atomic `findAndModify` operation.
-- Requests the updated document and enables upsert, so callers receive the new integer whether the sequence already existed or is first created.
-- Emits a debug log with the sequence name and the returned counter value.
+1. Build a query matching the requested sequence name.
+2. Build an update that increments the `value` field by one.
+3. Execute MongoDB `findAndModify` with `returnNew` and `upsert` enabled.
+4. Log and return the value from the resulting `TenantSequence` document.
 
-### Tenant Sequence Repository
+```mermaid
+sequenceDiagram
+    participant Caller as "Repository Caller"
+    participant Repo as "Active Sequence Repository"
+    participant Mongo as "MongoDB Template"
+    participant Store as "TenantSequence Document"
 
-[`SequenceRepositoryImpl`](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/sequence/SequenceRepositoryImpl.java) is the tenant-aware counterpart.
+    Caller->>Repo: getNextValue(sequenceName)
+    Repo->>Repo: Build name query and increment update
+    Repo->>Mongo: findAndModify with returnNew and upsert
+    Mongo->>Store: Match or create counter and increment value
+    Store-->>Mongo: Updated TenantSequence
+    Mongo-->>Repo: Updated counter document
+    Repo-->>Caller: New integer value
+```
 
-Its increment operation has the same query, update, upsert, return, and debug logging behavior as the default repository. The difference is the persistence adapter: `TenantAwareMongoTemplate` applies tenant scoping to the query and the tenant-stamping callback assigns the tenant identifier when an upsert creates a `TenantSequence`. The repository therefore does not manually construct a composite key or manually set a tenant field.
+### Atomicity and Initialization
 
-## Counter Allocation Flow
+`findAndModify` combines lookup and update into one database operation. The `upsert` option creates the counter document when the sequence does not yet exist, while `returnNew` makes the repository return the post-increment value rather than the previous value. Consequently, the first successful call for a new sequence returns the initialized counter value produced by the increment operation.
+
+The operation is keyed by the `name` field in the query. The persisted document type is `TenantSequence`, which supplies the `value` read by both implementations.
+
+## Non-Isolated Repository
+
+`DefaultSequenceRepository` is active when `openframe.tenant-isolation.enabled` is explicitly `false` or when the property is absent. It receives a standard Spring Data `MongoTemplate` through constructor injection.
+
+Its query contains only the sequence name. Therefore, all callers in the deployment share one counter document for a given name. This is appropriate for a single-tenant or OSS deployment where tenant partitioning is not required.
+
+```java
+Query query = new Query(Criteria.where("name").is(sequenceName));
+Update update = new Update().inc("value", 1);
+FindAndModifyOptions options = FindAndModifyOptions.options()
+        .returnNew(true)
+        .upsert(true);
+```
+
+The implementation logs the resulting value at debug level using the sequence name and the newly assigned value.
+
+## Tenant-Isolated Repository
+
+`SequenceRepositoryImpl` is active only when `openframe.tenant-isolation.enabled` is `true`. It receives `TenantAwareMongoTemplate` rather than the standard template.
+
+The repository still queries by sequence name, but the tenant-aware template augments the operation with tenant context. Because `TenantSequence` implements the tenant-scoped persistence contract, the template can inject tenant criteria into the query and stamp the tenant identifier when an upsert creates a document. No composite sequence key is assembled in the repository itself.
+
+```java
+Query query = new Query(Criteria.where("name").is(sequenceName));
+Update update = new Update().inc("value", 1);
+FindAndModifyOptions options = FindAndModifyOptions.options()
+        .returnNew(true)
+        .upsert(true);
+```
+
+This preserves the same repository API while ensuring that identical sequence names in different tenants advance independently.
+
+## Configuration and Bean Selection
+
+Spring selects the active implementation using `@ConditionalOnProperty`:
+
+| Property value | Active bean | Result |
+| --- | --- | --- |
+| `false` | `DefaultSequenceRepository` | Global counter per sequence name |
+| Missing | `DefaultSequenceRepository` | Global counter per sequence name because `matchIfMissing` is enabled |
+| `true` | `SequenceRepositoryImpl` | Tenant-scoped counter per sequence name |
+
+Only one implementation should be active for a given application context. The property must therefore be configured consistently with the deployment's tenant model. Changing the setting changes the scope in which counters are resolved and should be treated as a persistence and migration decision, not merely a bean wiring change.
+
+## Component Responsibilities
+
+### DefaultSequenceRepository
+
+- Implements the common `SequenceRepository` contract.
+- Applies when tenant isolation is disabled or not configured.
+- Uses `MongoTemplate` for direct MongoDB access.
+- Matches counters by sequence name only.
+- Atomically increments and returns the counter value.
+
+### SequenceRepositoryImpl
+
+- Implements the common `SequenceRepository` contract.
+- Applies only when tenant isolation is enabled.
+- Uses `TenantAwareMongoTemplate` for tenant-aware access.
+- Delegates tenant filtering and tenant stamping to the tenant-aware data layer.
+- Atomically increments and returns the counter value.
+
+### TenantSequence
+
+`TenantSequence` is the persistence model consumed by both repository implementations. The repositories rely on its `name` and `value` fields and, in tenant-isolated mode, its tenant-scoped behavior. The model and tenant-aware infrastructure are provided by the upstream OpenFrame OSS Library data layer.
+
+## Data Flow
 
 ```mermaid
 flowchart LR
-    Caller["Caller requests next value"] --> Name["Sequence name"]
-    Name --> ActiveRepository["Active sequence repository"]
-    ActiveRepository --> Query["Match sequence name"]
-    ActiveRepository --> Increment["Increment value by one"]
-    TenantRepository["Tenant-aware mode"] -.-> Scope["Template adds tenant scope"]
-    Scope -.-> Query
-    Query --> AtomicOperation["Find and modify with upsert"]
-    Increment --> AtomicOperation
-    AtomicOperation --> UpdatedDocument["Updated TenantSequence"]
-    UpdatedDocument --> ReturnedValue["Return incremented value"]
+    Request["Sequence Request"] --> Name["Sequence Name"]
+    Name --> Query["Mongo Query by name"]
+    Query --> Scope{{"Persistence Scope"}}
+    Scope -->|"Global"| Global["MongoTemplate query"]
+    Scope -->|"Tenant"| Scoped["TenantAwareMongoTemplate query"]
+    Global --> Modify["findAndModify increment value"]
+    Scoped --> Modify
+    Modify --> Upsert{{"Counter Exists?"}}
+    Upsert -->|"yes"| Existing["Increment Existing Document"]
+    Upsert -->|"no"| Created["Upsert Counter Document"]
+    Existing --> Result["Return New Value"]
+    Created --> Result
 ```
 
-In tenant-aware mode, the template's scope is part of the database operation before the document is located or created. In default mode, no tenant condition is added. In both modes, a sequence name must be treated as the stable logical identity of the counter: changing it starts or addresses a different counter.
+## Operational Considerations
 
-## Operational Notes
+### Monotonicity
 
-- The counter is persisted in MongoDB; it is not an in-memory process counter.
-- The returned integer comes from the updated `TenantSequence` document, so callers do not need a separate read after allocation.
-- Upsert removes the need for explicit sequence initialization, but it also means a new name creates a new counter on first use.
-- Debug-level logs provide allocation visibility without changing the returned value or persistence semantics.
-- Tenant isolation must be configured consistently across a deployment. Switching the property changes which scope identifies an existing counter and can therefore change the counter namespace observed by callers.
+For a given persistence scope and sequence name, each successful operation advances the stored value by one. The repository does not provide a reset operation, decrement operation, or allocation of ranges.
 
-## System Placement
+### Scope Changes
 
-Sequence Repositories are part of the synchronous Mongo persistence library consumed by the OpenFrame OSS Tenant services. The shared data layer also provides Mongo configuration, tenant-aware persistence infrastructure, and domain-specific repositories. This module is narrowly responsible for allocating counters; it neither defines the business entities using those counters nor exposes an HTTP or messaging interface.
+A deployment must not switch between global and tenant-scoped behavior without understanding the existing counter data. The same sequence name can resolve to different documents before and after the change. Coordinate such changes with the data migration and tenant-isolation strategy.
+
+### Concurrency
+
+The use of MongoDB `findAndModify` makes the read-and-increment operation a single database operation, which is the key concurrency guarantee of this module. Callers should use the returned value rather than attempting to calculate a value locally.
+
+### Logging
+
+Both implementations emit a debug message containing the sequence name and resulting value. The log does not change persistence behavior and is intended for troubleshooting counter allocation.
+
+## Dependencies
+
+The module is supplied at runtime through the OpenFrame OSS Library dependency:
+
+- **Artifact:** `com.openframe.oss:openframe-data-mongo-sync`
+- **Pinned library version consumed by this repository:** `7.0.11`
+- **Upstream source repository:** [OpenFrame OSS Library](https://github.com/flamingo-stack/openframe-oss-lib)
+
+The implementation directly uses Spring Data MongoDB types including `MongoTemplate`, `TenantAwareMongoTemplate`, `Query`, `Criteria`, `Update`, and `FindAndModifyOptions`. Lombok supplies constructor generation and logging annotations.
+
+## Extension and Maintenance Guidance
+
+Changes to this module should preserve the `SequenceRepository` contract so callers remain independent of deployment mode. When modifying persistence behavior:
+
+1. Check both implementations for equivalent semantics.
+2. Preserve atomic increment, `returnNew`, and `upsert` behavior unless a migration explicitly requires otherwise.
+3. Verify tenant scoping through `TenantAwareMongoTemplate` rather than duplicating tenant criteria in the repository.
+4. Confirm the `openframe.tenant-isolation.enabled` behavior for missing, `false`, and `true` values.
+5. Test first-use initialization, repeated increments, concurrent calls, and identical sequence names across tenants.
+
+## Summary
+
+Sequence Repositories offers one stable counter API across two persistence scopes. `DefaultSequenceRepository` provides a deployment-wide counter for non-isolated installations, while `SequenceRepositoryImpl` delegates tenant filtering and tenant stamping to the tenant-aware MongoDB layer. Spring property-based conditions select the correct implementation, and MongoDB's atomic `findAndModify` operation provides safe initialization and increment semantics.

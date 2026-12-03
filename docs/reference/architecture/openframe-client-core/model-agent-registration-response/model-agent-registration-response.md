@@ -1,22 +1,51 @@
 # Model Agent Registration Response
 
-Model Agent Registration Response is the small, security-sensitive response contract returned after an OpenFrame endpoint agent registers or reinstalls. It belongs to the Rust `openframe_client` implementation supplied by the OpenFrame OSS Library and running in this repository's client service. The model carries the durable device identity and OAuth client credentials that let the agent transition from bootstrap enrollment to authenticated operation.
+## Overview
 
-The implementation is defined in [the OpenFrame OSS Library source](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/clients/openframe-client/src/models/agent_registration_response.rs). This repository consumes `openframe_agent_lib` version `v0.0.5`; the response model is deserialized from the registration API payload rather than constructed as an independent domain object.
+The Model Agent Registration Response module defines the deserialization model returned when the OpenFrame client registers an agent with the service. It is a small Rust data contract in the upstream OpenFrame client library and is consumed at runtime by this repository's OpenFrame client.
 
-## Responsibility and Contract
+The model contains the three values required to identify the registered machine and authenticate subsequent client requests:
 
-`AgentRegistrationResponse` is a Rust struct derived with `Debug` and `Deserialize`. Its `serde` configuration applies `camelCase` JSON names to its snake case Rust fields.
+- `machineId`: the server-assigned or server-confirmed machine identifier.
+- `clientId`: the client credential identifier.
+- `clientSecret`: the client credential secret.
 
-| Rust field | JSON field | Meaning | Lifecycle use |
-|---|---|---|---|
-| `machine_id` | `machineId` | Server-assigned identity for the managed machine. | Marks the client as registered and identifies the machine on reinstall. |
-| `client_id` | `clientId` | OAuth client identifier assigned to the agent. | Used with the client secret when the agent obtains tokens. |
-| `client_secret` | `clientSecret` | Credential paired with the client identifier. | Persisted locally and also supplied for an authenticated reinstall request. |
+The type is intentionally limited to transport representation. It does not perform registration, persist credentials, refresh tokens, validate server responses, or manage client lifecycle state.
 
-All three fields are required strings at deserialization time. A successful HTTP response whose JSON omits a field or provides an incompatible value fails response parsing; the registration client returns that failure instead of silently accepting a partial registration.
+## Source And Ownership
+
+The implementation is supplied by the `openframe_agent_lib` artifact from the OpenFrame OSS Library. This repository consumes the corresponding OpenFrame client functionality through the pinned `com.openframe.oss:openframe-client-core` ecosystem dependency at version `7.0.11`.
+
+Source file: [agent_registration_response.rs](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/models/agent_registration_response.rs)
+
+The module is located at the following Rust path:
+
+```text
+openframe_oss_lib::clients::openframe_client::src::models::agent_registration_response::AgentRegistrationResponse
+```
+
+## Role In The Client Architecture
+
+The response model sits between the registration transport layer and the services that retain or use registration credentials. The registration client performs the remote operation, while the registration service coordinates the operation with configuration and authentication services.
+
+```mermaid
+flowchart LR
+    RegistrationClient["Registration Client"] -->|"Deserializes response"| ResponseModel["Agent Registration Response"]
+    ResponseModel --> RegistrationService["Agent Registration Service"]
+    RegistrationService --> ConfigurationService["Agent Configuration Service"]
+    ConfigurationService --> PersistedState["Persisted Registration Data"]
+    ResponseModel --> AuthService["Agent Auth Service"]
+```
+
+The module itself is passive. Its responsibilities end after Serde has converted a valid JSON object into an `AgentRegistrationResponse` value.
+
+## Data Contract
+
+The Rust definition is equivalent to the following shape:
 
 ```rust
+use serde::Deserialize;
+
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentRegistrationResponse {
@@ -26,110 +55,150 @@ pub struct AgentRegistrationResponse {
 }
 ```
 
-## Position in the Registration Architecture
+### Field Reference
 
-The response is the boundary between the remote registration API and local client state. A request contains host, agent version, operating system, and optional organization, user, and tag data. The response supplies the identity and credentials used by subsequent authentication and messaging workflows.
+| Rust field | Wire field | Type | Meaning |
+| --- | --- | --- | --- |
+| `machine_id` | `machineId` | `String` | Identifier associated with the registered machine. |
+| `client_id` | `clientId` | `String` | Identifier used with the client credential pair. |
+| `client_secret` | `clientSecret` | `String` | Secret used to authenticate the client credential pair. |
 
-```mermaid
-flowchart LR
-    Agent["OpenFrame endpoint agent"] -->|"registration request"| RegistrationClient["Registration client"]
-    RegistrationClient -->|"HTTPS request"| RegistrationApi["Client registration API"]
-    RegistrationApi -->|"JSON response"| ResponseModel["Agent registration response"]
-    ResponseModel -->|"machine identity"| MachineStore["Persisted machine information"]
-    ResponseModel -->|"registration data"| ConfigStore["Agent configuration"]
-    ConfigStore -->|"client credentials"| AuthService["Agent authentication service"]
-    AuthService -->|"token response"| Agent["OpenFrame endpoint agent"]
+All three fields are required because they are non-optional `String` values. A response that omits one of them, supplies a non-string value, or uses incompatible field names cannot be deserialized into this type without preprocessing or a different contract.
+
+## Serialization Naming Convention
+
+The Rust fields use snake case, but the `rename_all = "camelCase"` attribute defines the external JSON naming convention. Consequently, the expected response uses `machineId`, `clientId`, and `clientSecret`, not `machine_id`, `client_id`, and `client_secret`.
+
+A representative payload is:
+
+```json
+{
+  "machineId": "machine-7f2c",
+  "clientId": "client-42",
+  "clientSecret": "secret-value"
+}
 ```
 
-### Producing the Response
+The exact identifier and secret values are service-generated and are not defined by this module. The example is illustrative only.
 
-The registration client chooses its endpoint from the presence of persisted machine information:
+## Registration Response Flow
 
-- A first registration sends the registration request to the agent registration endpoint with the bootstrap initial key in `X-Initial-Key`.
-- A reinstall sends the request to the reinstall endpoint with the same initial key plus `X-Client-Secret` and `X-Machine-Id` from persisted machine information.
-- For either successful response, the client deserializes the JSON body directly into `AgentRegistrationResponse`.
-
-The request and response are intentionally distinct models: the request reports endpoint facts and enrollment context, while the response establishes the server-issued identity and secrets.
+The normal conceptual flow is a request to register an agent, followed by response decoding and credential handling. The model participates only in the response-decoding step.
 
 ```mermaid
 sequenceDiagram
-    participant Agent as Endpoint agent
-    participant Service as Registration service
-    participant Client as Registration client
-    participant Api as Registration API
-    participant Storage as Local secure storage
-    Agent->>Service: Start registration
-    Service->>Client: Register with initial key and device request
-    Client->>Api: POST register or reinstall
-    Api-->>Client: Agent registration response JSON
-    Client-->>Service: Parsed response
-    Service->>Storage: Persist machine ID and client secret
-    Service->>Storage: Save machine ID, client ID, and client secret
-    Service-->>Agent: Registration complete
+    participant Client as OpenFrame Client
+    participant Registration as Registration Client
+    participant Service as Registration Service
+    participant Server as Registration API
+    participant Config as Configuration Service
+    Client->>Service: Start agent registration
+    Service->>Registration: Build registration request
+    Registration->>Server: Send registration request
+    Server-->>Registration: JSON registration response
+    Registration->>Registration: Deserialize Agent Registration Response
+    Registration-->>Service: Return response model
+    Service->>Config: Save machine and client credentials
+    Config-->>Client: Registration state available
 ```
 
-## Processing and Persistence
+This flow separates protocol concerns from state-management concerns:
 
-The registration service obtains an `AgentRegistrationResponse` and performs two persistence operations:
+1. The registration client communicates with the remote endpoint.
+2. Serde maps the camel-case payload to the Rust struct.
+3. The registration service decides how to process the decoded values.
+4. The configuration service persists or exposes values needed by later authentication.
 
-1. It writes persisted machine information containing the response `machine_id` and `client_secret`; when known, it also retains the resolved user identity. This state enables the reinstall path on a future invocation.
-2. It calls the agent configuration service to save all response fields: `machine_id`, `client_id`, and `client_secret`.
+## Component Interaction
 
-The registration processor protects this workflow from repeated enrollment. It first reads the configured machine ID; a nonempty value means registration has already completed. Otherwise, it retries registration every 60 seconds until it succeeds. This makes the response the state-change payload that ends bootstrap retry behavior.
+The module's primary relationships are with the registration and configuration portions of the client. The sibling Model Agent Registration Request module represents the outbound registration contract, while the Model Agent Token Response module represents a later authentication result. Those models should not be conflated: this response carries registration credentials, not access or refresh tokens.
 
 ```mermaid
 flowchart TD
-    Begin["Registration processor starts"] --> Existing{"Machine ID configured?"}
-    Existing -->|"yes"| Registered["Skip registration"]
-    Existing -->|"no"| Attempt["Call registration service"]
-    Attempt --> Result{"Response parsed and saved?"}
-    Result -->|"yes"| Persist["Persist identity and credentials"]
-    Persist --> Complete["Client is registered"]
-    Result -->|"no"| Wait["Wait 60 seconds"]
-    Wait --> Attempt
+    RequestModel["Model Agent Registration Request"] --> RegistrationEndpoint["Registration Endpoint"]
+    RegistrationEndpoint --> ResponseModel["Model Agent Registration Response"]
+    ResponseModel --> CredentialStore["Registration Credential State"]
+    CredentialStore --> Authentication["Agent Authentication"]
+    Authentication --> TokenModel["Model Agent Token Response"]
 ```
 
-## Authentication Handoff
+The diagram describes data-contract boundaries rather than direct method calls. The supplied component list identifies the response struct, but does not establish additional methods or a direct call graph inside this module.
 
-The response does not contain access or refresh tokens. Instead, it gives the credentials that the authentication flow later exchanges for the separate agent token response, which contains an access token, refresh token, token type, and optional expiry. Keeping enrollment credentials separate from token material clarifies the transition between registration and ongoing authentication.
+## Deserialization Behavior
 
-The agent configuration model stores both sets of information:
+`AgentRegistrationResponse` derives `serde::Deserialize`, which means callers can decode it with the normal Serde JSON pipeline. The type also derives `Debug`, allowing diagnostic formatting during development or controlled troubleshooting.
 
-- Registration state: machine ID, client ID, and client secret.
-- Token state: access token and refresh token.
+The model has no custom deserializer and no explicit defaults. Therefore:
 
-Maintainers changing the response contract should preserve this handoff: registration persistence must complete before authentication attempts rely on the stored client credentials.
+- Field matching follows the camel-case mapping supplied by the struct attribute.
+- Missing required fields are deserialization errors.
+- Invalid value types are deserialization errors.
+- Extra fields are not represented by the struct and are not part of its public contract.
+- Successful deserialization does not prove that a credential is valid; it proves only that the payload matches the declared shape.
 
-## Security and Maintenance Considerations
+A minimal decoding example is:
 
-`client_secret` is credential material. Treat instances, serialized payloads, and diagnostics as sensitive:
+```rust
+let response: AgentRegistrationResponse = serde_json::from_str(payload)?;
+```
 
-- Do not add logging that prints the complete response, even though the struct derives `Debug`.
-- Do not expose the response through user-facing diagnostics or telemetry.
-- Preserve HTTPS transport and the initial-key header requirement in the registration client.
-- Keep JSON property names stable unless both the registration API and all deployed agents are migrated together.
-- Preserve the write ordering and error handling around configuration persistence. A response that cannot be saved must not be treated as a completed registration.
+The surrounding registration client remains responsible for transport errors, HTTP status handling, authentication of the registration request, and mapping failures into its own error model.
 
-When extending the contract, add a Rust field and verify the corresponding camel case JSON field. If the new field is required, older servers will cause deserialization failures; if compatibility is required, represent the field as optional and define its fallback behavior explicitly.
+## Credential Handling Considerations
 
-## Failure Boundaries
+`client_secret` is sensitive credential material. Consumers should treat it as a secret from the moment deserialization succeeds.
 
-The model itself validates structural compatibility through deserialization, while surrounding services handle operational failures:
+Recommended handling boundaries are:
 
-| Boundary | Behavior |
-|---|---|
-| Non-success registration status | The registration client returns an error; a recognized invalid client-secret response becomes a dedicated client-secret error. |
-| Invalid or incomplete JSON response | Deserialization into Model Agent Registration Response fails and registration returns an error. |
-| Failed machine-information write | The registration service logs the persistence failure and continues to save the complete registration data through the configuration service. |
-| Failed configuration save | Registration fails, so the processor retries rather than declaring the agent registered. |
-| Existing configured machine ID | The processor does not invoke registration again. |
+- Do not include `AgentRegistrationResponse` in ordinary logs because its derived `Debug` output includes every field.
+- Do not expose the complete value in diagnostic messages or telemetry.
+- Persist credentials only through the client configuration service or the established secure storage path.
+- Restrict access to the secret to authentication and configuration code that requires it.
+- Avoid copying the secret into URLs, command-line arguments, metrics labels, or error strings.
+- When troubleshooting, redact `clientSecret` and any derived credential representation.
 
-## Verification Checklist
+The struct definition itself does not redact fields. Redaction is therefore a responsibility of callers and logging policy.
 
-Changes to Model Agent Registration Response should be validated across the enrollment boundary:
+## Failure Modes And Recovery
 
-1. Confirm a fresh-registration response with `machineId`, `clientId`, and `clientSecret` deserializes successfully.
-2. Confirm a reinstall response uses the same schema and can update persisted credentials.
-3. Confirm missing required fields and malformed field types fail registration rather than yielding partial local state.
-4. Confirm saved configuration includes all three response values and the authentication workflow can obtain tokens afterward.
-5. Inspect test output and logs to ensure the client secret is never emitted.
+The module exposes no recovery behavior. Failures generally originate at one of the surrounding boundaries:
+
+| Boundary | Possible failure | Responsible area |
+| --- | --- | --- |
+| Transport | Registration endpoint unavailable or request rejected | Registration client |
+| Protocol | Response is not valid JSON or has an unexpected shape | Deserialization and registration client |
+| Contract | `machineId`, `clientId`, or `clientSecret` is missing or not a string | Response contract validation |
+| Persistence | Credentials cannot be saved securely | Agent configuration service |
+| Authentication | Returned credentials are rejected later | Agent authentication service |
+
+A deserialization failure should not be treated as a successful registration. The caller should preserve the original error context while ensuring that any partially processed credential material is not logged or persisted incorrectly.
+
+## Compatibility And Evolution
+
+Because the model uses required fields, adding a new required field would be a compatibility-sensitive change for all producers. A producer may add an unrelated field without changing the fields represented here, but changing the spelling or type of an existing field would require coordinated updates.
+
+When evolving the contract:
+
+1. Confirm the server's wire format remains camel case.
+2. Decide whether a new value is required or optional for older servers.
+3. Update the Rust field and Serde attributes together.
+4. Review all consumers that persist or authenticate with the response.
+5. Add or update deserialization tests for complete, incomplete, and malformed payloads.
+6. Verify that diagnostics continue to redact the client secret.
+
+## Testing Guidance
+
+Tests for this module should focus on the transport contract rather than registration orchestration. Useful cases include:
+
+- A complete camel-case payload deserializes successfully.
+- The decoded `machineId` maps to `machine_id`.
+- The decoded `clientId` maps to `client_id`.
+- The decoded `clientSecret` maps to `client_secret`.
+- Missing required fields fail deserialization.
+- Non-string field values fail deserialization.
+- A payload using snake-case wire names does not silently replace the documented camel-case contract.
+- Debug or error output used by tests does not leak real credential values.
+
+## Summary
+
+Model Agent Registration Response is the typed boundary for the result of agent registration. It defines a required three-field camel-case JSON contract and provides no business logic of its own. The registration client creates the decoded value, the registration service coordinates its use, and the configuration and authentication services manage the resulting credentials. Because the model contains a client secret and derives `Debug`, consumers must apply redaction and secure-storage practices outside the struct itself.

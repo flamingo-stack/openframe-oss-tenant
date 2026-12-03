@@ -1,8 +1,11 @@
 flowchart LR
-    ExecutionService["Execution Service"] -->|"RmmResult"| ResultStore["Result Store Core"]
-    ResultStore -->|"journal records"| Journal["Journal table"]
-    ResultStore -->|"subject and bytes"| OutboxMeta["Outbox metadata table"]
-    ResultStore -->|"payload bytes"| OutboxPayload["Outbox payload table"]
-    OutboxRunner["Result Outbox Run Manager"] -->|"pending keys and payload"| ResultStore
-    OutboxRunner -->|"publish through ResultPublisher"| Nats["NATS subjects"]
-    ResultStore -->|"delivery ledger"| DeliveryLedger["Delivery ledger tables"]
+    Exec["Execution Service"] -->|"journal batch"| Store["Result Store Core"]
+    Store -->|"persist unfinished work"| Journal["Execution Journal"]
+    Exec -->|"complete result"| Store
+    Store -->|"store subject and payload"| Outbox["Durable Outbox"]
+    Outbox --> Manager["Result Outbox Run Manager"]
+    Manager --> Publisher["Result Publisher"]
+    Publisher -->|"publish and acknowledge"| Nats["NATS Delivery"]
+    Manager -->|"settle or retry"| Ledger["Result Store Ledger"]
+    Store -->|"recover after restart"| Recovery["Recovery Outcomes"]
+    Recovery --> Outbox

@@ -1,179 +1,281 @@
 # Tool Connection Processing Manager
 
-The Tool Connection Processing Manager is the OpenFrame Client component that discovers a locally installed integration tool's agent-side identity and publishes the association between the OpenFrame machine and that tool to the control plane. It runs on the endpoint as part of the Rust client supplied by the OpenFrame OSS Library artifact `openframe_agent_lib` and used by this repository's client deployment.
+The Tool Connection Processing Manager maintains the association between an installed OpenFrame tool and the machine on which the client runs. It resolves a tool-specific agent identifier, publishes the resulting connection to the backend, persists the latest local record, and periodically re-resolves the identifier so changes are eventually reflected.
 
-Its implementation is in the [Tool Connection Processing Manager source](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/clients/openframe-client/src/services/tool_connection_processing_manager.rs). The manager is deliberately asynchronous: starting it schedules one independent processing loop per installed tool rather than blocking the caller until a connection is available.
+The module is implemented by the `openframe_agent_lib` artifact from OpenFrame OSS Library and is run by the OpenFrame client in this repository. Its implementation is [`tool_connection_processing_manager.rs`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/services/tool_connection_processing_manager.rs).
 
 ## Responsibilities
 
-The Tool Connection Processing Manager:
+The Tool Connection Processing Manager is responsible for:
 
-- loads installed-tool records and ignores records without a tool type, because such records are not publishable by the backend;
-- keeps at most one connection-processing loop active for each tool identifier;
-- resolves an agent-side tool identifier by running the configured local command, after expanding its parameters;
-- associates the resolved identifier with the machine identifier and the tool type, then publishes that association through the client messaging layer;
-- persists the most recently published association locally for diagnostic and state-tracking purposes;
-- continuously revalidates the installed-tool record, pauses during tool updates, retries transient faults, and republishes periodically;
-- cleans up orphaned `osqueryd` helper processes for tools whose configured commands launch that asset; and
-- bounds command and cleanup work so a hung child process or sweep does not indefinitely block processing.
+- Discovering all currently installed tools when processing starts.
+- Starting at most one connection-processing loop per tool identifier.
+- Resolving tool command parameters before running an agent-identifier command.
+- Executing the command with captured standard output and standard error.
+- Enforcing a 15-second command timeout and killing the complete child process tree when necessary.
+- Publishing a `ToolConnection` message containing the machine identifier, resolved tool identifier, and tool type.
+- Saving the successfully published association through the local connection service.
+- Re-resolving and re-publishing at startup, after a reinstall request, and on the hourly refresh cadence.
+- Deferring resolution while a tool is busy with another operation.
+- Detecting uninstalled tools and stopping their processing loops.
+- Removing orphaned helper processes for tools that launch the `osqueryd` asset.
+- Increasing the retry delay when agent-identifier resolution remains unhealthy.
 
-The manager does **not** install, update, or start tools. It coordinates with those lifecycle functions by observing the installed-tool registry and the shared tool-operation lock state.
+It does not install, update, or uninstall tools itself. Those operations are coordinated by adjacent client services; this manager observes their state and maintains connection metadata.
 
-## Position in the endpoint architecture
+## Position in the Client
+
+The manager sits between installed-tool state, command execution, local connection persistence, and backend messaging.
 
 ```mermaid
 flowchart LR
-    ClientRuntime["OpenFrame Client Runtime"] --> Manager["Tool Connection Processing Manager"]
-    Registry["Installed Tools Service"] --> Manager
-    Operations["Tool Operations"] --> Manager
-    Resolver["Tool Command Parameters Resolver"] --> Manager
-    Configuration["Agent Configuration Service"] --> Manager
+    InstalledTools["Installed Tools Service"] --> Manager["Tool Connection Processing Manager"]
+    Params["Tool Command Params Resolver"] --> Manager
+    Config["Agent Configuration Service"] --> Manager
     Manager --> Publisher["Tool Connection Message Publisher"]
-    Manager --> LocalStore["Tool Connection Service"]
-    Publisher --> Broker["NATS Messaging Layer"]
-    Broker --> ControlPlane["OpenFrame Control Plane"]
-    Manager --> LocalTool["Installed Integration Tool"]
-    Manager --> HelperCleanup["Orphan Helper Reaper"]
+    Manager --> ConnectionStore["Tool Connection Service"]
+    Ops["Tool Operations State"] --> Manager
+    Manager --> ProcessTree["Process Tree And Orphan Reaper"]
 ```
 
-The installed-tools and tool-connection services are file-backed services with serialized writers. The manager uses the first as its authoritative local lifecycle registry and writes a `ToolConnection` record containing the tool-agent identifier, resolved agent-side identifier, and publication state to the second. The local record does not gate a future publish: a publish that succeeds but cannot be saved still returns to the normal re-publication cadence.
+The implementation is part of the OpenFrame client core supplied by OpenFrame OSS Library. The host application constructs the manager with its dependent services and invokes `run` for the existing installation set or `run_new_tool` when a newly installed tool must be processed immediately.
 
-### Main collaborators
+## Core Types And Operations
 
-| Collaborator | Role in connection processing |
-|---|---|
-| Installed Tools Service | Lists tools at startup and reloads each record during every loop iteration. A missing record ends that tool's loop. |
-| Tool Command Parameters Resolver | Expands configured command arguments. It has access to the directory manager plus initial and agent configuration services, allowing commands to reference endpoint-specific values and tool paths. |
-| Directory Manager | Locates the tool executable and asset paths used by the identifier command and helper cleanup. |
-| Tool Operations | Reports whether an installation or update is in progress for a tool-agent identifier. The manager defers identifier resolution while the tool is busy. |
-| Agent Configuration Service | Supplies the stable OpenFrame machine identifier included in the outbound connection mapping. |
-| Tool Connection Message Publisher | Sends the machine identifier, agent-side tool identifier, and tool type using the NATS-backed client messaging path. |
-| Tool Connection Service | Stores the local publication record after a successful message publish. |
+### `ToolConnectionProcessingManager`
 
-## Component interaction
+`ToolConnectionProcessingManager` is cloneable and stores the service dependencies needed by every processing loop. Its shared coordination state is held in asynchronous synchronization primitives:
 
-At construction, the manager receives all collaborators as dependencies and creates shared concurrent state: a set of active tool identifiers and a per-tool notification handle. The `run` entry point processes every installed tool known at startup. The `run new tool` entry point covers an immediately installed or reinstalled tool.
+- `running_tools` is a set of tool identifiers currently being processed.
+- `wake_signals` maps a tool identifier to a `Notify` handle used to request immediate re-publication.
+- `RwLock` protects both maps from concurrent startup, reinstall, and cleanup operations.
 
-```mermaid
-sequenceDiagram
-    participant Runtime as Client Runtime
-    participant Manager as Connection Manager
-    participant Registry as Installed Tools Service
-    participant Resolver as Parameters Resolver
-    participant Tool as Local Tool
-    participant Config as Agent Configuration Service
-    participant Publisher as Connection Publisher
-    participant Store as Connection Store
-    Runtime->>Manager: Start processing
-    Manager->>Registry: Load installed tools
-    Manager->>Manager: Reserve per-tool loop
-    Manager->>Registry: Reload current tool record
-    Manager->>Resolver: Expand identifier command arguments
-    Resolver-->>Manager: Resolved arguments
-    Manager->>Tool: Run identifier command
-    Tool-->>Manager: Agent-side identifier
-    Manager->>Config: Get machine identifier
-    Config-->>Manager: Machine identifier
-    Manager->>Publisher: Publish connection mapping
-    Publisher-->>Manager: Publish result
-    Manager->>Store: Save local connection record
-```
+### `new`
 
-A second request to process a tool that already has a loop does not create a duplicate loop. Instead, when the existing loop has a registered notification handle, the manager signals it to skip its next scheduled wait and immediately resolve and publish again. This is important for reinstall and re-key scenarios, where the tool's agent-side identity may have changed.
+`new` receives the installed-tool registry, parameter resolver, message publisher, configuration service, connection service, and tool-operation tracker. It initializes empty running and wake collections. Construction does not perform I/O or start a task.
 
-## Processing lifecycle
+### `run`
 
-The manager starts a background task per accepted tool. The background task owns a mutable copy of the latest installed-tool record and refreshes it before every attempt. This allows a reinstall or update to replace command details without retaining stale configuration.
+`run` retrieves all installed tools. If the registry is empty, it returns successfully without starting background work. For each tool, it:
+
+1. Rejects records without a tool type because the backend rejects empty tool types.
+2. Calls the internal running guard.
+3. Starts processing only when no loop already exists for that tool.
+
+The method returns after scheduling the per-tool tasks. The long-lived retry and publication work occurs in those spawned tasks.
+
+### `run_new_tool`
+
+`run_new_tool` applies the same tool-type validation and running guard to one `InstalledTool` record. If the tool already has a loop, it signals that loop through its `Notify` handle. This is important during reinstall or re-keying: the existing loop can immediately re-read the registry and publish the new identifier instead of waiting for the normal hourly interval.
+
+### Internal Running Guard
+
+`try_mark_running` atomically checks and records a tool identifier, then registers its wake handle while the coordination state is still protected. This ordering prevents a race in which `run_new_tool` sees a running marker but cannot find the corresponding wake handle.
+
+When a loop exits, it removes the wake entry before removing the running marker. A successor loop therefore cannot have its newly registered wake handle accidentally removed by the previous loop's cleanup.
+
+## Processing Lifecycle
+
+Each accepted tool is handled by a detached asynchronous task. The task continues until the tool disappears from the installed-tool registry or the task itself is cancelled.
 
 ```mermaid
 flowchart TD
-    Start["Start tool loop"] --> Sweep["Sweep eligible orphan helpers"]
-    Sweep --> Load["Reload installed-tool record"]
-    Load --> Exists{"Record exists?"}
-    Exists -->|"no"| Cleanup["Remove loop state"]
-    Exists -->|"yes"| Busy{"Tool operation busy?"}
-    Busy -->|"yes"| ShortWait["Wait fifteen seconds"]
-    ShortWait --> Load
-    Busy -->|"no"| CommandSet{"Identifier command configured?"}
-    CommandSet -->|"no"| EmptyId["Use empty agent-side identifier"]
-    CommandSet -->|"yes"| Resolve["Resolve command parameters"]
-    Resolve --> Execute["Run identifier command"]
-    Execute --> Valid{"Successful nonempty output?"}
-    Valid -->|"no"| Retry["Back off and retry"]
-    Retry --> Load
-    Valid -->|"yes"| Publish["Publish connection mapping"]
-    EmptyId --> Publish
-    Publish --> Published{"Published?"}
-    Published -->|"no"| ShortWait
-    Published -->|"yes"| Save["Save local connection record"]
-    Save --> Resweep["Sweep eligible orphan helpers"]
-    Resweep --> Wait["Wait for periodic interval or wake signal"]
-    Wait --> Load
+    Start["Start Tool Loop"] --> Sweep["Reap Orphaned Helpers"]
+    Sweep --> Registry["Read Installed Tool Registry"]
+    Registry -->|"Missing"| Stop["Stop And Remove Coordination State"]
+    Registry -->|"Read Error"| RegistryWait["Wait 15 Seconds"]
+    RegistryWait --> Registry
+    Registry -->|"Present"| Busy{"Tool Busy?"}
+    Busy -->|"Yes"| BusyWait["Wait 15 Seconds"]
+    BusyWait --> Registry
+    Busy -->|"No"| Resolve["Resolve Agent Identifier"]
+    Resolve --> Publish["Publish Tool Connection"]
+    Publish --> Save["Save Local Connection Record"]
+    Save --> Cleanup["Reap Orphaned Helpers"]
+    Cleanup --> Cadence{"Hourly Refresh Or Wake Signal?"}
+    Cadence -->|"Hourly"| Registry
+    Cadence -->|"Wake Signal"| Registry
 ```
 
-### Identity resolution
+## Registry Refresh And Stale State Protection
 
-For a tool with no configured identifier-command arguments, the agent-side tool identifier is intentionally the empty string. Otherwise, the manager resolves placeholders in the configured arguments and executes the installed tool's configured executable. It captures both standard output and standard error, and accepts only a successful process result whose trimmed standard output is nonempty.
+Before every resolution attempt, the task calls `InstalledToolsService::get_by_tool_agent_id`. This serves two purposes:
 
-The command has a 15-second deadline. On timeout, the manager kills the whole process tree rather than only the direct child, preventing descendants from surviving the failed resolution. On Windows service installations, timeout logging also attempts to record whether the relevant service is running. Failed parameter expansion, process startup, timeout, nonzero status, and empty output are all treated as resolution failures.
+- An uninstall is noticed while the task is sleeping or retrying, so the manager does not continue operating on a removed tool.
+- A reinstall or update can replace the in-memory record with a fresh record, including a changed command, installation mode, or tool metadata.
 
-### Retry and degraded behavior
+A registry read failure is treated as temporary. The loop logs the failure, waits 15 seconds, and retries rather than assuming that the tool was removed.
 
-Normal retries occur after 15 seconds. The manager tracks consecutive identifier-resolution failures. After the sixth consecutive failure, it emits a degraded-state error and changes the retry delay to five minutes. It continues retrying indefinitely, so a repaired or reinstalled tool can recover automatically. A successful nonempty identifier resets the failure count.
+If the record exists but still has an empty tool type, the loop retains its current record and continues. The public entry points prevent new work for empty tool types, while the loop remains tolerant of a transient or incomplete registry state.
 
-Different failures have distinct handling:
+## Agent Identifier Resolution
 
-| Condition | Behavior |
-|---|---|
-| Tool record removed | Stop the loop and remove its active and wake state. |
-| Tool registry read fails | Wait 15 seconds and retry without acting on potentially stale lifecycle state. |
-| Tool update in progress | Wait 15 seconds, then recheck the registry and lock state. |
-| Machine identifier unavailable | Wait 15 seconds and retry publication preparation. |
-| Message publish fails | Wait 15 seconds and retry the loop. |
-| Local connection save fails after publish | Log the failure and retain the normal hourly re-publication schedule. |
-| Identifier command repeatedly fails | Use the degraded five-minute cadence after the fast retry threshold. |
+A tool can provide command arguments for resolving its external agent identifier. The resolution path is:
 
-## Data flow and publication contract
+1. If no identifier command arguments are configured, use an empty `agent_tool_id`.
+2. Otherwise, pass the configured arguments and tool identifier to `ToolCommandParamsResolver`.
+3. Resolve placeholders and construct the executable path through `DirectoryManager`.
+4. Run the executable with the processed arguments.
+5. Trim standard output and use the non-empty result as the resolved identifier.
+
+The manager currently treats the command output as authoritative. The source includes a future validation note, so it does not independently verify the identifier's format or ownership.
 
 ```mermaid
-flowchart LR
-    InstalledRecord["Installed Tool Record"] --> ToolAgent["Tool Agent Identifier"]
-    InstalledRecord --> ToolType["Tool Type"]
-    InstalledRecord --> CommandArgs["Identifier Command Arguments"]
-    CommandArgs --> Resolver["Parameter Resolution"]
-    Resolver --> Command["Local Identifier Command"]
-    Command --> AgentTool["Agent-Side Tool Identifier"]
-    MachineConfig["Agent Configuration"] --> Machine["Machine Identifier"]
-    Machine --> Mapping["Connection Mapping"]
-    AgentTool --> Mapping
-    ToolType --> Mapping
-    Mapping --> Publish["NATS Publication"]
-    Mapping --> Persist["Local Tool Connection Record"]
+sequenceDiagram
+    participant AgentLoop as Tool Loop
+    participant Resolver as Parameter Resolver
+    participant Directory as Directory Manager
+    participant Process as Agent Identifier Process
+    participant Config as Configuration Service
+    participant Publisher as Connection Publisher
+    AgentLoop->>Resolver: Resolve command arguments
+    Resolver-->>AgentLoop: Processed arguments
+    AgentLoop->>Directory: Resolve executable path
+    Directory-->>AgentLoop: Executable path
+    AgentLoop->>Process: Execute with timeout
+    Process-->>AgentLoop: Exit status and output
+    AgentLoop->>Config: Read machine identifier
+    Config-->>AgentLoop: Machine identifier
+    AgentLoop->>Publisher: Publish machine, tool, and type
+    Publisher-->>AgentLoop: Publish result
 ```
 
-The outbound mapping consists of three values: the machine identifier, the resolved agent-side tool identifier, and the tool type. The persisted local record additionally retains the tool-agent identifier and marks the record as published. The manager publishes first, then stores the local record; therefore, local persistence is not used as an acknowledgement mechanism for remote delivery.
+### Command Isolation And Timeout
 
-The manager re-resolves and republishes every hour after a successful publish. This periodic reconciliation addresses changes that occur outside the current client process, such as a tool re-key or a reset of tool-side state. An install or reinstall can accelerate the same reconciliation by calling the new-tool entry point.
+The command is started with:
 
-## Helper-process cleanup
+- No standard input.
+- Piped standard output and standard error.
+- `kill_on_drop` enabled on the child process.
+- A 15-second timeout.
 
-Some tool commands launch the `osqueryd` asset through an asset-path placeholder. For those tools only, the manager asks the orphan reaper to remove orphaned copies of that asset before processing and after a successful publication path. The sweep is executed off the asynchronous runtime and has a 30-second limit. A failed or timed-out sweep is logged but does not prevent connection publication or retries.
+The implementation reads both output streams concurrently before waiting for the process. This avoids leaving a child blocked because one pipe is full. If the timeout expires, the manager invokes the platform process-tree killer in a blocking task and returns a timeout result to the retry logic.
 
-This cleanup is intentionally narrow: tools that do not reference the `osqueryd` asset in either identifier-command arguments or run-command arguments are not scanned.
+A command can fail in several distinct ways:
 
-## Concurrency and lifecycle guarantees
+- Parameter substitution fails.
+- The executable cannot be spawned.
+- The process exits unsuccessfully.
+- The process succeeds with empty output.
+- The process exceeds the timeout.
 
-- **One loop per tool:** the active-tool set prevents duplicate workers for the same tool identifier.
-- **Wake without duplication:** notification handles are registered under the same reservation critical section, so a racing reinstall can wake a loop that has just been marked active.
-- **Fresh configuration:** each iteration reloads the installed-tool record and adopts a nonempty tool type from the fresh record.
-- **Update coordination:** resolution is deferred while the tool-operation service reports the tool as busy.
-- **Removal safety:** every wait path returns to a registry check, allowing uninstalled tools to terminate their loops.
-- **Cleanup ordering:** the loop removes its notification entry before clearing the active marker, avoiding deletion of a successor loop's notification handle.
+All of these cases trigger retry handling. Spawn failures and timeouts also trigger orphan cleanup.
 
-## Operational guidance
+## Retry And Degraded Operation
 
-When a tool connection is absent, inspect the client logs for the stage that is failing: registry access, parameter resolution, executable location, command exit status, command timeout, machine identifier lookup, publish failure, or local persistence. A degraded-resolution message indicates that identity lookup has exceeded the fast retry threshold and is now retried every five minutes.
+Normal retry cadence is 15 seconds. Consecutive identifier-resolution failures are counted per tool loop:
 
-For a tool expected to provide an agent-side identity, verify that its configured identifier command produces a nonempty value when invoked with the resolved arguments. If the command times out, investigate the tool process and any child helpers. The manager kills the timed-out command tree and attempts the targeted orphan cleanup, but it intentionally does not install or repair the external tool itself.
+- The first five failures use the 15-second delay.
+- The sixth failure logs that the tool connection is degraded.
+- Later failures use a five-minute delay.
+- A successful non-empty identifier resets the failure counter.
 
-Because periodic publication is hourly, a healthy existing connection is eventually reconciled even without an explicit reinstall event. Calling the new-tool path after installation or re-key requests immediate reconciliation without starting a second loop.
+The degraded state is not terminal. The manager continues retrying so that a tool can recover after its service, node identity, or installation state becomes healthy. This prevents a hung identifier command from creating a tight loop while preserving eventual recovery.
+
+Publication failures use the normal 15-second retry delay and do not enter the identifier-resolution degraded counter. A machine-identifier lookup failure is also retried at the normal cadence.
+
+## Publishing And Local Persistence
+
+After resolving the identifier, the manager obtains the machine identifier from `AgentConfigurationService`. It then calls `ToolConnectionMessagePublisher::publish` with:
+
+- The machine identifier.
+- The resolved `agent_tool_id`, which can be empty when no resolution command is configured.
+- The installed tool's `tool_type`.
+
+Only after the publish succeeds does it save a `ToolConnection` record through `ToolConnectionService`. The saved record contains the installed tool's stable agent identifier, the resolved external identifier, and `published: true`.
+
+A local save failure is logged but does not cause an immediate retry. The message has already reached the backend, and the local record is not read by this processing loop. The next scheduled refresh provides another opportunity to persist the record.
+
+## Refresh And Wake Semantics
+
+After a successful publish and local-save attempt, the task waits for whichever occurs first:
+
+- A one-hour refresh interval.
+- A notification from `run_new_tool`.
+
+The hourly refresh handles server-side re-keying, database replacement, and other changes that occur without a local installation event. The wake path handles immediate changes such as reinstalling a tool while its previous processing loop is still alive.
+
+A wake signal does not directly publish the old in-memory record. It returns the loop to the registry-read phase, where the latest installed-tool record is adopted before identifier resolution.
+
+## Tool Operation Coordination
+
+`ToolOps::is_busy` is checked before identifier resolution. When a tool is being installed, updated, or otherwise held by another operation, the manager waits and retries instead of invoking the tool executable. This reduces conflicts with files, services, and processes that may be temporarily unavailable during a tool operation.
+
+The manager is therefore a consumer of tool-operation state rather than the owner of that state. Installation and update workflows remain responsible for acquiring and releasing their operation guards.
+
+## Orphaned Helper Cleanup
+
+Some tool commands launch the `osqueryd` asset. The manager detects this by looking for the tool's asset-path placeholder in both identifier-command arguments and normal run-command arguments. For matching tools, it:
+
+1. Resolves the tool-specific `osqueryd` asset path.
+2. Runs the platform orphan reaper in a blocking task.
+3. Limits one sweep to 30 seconds.
+4. Logs failures or timeouts and continues processing.
+
+Cleanup occurs before the first resolution attempt, after command failures and timeouts, and after a successful publication. Tools that do not reference the asset are unaffected.
+
+## Failure Behavior
+
+| Failure or condition | Behavior |
+| --- | --- |
+| No installed tools | Return successfully without spawning loops. |
+| Empty tool type at entry | Log and skip publication. |
+| Installed-tool registry read fails | Wait 15 seconds and retry. |
+| Tool no longer exists | Exit the loop and remove coordination state. |
+| Tool is busy | Wait 15 seconds before checking again. |
+| Parameter resolution fails | Count an identifier failure and retry. |
+| Identifier executable is missing or cannot start | Log, clean up helpers, and retry. |
+| Identifier command times out | Kill its process tree, clean up helpers, and retry. |
+| Identifier command exits unsuccessfully | Log output, clean up helpers, and retry. |
+| Identifier command returns empty output | Clean up helpers and retry. |
+| Machine identifier lookup fails | Wait 15 seconds and retry. |
+| Connection publication fails | Wait 15 seconds and retry. |
+| Local connection save fails after publish | Log the inconsistency and continue to the refresh wait. |
+| Orphan sweep fails or times out | Log a warning and continue. |
+
+## Concurrency And Invariants
+
+The manager maintains several important invariants:
+
+- There is no more than one active processing loop for a given `tool_id`.
+- Every marked running tool has a corresponding wake handle while its loop is active.
+- A reinstall request wakes the existing loop rather than spawning a duplicate loop.
+- Registry state is refreshed before each resolution attempt.
+- A successful backend publish precedes the local connection save.
+- A timeout cannot leave the identifier command's process tree running intentionally.
+- Loop cleanup removes only the coordination entries associated with that loop.
+
+The task is detached with `tokio::spawn`, so callers receive the scheduling result rather than the eventual result of every retry cycle. Operational diagnosis is therefore performed through structured tracing logs emitted during registry reads, command execution, retries, publication, persistence, and cleanup.
+
+## Configuration And Timing Constants
+
+| Constant | Value | Purpose |
+| --- | ---: | --- |
+| Retry delay | 15 seconds | Normal retry cadence. |
+| Identifier command timeout | 15 seconds | Maximum command execution time. |
+| Fast retry limit | 5 failures | Number of normal retries before degraded back-off. |
+| Degraded back-off | 300 seconds | Retry delay for sustained identifier failures. |
+| Re-publish interval | 3600 seconds | Periodic identifier re-resolution and publication. |
+| Orphan sweep timeout | 30 seconds | Maximum duration of one helper-process sweep. |
+| Orphan target | `osqueryd` | Asset whose orphaned processes may be reaped. |
+
+## Operational Observability
+
+The manager uses structured tracing at the following decision points:
+
+- Manager startup and empty-installation handling.
+- Duplicate-loop suppression and immediate wake requests.
+- Registry read failures and tool removal.
+- Busy-tool deferral.
+- Parameter resolution and identifier command execution.
+- Command timeout, exit status, standard output, and standard error.
+- Degraded identifier resolution.
+- Machine-identifier lookup and publication failures.
+- Successful publication and local persistence.
+- Orphan cleanup failures and timeouts.
+
+Useful diagnostic fields include `tool_id`, `tool_agent_id`, `command_path`, `agent_tool_id`, exit status, and consecutive failure count. Sensitive command arguments and command output should be handled according to the client logging policy when investigating production failures.
+
+## Source Scope
+
+This documentation describes the provided implementation of `ToolConnectionProcessingManager`, including its constructor, public entry points, spawned processing loop, command timeout helper, orphan cleanup, service-state check, and retry back-off behavior. The surrounding services are treated as integration boundaries: their detailed contracts belong to their respective implementations in OpenFrame OSS Library.

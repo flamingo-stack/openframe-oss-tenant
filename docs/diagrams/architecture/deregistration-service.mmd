@@ -1,9 +1,7 @@
 flowchart LR
-    ServiceManagement["Client service management"] -->|"creates unless reinstall"| DeregistrationService["Deregistration Service"]
-    MacUninstaller["macOS uninstaller"] -->|"initial and final calls"| DeregistrationService
-    WindowsUninstaller["Windows uninstaller"] -->|"initial and final calls"| DeregistrationService
-    DeregistrationService -->|"reads configuration"| InitialConfig["Initial Configuration Service"]
-    DeregistrationService -->|"reads credentials"| AgentConfig["Agent Configuration Service"]
-    DeregistrationService -->|"fallback read"| PersistedInfo["Persisted machine-info store"]
-    DeregistrationService -->|"authenticated HTTPS request"| RegistrationClient["Registration Client"]
-    RegistrationClient -->|"POST uninstall endpoint"| ClientApi["OpenFrame Client API"]
+    Uninstall["Client Uninstall"] --> Service["Deregistration Service"]
+    Service --> Config["Configuration Services"]
+    Service --> Credentials["Persisted Machine Credentials"]
+    Service --> Client["Registration Client"]
+    Client --> Endpoint["Platform Uninstall Endpoint"]
+    Endpoint --> Backend["Platform Machine Record"]

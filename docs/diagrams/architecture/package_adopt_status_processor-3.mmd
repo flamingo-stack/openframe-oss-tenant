@@ -1,0 +1,18 @@
+sequenceDiagram
+    participant E as Adoption Engine
+    participant P as Status Processor
+    participant S as Device State Repository
+    participant R as Execution Recorder
+    participant Q as Request Repository
+    participant D as Delivery Tracker
+    E->>P: DONE status
+    P->>S: Finish in-progress state as COMPLETED
+    alt State was already finalized
+        S-->>P: false
+        P-->>E: Ignore duplicate or late status
+    else State was active
+        S-->>P: true
+        P->>R: Record successful execution and summary
+        P->>Q: Roll up parent request status
+        P->>D: Mark package adoption delivery done
+    end

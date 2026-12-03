@@ -1,0 +1,9 @@
+flowchart TD
+    Start["First support query"] --> Target{"Target operating system?"}
+    Target -->|"macOS"| Mac["Read ARM capability"]
+    Target -->|"Windows"| Registry["Read Windows registry"]
+    Target -->|"Other"| Other["Create Other and Unknown fields"]
+    Mac --> Spec["Build OsSpec"]
+    Registry --> Spec
+    Other --> Spec
+    Spec --> Evaluate["Evaluate manager policy"]

@@ -1,15 +1,12 @@
 sequenceDiagram
-    participant Service as "Application service"
-    participant Repository as "Mongo repository"
-    participant Template as "Mongo template"
-    participant Database as "MongoDB"
-    participant Projection as "Publishing projection"
+    participant Service as OpenFrame Service
+    participant Repo as Repository Component
+    participant Template as Tenant-Aware Mongo Template
+    participant Mongo as MongoDB
 
-    Service->>Repository: Read or update domain data
-    Repository->>Template: Build scoped query or update
-    Template->>Database: Execute MongoDB operation
-    Database-->>Template: Return result
-    Template-->>Repository: Return mapped document or count
-    Repository-->>Service: Return persistence result
-    Service->>Projection: Publish domain change when applicable
-    Projection->>Database: Update denormalized projection fields
+    Service->>Repo: Submit domain query or update
+    Repo->>Template: Build tenant-scoped operation
+    Template->>Mongo: Execute query, update, or aggregation
+    Mongo-->>Template: Return persisted data
+    Template-->>Repo: Map MongoDB documents
+    Repo-->>Service: Return domain result

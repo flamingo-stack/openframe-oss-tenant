@@ -1,11 +1,10 @@
 flowchart TD
-    Application["Service code"] --> Contract["SequenceRepository contract"]
-    Property["Tenant isolation property"] --> Selection{"Tenant isolation enabled?"}
-    Selection -->|"false or missing"| DefaultRepository["Default Sequence Repository"]
-    Selection -->|"true"| TenantRepository["Tenant Sequence Repository"]
-    Contract --> DefaultRepository
-    Contract --> TenantRepository
-    DefaultRepository --> MongoTemplate["MongoTemplate"]
-    TenantRepository --> TenantTemplate["Tenant Aware Mongo Template"]
-    MongoTemplate --> Collection["TenantSequence collection"]
-    TenantTemplate --> Collection
+    Caller["OpenFrame Service"] --> Contract["SequenceRepository Contract"]
+    Contract --> Decision{{"Tenant Isolation Enabled?"}}
+    Decision -->|"false or missing"| Default["DefaultSequenceRepository"]
+    Decision -->|"true"| Tenant["SequenceRepositoryImpl"]
+    Default --> MongoTemplate["MongoTemplate"]
+    Tenant --> TenantTemplate["TenantAwareMongoTemplate"]
+    MongoTemplate --> Counter["TenantSequence Counter Document"]
+    TenantTemplate --> Counter
+    Counter --> Value["Atomic Incremented Value"]

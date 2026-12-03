@@ -1,0 +1,12 @@
+flowchart LR
+    PackageRef["Package Reference"] --> Classifier["ManagerId::of"]
+    Classifier --> Manager["ManagerId"]
+    Manager --> Presence["ManagerId::presence"]
+    Manager --> Dependency["Dependency::manager"]
+    Dependency --> DependencyPresence["Dependency::presence"]
+    Presence --> Result["Presence Result"]
+    DependencyPresence --> Result
+    Result --> Adopt["Package Adoption"]
+    Result --> Update["Package Updates"]
+    Result --> Report["Package Reports"]
+    Result --> Gate["Update Gate"]

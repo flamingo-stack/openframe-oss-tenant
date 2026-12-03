@@ -1,0 +1,8 @@
+flowchart TD
+    Host["Incoming Host"] --> GatewayLookup["Gateway tenant lookup"]
+    GatewayLookup --> Stamp["Gateway stamps X-Tenant-Domain"]
+    Stamp --> Request["Forwarded HTTP request"]
+    Request --> Context["Spring servlet request context"]
+    Context --> Read["GatewayTenantDomainProvider reads header"]
+    Read --> Optional["Optional tenant domain"]
+    Optional --> Resolution["Tenant-domain resolution"]

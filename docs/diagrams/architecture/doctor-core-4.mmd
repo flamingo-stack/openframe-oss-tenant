@@ -1,0 +1,11 @@
+sequenceDiagram
+    participant Core as Doctor Core
+    participant Report as Doctor Report
+    participant Healing as Doctor Healing
+    participant Installer as WebView2 Installer
+    Core->>Report: Attach warning with remediation
+    Core-->>Report: Return ordered results
+    Report->>Healing: pending(results)
+    Healing->>Installer: install()
+    Installer-->>Healing: Healed or Failed
+    Healing-->>Core: Return HealResult list

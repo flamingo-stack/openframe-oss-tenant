@@ -1,0 +1,6 @@
+flowchart LR
+    Discovery["Client Device Discovery"] --> Assembly["Request Assembly"]
+    Assembly --> Model["AgentRegistrationRequest"]
+    Model --> Serialization["Serde Serialization"]
+    Serialization --> Transport["Registration Transport"]
+    Transport --> Server["Agent Registration Endpoint"]

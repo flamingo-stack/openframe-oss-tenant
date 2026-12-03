@@ -1,173 +1,236 @@
 # Logging Nats Streaming
 
-Logging Nats Streaming is the OpenFrame client agent's asynchronous log-export pipeline. It runs in the Rust client implementation supplied by the `openframe_agent_lib` dependency from the OpenFrame OSS Library, reads local agent and discovered tool logs, groups them into batches, and publishes acknowledged batches to NATS JetStream through the tenant logs WebSocket endpoint.
+Logging Nats Streaming is the OpenFrame client subsystem that tails local client and tool log files, groups newly read entries into bounded batches, and publishes those batches to the tenant's NATS logs endpoint. It runs as a background task and coordinates log-source discovery, persisted read offsets, log rotation, authentication, retry behavior, and delivery acknowledgment.
 
-The implementation is in [the OpenFrame OSS Library source](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/clients/openframe-client/src/logging/nats_streaming.rs). This repository runs that client library as part of its OpenFrame Client deployment.
+The implementation is supplied by the OpenFrame OSS Library's `openframe_agent_lib` artifact and is used by this repository's OpenFrame client. The source of truth is [`nats_streaming.rs`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/logging/nats_streaming.rs).
 
-## Responsibilities
+## Purpose And Scope
 
-- Wait for a usable credential before opening the log stream.
-- Connect to the tenant-scoped NATS logs endpoint over secure WebSocket transport.
-- Attach tenant, device, and key identity headers to the NATS connection.
-- Poll registered sources every 60 seconds and limit a publication to 50 log entries.
-- Start with the OpenFrame agent log and discover the MeshCentral log source after MeshCentral is installed.
-- Advance source read positions only when JetStream acknowledges the publish operation.
-- Roll source positions back after a failed publication so the batch can be retried.
-- Persist the main log's offset after a successful publication and coordinate log-file rotation.
+Logging Nats Streaming provides the transport and orchestration layer for operational logs. It does not parse individual log lines or own the complete log-source abstraction. Instead, it composes those responsibilities with the logging parser, source registry, rotation manager, configuration services, and NATS connection facilities.
 
-## Position in the Client
+Its primary responsibilities are:
 
-The run manager owns the long-lived collection and delivery loop. It uses the client configuration and device services to establish the connection context, and it delegates source cursor behavior to the logging source and rotation components.
+- Wait until the client has a usable log credential.
+- Connect to the tenant-specific WebSocket NATS endpoint.
+- Authenticate with tenant, log-key or enrollment-key, and machine identity headers.
+- Read up to 50 pending entries from registered sources every 60 seconds.
+- Publish serialized `LogBatchMessage` values on the `agents.logs` subject.
+- Commit source offsets only after the NATS publish acknowledgment succeeds.
+- Roll back source reads when publishing fails so the batch can be retried.
+- Discover additional MeshCentral and per-user OpenFrame Chat logs while running.
+- Persist and apply offsets so restarts do not repeatedly stream already committed data.
+- Coordinate rotation of the primary OpenFrame log after successful delivery.
+
+## Module Architecture
 
 ```mermaid
 flowchart LR
-    Config["Initial and agent configuration"] --> Manager["LogStreamingRunManager"]
-    Machine["Machine ID service"] --> Manager
-    KeyService["Log key service"] --> Manager
-    Directories["Directory manager"] --> Manager
-    Tools["Installed tools service"] --> Discovery["MeshCentral source discovery"]
-    Directories --> Discovery
-    Manager --> Registry["Log source registry"]
-    Discovery --> Registry
-    Registry --> OpenFrameLog["OpenFrame file source"]
-    Registry --> MeshLog["MeshCentral file source"]
-    Manager --> Rotation["Log rotation manager"]
-    Manager --> Connection["NatsLogConnection"]
-    Connection --> Endpoint["Tenant NATS logs endpoint"]
-    Registry --> Batch["LogBatchMessage"]
+    Config["Initial And Agent Configuration"] --> Manager["LogStreamingRunManager"]
+    Manager --> Key["LogStreamKey"]
+    Key --> Connection["NatsLogConnection"]
+    Manager --> Registry["LogSourceRegistry"]
+    Registry --> Openframe["OpenFrame Log Source"]
+    Registry --> Meshcentral["MeshCentral Log Source"]
+    Registry --> Chat["OpenFrame Chat Log Sources"]
+    Openframe --> Parser["Log Parsing And Batching"]
+    Meshcentral --> Parser
+    Chat --> Parser
+    Parser --> Batch["LogBatchMessage"]
     Batch --> Connection
+    Connection --> Nats["Tenant NATS Logs Endpoint"]
+    Registry --> Rotation["Log Rotation Manager"]
+    Rotation --> Offset["Persisted Read Offsets"]
 ```
 
-### Construction and startup
+`LogStreamingRunManager` is the composition root. It derives connection and file locations, creates the initial source registry, starts source discovery, and launches the streaming loop. `NatsLogConnection` owns the authenticated NATS JetStream context. The registry coordinates all sources and provides the commit or rollback boundary for a batch.
 
-`LogStreamingRunManager::new` derives its runtime context from services already available to the agent:
+## Runtime Lifecycle
 
-| Input | Use in the module |
-|---|---|
-| Initial configuration service | Supplies the server address, stored log key or initial enrollment key, and organization identifier. |
-| Agent configuration service | Supplies the optional registered machine identifier placed in each published batch. |
-| Directory manager | Resolves the agent log location, the secured offset location, and the MeshCentral support directory. |
-| Machine ID service | Gets or creates the machine identifier used in the NATS connection header. |
-| Device data fetcher | Determines the hostname, falling back to `unknown` when it cannot be obtained. |
-| Installed tools service | Enables delayed discovery of the MeshCentral log file. |
-| Log key service | Is retained by the connection so client connection errors can signal key-refresh handling. |
+### Initialization
 
-`start` returns after spawning a Tokio task. That task first waits in ten-second intervals until it can choose a nonempty key, then retries the initial NATS connection every five seconds until successful. Consequently, agent startup is not blocked by unavailable logging credentials or a temporarily unreachable logs endpoint.
+`LogStreamingRunManager::new` builds the runtime state from existing client services:
 
-## Connection and credentials
+1. Reads the server URL from `InitialConfigurationService`.
+2. Derives the tenant domain by removing an `api.` prefix when present.
+3. Obtains the local hostname through `DeviceDataFetcher`, falling back to `unknown` if it cannot be read.
+4. Selects `openframe.log` under the managed logs directory.
+5. Selects `log_stream_offset` under the secured directory for rotation bookkeeping.
+6. Obtains or creates the machine ID through `MachineIdService`.
+7. Retains configuration, installed-tool, directory, and log-key services for the background task.
 
-`NatsLogConnection` wraps an optional async NATS JetStream context. Its `connect` method creates an `async_nats` connection to the following endpoint shape:
+`LogStreamingRunManager::start` spawns the asynchronous worker and returns without waiting for the worker to finish. The worker first waits for credentials, then repeatedly attempts the initial NATS connection.
 
-```text
-wss://{server host}/ws/nats-logs
-```
+### Credential Selection
 
-The connection is configured to retry its initial connection and wait five seconds between reconnect attempts. It emits diagnostic events for connection, disconnection, server errors, and client errors. A client error also invokes `LogKeyService::connect_failed`, allowing the surrounding key service to react to connection failures.
+The credential selection policy is implemented by `choose_key`:
 
-### Key selection
+1. A non-empty persisted log key wins and becomes `LogStreamKey::Log`.
+2. Otherwise, a non-empty initial enrollment key becomes `LogStreamKey::Initial`.
+3. If neither is available, the worker waits and checks again every 10 seconds.
 
-The module supports the device lifecycle before and after a dedicated logging credential becomes available. `choose_key` prefers a nonempty stored log key. If none is present, it uses a nonempty initial enrollment key. The selected variant determines both the authentication header and the logged credential kind:
+The selected key determines the authentication header:
 
-| `LogStreamKey` variant | Header | When selected |
-|---|---|---|
-| `Log` | `x-log-key` | A stored log key is present. |
-| `Initial` | `x-initial-key` | No usable log key is present and an initial key is available. |
+| Key Variant | Header | Meaning |
+| --- | --- | --- |
+| `LogStreamKey::Log` | `x-log-key` | The device has a dedicated log credential. |
+| `LogStreamKey::Initial` | `x-initial-key` | The device is still using its enrollment credential. |
 
-Every connection also supplies `x-tenant-domain` and the client machine ID header. The tenant domain is derived by removing a leading `api.` from the configured server host; otherwise the configured host is retained.
+The connection also sends `x-tenant-domain` and the shared machine-ID header. The key value is not placed in the NATS subject or in the log payload.
 
-> The module records the credential category in connection messages, not the credential value.
+### Connection Establishment
 
-## Sources, batching, and delivery
+`NatsLogConnection::connect` constructs the endpoint as `wss://{server_host}/ws/nats-logs` and configures `async_nats` with:
 
-At startup, `create_source_registry` registers a `FileLogSource` for the OpenFrame agent's `openframe.log` file. The source uses a cursor stored in the secured directory as `log_stream_offset`.
+- Custom authentication and identity headers.
+- Retry on initial connection.
+- A five-second reconnect delay callback.
+- Connection event logging for connected, disconnected, server-error, and client-error events.
+- Notification to `LogKeyService` when a client error occurs.
 
-A separate Tokio task performs source discovery every 30 seconds. It queries installed tools for the MeshCentral tool identifier and only adds a MeshCentral source when the tool has an executable path. The added source reads the MeshCentral log in that tool's application-support directory and uses a separate secured cursor named `meshcentral_log_offset`. Discovery stops after the source is successfully sent to the streaming loop; the loop drains the channel and registers new sources before reading each batch.
+After the connection succeeds, the NATS client is wrapped in a JetStream context. If the initial attempt fails, `start` logs the error and retries every five seconds until it succeeds.
 
-The source registry is responsible for aggregating source reads and applying either `commit_all` or `rollback_all`. The NATS streaming module treats this registry as the delivery boundary: data is committed only after the broker acknowledges the publish.
+## Source Discovery And Offset Management
+
+The initial registry contains one `FileLogSource` for the OpenFrame client log. A separate discovery task checks for additional sources every 30 seconds.
+
+### Static And Discovered Sources
+
+| Source | Discovery Condition | Offset Behavior |
+| --- | --- | --- |
+| OpenFrame client | Registered immediately for `openframe.log`. | Uses `log_stream_offset`. |
+| MeshCentral | An installed MeshCentral tool exists and exposes an executable path. | Uses `meshcentral_log_offset`. |
+| OpenFrame Chat | A chat log exists under a discovered user home directory. | Starts at the end of a newly discovered file and uses a stable hashed offset filename. |
+
+MeshCentral discovery is attempted until the tool is found, then only one source is registered. Chat discovery tracks known paths in memory and registers one source per previously unseen existing chat log.
+
+The chat offset filename is based on an FNV-1a hash of the complete path. This keeps the offset filename stable across client builds while avoiding path characters in the secured-directory filename. Newly discovered chat logs use `FileLogSource::new_at_end`, which prevents historical chat content from being sent on first discovery.
+
+The registry's read and delivery boundary is transactional:
+
+- `read_all` advances source-local positions and returns pending entries.
+- A successful publish calls `commit_all`.
+- A failed publish calls `rollback_all`, preserving entries for a later attempt.
+- Empty batches do not publish and allow the rotation manager to evaluate the primary log.
+
+## Batch And Delivery Flow
 
 ```mermaid
 sequenceDiagram
-    participant Timer as Batch timer
-    participant Registry as Log source registry
-    participant Connection as NATS log connection
-    participant Broker as JetStream broker
-    Timer->>Registry: Read up to 50 logs
-    alt No logs available
-        Registry-->>Timer: Empty result
-        Timer->>Timer: Check log rotation
-    else Logs available
-        Registry-->>Timer: Log entries
-        Timer->>Connection: Publish serialized log batch
-        Connection->>Broker: Publish to agents.logs
-        Broker-->>Connection: Publish acknowledgment
-        alt Acknowledgment received
-            Connection-->>Timer: Success
-            Timer->>Registry: Commit all source positions
-            Timer->>Timer: Save main log offset
+    participant Timer as Batch Timer
+    participant Registry as Source Registry
+    participant Parser as Log Parser
+    participant Connection as NATS Connection
+    participant Server as Logs Endpoint
+    participant Rotation as Rotation Manager
+
+    Timer->>Registry: Read up to 50 pending entries
+    Registry->>Parser: Parse source data
+    Parser-->>Registry: Log entries
+    alt No entries
+        Registry->>Rotation: Evaluate rotation
+    else Entries available
+        Registry-->>Connection: LogBatchMessage
+        Connection->>Server: Publish agents.logs
+        Server-->>Connection: Publish acknowledgment
+        alt Acknowledgment succeeds
+            Connection-->>Registry: Delivery accepted
+            Registry->>Registry: Commit offsets
+            Registry->>Rotation: Reload offset and evaluate rotation
         else Publish or acknowledgment fails
-            Connection-->>Timer: Error
-            Timer->>Registry: Roll back all source positions
+            Connection-->>Registry: Delivery failed
+            Registry->>Registry: Roll back offsets
         end
     end
 ```
 
-### Batch contents
+The streaming loop uses a 60-second interval. Each tick first drains newly discovered sources from a bounded channel, then reads at most `MAX_LOGS_PER_BATCH` entries. The bounded channel has capacity four, which limits queued source registrations while the streaming loop is busy.
 
-The module serializes a `LogBatchMessage` as JSON before publishing it to the `agents.logs` subject. A batch includes:
+A batch contains:
 
-- `hostname`, captured when the run manager is constructed.
-- `tenant_domain`, derived from the configured server host.
-- `logs`, the entries returned by all registered log sources.
-- Optional `machine_id`, read from agent configuration at each collection interval.
-- Optional `organization_id`, read from initial configuration when it is nonblank.
+- `machine_id`, if the agent configuration service can provide it.
+- The local hostname.
+- The derived tenant domain.
+- `organization_id`, when configured and non-blank.
+- The parsed log entries from all currently registered sources.
 
-The 50-entry limit applies to each registry read. Batches are considered delivered only after both the JetStream publish operation and its acknowledgment succeed.
+`NatsLogConnection::publish` serializes the batch with `serde_json`, publishes it to `agents.logs`, and waits for the publish acknowledgment. The offset commit occurs only after both the publish request and acknowledgment complete successfully.
 
-## Processing loop and failure behavior
+## Component Responsibilities
 
-The collection loop ticks every 60 seconds. Its behavior is designed to avoid moving local read positions ahead of durable broker acceptance.
+### `LogStreamKey`
 
-```mermaid
-flowchart TD
-    Tick["60 second tick"] --> Drain["Register discovered sources"]
-    Drain --> Read["Read up to 50 logs"]
-    Read --> HasLogs{"Logs available?"}
-    HasLogs -->|"no"| Rotate["Check log rotation"]
-    Rotate --> Tick
-    HasLogs -->|"yes"| Build["Build log batch"]
-    Build --> Publish["Publish to agents.logs"]
-    Publish --> Ack{"Acknowledged?"}
-    Ack -->|"yes"| Commit["Commit all source cursors"]
-    Commit --> Save["Save main log offset"]
-    Save --> Tick
-    Ack -->|"no"| Rollback["Roll back all source cursors"]
-    Rollback --> Tick
-```
+Represents the credential used for the logs gateway. Its `header` method maps the enum variant to the required HTTP header, while `kind` provides safe diagnostic text such as `log key` or `initial key` without exposing the secret.
 
-On an empty read, the loop invokes `rotate_if_ready` with the last known main-file position. After a successful batch, it obtains the current metadata length for the main agent log and persists that value through `LogRotationManager::save_offset`. The offset is initially restored through `load_offset`.
+### `NatsLogConnection`
 
-If serialization, publishing, or acknowledgment fails, the loop logs the error and rolls all sources back. It does not persist a new main-log offset. A later interval can therefore reread and retry the uncommitted data. Connection initialization similarly continues retrying after failures rather than terminating the background task.
+Owns the optional JetStream context and the connection parameters. It is responsible for endpoint construction, authentication headers, reconnect policy, connection event handling, JSON serialization, subject selection, and publish acknowledgment handling.
 
-## Operational considerations
+A call to `publish` before a successful `connect` fails with a clear initialization error because the JetStream context is absent.
 
-- **Credential readiness:** If neither key is present, streaming remains in a ten-second wait loop. Verify agent enrollment and log-key provisioning when no connection is attempted.
-- **Connection diagnosis:** Connection events identify the tenant and credential type. Client-error events additionally notify the log-key service.
-- **Delivery semantics:** The source cursor advances after a broker acknowledgment, not merely after a publish request. Consumers should tolerate retries because a failed result triggers source rollback.
-- **Source discovery:** MeshCentral logs are unavailable to this pipeline until the installed-tools record exists and reports an executable path. The module retries discovery every 30 seconds.
-- **Volume control:** A maximum of 50 records per 60-second interval bounds individual batch size, but it also means sustained local log production can create a backlog.
-- **Logging scope:** This module publishes the OpenFrame agent log and, when discoverable, the MeshCentral log. It does not itself configure log formatting or create the log files.
+### `LogStreamingRunManager`
 
-## Core types and methods
+Owns long-lived orchestration state and service dependencies. Its constructor resolves paths and identity, `start` launches the worker, `wait_for_key` gates the worker on credentials, and `create_source_registry` establishes the initial OpenFrame source.
 
-| Component | Role |
-|---|---|
-| `LogStreamKey` | Represents either the normal log key or initial enrollment key and maps it to the appropriate request header. |
-| `NatsLogConnection::new` | Creates a connection holder with tenant, machine, credential, and key-service context. |
-| `NatsLogConnection::connect` | Establishes the secure WebSocket NATS connection and initializes JetStream. |
-| `NatsLogConnection::publish` | Serializes a log batch, publishes it to `agents.logs`, and waits for the broker acknowledgment. |
-| `LogStreamingRunManager::new` | Collects paths, host identity, tenant context, services, and the persistent machine ID. |
-| `LogStreamingRunManager::start` | Launches the asynchronous credential, connection, discovery, and batching workflow. |
+### Source Discovery Helpers
 
-## Boundaries
+`spawn_source_discovery` runs independently of the batch loop. `create_meshcentral_source` translates installed-tool state into a MeshCentral file source. `new_chat_sources` discovers per-home chat logs and prevents duplicate registration. `path_hash` provides stable offset naming for those paths.
 
-Logging Nats Streaming is transport orchestration rather than a general logging subsystem. It depends on the parsing, source-registry, rotation, configuration, key-management, installed-tools, and directory services provided by the same OpenFrame client library. It publishes to NATS JetStream and does not persist remote logs itself. Downstream storage, indexing, and presentation are handled outside this module.
+### Streaming Loop
+
+`log_streaming_loop` is the delivery coordinator. It combines source reads, batch construction, NATS publication, commit or rollback, and rotation checks. Its retry semantics are deliberately conservative: failed deliveries leave the source data pending rather than discarding it.
+
+## Timing And Limits
+
+| Setting | Value | Effect |
+| --- | ---: | --- |
+| Batch interval | 60 seconds | Maximum normal wait between source reads. |
+| Maximum logs per batch | 50 entries | Bounds one publish payload. |
+| Initial reconnect delay | 5 seconds | Delay between failed connection attempts and reconnect callbacks. |
+| Credential check interval | 10 seconds | Delay while waiting for a log or enrollment key. |
+| Source discovery interval | 30 seconds | Frequency of MeshCentral and chat-source scans. |
+
+These values are constants in the implementation rather than configuration fields exposed by `LogStreamingRunManager`.
+
+## Failure Handling And Recovery
+
+- **No credential:** The worker remains alive and polls for a usable key. It does not attempt unauthenticated streaming.
+- **Initial connection failure:** The worker retries indefinitely at five-second intervals.
+- **Connection loss after startup:** The configured `async_nats` reconnect callback applies a five-second delay and emits diagnostic events. The publish path still reports errors if a publish or acknowledgment cannot complete.
+- **Client NATS error:** The connection reports the failure to `LogKeyService`, allowing the broader credential-management flow to react.
+- **Serialization failure:** The batch is not delivered and the error is returned through `publish`; source entries remain eligible for rollback.
+- **Publish or acknowledgment failure:** The registry rolls back the read and retries on a later tick.
+- **Empty source set:** No network request is made. The loop only checks whether log rotation is ready.
+- **Missing optional source:** MeshCentral and chat files are discovered opportunistically. Their absence does not prevent the primary OpenFrame log source from streaming.
+
+The implementation does not impose a terminal retry limit in this module. Consequently, an unavailable endpoint can keep the background worker retrying while preserving pending local data.
+
+## Security And Data Boundaries
+
+The connection uses a secure WebSocket URL and sends tenant and machine identity as headers. Credentials are used only to establish the connection and are excluded from `LogBatchMessage`. Diagnostic messages report the credential kind, not the credential value.
+
+Read offsets are stored under the secured directory. The primary log offset and each discovered source have separate persistence locations, allowing one source to fail or rotate without conflating its position with another source.
+
+The log payload includes machine and tenant context so the receiving service can associate entries with the correct device and organization. Organization context is omitted when it is unavailable or blank.
+
+## Operational Considerations
+
+1. Ensure the client can resolve and reach the server host over secure WebSockets.
+2. Ensure the log key or initial enrollment key is available in the client configuration when streaming is expected to begin.
+3. Preserve the secured directory across restarts so source offsets remain effective.
+4. Treat repeated publish failures as a transport or endpoint problem; the module will retain source data for retry rather than acknowledging it locally.
+5. Use the source file linked above when changing subjects, headers, timing constants, or offset behavior, because those values define the wire contract with the logs gateway.
+
+## Public API Summary
+
+| Symbol | Role |
+| --- | --- |
+| `LogStreamKey` | Selects and describes the log authentication credential. |
+| `NatsLogConnection::new` | Creates an unconnected logs connection. |
+| `NatsLogConnection::connect` | Establishes the secure NATS JetStream connection. |
+| `NatsLogConnection::publish` | Serializes and publishes one acknowledged log batch. |
+| `LogStreamingRunManager::new` | Resolves configuration, identity, paths, and service dependencies. |
+| `LogStreamingRunManager::start` | Starts the background streaming worker. |
+
+## Design Summary
+
+Logging Nats Streaming favors eventual delivery and duplicate avoidance through persisted offsets and explicit commit or rollback operations. It starts with the always-available OpenFrame client log, adds tool and user-session sources as they appear, and publishes a bounded batch only after authentication and connection setup succeed. The resulting design isolates source discovery from delivery, keeps credentials out of payloads, and ensures that a transport failure does not silently discard locally read log entries.

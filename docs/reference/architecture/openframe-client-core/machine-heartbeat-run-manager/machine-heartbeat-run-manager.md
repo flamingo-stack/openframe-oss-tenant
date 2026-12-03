@@ -1,149 +1,185 @@
 # Machine Heartbeat Run Manager
 
-Machine Heartbeat Run Manager is the OpenFrame Client background scheduler that maintains a device's presence signal. Once the client has authenticated and connected to NATS, it starts a detached Tokio task that asks the heartbeat publisher to send a heartbeat every 60 seconds. Each publish has a 30-second upper bound, so a blocked broker operation does not indefinitely stall the scheduler loop.
+The Machine Heartbeat Run Manager is the client-side scheduler responsible for keeping a registered machine visibly active. It runs a background Tokio task, invokes the Machine Heartbeat Publisher once per minute, and bounds each publish attempt with a 30-second timeout.
 
-The implementation is supplied by the OpenFrame OSS Library's `openframe_agent_lib` Cargo artifact, consumed by this repository at version `v0.0.5`. The implementation source is [machine heartbeat run manager](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/clients/openframe-client/src/services/machine_heartbeat_run_manager.rs).
+The implementation is supplied by the OpenFrame OSS Library's `openframe_agent_lib` artifact and runs as part of the OpenFrame client. Its source is [Machine Heartbeat Run Manager](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/services/machine_heartbeat_run_manager.rs) in the OpenFrame OSS Library.
 
-## Responsibilities
+## Purpose and Responsibilities
 
-- Own the periodic execution loop, rather than the construction or transport details of a heartbeat.
-- Trigger a heartbeat on the initial Tokio interval tick and then at 60-second intervals.
-- Limit each `publish_heartbeat` call to 30 seconds.
-- Log publisher errors and timeout conditions, then continue with the next interval rather than terminate the client.
-- Run independently of command listeners, tool management, timezone reporting, and the other long-running OpenFrame Client services.
+The Machine Heartbeat Run Manager has a deliberately narrow responsibility:
 
-The manager does **not** determine the machine identifier, serialize the heartbeat payload, select the NATS subject, reconnect NATS, or mark a machine online. Those responsibilities remain in collaborating client and server components.
+- Own a cloneable reference to a Machine Heartbeat Publisher.
+- Start an independent asynchronous background loop.
+- Trigger heartbeat publication at a fixed 60-second cadence.
+- Limit each publication attempt to 30 seconds.
+- Log publication errors and timeout conditions without terminating the loop.
 
-## Runtime Placement
+It does not construct heartbeat payloads, manage NATS connections, authenticate the client, or decide whether the machine should be deactivated. Those concerns belong to the publisher and the services it uses.
 
-The OpenFrame Client's startup sequence registers and authenticates the agent, connects the NATS connection manager, starts its connection watchdog, and then starts the Machine Heartbeat Run Manager. This ordering means heartbeat attempts begin only after a successful initial NATS connection. The spawned task is not awaited by startup, so the rest of the client can initialize listeners and tool services concurrently.
+## Position in the Client
+
+The module is a service-layer run manager in the Rust OpenFrame client. It sits between client startup or service orchestration and the Machine Heartbeat Publisher. The publisher in turn owns the message-delivery details and obtains the client configuration needed to identify the machine or session.
 
 ```mermaid
 flowchart LR
-    ClientStart["OpenFrame Client startup"] --> Auth["Registration and authentication"]
-    Auth --> NatsConnect["NATS connection manager connects"]
-    NatsConnect --> Watchdog["NATS connection watchdog"]
-    NatsConnect --> Manager["Machine Heartbeat Run Manager"]
-    Manager --> Loop["Detached Tokio interval task"]
-    Loop --> Publisher["Machine Heartbeat Publisher"]
-    Publisher --> Broker["NATS broker"]
-    Broker --> Listener["Machine Heartbeat Listener"]
-    Listener --> Status["Machine status service"]
+    ClientRuntime["OpenFrame Client Runtime"] -->|"start()"| RunManager["Machine Heartbeat Run Manager"]
+    RunManager -->|"publish_heartbeat()"| Publisher["Machine Heartbeat Publisher"]
+    Publisher --> NatsPublisher["NATS Message Publisher"]
+    NatsPublisher --> NatsManager["NATS Connection Manager"]
+    NatsManager --> Nats["NATS Server"]
+    Publisher --> Config["Agent Configuration Service"]
 ```
 
-## Component Model
+The Machine Heartbeat Run Manager is part of the `openframe-client-core` module tree. The implementation itself comes from the `openframe-oss-lib` repository rather than from application-specific code in the tenant repository.
 
-The manager is deliberately small and has one injected dependency: `MachineHeartbeatPublisher`. `new` stores the publisher, and `start` clones it into a Tokio task. This lets the run manager retain a simple lifecycle boundary while the publisher encapsulates message construction and delivery.
+## Core API
 
-| Component | Ownership | Role |
-|---|---|---|
-| `MachineHeartbeatRunManager` | OpenFrame Client library | Schedules heartbeat attempts, applies the per-attempt timeout, and records failures. |
-| `MachineHeartbeatPublisher` | OpenFrame Client library | Reads the persisted machine identifier, creates the empty heartbeat message, derives the NATS subject, and publishes it. |
-| `AgentConfigurationService` | OpenFrame Client library | Supplies the registered machine identifier used in the subject. |
-| `NatsMessagePublisher` | OpenFrame Client library | Acquires the current NATS client, publishes and flushes the serialized payload. |
-| `NatsConnectionManager` | OpenFrame Client library | Establishes the initial connection and runs a watchdog that can replace a stalled client. |
-| `MachineHeartbeatListener` | OpenFrame Client Core Java library | Subscribes to `machine.*.heartbeat`, extracts the machine identifier from the subject, and assigns a service-side timestamp. |
-| `MachineStatusService` | OpenFrame Client Core Java library | Updates the machine's `lastSeen` value and online telemetry state while guarding against stale or conflicting updates. |
-| Offline detection scheduler | OpenFrame Management Service Core library | Periodically invokes the server-side stale-device detection service when that optional feature is enabled. |
+### `MachineHeartbeatRunManager`
 
-```mermaid
-flowchart TD
-    Manager["Machine Heartbeat Run Manager"] -->|"owns"| Interval["60 second interval"]
-    Manager -->|"limits to 30 seconds"| Attempt["Publish attempt"]
-    Attempt --> Publisher["Machine Heartbeat Publisher"]
-    Publisher --> Config["Agent configuration service"]
-    Publisher --> Message["Machine heartbeat message"]
-    Publisher --> NatsPublisher["NATS message publisher"]
-    NatsPublisher --> Connection["NATS connection manager"]
-    Connection --> Broker["NATS"]
-    Broker --> Listener["Machine heartbeat listener"]
-    Listener --> StatusService["Machine status service"]
-```
+`MachineHeartbeatRunManager` contains one field:
 
-## Heartbeat Data and Transport
+- `publisher`: a `MachineHeartbeatPublisher` used for every scheduled attempt.
 
-A heartbeat uses `MachineHeartbeatMessage`, which is an empty object. Identity is intentionally carried by the NATS subject rather than duplicated in the payload, and the receiving Java service creates the event timestamp when it handles the message.
+The type derives `Clone`, allowing the run manager or its publisher handle to be retained by surrounding client services without requiring the scheduler to own the only reference.
 
-For each scheduled attempt, the publisher performs the following operations:
+### `new`
 
-1. Retrieves the machine identifier from `AgentConfigurationService`.
-2. Constructs and serializes an empty `MachineHeartbeatMessage`.
-3. Produces the subject `machine.{machineId}.heartbeat`.
-4. Uses `NatsMessagePublisher` to publish and flush the message through the current NATS client.
-5. Records the local heartbeat count only after a successful publish.
+`new(publisher: MachineHeartbeatPublisher) -> MachineHeartbeatRunManager` constructs a run manager around an already configured publisher. Construction performs no I/O and does not start a task.
 
-The client publisher serializes the message before passing it to `NatsMessagePublisher`, which serializes its generic payload for transport. As a result, the broker receives a JSON-encoded representation of the already serialized heartbeat payload. The server-side listener does not deserialize the body for presence tracking; it derives identity from the subject and supplies its own timestamp, so this representation does not affect the listener's processing path.
+### `start`
+
+`start(&self)` starts the scheduler. It clones the publisher, logs that the manager is starting, and spawns an asynchronous Tokio task. The method returns immediately after scheduling the task; it does not wait for a heartbeat and does not return a task handle.
+
+Because the spawned task is detached, shutdown and task cancellation are controlled by the surrounding Tokio runtime rather than by a manager-specific stop method.
+
+## Scheduling Behavior
+
+The scheduler uses two fixed durations:
+
+| Setting | Value | Meaning |
+| --- | ---: | --- |
+| `HEARTBEAT_INTERVAL` | 60 seconds | Time between timer ticks |
+| `HEARTBEAT_TIMEOUT` | 30 seconds | Maximum time allowed for one publish attempt |
+
+After `start` creates the task, the task creates a Tokio interval and waits for each tick. At every tick it awaits `publisher.publish_heartbeat()` through a 30-second timeout.
 
 ```mermaid
 sequenceDiagram
-    participant Manager as "Heartbeat run manager"
-    participant Publisher as "Heartbeat publisher"
-    participant Config as "Agent configuration"
-    participant Nats as "NATS publisher"
-    participant Broker as "NATS broker"
-    participant Listener as "Heartbeat listener"
-    participant Status as "Machine status service"
-    Manager->>Manager: Wait for interval tick
-    Manager->>Publisher: Publish heartbeat with timeout
-    Publisher->>Config: Read machine identifier
-    Publisher->>Publisher: Create empty heartbeat message
-    Publisher->>Nats: Publish and flush subject
-    Nats->>Broker: Send machine heartbeat
-    Broker->>Listener: Deliver matching subject
-    Listener->>Listener: Extract machine identifier and timestamp event
-    Listener->>Status: Process heartbeat as online
-    Status->>Status: Update presence or transition status
+    participant Runtime as Client Runtime
+    participant Manager as Heartbeat Run Manager
+    participant Publisher as Heartbeat Publisher
+    participant NATS as NATS Publisher
+
+    Runtime->>Manager: start()
+    Manager-->>Runtime: return immediately
+    Manager->>Manager: create 60-second interval
+    Manager->>Manager: await next interval tick
+    Manager->>Publisher: publish_heartbeat()
+    Publisher->>NATS: publish heartbeat message
+    NATS-->>Publisher: publish result
+    Publisher-->>Manager: success or error
+    Manager->>Manager: log failure if needed
+    Manager->>Manager: repeat after next tick
 ```
 
-## Scheduling and Failure Behavior
+The interval and publication loop are intentionally independent from the caller. A slow or unavailable NATS path cannot block the thread that starts the manager indefinitely because every publication is bounded by the timeout.
 
-`start` creates a Tokio `interval` using a fixed 60-second duration. Tokio intervals yield their first tick immediately, so the manager attempts a heartbeat as soon as the task is scheduled, followed by subsequent 60-second ticks. The publisher call is wrapped in `tokio::time::timeout` with a 30-second duration.
+## Publication Outcomes
 
-| Result | Manager behavior | Operational effect |
-|---|---|---|
-| Publish completes successfully | Continues silently to the next tick. | Device presence is refreshed by the receiving service. |
-| Publisher returns an error | Logs `Failed to send heartbeat` with the error. | The current heartbeat is lost, but future attempts continue. |
-| Timeout expires | Logs that the heartbeat timed out and NATS may be disconnected. | The current attempt is abandoned, and the next interval still runs. |
+The result handling has three branches:
 
-There is no retry loop inside an individual tick, no durable outbox, and no acknowledgement requirement in this manager. Reliability at this boundary is therefore periodic best effort: a later successful heartbeat restores current presence. The NATS connection manager's watchdog is complementary infrastructure; it detects a stalled client and attempts connection replacement, while the heartbeat manager keeps issuing bounded publish attempts.
+1. **Successful publication**: the publisher returns `Ok(())`. The manager performs no log action and proceeds to the next interval tick.
+2. **Publisher failure**: the publisher returns an error. The manager logs `Failed to send heartbeat` together with the error and continues running.
+3. **Timeout**: the 30-second timeout expires before publication completes. The manager logs `Heartbeat timed out - NATS may be disconnected` and continues running.
 
 ```mermaid
 flowchart TD
-    Tick["Interval tick"] --> StartPublish["Start heartbeat publish"]
-    StartPublish --> Deadline{"Completed within 30 seconds?"}
-    Deadline -->|"yes"| Result{"Publisher returned success?"}
-    Result -->|"yes"| NextTick["Wait for next interval"]
-    Result -->|"no"| LogError["Log publish error"]
-    LogError --> NextTick
-    Deadline -->|"no"| LogTimeout["Log possible NATS disconnection"]
-    LogTimeout --> NextTick
-    NextTick --> Tick
+    Tick["Interval tick"] --> Attempt["Run publish_heartbeat() with 30-second timeout"]
+    Attempt --> Outcome{{"Completed before timeout?"}}
+    Outcome -->|"No"| Timeout["Log NATS timeout"]
+    Outcome -->|"Yes"| Result{{"Publisher returned success?"}}
+    Result -->|"Yes"| Continue["Wait for next 60-second tick"]
+    Result -->|"No"| Failure["Log publish error"]
+    Timeout --> Continue
+    Failure --> Continue
+    Continue --> Tick
 ```
 
-## Server-Side Presence Processing
+Neither an error nor a timeout breaks the loop. This makes the manager suitable for long-lived client processes where temporary network failures should be retried on subsequent ticks.
 
-The client-side heartbeat becomes a device-presence update in the Java services assembled by this repository:
+## Heartbeat Data Path
 
-- `MachineHeartbeatListener` subscribes to the NATS wildcard subject `machine.*.heartbeat` after the service is ready. It extracts the machine identifier from the received subject and uses the server's current time as the event timestamp.
-- `MachineStatusService.processHeartbeat` treats the event as an online update. A newer heartbeat refreshes `lastSeen` and online telemetry. A device in the pending state can become online and emit a first-connected event; a previously offline device can transition online and emit an online event.
-- A heartbeat that does not change device status updates presence directly, avoiding unnecessary machine-write and downstream projection work. Events older than the recorded `lastSeen` value are ignored.
-- The optional `DeviceHeartbeatOfflineDetectionScheduler` runs at a configured fixed delay, defaulting to 60 seconds, and delegates stale-device evaluation to the offline-detection service. This scheduler provides the counterpart to the client heartbeat, but its exact stale threshold is configured and enforced server-side, not by the run manager.
+The manager delegates payload and transport work to the Machine Heartbeat Publisher. The available publisher structure contains a NATS message publisher, an agent configuration service, and an atomic heartbeat counter. The heartbeat model contains a `session_id` field, which identifies the active client session in the message payload.
 
-## Configuration and Lifecycle Notes
+The resulting conceptual data path is:
 
-The two timing values are compile-time constants in the library implementation:
+```mermaid
+flowchart TD
+    Timer["60-second timer"] --> Manager["Machine Heartbeat Run Manager"]
+    Manager --> Publish["Machine Heartbeat Publisher"]
+    Publish --> Session["Session and agent configuration"]
+    Publish --> Message["Machine Heartbeat Message"]
+    Message --> NatsPublish["NATS Message Publisher"]
+    NatsPublish --> Connection["NATS Connection Manager"]
+    Connection --> Server["NATS Server"]
+```
 
-| Constant | Value | Meaning |
-|---|---:|---|
-| `HEARTBEAT_INTERVAL` | 60 seconds | Cadence of heartbeat attempts. |
-| `HEARTBEAT_TIMEOUT` | 30 seconds | Maximum duration permitted for a single publisher call. |
+The run manager does not directly inspect or modify the `MachineHeartbeatMessage`. It also does not directly access the NATS client. This separation keeps scheduling policy independent from payload serialization, authentication, reconnection, and subject selection.
 
-The manager exposes only `new` and `start`; it has no explicit stop, pause, or reconfiguration API. Its task lives for the remaining lifetime of the client process. A service restart therefore creates a new manager task as part of the normal client startup sequence.
+## Lifecycle
 
-## Maintenance Considerations
+### Startup
 
-- Preserve the startup ordering: start this manager only after successful NATS connection setup, or publish failures will begin before the transport is available.
-- Keep heartbeat payload changes compatible with the server listener's subject-derived identity model. The current listener does not rely on body fields for this event type.
-- Changes to interval or timeout alter both broker traffic volume and the time required for a failed attempt to release the scheduler loop.
-- Do not convert errors into task termination. Continuous scheduling is the mechanism that allows presence to recover after transient connectivity failures.
-- Investigate persistent timeout logs alongside NATS connection-manager watchdog logs. The manager reports the symptom, while the connection manager owns transport replacement.
+1. Client orchestration constructs or obtains a configured `MachineHeartbeatPublisher`.
+2. It passes the publisher to `MachineHeartbeatRunManager::new`.
+3. It invokes `start`.
+4. The manager logs `Starting machine heartbeat run manager`.
+5. A detached Tokio task begins waiting on the heartbeat interval.
+
+### Steady State
+
+The task repeatedly waits for a timer tick, attempts one publication, handles the result, and returns to the interval loop. Successful and unsuccessful attempts use the same scheduling path.
+
+### Failure and Recovery
+
+A failed or timed-out attempt is reported through the error logger, but the scheduler remains alive. Recovery therefore occurs implicitly when a later tick produces a successful publication. Reconnection itself is outside this module and belongs to the NATS connection management layer.
+
+### Shutdown
+
+There is no public stop method in this module. The task ends when the Tokio runtime shuts down or otherwise cancels the spawned task. Applications that require coordinated shutdown must manage the runtime or the broader client lifecycle around this detached task.
+
+## Concurrency and Reliability Characteristics
+
+- **Non-blocking startup:** `start` spawns the loop and returns without waiting for network activity.
+- **Bounded attempts:** an individual publish call cannot remain awaited by this manager for more than 30 seconds.
+- **Error isolation:** one failed publication does not terminate future scheduling.
+- **Shared publisher handle:** the publisher is cloned into the task, so the manager can safely launch the loop without moving the caller's manager instance.
+- **Single scheduler loop:** each manager instance starts one loop per `start` call. Callers should invoke `start` according to the intended client lifecycle to avoid creating duplicate heartbeat loops.
+- **Fixed cadence:** the interval is configured as a constant in the implementation; it is not supplied through the manager constructor.
+
+## Observability
+
+The module emits two kinds of operational logs:
+
+- An informational startup message when the scheduler is launched.
+- An error message when publication fails or exceeds the timeout.
+
+A timeout log explicitly suggests that NATS may be disconnected. Operators investigating missing heartbeats should therefore correlate these messages with NATS connection-manager logs, client authentication state, and the health of the configured NATS server.
+
+The manager itself does not expose counters, metrics, health state, or the number of consecutive failures. Any heartbeat count or transport-level metrics are maintained by lower-level publisher and client components.
+
+## Design Boundaries
+
+The Machine Heartbeat Run Manager should remain focused on orchestration. Changes to the following concerns belong in their respective components rather than here:
+
+- Heartbeat payload fields: Machine Heartbeat Message.
+- Session, machine, or registration data: Agent Configuration Service and related client services.
+- NATS subjects, serialization, and publishing: NATS Message Publisher.
+- Connection establishment, reconnection, and authentication: NATS Connection Manager.
+- Heartbeat frequency or timeout policy: the constants in this run manager, subject to the client's operational requirements.
+
+This division allows transport and payload behavior to evolve without changing the scheduler's lifecycle contract.
+
+## Source Reference
+
+The implementation documented here is the `machine_heartbeat_run_manager.rs` file in the OpenFrame OSS Library, consumed by the OpenFrame client from the `openframe_agent_lib` artifact. Refer to the [source implementation](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/services/machine_heartbeat_run_manager.rs) for the exact Rust definitions and log messages.

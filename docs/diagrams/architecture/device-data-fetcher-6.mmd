@@ -1,0 +1,18 @@
+sequenceDiagram
+    participant Service as Client Service
+    participant Fetcher as Device Data Fetcher
+    participant Host as Host OS
+    participant Zone as Timezone Library
+    Service->>Fetcher: Create fetcher
+    Service->>Fetcher: get_hostname()
+    Fetcher->>Host: Read kernel hostname
+    Host-->>Fetcher: Candidate or error
+    Fetcher-->>Service: Optional hostname
+    Service->>Fetcher: get_timezone()
+    Fetcher->>Zone: Resolve IANA timezone
+    Zone-->>Fetcher: Timezone or error
+    Fetcher-->>Service: Optional timezone
+    Service->>Fetcher: get_agent_version()
+    Fetcher-->>Service: Compiled version
+    Service->>Fetcher: get_os_type()
+    Fetcher-->>Service: WINDOWS or MAC_OS

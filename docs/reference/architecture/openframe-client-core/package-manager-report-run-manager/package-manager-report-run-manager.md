@@ -1,166 +1,231 @@
 # Package Manager Report Run Manager
 
-The Package Manager Report Run Manager is the OpenFrame client background scheduler that periodically, and on demand, publishes a device's package-manager availability to the platform. It is implemented by the `openframe_agent_lib` dependency from the OpenFrame OSS Library and runs inside this repository's OpenFrame client process.
+## Overview
 
-Its public surface is intentionally small: construct it with a `PackageManagerReportPublisher`, call `start` once to launch its asynchronous loop, and retain the notification handle returned by `wake_handle` when another component needs an immediate report.
+The Package Manager Report Run Manager is the asynchronous scheduling component that periodically asks the package-manager report publisher to publish the client machine's package-manager state. It belongs to the OpenFrame client library and is executed by the tenant's client application through the `openframe_agent_lib` artifact.
 
-**Source:** [OpenFrame OSS Library implementation](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/clients/openframe-client/src/services/package_manager/report_run_manager.rs)
+The manager combines two triggers:
+
+- A periodic timer, configured for a nominal 15-minute interval.
+- An externally controlled wake notification, exposed through `wake_handle`, for situations where a report should be attempted before the next scheduled tick.
+
+Each triggered run is bounded by a timeout derived from the number of package-manager probes. A successful publication is silent, while publisher failures and timeouts are recorded through `tracing` error events.
 
 ## Responsibilities
 
-- Schedule package-manager reporting at a normal 15-minute cadence.
-- Accept a Tokio `Notify` wake-up signal for an immediate reporting attempt.
-- Bound each publication attempt with a calculated timeout.
-- Log publishing failures and timeouts while keeping the background loop alive.
-- Delegate all device inspection, report construction, and NATS publication to `PackageManagerReportPublisher`.
+The module has a deliberately narrow responsibility:
 
-The manager does **not** install packages, process package-update orders, or persist report state. Those responsibilities remain outside this scheduler.
+1. Own a `PackageManagerReportPublisher`.
+2. Own a shared Tokio `Notify` used to wake the reporting loop.
+3. Start one background Tokio task that waits for either a timer tick or a wake notification.
+4. Invoke the publisher with a calculated deadline.
+5. Log publication failures without terminating the long-lived loop.
 
-## Position in the Client
+It does not discover package managers, construct the report payload, persist report state, or define the transport protocol. Those concerns belong to the package-manager core and report-publisher components.
 
-The module belongs to the Rust `openframe-client` supplied by the OpenFrame OSS Library, which this repository consumes as `openframe_agent_lib` version `v0.0.5`. The tenant repository supplies the service deployment and the NATS endpoint configuration; the library supplies the report scheduler and publisher implementation.
+## Module Position
+
+The module is part of the package-manager service area in the OpenFrame client library. In this repository, that library is consumed at runtime by the client application rather than reimplemented in the tenant service.
 
 ```mermaid
 flowchart LR
-    Client["OpenFrame Client Process"] --> Manager["Package Manager Report Run Manager"]
-    Trigger["Periodic Ticker or Wake Signal"] --> Manager
-    Manager --> Publisher["Package Manager Report Publisher"]
-    Publisher --> Config["Agent Configuration Service"]
-    Publisher --> State["Package Manager State Resolver"]
-    State --> Probes["Brew Choco and Winget Probes"]
+    ClientRuntime["OpenFrame Client Runtime"] --> RunManager["Package Manager Report Run Manager"]
+    RunManager --> Publisher["Package Manager Report Publisher"]
+    Publisher --> ManagerState["Package Manager State and Presence"]
     Publisher --> Nats["NATS Message Publisher"]
-    Nats --> Platform["OpenFrame Platform Consumers"]
+    Publisher --> Config["Agent Configuration Service"]
 ```
 
-## Core Components
+The implementation source is in the [OpenFrame OSS Library report run manager](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/services/package_manager/report_run_manager.rs). The library artifact consumed by the client is `openframe_agent_lib` version `v0.0.5`.
 
-| Component | Role |
-|---|---|
-| `PackageManagerReportRunManager` | Holds a cloneable publisher and a shared `Arc<Notify>` wake signal. |
-| `new` | Creates the manager and initializes its wake signal. |
-| `start` | Spawns the long-lived Tokio task that waits for interval ticks or wake notifications, then publishes a report. |
-| `wake_handle` | Returns a cloned wake signal so an owner can request a report without exposing the manager internals. |
+## Core Types And Functions
 
-### Construction and Lifecycle
+### `PackageManagerReportRunManager`
 
-`new` receives a fully configured `PackageManagerReportPublisher`. This keeps communication and configuration concerns out of the run manager. Calling `start` clones the publisher and notification handle into a detached Tokio task, then returns immediately to its caller.
+The manager stores two fields:
 
-The task is an infinite loop. A failure is observable through structured error logs, but is not terminal: the next interval tick or notification schedules another attempt. Calling `start` more than once would create independent loops because the method does not implement a start-once guard; lifecycle ownership must therefore ensure it is started once.
+- `publisher`: a cloneable `PackageManagerReportPublisher` used to produce and send reports.
+- `wake`: an `Arc<tokio::sync::Notify>` shared with the background task and returned to callers that need to request an early run.
+
+### `new`
+
+`new(publisher)` constructs the manager and creates a fresh notification primitive. The publisher is retained by value, while the notification is reference-counted so the caller and the spawned task can share it safely.
+
+### `wake_handle`
+
+`wake_handle()` returns an `Arc<Notify>` pointing at the manager's wake signal. The method does not start the manager or publish a report. A caller can use the handle to notify the waiting task and cause an early reporting attempt.
+
+### `start`
+
+`start()` clones the publisher and wake handle, logs startup, and spawns an asynchronous Tokio task. The method itself does not await the task and has no result value. Once started, the task continues until its runtime is shut down.
+
+The implementation does not expose a stop method or a task join handle. Callers should therefore treat the manager as a runtime-scoped background service.
+
+## Scheduling Model
+
+Two constants control the normal schedule:
+
+- `REPORT_INTERVAL`: 900 seconds, or 15 minutes.
+- `PUBLISH_GRACE`: 10 seconds.
+
+The effective timer interval is calculated as:
+
+```text
+max(REPORT_INTERVAL, report_timeout() + PUBLISH_GRACE)
+```
+
+This prevents the next nominal tick from being scheduled sooner than the allowed publication window when the number of package-manager probes makes the timeout larger than 15 minutes.
+
+The loop waits for either event:
+
+```mermaid
+flowchart TD
+    Start["Background Task Started"] --> Wait["Wait For Timer Or Wake Notification"]
+    Wait -->|"Timer Tick"| Deadline["Run Publisher With Deadline"]
+    Wait -->|"Wake Notification"| Deadline
+    Deadline --> Result{{"Publication Completed?"}}
+    Result -->|"Success"| Wait
+    Result -->|"Publisher Error"| LogError["Log Publication Error"]
+    Result -->|"Timeout"| LogTimeout["Log Timeout Error"]
+    LogError --> Wait
+    LogTimeout --> Wait
+```
+
+A wake notification does not replace periodic scheduling. It only causes an additional attempt; the ticker remains active after the attempt completes.
+
+## Timeout Calculation
+
+The private `report_timeout()` function derives the deadline from the number of manager identifiers:
+
+```text
+probe_count = max(number of ManagerId::ALL entries, 1)
+report_timeout = probe_count * PRESENCE_PROBE_TIMEOUT_SECS + PUBLISH_GRACE
+```
+
+The minimum probe count of one ensures that the timeout remains meaningful even if the manager identifier collection is empty. With the current package-manager model, the identifiers include Brew, Choco, and Winget. Their presence checks can differ by platform, so the timeout is scaled to the configured probe budget rather than hard-coded to one operation.
+
+The additional 10-second grace period gives the publisher time to assemble and transmit the report after presence probes complete.
+
+## Publication Flow
+
+The run manager delegates all report work to `PackageManagerReportPublisher::publish()`. The available publisher structure contains a NATS publisher, an agent configuration service, and a flag controlling whether report dependencies are included.
 
 ```mermaid
 sequenceDiagram
-    participant Owner as Client Startup Owner
-    participant Manager as Report Run Manager
-    participant Wake as Notify Handle
-    participant Publisher as Report Publisher
-    participant Nats as NATS Publisher
-    Owner->>Manager: new(publisher)
-    Owner->>Manager: start()
-    Manager->>Manager: spawn background task
-    Wake->>Manager: notified()
-    Manager->>Publisher: publish within timeout
-    Publisher->>Nats: publish report
-    Nats-->>Publisher: result
-    Publisher-->>Manager: success or error
-    Manager->>Manager: continue waiting
+    participant Timer as Scheduler
+    participant Run as Run Manager
+    participant Pub as Report Publisher
+    participant Probe as Manager Presence Checks
+    participant Config as Agent Configuration
+    participant Bus as NATS
+
+    Timer->>Run: Timer tick or wake notification
+    Run->>Run: Calculate report timeout
+    Run->>Pub: publish()
+    Pub->>Probe: Inspect configured package managers
+    Probe-->>Pub: Presence and state results
+    Pub->>Config: Read reporting identity or credentials
+    Config-->>Pub: Configuration data
+    Pub->>Bus: Publish package-manager report
+    Bus-->>Pub: Publish result
+    Pub-->>Run: Ok or error
+    Run-->>Timer: Continue waiting
 ```
 
-## Scheduling and Timeout Behavior
+The run manager does not inspect the returned report or interpret package-manager states. It only distinguishes the publisher's successful result, returned error, and timeout.
 
-### Normal and Effective Interval
+## Error Handling
 
-The nominal reporting interval is 900 seconds, or 15 minutes. Before starting the loop, the manager calculates a reporting timeout from the per-manager presence-probe timeout, the number of supported manager identifiers, and a 10-second publishing grace period.
+The publisher call is wrapped in Tokio's `timeout`:
 
-The ticker interval is the greater of:
+- `Ok(Ok(()))`: the report completed successfully and no error is logged by this module.
+- `Ok(Err(error))`: the publisher returned an error. The manager logs `Failed to report package manager state` and continues its loop.
+- `Err(_)`: the deadline elapsed before publication completed. The manager logs `Package manager report timed out` and continues its loop.
 
-```text
-max(900 seconds, report timeout + 10 seconds)
-```
-
-This ensures that the configured cycle cannot be shorter than the reporting budget plus an additional publishing grace window. As a result, a slow set of probes cannot cause periodic runs to pile up behind one another in this single task.
-
-### Reporting Deadline
-
-The per-attempt deadline is:
-
-```text
-presence probe timeout × number of manager identifiers + 10 seconds
-```
-
-At the current library boundary, the manager identifiers are Brew, Chocolatey, and Winget. The dynamic calculation uses the `ManagerId::ALL` collection and treats an empty list as one probe for arithmetic safety. This means the timeout follows future changes to the supported-manager set rather than hard-coding a manager count.
-
-A timer tick or wake notification starts one publication attempt. The attempt completes in one of three ways:
-
-1. The publisher returns successfully and the loop resumes silently.
-2. The publisher returns an error and the manager logs a reporting failure.
-3. The deadline elapses and the manager logs a timeout.
+Errors are intentionally non-fatal to the client process. A transient NATS, configuration, or platform-probe problem affects the current report attempt but does not stop future periodic or explicitly awakened attempts.
 
 ```mermaid
-flowchart TD
-    Start["Background Task Starts"] --> Wait["Wait for Tick or Wake Signal"]
-    Wait --> Attempt["Call Publisher Publish"]
-    Attempt --> Deadline{"Completed Before Deadline?"}
-    Deadline -->|"No"| Timeout["Log Report Timeout"]
-    Deadline -->|"Yes"| Result{"Publish Succeeded?"}
-    Result -->|"Yes"| Resume["Resume Waiting"]
-    Result -->|"No"| Failure["Log Publish Failure"]
-    Timeout --> Resume
-    Failure --> Resume
-    Resume --> Wait
+stateDiagram-v2
+    [*] --> Waiting
+    Waiting --> Publishing: timer or wake
+    Publishing --> Waiting: success
+    Publishing --> Waiting: publisher error
+    Publishing --> Waiting: timeout
+    Waiting --> [*]: runtime shutdown
 ```
 
-## Publication Data Flow
+## Concurrency And Lifecycle
 
-The run manager contains no package-manager probing logic. Its publisher performs the actual report assembly:
+The manager uses Tokio primitives for lifecycle and synchronization:
 
-1. It obtains the device machine identifier from the agent configuration service.
-2. It determines whether a console user is present.
-3. It resolves the state of each manager in `ManagerId::ALL`.
-4. State resolution combines manager presence, operating-system support, and user-session conditions into `Present`, `Missing`, `Unsupported`, or `Unknown`.
-5. When dependency reporting is enabled, it includes dependencies only for managers currently reported as `Present`.
-6. It publishes the resulting package-manager report through the NATS message publisher on a machine-specific subject.
+- `tokio::spawn` runs the scheduler independently of the caller.
+- `Arc` shares the publisher and notification handle between the caller-owned manager and the task.
+- `Notify` provides an event-like wake-up without polling.
+- `tokio::select!` waits efficiently for either scheduling source.
 
-```mermaid
-flowchart TD
-    Trigger["Tick or Wake Signal"] --> RunManager["Package Manager Report Run Manager"]
-    RunManager --> Publisher["Package Manager Report Publisher"]
-    Publisher --> MachineId["Read Machine Identifier"]
-    Publisher --> Session["Check Console User Session"]
-    Publisher --> Managers["Resolve Manager States"]
-    Managers --> Brew["Probe Brew"]
-    Managers --> Choco["Probe Chocolatey"]
-    Managers --> Winget["Probe Winget"]
-    Managers --> Report["Build Package Manager Report"]
-    Publisher --> Dependencies["Optionally Add Dependency States"]
-    Dependencies --> Report
-    Report --> Nats["Publish to Machine Specific NATS Subject"]
+The task performs one publication attempt at a time. A timer tick or wake notification is consumed before entering the timeout-wrapped publisher call; the code does not create overlapping publication calls within a single task.
+
+`start()` has no idempotence guard in the shown implementation. Calling it more than once creates more than one background loop, each with its own ticker but sharing the same publisher and wake notification. Integration code should start one manager instance once unless duplicate reporting loops are explicitly intended.
+
+## Integration Guidance
+
+A typical integration sequence is:
+
+1. Construct or obtain a `PackageManagerReportPublisher`.
+2. Pass it to `PackageManagerReportRunManager::new`.
+3. Obtain `wake_handle()` if another service needs to request an immediate report.
+4. Call `start()` from an active Tokio runtime.
+5. Keep the manager and its runtime alive for as long as reports are required.
+
+The wake handle should be treated as a trigger, not as a completion signal. Notifying it requests an attempt but does not report whether publication succeeded. Publication outcomes are observable through the manager's tracing logs and the publisher's own behavior.
+
+## Operational Behavior
+
+### Normal Operation
+
+Under normal conditions, the manager publishes approximately every 15 minutes. The actual interval is never shorter than the calculated timeout plus grace period, because the ticker uses the maximum of those values.
+
+### Event-Driven Reporting
+
+A caller can notify the returned `Notify` handle after a package-manager change, configuration update, or another event that makes a fresh report useful. The next loop iteration wakes immediately rather than waiting for the next periodic tick.
+
+### Slow Or Unavailable Dependencies
+
+If presence checks or NATS publication exceed the calculated deadline, the manager emits a timeout error and returns to its wait state. It does not retry immediately inside the same iteration; the next attempt comes from a later timer tick or wake notification.
+
+### Runtime Shutdown
+
+Because the scheduler is spawned with Tokio and no join handle is retained, shutting down the Tokio runtime terminates the task as part of runtime teardown. The module does not provide explicit shutdown coordination.
+
+## Related Package-Manager Responsibilities
+
+The surrounding package-manager components divide responsibilities as follows:
+
+- Package-manager core defines manager identities, dependency concepts, and presence classification.
+- Package-manager report publisher prepares and sends the report.
+- Package-manager state represents states such as present, missing, unsupported, and unknown.
+- Package-manager adopt and package-update components handle package changes; they are not invoked directly by this scheduler.
+- The report run manager coordinates when reporting occurs and bounds how long a report attempt may run.
+
+Keeping these responsibilities separate allows package discovery and update operations to evolve without changing the scheduler's timer, wake, and timeout behavior.
+
+## Observability
+
+The manager emits one informational startup event:
+
+```text
+Starting package manager report run manager
 ```
 
-## Wake-Up Semantics
+It emits error events for publisher failures and deadline expiration:
 
-`wake_handle` returns an `Arc<Notify>` shared with the background task. A caller can notify it to avoid waiting for the next scheduled interval. The signal requests a new attempt; it is not a queue carrying payload data, an acknowledgement mechanism, or a guarantee that a report has been accepted by downstream consumers.
+```text
+Failed to report package manager state: <error>
+Package manager report timed out
+```
 
-Because the loop selects between a timer tick and a notification, both paths converge at the same bounded `publish` call. This gives scheduled and event-driven reports identical probing, dependency-selection, publication, timeout, and logging behavior.
+These events are useful for distinguishing an application that is not scheduling reports from one that is scheduling reports but cannot complete publication.
 
-## Operational Characteristics
+## Summary
 
-| Concern | Behavior |
-|---|---|
-| Concurrency | One spawned loop performs each report attempt serially. The calculated ticker interval avoids periodic overlap within that loop. |
-| Failure handling | Publisher errors and timeouts are logged with `tracing::error`; the loop continues. |
-| Startup observability | The manager emits an informational log when it starts. |
-| Report contents | Report generation is delegated to the publisher, including machine identity, supported manager states, and optionally dependency states. |
-| Transport | NATS publication is delegated to the shared NATS message publisher. |
-| Trigger sources | A periodic Tokio interval and an externally held Tokio notification handle. |
-
-## Maintenance Guidance
-
-- Preserve the timeout calculation when adding or removing package managers. It deliberately scales with `ManagerId::ALL` so a full report has time to complete every presence check.
-- Keep the publisher as the only owner of report composition and transport. Adding probe logic to the scheduler would duplicate the reporting policy and make wake-triggered runs diverge from scheduled runs.
-- Treat a wake as best-effort scheduling. Components requiring delivery confirmation need a separate acknowledgement or result-observation mechanism.
-- Review timeout and interval changes together. An interval shorter than the report budget can lead to unbounded scheduling pressure; the current maximum calculation prevents that condition for timer-driven attempts.
-- Ensure the application starts exactly one manager instance. The component does not prevent duplicate calls to `start` from spawning duplicate reporting tasks.
-
-## Scope Boundaries
-
-This module is the reporting scheduler for locally detected package-manager state. Package update execution, update ordering, restart coordination, status reporting, and policy gating are separate package-management responsibilities. The broader OpenFrame platform consumes the published report to maintain the device software-management view, while the manager itself remains focused on timely, bounded report production.
+The Package Manager Report Run Manager is a small, long-lived orchestration loop. It provides periodic and event-driven execution, calculates a probe-aware deadline, delegates report creation and transport to the publisher, and isolates individual failures from the client runtime. Its principal integration contract is the `start` method for lifecycle activation and the `wake_handle` method for requesting an early report.

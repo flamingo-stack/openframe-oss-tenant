@@ -1,169 +1,260 @@
 # Model Package Update
 
-Model Package Update defines the wire contract for a single package-update order delivered to the OpenFrame endpoint client. The model is implemented by the `openframe_agent_lib` artifact from [OpenFrame OSS Library](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/clients/openframe-client/src/models/package_update.rs), which this repository consumes at version `v0.0.5`.
+The Model Package Update module defines the wire-level contract for a package update order delivered from the backend to the OpenFrame client. It captures the request identity, target package, update behavior, and provenance of the request. The module is implemented in the `openframe_agent_lib` client artifact and is consumed at runtime by the OpenFrame client packaged by OpenFrame OSS Tenant.
 
-The contract identifies the order, the target package, why it was initiated, and the permitted installation behavior. It deliberately does not perform package-manager work, stop processes, or publish results. Those responsibilities belong to the client command, package-manager, and status-reporting layers that consume this model.
+Source implementation: [package_update.rs](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/models/package_update.rs)
 
-## Responsibilities
+## Purpose And Scope
 
-Model Package Update provides:
+Model Package Update is a data-model module rather than an update executor. Its responsibilities are to:
 
-- A stable message kind, `package-update`, for identifying this command category.
-- `PackageUpdateMessage`, the complete update request payload.
-- `UpdateMode`, which distinguishes a non-disruptive update from one that may close and relaunch an application.
-- `UpdateSource`, `SourceKind`, and `SourceOrigin`, which preserve initiation context.
-- `UpdateSource::is_user`, the policy predicate used to recognize an end-user initiated update.
+- Represent one backend-issued package update order.
+- Identify the package and correlate the order with a `request_id`.
+- Express whether the update should wait for the application to close naturally or force a close after a countdown.
+- Preserve whether the order was generated automatically or manually.
+- Distinguish administrative actions from an end user's own “Update now” request.
+- Provide stable serialization and deserialization names for the client/backend wire contract.
 
-The model depends on `PackageRef`, defined by the neighboring package-reference model, to identify the package in a package-manager-neutral way.
+The module does not download packages, stop applications, install package contents, restart services, or publish update status. Those behaviors belong to the command handlers and package-manager services that interpret this model elsewhere in the client.
 
-## Architecture and Boundaries
+## Module Position In The Client
+
+The model sits between message delivery and package-update execution. A delivered command is decoded into `PackageUpdateMessage`; downstream listeners and package-manager components can then apply the requested policy.
 
 ```mermaid
 flowchart LR
-    Backend["OpenFrame backend"] -->|"package update order"| Delivery["Delivery envelope"]
-    Delivery -->|"payload"| Message["PackageUpdateMessage"]
-    Message --> Package["PackageRef"]
-    Message --> Source["UpdateSource"]
-    Message --> Mode["UpdateMode"]
-    Message --> Countdown["Optional countdown"]
-    Message --> Handler["Package update command handler"]
-    Handler --> Runner["Package update run manager"]
-    Runner --> Status["Package update status message"]
-    Status --> Backend
+    Backend["Backend"] -->|"package-update order"| Envelope["Delivery envelope"]
+    Envelope --> Decode["Deserialize PackageUpdateMessage"]
+    Decode --> Handler["Package update command handler"]
+    Handler --> Manager["Package update run manager"]
+    Manager --> Installer["Package installation workflow"]
+    Manager --> Status["Package update status"]
 ```
 
-The delivery envelope carries the delivery reference separately from the model payload. Model Package Update therefore contains the business fields needed to execute an update, while acknowledgement and delivery tracking remain outside this type.
+The module itself owns the contract at the `Decode` boundary. The handler and manager are represented here as consumers in the broader client architecture; their implementation is outside this model file.
 
-Within the endpoint client, the command-listener package-update handler accepts this payload, and package-update services coordinate ordering, gates, execution, and status reporting. The model remains intentionally transport-focused so that those layers share one serialized request shape.
-
-## Contract Structure
+## Core Data Model
 
 ### Package Update Message
 
-`PackageUpdateMessage` is serialized and deserialized with camel-case field names.
+`PackageUpdateMessage` is the top-level command payload. It uses camel-case field names when serialized and contains five required fields plus one optional field:
 
-| Field | Type | Serialized name | Purpose |
-|---|---|---|---|
-| `request_id` | `String` | `requestId` | Correlates the update order and later status handling. |
-| `source` | `UpdateSource` | `source` | Describes whether the update was automatic or manual, and optionally who initiated it. |
-| `package` | `PackageRef` | `package` | Identifies the target package. |
-| `mode` | `UpdateMode` | `mode` | Selects wait or force behavior. |
-| `countdown_seconds` | `Option<u64>` | `countdownSeconds` | Optional delay before a forced application close. Omitted from JSON when absent. |
+| Field | Type | Required | Meaning |
+| --- | --- | --- | --- |
+| `requestId` | `String` | Yes | Correlation identifier for the update order. |
+| `source` | `UpdateSource` | Yes | Kind and optional origin of the request. |
+| `package` | `PackageRef` | Yes | Reference to the package being updated. The package reference is defined by the neighboring package-reference model. |
+| `mode` | `UpdateMode` | Yes | Controls whether the client waits or forces the update. |
+| `countdownSeconds` | `u64` | No | Optional countdown used by force-style updates, particularly user-originated requests. |
 
-The request identifier should be treated as an opaque correlation value. Consumers should preserve it when creating status messages and execution records rather than inferring any meaning from its format.
+The Rust field `request_id` is serialized as `requestId`. The optional countdown is omitted from serialized output when it is not present and defaults to `None` when absent from input.
 
 ### Update Mode
 
-`UpdateMode` serializes as `SCREAMING_SNAKE_CASE`.
+`UpdateMode` is serialized as an uppercase snake-case enum value:
 
-| Variant | Wire value | Expected behavior |
-|---|---|---|
-| `Wait` | `WAIT` | Install only after the target application is no longer running. The client must not close the application. |
-| `Force` | `FORCE` | After the configured countdown, close the target application, install the update, and relaunch it. |
+| Variant | Wire value | Behavior |
+| --- | --- | --- |
+| `Wait` | `WAIT` | Install when the application is not running and do not close it. |
+| `Force` | `FORCE` | Close the application after the countdown, install the update, and relaunch it. |
 
-A countdown is part of the request data, not an independent instruction to terminate a process. The execution layer interprets it together with `Force` mode and platform-specific application lifecycle capabilities.
+The mode is a policy choice carried by the order. It does not itself perform application lifecycle operations.
 
 ### Update Source
 
-`UpdateSource` serializes in camel case and contains a required `kind` plus an optional `origin`.
+`UpdateSource` describes how an order was initiated:
 
-| Field | Type | Wire behavior |
-|---|---|---|
-| `kind` | `SourceKind` | Required. Serializes as `AUTO` or `MANUAL`. |
-| `origin` | `Option<SourceOrigin>` | Optional. Omitted when absent. Serializes as `ADMIN` or `USER` when present. |
+| Field | Type | Required | Meaning |
+| --- | --- | --- | --- |
+| `kind` | `SourceKind` | Yes | Broad classification: automatic or manual. |
+| `origin` | `SourceOrigin` | No | More specific origin when one is available. |
 
-`SourceKind` records the broad workflow category:
+The `origin` field is optional and is omitted during serialization when it is `None`.
 
-- `Auto` maps to `AUTO` for an automatically initiated update.
-- `Manual` maps to `MANUAL` for a manually initiated update.
+### Source Kind
 
-`SourceOrigin` refines the manual context when it is known:
+`SourceKind` uses uppercase snake-case wire values:
 
-- `Admin` maps to `ADMIN`.
-- `User` maps to `USER` and represents the endpoint user's Update now action from a prompt.
+- `AUTO`: the order was produced by an automatic update process.
+- `MANUAL`: the order was initiated as a manual action.
 
-The helper `UpdateSource::is_user()` returns `true` only when `origin` is exactly `Some(User)`. It does not infer user intent from `kind`. In particular, a manual update with no origin, or one whose origin is `Admin`, is not a user-originated update.
+### Source Origin
 
-## Serialization Example
+`SourceOrigin` uses uppercase snake-case wire values:
 
-The following illustrative payload is a forced update initiated directly by the endpoint user. The exact structure of `package` is supplied by `PackageRef` and depends on the selected package manager.
+- `ADMIN`: the request originated from an administrator action.
+- `USER`: the request originated from the end user's own “Update now” action.
+
+The `USER` origin has a specific contract implication: it is the only origin documented by this model as being allowed to use a zero countdown. Consumers should therefore validate countdown and origin combinations according to the package-update policy rather than treating `countdownSeconds` as an unrestricted value.
+
+## Serialization Contract
+
+The model uses Serde annotations to keep Rust naming conventions separate from the external message contract:
+
+- Struct fields use `camelCase` names on the wire.
+- Enum variants use `SCREAMING_SNAKE_CASE` values on the wire.
+- Optional `origin` and `countdownSeconds` fields are omitted when absent.
+- `PackageUpdateMessage` is serializable and deserializable, allowing the same contract to be used for inbound commands and test fixtures.
+- The message kind constant is `package-update` and identifies the command category used by the surrounding delivery system.
+
+A representative payload shape is:
 
 ```json
 {
-  "requestId": "update-request-123",
+  "requestId": "request-123",
   "source": {
     "kind": "MANUAL",
     "origin": "USER"
   },
   "package": {
-    "manager": "WINGET",
-    "id": "example.package"
+    "name": "example-package"
   },
   "mode": "FORCE",
-  "countdownSeconds": 60
+  "countdownSeconds": 30
 }
 ```
 
-The example shows the model's naming conventions: outer fields use camel case, while enum values use screaming snake case. When `countdown_seconds` or `source.origin` is absent, Serde omits its corresponding JSON property rather than serializing `null`.
+The `package` object above is illustrative only. Its complete structure is owned by `PackageRef`, so package identifiers and package-manager-specific fields must follow that model's contract.
 
-## Update Processing Flow
+## Request Processing Flow
 
-```mermaid
-flowchart TD
-    Receive["Receive delivery envelope"] --> Decode["Deserialize package update message"]
-    Decode --> Validate["Resolve package and update source"]
-    Validate --> ModeCheck{"Force mode?"}
-    ModeCheck -->|"no"| Wait["Wait for application to stop"]
-    ModeCheck -->|"yes"| UserCheck{"User origin?"}
-    UserCheck -->|"yes"| Countdown["Apply permitted countdown"]
-    UserCheck -->|"no"| Policy["Apply non-user update policy"]
-    Countdown --> Close["Close application when required"]
-    Policy --> Close
-    Wait --> Install["Install package update"]
-    Close --> Install
-    Install --> Relaunch["Relaunch application when required"]
-    Relaunch --> Report["Publish update status"]
-    Install --> Report
-```
-
-The model encodes intent and context; it does not itself validate package availability, inspect running processes, wait, close an application, install software, or emit status. Those operations occur after deserialization in the endpoint client's package-update processing pipeline.
-
-## Source and Countdown Policy
-
-The source comment establishes a specific policy boundary: the endpoint user's own Update now action is the only origin allowed a zero countdown. The model records the evidence needed for that rule through `origin: USER`; enforcement belongs to the consumer that evaluates `is_user()` together with the requested mode and countdown.
-
-This separation has two maintenance implications:
-
-1. Adding another source origin must not accidentally inherit user-only behavior. Consumers should explicitly evaluate the new variant rather than broadening the `is_user()` predicate.
-2. Changing countdown behavior requires coordinated changes to both the sender and the endpoint execution layer. The model alone accepts an optional unsigned countdown and does not enforce mode-specific timing rules.
-
-## Component Interaction
+The following flow shows how the model's fields participate in a typical update decision without attributing execution behavior to this module:
 
 ```mermaid
 flowchart TD
-    SourceKind["SourceKind"] --> Source["UpdateSource"]
-    SourceOrigin["SourceOrigin"] --> Source
-    Source --> Predicate["is_user()"]
-    PackageRef["PackageRef"] --> Request["PackageUpdateMessage"]
-    Source --> Request
-    UpdateMode["UpdateMode"] --> Request
-    Countdown["Optional countdown seconds"] --> Request
-    Request --> Handler["Package update handler"]
-    Predicate --> Handler
-    Handler --> Status["Status reporter"]
+    Receive["Receive package-update message"] --> Deserialize["Deserialize message fields"]
+    Deserialize --> Validate["Validate request and package reference"]
+    Validate --> Source["Inspect source kind and origin"]
+    Source --> Mode["Inspect update mode"]
+    Mode --> WaitMode{{"Mode is WAIT?"}}
+    WaitMode -->|"Yes"| WaitPolicy["Defer installation until the app is not running"]
+    WaitMode -->|"No"| ForcePolicy["Apply countdown and force-close policy"]
+    WaitPolicy --> Execute["Hand off to package-update execution"]
+    ForcePolicy --> Execute
+    Execute --> Report["Publish outcome through update status flow"]
 ```
 
-The enums are intentionally small and closed. This gives the endpoint a predictable, strongly typed representation of update choices while allowing the higher-level services to decide whether an order is eligible, deferred, superseded, rejected, or completed.
+`Validate` and `Execute` are conceptual integration points. The model supplies the data needed by those stages but does not expose validation or execution functions of its own.
 
-## Maintenance Guidance
+## Component Relationships
 
-- Preserve the Serde rename policies. Changing field casing or enum values changes the backend-to-endpoint protocol.
-- Keep `countdown_seconds` optional and omitted when unset to maintain compatibility with senders that do not provide it.
-- Treat `PackageRef` evolution as a coordinated protocol change because Model Package Update embeds it directly.
-- Add tests for deserialization and serialization whenever adding enum variants or message fields, including absent optional fields.
-- Keep `is_user()` narrowly tied to `SourceOrigin::User`; it is a policy-sensitive distinction rather than a synonym for manual updates.
-- When introducing execution behavior, implement it in the command and package-manager layers rather than adding side effects to this model.
+### Delivery Relationship
 
-## Relationship to the Wider System
+The source code documents that a package update order travels in the same delivery envelope as its `DeliveryRef`. This means `requestId` identifies the update request while the surrounding delivery infrastructure can separately track acknowledgement and settlement.
 
-The tenant repository packages the endpoint client alongside backend services, while the runtime client implementation and this model originate in OpenFrame OSS Library. Backend-side client services can issue update deliveries and consume reported outcomes; the endpoint uses Model Package Update as the shared payload at that boundary. Package manager support, order persistence, update gating, and status types are separate modules so the wire contract stays compact and platform-neutral.
+```mermaid
+classDiagram
+    class DeliveryEnvelope {
+        delivery reference
+        package-update payload
+    }
+    class PackageUpdateMessage {
+        requestId: String
+        source: UpdateSource
+        package: PackageRef
+        mode: UpdateMode
+        countdownSeconds: Option~u64~
+    }
+    class UpdateSource {
+        kind: SourceKind
+        origin: Option~SourceOrigin~
+        is_user()
+    }
+    class PackageRef {
+        package identity
+    }
+    class UpdateMode {
+        WAIT
+        FORCE
+    }
+    class SourceKind {
+        AUTO
+        MANUAL
+    }
+    class SourceOrigin {
+        ADMIN
+        USER
+    }
+    DeliveryEnvelope *-- PackageUpdateMessage
+    PackageUpdateMessage *-- UpdateSource
+    PackageUpdateMessage *-- PackageRef
+    PackageUpdateMessage --> UpdateMode
+    UpdateSource --> SourceKind
+    UpdateSource --> SourceOrigin
+```
+
+### Package Reference Relationship
+
+`PackageUpdateMessage.package` is a `PackageRef`, which keeps package identity separate from update policy. This separation allows the update command to describe both what should change and how the client should coordinate the change without embedding package-manager lookup logic in the message model.
+
+### Status Relationship
+
+The module tree contains a separate package-update status model. The update request model represents intent; the status model represents progress and result. Keeping these contracts separate prevents an inbound order from being confused with an execution outcome.
+
+## `is_user` Helper
+
+`UpdateSource::is_user` returns `true` only when `origin` is exactly `Some(SourceOrigin::User)`. It returns `false` for:
+
+- `origin: None`;
+- `origin: Some(SourceOrigin::Admin)`; and
+- any source whose broad `kind` is automatic or manual but whose origin is not `USER`.
+
+The helper deliberately checks the specific origin rather than the broad source kind. A manual request is not automatically a user request, and an automatic request cannot be classified as user-originated unless its explicit origin says so.
+
+```rust
+let user_initiated = update.source.is_user();
+```
+
+Consumers can use this predicate when applying user-specific countdown or interaction policy, while preserving the original `kind` and `origin` values for auditing and reporting.
+
+## State And Policy Interpretation
+
+The model carries policy inputs, not mutable update state. A consumer can interpret the fields as follows:
+
+| Input combination | Interpretation |
+| --- | --- |
+| `mode = WAIT` | Do not close the running application; wait for a safe installation point. |
+| `mode = FORCE` with a positive countdown | Notify or wait for the specified countdown, then apply the forced update policy. |
+| `source.origin = USER` with a zero countdown | A user-originated “Update now” order, explicitly permitted by the source contract. |
+| `source.origin = ADMIN` | An administrative origin; apply administrator-specific authorization and policy outside this model. |
+| `source.origin = None` | No fine-grained origin was supplied; use the broad `SourceKind` and surrounding policy. |
+
+These interpretations do not replace validation in the command or package-manager layers. In particular, the presence of an optional countdown does not by itself establish that a force update is valid.
+
+## Error And Compatibility Considerations
+
+The model contains no custom error type or normalization routine. Compatibility therefore depends on the shared Serde contract and on consumers handling the following cases deliberately:
+
+- Missing required fields should be treated as malformed messages by the deserialization boundary.
+- Missing `origin` and `countdownSeconds` are valid because both fields are optional.
+- Unknown enum values require the surrounding message-processing layer to decide whether to reject, quarantine, or report the message.
+- A package reference that cannot be resolved should be reported by the package-management layer, not silently interpreted by this model.
+- Countdown semantics should be checked against `UpdateMode` and source policy before execution.
+
+## Testing Focus
+
+The source file includes a colocated test module at `package_update_tests.rs`. Tests for this module should protect the wire contract and policy helpers, including:
+
+1. Camel-case serialization of `request_id` and `countdown_seconds`.
+2. Uppercase snake-case serialization of all enum variants.
+3. Omission and defaulting behavior for optional `origin` and `countdownSeconds`.
+4. Round-trip serialization and deserialization of complete messages.
+5. `is_user` behavior for user, administrator, and absent origins.
+6. Preservation of the optional countdown when it is zero or positive.
+7. Stable representation of the `package-update` message kind.
+
+## Operational Boundaries
+
+Model Package Update should remain a small, dependency-light contract layer. Changes to it can affect:
+
+- Backend producers that publish package update orders.
+- Client listeners that deserialize and dispatch the order.
+- Package-manager workflows that apply wait or force semantics.
+- Status and delivery reporting that correlate outcomes with `requestId`.
+- Compatibility fixtures and integration tests across the OpenFrame client.
+
+When adding a field or enum variant, update the producer and consumer contracts together and add serialization tests. When changing the meaning of `USER`, `ADMIN`, `WAIT`, or `FORCE`, review the corresponding execution and status workflows rather than changing this model in isolation.
+
+## Summary
+
+Model Package Update is the typed command contract for package updates in the OpenFrame client. `PackageUpdateMessage` combines a request identifier, package reference, source metadata, update mode, and optional countdown. `UpdateSource::is_user` provides the narrow user-origin check needed for user-specific policy, while Serde annotations establish the external camel-case and uppercase snake-case representation. The module defines intent and wire compatibility; delivery, installation, application lifecycle, and status handling remain responsibilities of surrounding client components.

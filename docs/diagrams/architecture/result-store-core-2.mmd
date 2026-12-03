@@ -1,8 +1,12 @@
-flowchart TD
-    ResultStore["ResultStore"] --> Database["Optional Redb database"]
-    ResultStore --> JournalRecord["JournalRecord"]
-    ResultStore --> ResultPublisher["ResultPublisher trait"]
-    JournalRecord --> JournalFields["Subject, execution, machine, script, schedule, started, timestamp"]
-    ResultPublisher --> RawPublish["publish raw"]
-    ResultPublisher --> AckedPublish["publish acknowledged"]
-    ResultPublisher --> MaxPayload["maximum payload query"]
+stateDiagram-v2
+    [*] --> Journaled
+    Journaled --> Started: journal_mark_started
+    Started --> Completed: complete
+    Journaled --> Completed: complete
+    Completed --> PendingOutbox: outbox metadata and payload saved
+    PendingOutbox --> Published: publisher accepts result
+    Published --> Removed: remove
+    Removed --> [*]
+    Journaled --> Recovered: agent restart
+    Started --> Recovered: agent restart
+    Recovered --> PendingOutbox: synthesized failure result

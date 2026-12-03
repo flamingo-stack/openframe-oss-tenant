@@ -1,13 +1,17 @@
-stateDiagram-v2
-    [*] --> Pending
-    Pending --> Acked: acknowledge matching dispatch
-    Pending --> Failed: failure or terminal error
-    Pending --> Cancelled: cancellation
-    Acked --> Done: completion matching dispatch
-    Acked --> Failed: reported failure
-    Pending --> Pending: postpone or republish
-    Acked --> Pending: schedule rerun
-    Failed --> Pending: schedule rerun
-    Done --> [*]
-    Cancelled --> [*]
-    Failed --> [*]
+flowchart TD
+    Start["Delivery requested"] --> Sequence["Allocate tenant sequence"]
+    Sequence --> Pending["Conditionally upsert pending delivery"]
+    Pending --> Due["Select due delivery from primary"]
+    Due --> Publish["Publish dispatch"]
+    Publish --> Response{"Agent response"}
+    Response -->|"acknowledged"| Acked["Mark ACKED and schedule next due time"]
+    Response -->|"completed"| Done["Mark DONE and set expiry"]
+    Response -->|"failed"| Failed["Mark FAILED with failure metadata"]
+    Response -->|"temporary error"| Retry["Postpone or increment error count"]
+    Retry --> Due
+    Failed --> Rerun{"Rerun requested"}
+    Rerun -->|"yes"| Schedule["Reset state and schedule rerun"]
+    Rerun -->|"no"| Closed["Retain terminal state"]
+    Schedule --> Republish["Publish rerun with new dispatch"]
+    Republish --> Due
+    Acked --> Due

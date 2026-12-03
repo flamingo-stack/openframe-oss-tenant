@@ -1,19 +1,14 @@
 sequenceDiagram
-    participant CP as Control Plane
-    participant H as Feature Flags Handler
-    participant S as Feature Flags Service
-    participant F as State File
-    participant A as Client Agent
-    CP->>H: Deliver flags with sequence and delivery reference
-    H->>S: Apply message for machine
-    S->>S: Validate entries and resolve against running version
-    S->>F: Persist machine, sequence, and accepted flags
-    alt Effective flags changed
-        S->>F: Persist awaiting restart reference
-        S-->>H: Restart required
-        H-->>A: Request restart through delivery flow
-        A->>S: Report restart completion
-        S->>F: Clear awaiting restart reference
-    else Effective flags unchanged
-        S-->>H: Unchanged
-    end
+    participant Service as Feature Flags Service
+    participant State as Feature Flags State
+    participant Resolver as Feature Flags Resolver
+    participant Comparator as Version Comparator
+    participant Consumer as Client Consumer
+    Service->>State: Receive or load typed rules
+    Service->>Resolver: resolve flags and running version
+    Resolver->>Resolver: Iterate through Feature::ALL
+    Resolver->>Comparator: Parse running and minimum versions
+    Comparator-->>Resolver: Comparable versions or parse failure
+    Resolver->>Resolver: Apply default or configured enabled value
+    Resolver-->>Service: FeatureFlags runtime view
+    Service-->>Consumer: Query is_enabled(feature)

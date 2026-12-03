@@ -1,13 +1,12 @@
 flowchart TD
-    CommandListener["Client command listener"] --> ToolUpdate["Tool update service"]
-    CommandListener --> ToolInstall["Tool installation service"]
-    ToolUpdate --> ToolOps["Tool Ops"]
-    ToolInstall --> ToolOps
-    ToolRestart["Tool restart service"] --> ToolOps
-    ToolRun["Tool run manager"] --> ToolOps
-    ToolKill["Tool kill service"] --> ToolOps
-    ToolUpdate --> Platform["Platform updater and process controls"]
-    ToolInstall --> Platform
-    ToolRestart --> Platform
-    ToolRun --> Platform
-    Platform --> ManagedTool["Managed tool process or asset"]
+    Start["Operation Begins"] --> Request["Request tool lock"]
+    Request --> Try["Try non-blocking mutex acquisition"]
+    Try --> Decision{{"Lock available?"}}
+    Decision -->|"No"| Busy["Return Busy"]
+    Decision -->|"Yes"| Owned["Return ToolLock"]
+    Owned --> Mark["Mark tool busy"]
+    Mark --> Guard["Create ToolOpGuard"]
+    Guard --> Execute["Run operation"]
+    Execute --> Drop["Guard leaves scope"]
+    Drop --> Clear["Clear busy state"]
+    Clear --> Release["Record release and unlock"]

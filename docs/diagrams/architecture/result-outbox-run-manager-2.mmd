@@ -1,6 +1,8 @@
-flowchart TD
-    Subject["Stored result subject"] --> Decision{{"Requires stream acknowledgement?"}}
-    Decision -->|"yes"| Stream["publish_acked through JetStream"]
-    Decision -->|"no"| Raw["publish_raw and flush"]
-    Stream --> Success["Remove durable outbox entry"]
-    Raw --> Success
+stateDiagram-v2
+    [*] --> NotStarted
+    NotStarted --> Disabled: store is not durable
+    NotStarted --> Waiting: start and store is durable
+    Waiting --> Flushing: interval tick or notification
+    Flushing --> Waiting: batch processing complete
+    Flushing --> Waiting: pending-key read fails
+    Disabled --> [*]

@@ -1,15 +1,11 @@
 flowchart TD
-    Receive["Receive delivery envelope"] --> Decode["Deserialize package update message"]
-    Decode --> Validate["Resolve package and update source"]
-    Validate --> ModeCheck{"Force mode?"}
-    ModeCheck -->|"no"| Wait["Wait for application to stop"]
-    ModeCheck -->|"yes"| UserCheck{"User origin?"}
-    UserCheck -->|"yes"| Countdown["Apply permitted countdown"]
-    UserCheck -->|"no"| Policy["Apply non-user update policy"]
-    Countdown --> Close["Close application when required"]
-    Policy --> Close
-    Wait --> Install["Install package update"]
-    Close --> Install
-    Install --> Relaunch["Relaunch application when required"]
-    Relaunch --> Report["Publish update status"]
-    Install --> Report
+    Receive["Receive package-update message"] --> Deserialize["Deserialize message fields"]
+    Deserialize --> Validate["Validate request and package reference"]
+    Validate --> Source["Inspect source kind and origin"]
+    Source --> Mode["Inspect update mode"]
+    Mode --> WaitMode{{"Mode is WAIT?"}}
+    WaitMode -->|"Yes"| WaitPolicy["Defer installation until the app is not running"]
+    WaitMode -->|"No"| ForcePolicy["Apply countdown and force-close policy"]
+    WaitPolicy --> Execute["Hand off to package-update execution"]
+    ForcePolicy --> Execute
+    Execute --> Report["Publish outcome through update status flow"]

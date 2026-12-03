@@ -1,0 +1,13 @@
+flowchart TD
+    Machine["Machine"] --> InstalledAgents["Installed Agents"]
+    Machine --> MachineTags["Tags"]
+    Machine --> ToolConnections["Tool Connections"]
+    KnowledgeBaseItem["Knowledge Base Item"] --> Attachments["Attachments"]
+    KnowledgeBaseItem --> KnowledgeBaseTags["Tags"]
+    Script["Script"] --> ScriptTags["Tags"]
+    InstalledAgents -.-> InstalledLoader["Installed Agent Data Loader"]
+    MachineTags -.-> TagLoader["Tag Data Loader"]
+    ToolConnections -.-> ToolLoader["Tool Connection Data Loader"]
+    Attachments -.-> AttachmentLoader["Knowledge Base Attachment Data Loader"]
+    KnowledgeBaseTags -.-> KnowledgeBaseTagLoader["Knowledge Base Tag Data Loader"]
+    ScriptTags -.-> ScriptTagLoader["Script Tag Data Loader"]

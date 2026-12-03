@@ -1,18 +1,15 @@
 sequenceDiagram
-    participant Manager as NATS Connection Manager
-    participant Initial as Initial Configuration Service
+    participant Caller
     participant Provider as Local Tls Config Provider
-    participant File as Local PEM CA File
-    participant Nats as NATS Client
-    Manager->>Initial: is_local_mode()
-    alt local mode enabled
-        Manager->>Provider: create_tls_config()
-        Provider->>Initial: get_local_ca_cert_path()
-        Initial-->>Provider: configured path
-        Provider->>File: read certificate bytes
-        File-->>Provider: PEM certificate data
-        Provider-->>Manager: custom ClientConfig
-        Manager->>Nats: connect with TLS client config
-    else local mode disabled
-        Manager->>Nats: connect with default options
-    end
+    participant Config as Initial Configuration Service
+    participant FS as Certificate File System
+    participant Rustls
+
+    Caller->>Provider: create_tls_config()
+    Provider->>Config: get_local_ca_cert_path()
+    Config-->>Provider: configured path
+    Provider->>FS: read(path)
+    FS-->>Provider: PEM bytes
+    Provider->>Rustls: parse certificates and add roots
+    Rustls-->>Provider: ClientConfig
+    Provider-->>Caller: Result<ClientConfig>

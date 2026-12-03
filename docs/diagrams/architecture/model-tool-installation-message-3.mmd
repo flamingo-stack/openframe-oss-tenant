@@ -1,10 +1,8 @@
 flowchart TD
-    Start["Resolve requested version"] --> Kind{"Asset request?"}
-    Kind -->|"no"| ToolLookup["Look up override by tool ID"]
-    ToolLookup --> ToolFound{"Override found?"}
-    ToolFound -->|"yes"| ToolOverride["Use override version"]
-    ToolFound -->|"no"| ToolOriginal["Use message version"]
-    Kind -->|"yes"| AssetLookup["Look up override by asset ID"]
-    AssetLookup --> AssetFound{"Override found?"}
-    AssetFound -->|"yes"| AssetOverride["Use override version"]
-    AssetFound -->|"no"| AssetOriginal["Use asset version or empty string"]
+    Message["Decoded Tool Installation Message"] --> Assets["Read Optional Assets"]
+    Assets --> Configs["Read Local Filename Configurations"]
+    Configs --> Match{"Configuration Matches Current OS?"}
+    Match -->|"Yes"| Filename["Select Local Filename"]
+    Match -->|"No"| Next["Try Next Configuration"]
+    Next --> Configs
+    Filename --> Source["Resolve Asset Source and Download Configuration"]

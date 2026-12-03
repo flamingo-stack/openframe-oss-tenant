@@ -1,0 +1,8 @@
+flowchart TD
+    Trigger["Fixed Delay Elapses"] --> Refresh["refreshPending()"]
+    Refresh --> Count["Count Records With Status NEW"]
+    Count --> Success{{"Query Succeeds?"}}
+    Success -->|"Yes"| Update["Set Atomic Pending Value"]
+    Update --> Expose["Expose Updated Gauge Value"]
+    Success -->|"No"| Warn["Write Warning Log"]
+    Warn --> Retain["Retain Previously Published Value"]

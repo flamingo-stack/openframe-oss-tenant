@@ -1,0 +1,13 @@
+stateDiagram-v2
+    [*] --> DeviceSelected
+    DeviceSelected --> RequestCreated
+    RequestCreated --> Pending: approval required
+    RequestCreated --> Approved: silent access policy
+    RequestCreated --> Denied: deny access policy
+    Pending --> Approved: device approves
+    Pending --> Revoked: technician revokes
+    Approved --> Active: session opens
+    Active --> Ended: technician ends session
+    Ended --> [*]
+    Denied --> [*]
+    Revoked --> [*]

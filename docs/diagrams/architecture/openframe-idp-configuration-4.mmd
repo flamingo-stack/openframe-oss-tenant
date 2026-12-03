@@ -1,0 +1,11 @@
+flowchart TD
+    Config["Spring configuration properties"] --> Scheduler["IdpConfigurationScheduler"]
+    Scheduler --> Policy["Gateway OAuth policy"]
+    Scheduler --> Encoder["PasswordEncoder"]
+    Encoder --> SecretHash["Encoded client-secret hash"]
+    Policy --> Client["MongoRegisteredClient"]
+    SecretHash --> Client
+    Client --> Repository["RegisteredClientMongoRepository"]
+    Repository --> Store["MongoDB"]
+    Store --> Authorization["Authorization server client validation"]
+    Authorization --> Gateway["OpenFrame Gateway OAuth flow"]

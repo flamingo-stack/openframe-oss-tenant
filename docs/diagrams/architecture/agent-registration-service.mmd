@@ -1,10 +1,13 @@
 flowchart LR
-    Installer["Installer or client startup"] --> InitialConfig["Initial Configuration Service"]
-    Installer --> RegistrationService["Agent Registration Service"]
-    RegistrationService --> DeviceData["Device Data Fetcher"]
-    RegistrationService --> MachineStore["Persisted Machine Info Store"]
+    Caller["Client startup or installation flow"] --> RegistrationService["Agent Registration Service"]
     RegistrationService --> RegistrationClient["Registration Client"]
+    RegistrationClient --> Backend["OpenFrame registration backend"]
+    RegistrationService --> DeviceData["Device Data Fetcher"]
+    RegistrationService --> InitialConfig["Initial Configuration Service"]
+    RegistrationService --> MachineId["Machine ID Service"]
+    RegistrationService --> PersistedInfo["Persisted machine information"]
     RegistrationService --> AgentConfig["Agent Configuration Service"]
-    RegistrationClient --> Gateway["OpenFrame Gateway"]
-    Gateway --> ClientService["OpenFrame Client Service"]
-    ClientService --> RegistrationEndpoint["Agent registration endpoints"]
+    DeviceData --> RegistrationService
+    InitialConfig --> RegistrationService
+    MachineId --> RegistrationService
+    Backend --> RegistrationClient

@@ -1,14 +1,12 @@
 flowchart TD
-    Start["Monitoring task starts"] --> Wait["Wait for interval tick"]
-    Wait --> Timestamp["Record check timestamp gauge"]
-    Timestamp --> Check["Run directory health check"]
-    Check --> Decision{"Health check passed?"}
-    Decision -->|"yes"| Success["Log successful check"]
-    Success --> Wait
-    Decision -->|"no"| ErrorMetric["Record permission error"]
-    ErrorMetric --> Fix["Attempt permission repair"]
-    Fix --> Fixed{"Repair succeeded?"}
-    Fixed -->|"yes"| FixMetric["Record repair count"]
-    Fixed -->|"no"| FixError["Log repair failure"]
-    FixMetric --> Wait
-    FixError --> Wait
+    Construct["PermissionMonitor::new"] --> Configure["Optional interval configuration"]
+    Configure --> Run["start_monitoring"]
+    Run --> Timer["Tokio interval timer"]
+    Timer --> Check["perform_check"]
+    Check --> Metrics["Record check timestamp"]
+    Check --> Health["DirectoryManager health check"]
+    Health --> Success["Log successful check"]
+    Health --> Failure["Record permission error"]
+    Failure --> Repair["Attempt permission repair"]
+    Repair --> Repaired["Record successful repair"]
+    Repair --> Unrepaired["Log repair failure"]

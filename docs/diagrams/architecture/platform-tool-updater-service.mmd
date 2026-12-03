@@ -1,10 +1,12 @@
-flowchart TD
-    UpdateService["Tool Agent Update Service"] -->|"creates dependencies"| UpdateRunner["Updater Runner"]
-    UpdateRunner -->|"selects Service installation"| Factory["Updater Factory"]
-    Factory -->|"creates"| ServiceUpdater["Platform Tool Updater Service"]
-    ServiceUpdater -->|"implements"| UpdaterContract["Tool Updater Contract"]
-    ServiceUpdater -->|"stops processes"| ToolKill["Tool Kill Service"]
-    ServiceUpdater -->|"resolves paths"| Directories["Directory Manager"]
-    ServiceUpdater -->|"downloads assets"| DownloadService["GitHub Download Service"]
-    ServiceUpdater -->|"controls"| SystemService["Operating System Service Manager"]
-    ServiceUpdater -->|"backs up and swaps"| FileSystem["Tool Executable and Backup"]
+flowchart LR
+    Orchestrator["Tool updater orchestrator"] --> Factory["Updater factory"]
+    Factory --> Service["ServiceToolUpdater"]
+    Factory --> Standard["Standard updater"]
+    Factory --> Gui["GUI application updater"]
+    Service --> Contract["ToolUpdater lifecycle"]
+    Standard --> Contract
+    Gui --> Contract
+    Contract --> Download["Download service"]
+    Contract --> Process["Tool kill service"]
+    Contract --> Files["Binary writer and directories"]
+    Contract --> System["System service adapter"]

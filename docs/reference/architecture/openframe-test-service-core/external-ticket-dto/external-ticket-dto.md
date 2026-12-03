@@ -1,110 +1,167 @@
 # External Ticket Dto
 
-External Ticket Dto is a small set of Java data-transfer objects used by the OpenFrame integration-test service to deserialize ticket-related responses from the External API. It is supplied by the **OpenFrame OSS Library** artifact `com.openframe.oss:openframe-test-service-core` and is executed by this repository's OpenFrame test service. The classes mirror the External API OpenAPI contract version 1.1.0 and deliberately tolerate response fields introduced by newer server versions.
+## Purpose
 
-## Purpose and Scope
+The External Ticket Dto module defines the Java response models used by the OpenFrame external-ticket test-service contract. The models represent ticket lifecycle aggregates, ticket attachment metadata, and ticket ownership information returned by the External API.
 
-The module represents three response fragments used when validating the ticket API:
+The classes are generated from the OpenFrame External API OpenAPI contract exposed through `GET /api-docs`, version 1.1.0. They are part of the `com.openframe.oss:openframe-test-service-core` artifact at version 7.0.11, consumed by this repository through the OpenFrame OSS Library.
 
-- a count associated with one lifecycle-status definition;
-- metadata for an attachment belonging to a ticket; and
-- the identity of a ticket owner.
+The module is intentionally transport-focused. It does not implement ticket business rules, persistence, HTTP clients, or lifecycle transitions. Its role is to provide stable Jackson-compatible objects for deserializing external API responses and for passing those responses into integration and external API tests.
 
-These are test-side contract models, not persistence entities and not request payloads. Lombok generates their accessors, mutators, builders, and constructors. Jackson uses the no-argument constructor and setters during JSON deserialization.
+## Module Location And Ownership
+
+The source files are owned by the OpenFrame OSS Library rather than this repository. The OpenFrame OSS Tenant runs the test service that consumes these classes.
+
+| Model | Responsibility | Source |
+|---|---|---|
+| `StatusDefinitionCount` | Associates a ticket status with the number of tickets in that status. | [StatusDefinitionCount.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-test-service-core/src/main/java/com/openframe/test/data/dto/external/ticket/StatusDefinitionCount.java) |
+| `TicketAttachmentResponse` | Carries metadata for a file attached to a ticket. | [TicketAttachmentResponse.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-test-service-core/src/main/java/com/openframe/test/data/dto/external/ticket/TicketAttachmentResponse.java) |
+| `TicketOwnerResponse` | Describes whether the ticket owner is a client or administrator and identifies the related machine or user. | [TicketOwnerResponse.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-test-service-core/src/main/java/com/openframe/test/data/dto/external/ticket/TicketOwnerResponse.java) |
 
 ## Architecture Overview
 
+External API responses are deserialized by the test-service HTTP and assertion layers into these DTOs. The DTOs then expose ordinary Java properties to test flows and response validators.
+
 ```mermaid
 flowchart LR
-    TestSuite["External ticket integration tests"] --> Client["External API test client"]
-    Client --> TicketApi["External ticket API"]
-    TicketApi --> Payload["JSON ticket response payload"]
-    Payload --> Dtos["External Ticket Dto"]
-    Dtos --> Statistics["Status definition count"]
-    Dtos --> Attachment["Ticket attachment response"]
-    Dtos --> Owner["Ticket owner response"]
+    Api["OpenFrame External API"] -->|"JSON response"| Jackson["Jackson Deserialization"]
+    Jackson --> Status["StatusDefinitionCount"]
+    Jackson --> Attachment["TicketAttachmentResponse"]
+    Jackson --> Owner["TicketOwnerResponse"]
+    Status --> Assertions["External Ticket Assertions"]
+    Attachment --> Assertions
+    Owner --> Assertions
 ```
 
-The External API exposes ticket operations below `/api/v1/tickets`. In particular, the ticket-statistics response contains lifecycle-status breakdowns, while a detailed ticket response can include attachment metadata and ticket ownership. The server-side `TicketController` resolves the caller, delegates ticket work to ticket services, and maps domain results to the public response contract. External Ticket Dto provides the corresponding test representations needed to assert those responses.
+The models are data boundaries rather than service boundaries:
 
-## Components
+- The API defines the response contract.
+- Jackson converts JSON into Java objects.
+- Lombok supplies the object boilerplate used by test code.
+- External API tests inspect the resulting properties.
 
-| Component | Responsibility | Source |
-| --- | --- | --- |
-| `StatusDefinitionCount` | Associates a deserialized ticket-status definition with its count in a statistics breakdown. | [StatusDefinitionCount.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/openframe-test-service-core/src/main/java/com/openframe/test/data/dto/external/ticket/StatusDefinitionCount.java) |
-| `TicketAttachmentResponse` | Describes one ticket attachment without carrying the attachment content. | [TicketAttachmentResponse.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/openframe-test-service-core/src/main/java/com/openframe/test/data/dto/external/ticket/TicketAttachmentResponse.java) |
-| `TicketOwnerResponse` | Identifies whether ownership belongs to a client device or an administrative user. | [TicketOwnerResponse.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/openframe-test-service-core/src/main/java/com/openframe/test/data/dto/external/ticket/TicketOwnerResponse.java) |
+## Common Serialization Characteristics
 
-## Data Models
+All three models use the same conventions:
 
-### Status Definition Count
+- `@Data` provides accessors, mutators, equality, hash-code, and string representation.
+- `@Builder` supports fluent construction in test fixtures.
+- `@NoArgsConstructor` supports Jackson and framework instantiation.
+- `@AllArgsConstructor` supports complete programmatic construction.
+- `@JsonIgnoreProperties(ignoreUnknown = true)` allows newer API fields to be ignored instead of failing deserialization.
 
-`StatusDefinitionCount` contains:
+The unknown-property behavior is especially useful for contract compatibility. The tests can continue to deserialize a response when the server adds fields that are not yet represented by this version of the test-service artifact.
 
-| Field | Type | Meaning |
-| --- | --- | --- |
-| `status` | `TicketStatusResponse` | The lifecycle-status definition to which the count applies. |
-| `count` | `Integer` | Number of tickets in that status. |
-
-The status-breakdown collection can be empty when ticket lifecycle support is disabled. Tests should therefore assert that the collection is present when the endpoint contract requires it, and should treat a missing numeric count defensively when calculating totals. The external ticket integration suite verifies that each returned entry has a status and a non-negative count, and that the sum does not exceed the reported total ticket count.
-
-### Ticket Attachment Response
-
-`TicketAttachmentResponse` is attachment metadata only. It contains no binary content and supports assertions about identity, association, and upload details.
-
-| Field | Type | Meaning |
-| --- | --- | --- |
-| `id` | `String` | Attachment identifier. |
-| `ticketId` | `String` | Identifier of the ticket that owns the attachment. |
-| `fileName` | `String` | Original attachment filename. |
-| `contentType` | `String` | Attachment MIME type. |
-| `fileSize` | `Long` | Attachment size in bytes. |
-| `uploadedAt` | `Instant` | Upload time. |
-| `uploadedBy` | `String` | Identifier of the uploader, which may be a user or a machine. |
-
-### Ticket Owner Response
-
-`TicketOwnerResponse` models ownership as a discriminator plus the relevant identifier.
-
-| Field | Type | Meaning |
-| --- | --- | --- |
-| `type` | `String` | Owner category. Known contract values are `CLIENT` and `ADMIN`. |
-| `machineId` | `String` | Owning device machine identifier for a `CLIENT` owner. |
-| `userId` | `String` | Owning user identifier for an `ADMIN` owner. |
-
-The test DTO intentionally stores `type` as `String`, rather than a Java enum. This forward-compatible choice means a newly introduced backend owner category can still deserialize, allowing the test suite to inspect the response rather than failing immediately during JSON parsing.
-
-## Deserialization and Compatibility
-
-Every model is annotated with `@JsonIgnoreProperties(ignoreUnknown = true)`. This makes the test client compatible with additive External API changes: fields added by a newer server are ignored until the test artifact is updated. It does not relax assertions on fields that the tests explicitly inspect.
+## Data Flow
 
 ```mermaid
-sequenceDiagram
-    participant Test as "Integration Test"
-    participant Api as "External Ticket API"
-    participant Mapper as "Jackson Mapper"
-    participant Dto as "External Ticket Dto"
-    Test->>Api: Request ticket or statistics data
-    Api->>Test: JSON response payload
-    Test->>Mapper: Deserialize payload
-    Mapper->>Dto: Populate known fields
-    Note over Mapper,Dto: Unknown fields are ignored
-    Dto->>Test: Typed response for assertions
+flowchart TD
+    Request["External ticket request"] --> Response["External API response"]
+    Response --> Decode["Jackson decodes JSON"]
+    Decode --> Count["StatusDefinitionCount for status aggregates"]
+    Decode --> File["TicketAttachmentResponse for attachment metadata"]
+    Decode --> Ownership["TicketOwnerResponse for ownership"]
+    Count --> Verify["Test assertions and reporting"]
+    File --> Verify
+    Ownership --> Verify
 ```
 
-## Relationship to the Ticket API
+The models are independent. A response may use one model or compose several of them in a larger response object. No inheritance relationship or shared base DTO is present in the provided components.
 
-The module follows the API contract; it does not implement ticket behavior. When changing the external ticket endpoint, maintain the correspondence between:
+## Status Definition Count
 
-1. the External API response DTO and OpenAPI description;
-2. the test-service External Ticket Dto counterpart; and
-3. assertions in the external ticket integration tests.
+`StatusDefinitionCount` represents a count grouped by ticket lifecycle status. Its class-level contract states that the count is empty when lifecycle support is disabled.
 
-The response models support tests that create, retrieve, list, update, transition, assign, and archive tickets. Detailed reads are expected to materialize collections such as attachments, while ticket statistics supplies the per-status data represented by `StatusDefinitionCount`.
+| Field | Type | Meaning |
+|---|---|---|
+| `status` | `TicketStatusResponse` | The lifecycle status associated with the count. The referenced type is the status contract used by the external ticket DTO set. |
+| `count` | `Integer` | Number of tickets associated with the status. |
 
-## Maintenance Notes
+The status is modeled as `TicketStatusResponse`, preserving the structured status representation expected by the external API. The provided component set does not include the definition of `TicketStatusResponse`, so its fields and allowed values are intentionally not expanded here.
 
-- Preserve `Instant` for `uploadedAt` so tests retain an absolute, timezone-independent timestamp.
-- Keep attachment fields as metadata unless the External API contract explicitly returns binary content.
-- If a new owner type is introduced, update behavioral assertions as necessary, but retain the string representation when forward-compatible deserialization remains desirable.
-- Add fields only when the External API contract exposes them and tests need to inspect them; `ignoreUnknown` already accommodates unrelated additive fields.
+Typical consumers can use this model to verify that status-based ticket summaries contain the expected status and count, while also handling an absent count when lifecycle functionality is disabled.
+
+## Ticket Attachment Response
+
+`TicketAttachmentResponse` represents attachment metadata without embedding the attachment contents. This keeps external ticket responses small and lets consumers identify or display an attachment without treating the DTO as a file-transfer object.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | `String` | Identifier of the attachment. |
+| `ticketId` | `String` | Identifier of the ticket to which the attachment belongs. |
+| `fileName` | `String` | Original or display name of the attached file. |
+| `contentType` | `String` | MIME type reported for the file. |
+| `fileSize` | `Long` | File size, represented as a long integer. |
+| `uploadedAt` | `Instant` | Timestamp at which the attachment was uploaded. |
+| `uploadedBy` | `String` | Identifier or name of the uploader, as supplied by the API. |
+
+The use of `Instant` makes the timestamp suitable for an absolute point in time and delegates wire-format conversion to the configured Jackson time module. The model contains no binary field, download operation, or validation logic.
+
+## Ticket Owner Response
+
+`TicketOwnerResponse` identifies the ownership context for a ticket. It separates the owner category from the identifiers that may be relevant to that category.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `type` | `String` | Owner category. The documented contract values are `CLIENT` and `ADMIN`. |
+| `machineId` | `String` | Machine identifier associated with the owner, when applicable. |
+| `userId` | `String` | User identifier associated with the owner, when applicable. |
+
+The `type` field deliberately remains a `String`. The source documentation states that this allows a new backend value to deserialize without throwing an exception. Consumers should therefore treat `CLIENT` and `ADMIN` as currently documented values rather than assuming the string is a closed Java enum.
+
+Depending on the owner type and API response, one of `machineId` or `userId` may be relevant. The DTO does not enforce conditional presence rules; those rules belong to the API contract or the test assertions that consume the response.
+
+## Construction And Consumption Pattern
+
+The Lombok annotations support two complementary use cases:
+
+1. Jackson creates an instance through the no-argument constructor and populates properties during response deserialization.
+2. Test fixtures create predictable instances through builders or the generated all-argument constructor.
+
+A representative fixture pattern is shown below. It illustrates the DTO construction style without assuming fields or behavior that are not present in the supplied components.
+
+```java
+TicketOwnerResponse owner = TicketOwnerResponse.builder()
+    .type("CLIENT")
+    .machineId("machine-123")
+    .userId(null)
+    .build();
+```
+
+The builder example is for test setup. It does not establish that a particular endpoint requires all shown values or that `machineId` has a specific server-side format.
+
+## Contract And Compatibility Considerations
+
+### Forward-Compatible Fields
+
+Unknown JSON properties are ignored by all three DTOs. This supports incremental server evolution, but it also means a newly added server field will not be visible to tests until the corresponding model is regenerated or updated.
+
+### Nullable Values
+
+The fields are reference types such as `String`, `Integer`, `Long`, and `Instant`. The supplied classes do not declare bean-validation constraints or enforce non-null values. Consumers should validate required fields at the boundary where the API behavior is being tested.
+
+### Temporal Values
+
+`uploadedAt` uses `Instant`, so test comparisons should account for the API's timestamp precision and serialization configuration rather than comparing unrelated local-time representations.
+
+### Status Values
+
+`TicketOwnerResponse.type` is intentionally open-ended. Status data is represented by the separate `TicketStatusResponse` type referenced by `StatusDefinitionCount`; this documentation does not infer its shape from the reference alone.
+
+## Testing Role
+
+The module supports external ticket contract tests by giving assertions typed access to ticket-related response data. Useful verification areas include:
+
+- status aggregation and the relationship between `status` and `count`;
+- attachment identity, ticket association, file metadata, and upload timestamp;
+- owner type handling for documented and forward-compatible values;
+- deserialization behavior when the API adds unrecognized properties;
+- null or omitted values where the external contract permits them.
+
+The DTOs themselves contain no executable ticket workflow. Failures involving authorization, endpoint routing, pagination, ticket mutation, or persistence should be investigated in the corresponding API client, service, or test-flow components rather than in these data classes.
+
+## Dependency Boundary
+
+This module is supplied by the OpenFrame OSS Library and consumed by the OpenFrame OSS Tenant's test-service runtime. The library dependency is pinned to version 7.0.11 in the repository ecosystem metadata. The DTO source links above identify the exact library commit from which the documented classes were indexed.
+
+Because these classes are generated from the External API OpenAPI contract, a contract change should be reflected in the library artifact before tenant-side tests rely on the new shape. Until then, the ignore-unknown behavior provides limited compatibility for additive response fields, but it cannot provide access to fields absent from the Java models.

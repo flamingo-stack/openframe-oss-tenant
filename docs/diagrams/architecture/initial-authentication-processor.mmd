@@ -1,9 +1,6 @@
-flowchart TD
-    ClientStart["OpenFrame Client startup"] --> Registration["Registration Processor"]
-    Registration --> AuthProcessor["Initial Authentication Processor"]
-    AuthProcessor --> AuthReady{"Authentication complete?"}
-    AuthReady -->|"yes"| TokenServices["Start token-dependent services"]
-    TokenServices --> Nats["Connect to NATS"]
-    Nats --> Listeners["Start message listeners"]
-    AuthReady -->|"no"| Retry["Wait 60 seconds and retry"]
-    Retry --> AuthProcessor
+flowchart LR
+    Startup["OpenFrame Client Startup"] --> Processor["Initial Authentication Processor"]
+    Processor --> Config["Agent Configuration Service"]
+    Processor --> Auth["Agent Authentication Service"]
+    Config --> Stored["Persisted Client Configuration"]
+    Auth --> Credentials["Authentication Mechanism"]

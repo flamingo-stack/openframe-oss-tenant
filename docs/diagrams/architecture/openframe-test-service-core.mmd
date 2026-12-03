@@ -1,18 +1,15 @@
 flowchart TD
-    Runner["Test Runner Core"] --> Suites["Functional Test Suites"]
-    Runner --> Reporting["Slack Listener"]
-
-    Suites --> Auth["Authentication Flows"]
-    Suites --> ApiDtos["API and GraphQL DTOs"]
-    Suites --> Database["Database Collection Helpers"]
-    Suites --> UiPages["UI Page Objects"]
-    Suites --> Retry["Test Retry Filters"]
-
-    Auth --> Tenant["OpenFrame Tenant"]
-    ApiDtos --> Tenant
-    Database --> Mongo["MongoDB"]
-    UiPages --> Frontend["OpenFrame Frontend"]
-    Frontend --> Tenant
-    Retry --> Gateway["OpenFrame Gateway"]
-    Gateway --> Tenant
-    Reporting --> Slack["Slack Transport"]
+    Runner["Test Runner"] --> Support["Shared Test Support"]
+    Support --> Auth["Authentication Flows"]
+    Support --> ApiModels["API and GraphQL DTOs"]
+    Support --> Database["Database Collection Helpers"]
+    Support --> Http["HTTP and Integration Helpers"]
+    Support --> Ui["UI Page Objects"]
+    Support --> Reporting["Slack Integration"]
+    Runner --> Suites["Domain Test Suites"]
+    Suites --> ApiModels
+    Suites --> Auth
+    Suites --> Database
+    Suites --> Ui
+    Suites --> Reporting
+    Suites --> OpenFrame["OpenFrame Tenant Services"]

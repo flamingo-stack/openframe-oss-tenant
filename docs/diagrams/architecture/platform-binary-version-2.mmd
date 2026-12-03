@@ -1,0 +1,18 @@
+flowchart TD
+    Start["Receive binary path and time limit"] --> Permissions["Set executable permissions"]
+    Permissions --> PermissionCheck{{"Permissions succeeded?"}}
+    PermissionCheck -->|"No"| NonePermission["Warn and return None"]
+    PermissionCheck -->|"Yes"| PlatformCheck{{"Running on Windows?"}}
+    PlatformCheck -->|"Yes"| Unlock["Wait for executable unlock"]
+    PlatformCheck -->|"No"| Build["Build child command"]
+    Unlock --> Build
+    Build --> Run["Run binary with --version"]
+    Run --> TimeoutCheck{{"Completed within limit?"}}
+    TimeoutCheck -->|"No"| NoneTimeout["Warn and return None"]
+    TimeoutCheck -->|"Process error"| NoneStart["Warn and return None"]
+    TimeoutCheck -->|"Yes"| StatusCheck{{"Exit status succeeded?"}}
+    StatusCheck -->|"No"| NoneStatus["Warn and return None"]
+    StatusCheck -->|"Yes"| Parse["Parse first non-empty output line"]
+    Parse --> FormatCheck{{"Name is openframe-client and version parses?"}}
+    FormatCheck -->|"No"| NoneFormat["Warn and return None"]
+    FormatCheck -->|"Yes"| Success["Return Some(Version)"]

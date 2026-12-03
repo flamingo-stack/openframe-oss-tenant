@@ -1,9 +1,10 @@
-flowchart TD
-    Services["OpenFrame Services"] --> Common["Openframe Data Mongo Common"]
-    Common --> Models["Shared Documents and Enums"]
-    Common --> Catalog["Package Catalog Repository Support"]
+flowchart LR
+    App["OpenFrame Tenant Services"] --> Common["Openframe Data Mongo Common"]
+    Common --> Documents["Shared Documents and Value Objects"]
+    Common --> Conversion["Audit JSON Conversion"]
+    Common --> Catalog["Package Catalog Repository"]
     Common --> Tenant["Default Tenant Provider"]
-    Models --> Mongo["MongoDB Documents"]
-    Catalog --> MongoTemplate["Spring MongoTemplate"]
-    MongoTemplate --> Mongo["MongoDB Collections"]
-    Tenant --> TenantScoped["Tenant-Scoped Documents"]
+    Sync["Openframe Data Mongo Sync"] --> Common
+    Reactive["Openframe Data Mongo Reactive"] --> Common
+    Sync --> Mongo["MongoDB"]
+    Reactive --> Mongo

@@ -1,180 +1,267 @@
 # Tool Restart Service
 
-The Tool Restart Service restarts one installed endpoint tool without allowing concurrent lifecycle work for that same tool. It is implemented in the OpenFrame OSS Library Rust client and runs as part of this repository's OpenFrame client. Its public operation, `restart_guarded`, resolves the registered tool, stops it, and restores execution through the mechanism appropriate to its installation type.
+The Tool Restart Service coordinates a safe restart of an installed OpenFrame tool. It is part of the Rust `openframe-client` implementation in the OpenFrame OSS Library and runs in this repository through the `openframe-client` client artifact. The service combines per-tool operation locking, installed-tool lookup, process or service termination, and supervised relaunch behavior.
 
-The implementation is supplied by the [`tool_restart_service.rs` source](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/clients/openframe-client/src/services/tool_restart_service.rs) file in the OpenFrame OSS Library. This repository consumes that library as the `openframe_agent_lib` Cargo artifact at version `v0.0.5`.
+The implementation is defined in [`tool_restart_service.rs`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/services/tool_restart_service.rs). This tenant consumes the library's `openframe_agent_lib` artifact at version `v0.0.5`.
 
-## Responsibilities
+## Purpose And Scope
 
-Tool Restart Service provides a narrow, guarded restart boundary:
+A restart is a coordinated stop-and-start operation rather than a simple process launch. The Tool Restart Service:
 
-- Serializes lifecycle work per tool agent identifier using `ToolOps`.
-- Marks the acquired operation as busy for the full restart attempt.
-- Looks up the persisted `InstalledTool` record before acting.
-- Stops the recorded installation through `ToolKillService`, including service children where applicable.
-- Starts service installations directly through the platform service adapter.
-- Delegates non-service installations to `ToolRunManager` supervision.
-- Bounds the complete attempt to 600 seconds, including an OS call that might otherwise stall.
-- Converts an absent registration, a conflicting operation, a timeout, and a panic into distinct outcomes or errors.
+- Finds a tool by its tool-agent identifier.
+- Rejects concurrent restart work for the same tool when an operation lock is already held.
+- Marks the operation as busy while the restart is in progress.
+- Applies a hard timeout to prevent a wedged operating-system call from holding the lock indefinitely.
+- Converts panics into errors rather than allowing them to escape the restart boundary.
+- Stops the installed tool before starting it again.
+- Starts service-based installations explicitly.
+- Hands non-service installations back to the tool run manager for supervised relaunch.
+- Ensures the operation guard is released when the operation returns, panics, or is cancelled.
 
-It does not download, install, update, unregister, or persist tool records. Those responsibilities remain with the surrounding client services.
+The service does not install, update, or register tools. It operates on the installed-tool registry and delegates platform-specific lifecycle work to the tool kill service and the tool run manager.
 
-## Position in the Client Architecture
+## Architectural Position
 
-The service is part of the OpenFrame client-side tool lifecycle. Callers provide a tool agent identifier. The service uses local registration state to decide whether there is anything to restart, then routes the restart according to the `Installation` variant.
+The service belongs to the `openframe-client` service layer. It is supplied with collaborators at construction time, which keeps restart orchestration separate from persistence, operating-system integration, and process supervision.
 
 ```mermaid
 flowchart LR
-    Caller["Client lifecycle caller"] --> RestartService["Tool Restart Service"]
-    RestartService --> ToolOps["Tool Ops lock and busy state"]
-    RestartService --> Registry["Installed Tools Service"]
-    Registry --> Record["Installed Tool record"]
+    Requester["Restart Requester"] --> RestartService["Tool Restart Service"]
+    RestartService --> ToolOps["Tool Operations Lock"]
+    RestartService --> InstalledTools["Installed Tools Service"]
     RestartService --> KillService["Tool Kill Service"]
-    RestartService --> ServiceAdapter["Platform system service"]
     RestartService --> RunManager["Tool Run Manager"]
-    KillService --> LocalTool["Local tool process or service"]
-    ServiceAdapter --> LocalTool
-    RunManager --> LocalTool
+    KillService --> ServiceManager["Operating System Service"]
+    KillService --> Processes["Tool Processes"]
+    RunManager --> Processes
 ```
 
-### Collaborators
+### Dependency Responsibilities
 
-| Collaborator | Role during restart |
-|---|---|
-| `ToolOps` | Attempts a non-blocking, per-tool lock. A successful lock is marked busy and is retained until the restart future returns, panics, or is cancelled. |
-| `InstalledToolsService` | Reads the locally persisted tool registry and finds the record matching the tool agent identifier. |
-| `ToolKillService` | Stops the known installation. For service installations, this encompasses stopping the OS service and detached children. It also checks whether a service tool is actually running after a failed start call. |
-| `ToolRunManager` | Restores supervision for non-service tools by accepting the tool record through `run_new_tool`. Its own running-set guard makes a duplicate launch request a no-op. |
-| Platform `system_service` | Starts installations represented as OS services. The active platform implementation performs the operating-system-specific service action. |
-| `Installation` model | Selects direct service startup versus managed process supervision. Relevant variants are `Service`, `Standard`, and `GuiApp`. |
+| Collaborator | Responsibility In The Restart Flow |
+| --- | --- |
+| `ToolOps` | Provides the per-tool lock and marks the operation busy. |
+| `InstalledToolsService` | Resolves the persisted `InstalledTool` record from a tool-agent identifier. |
+| `ToolKillService` | Stops installed tools, kills detached children where applicable, and starts service installations. |
+| `ToolRunManager` | Relaunches non-service tools under normal supervision. |
+| `TOOL_RESTART_TIMEOUT_SECS` | Defines the maximum duration allowed for the guarded restart operation. |
 
-## Restart Decision Flow
+The surrounding client also contains related tool lifecycle services, including tool installation, uninstallation, connection processing, and tool operations. Those services are separate responsibilities; this module only coordinates a restart once a tool identity is known.
 
-`restart_guarded` is the only public restart operation. It first uses `ToolOps.try_lock`; it does not wait behind an existing tool operation. A contention result is reported as `Busy`, allowing callers to defer rather than overlap a restart with installation, update, or another lifecycle action.
+## Core Types And Construction
+
+### `RestartOutcome`
+
+`RestartOutcome` describes the normal, non-error result of a guarded restart:
+
+| Variant | Meaning |
+| --- | --- |
+| `Restarted` | The tool was found, stopped, and a restart was triggered successfully. |
+| `NotInstalled` | No installed-tool record exists for the supplied tool-agent identifier. |
+| `Busy` | Another operation already holds the tool's operation lock. |
+
+Operational failures, timeouts, and panics are returned as `anyhow::Result` errors rather than as `RestartOutcome` variants.
+
+### `ToolRestartService`
+
+`ToolRestartService` is cloneable and stores four collaborators:
+
+```rust
+pub struct ToolRestartService {
+    installed_tools_service: InstalledToolsService,
+    tool_kill_service: ToolKillService,
+    tool_run_manager: ToolRunManager,
+    tool_ops: ToolOps,
+}
+```
+
+The constructor accepts each dependency explicitly:
+
+```rust
+pub fn new(
+    installed_tools_service: InstalledToolsService,
+    tool_kill_service: ToolKillService,
+    tool_run_manager: ToolRunManager,
+    tool_ops: ToolOps,
+) -> Self
+```
+
+This construction pattern makes the lifecycle policy visible and allows the service to share the same tool registry, kill implementation, supervision manager, and operation state used by the rest of the client.
+
+## Guarded Restart Flow
+
+The public operation is `restart_guarded(tool_agent_id)`. It is asynchronous and returns `Result<RestartOutcome>`.
 
 ```mermaid
 flowchart TD
-    Start["Restart request with tool agent identifier"] --> Lock{"Tool lock available?"}
-    Lock -->|"no"| Busy["Return Busy"]
-    Lock -->|"yes"| MarkBusy["Mark operation busy"]
-    MarkBusy --> TimedCall["Run restart with 600 second cap"]
-    TimedCall --> Lookup{"Installed record found?"}
-    Lookup -->|"no"| Missing["Return Not Installed"]
-    Lookup -->|"yes"| Stop["Stop installed tool"]
-    Stop --> InstallType{"Installation is service?"}
-    InstallType -->|"yes"| StartService["Start operating system service"]
-    InstallType -->|"no"| Supervise["Request run manager supervision"]
-    StartService --> Restarted["Return Restarted"]
-    Supervise --> Restarted
-    TimedCall -->|"timeout"| Timeout["Return timeout error"]
-    TimedCall -->|"panic"| Panic["Return panic error"]
-    Busy --> Release["Return and release state"]
-    Missing --> Release
-    Restarted --> Release
-    Timeout --> Release
-    Panic --> Release
+    Start["Receive Tool-Agent Identifier"] --> Lock{"Acquire Tool Lock?"}
+    Lock -->|"No"| Busy["Return Busy"]
+    Lock -->|"Yes"| Mark["Mark Operation Busy"]
+    Mark --> Timeout["Run Restart Under Hard Timeout"]
+    Timeout --> Panic{"Panicked?"}
+    Panic -->|"Yes"| Error["Return Restart Error"]
+    Panic -->|"No"| TimedOut{"Timed Out?"}
+    TimedOut -->|"Yes"| Error
+    TimedOut -->|"No"| Lookup["Look Up Installed Tool"]
+    Lookup --> Found{"Installed Record Exists?"}
+    Found -->|"No"| Missing["Return Not Installed"]
+    Found -->|"Yes"| Stop["Stop Tool"]
+    Stop --> StopOk{"Stop Succeeded?"}
+    StopOk -->|"No"| Recovery["Attempt Service Recovery, Then Return Error"]
+    StopOk -->|"Yes"| Kind{"Service Installation?"}
+    Kind -->|"Yes"| StartService["Start Service Explicitly"]
+    Kind -->|"No"| Supervise["Ask Run Manager To Relaunch"]
+    StartService --> Success["Return Restarted"]
+    Supervise --> Success
 ```
 
-The operation guard is held across the entire timed future. Rust scope cleanup releases the busy-marked guard when the method exits, including on the timeout and panic paths. The timeout prevents a wedged operating-system operation from indefinitely blocking future tool work.
+### Lock Acquisition And Busy State
+
+`restart_guarded` first calls `ToolOps::try_lock` with the tool-agent identifier. If acquisition fails, the method immediately returns `Ok(RestartOutcome::Busy)` and does not stop or alter the tool.
+
+When the lock is acquired, the returned operation guard is marked busy. The guard remains in scope across the complete restart operation. This ensures that another tool operation cannot interleave with the stop and start sequence for the same tool.
+
+The implementation comment specifies that the updating or busy flag is cleared exactly once on normal return, panic, or cancellation. The lock is held until that cleanup occurs.
+
+### Timeout And Panic Boundary
+
+The restart is wrapped in two safety boundaries:
+
+1. `tokio::time::timeout` limits the operation to `TOOL_RESTART_TIMEOUT_SECS`.
+2. `AssertUnwindSafe(...).catch_unwind()` converts a panic into an error result.
+
+A timeout returns an error stating that the restart exceeded the configured number of seconds. A panic returns an error stating that the restart panicked. A timeout can leave the tool stopped; the implementation explicitly relies on later self-healing or server-sent restart processing to recover it.
+
+### Installed-Tool Lookup
+
+After the guard is established, the service calls `InstalledToolsService::get_by_tool_agent_id`.
+
+- If the lookup returns no record, the service logs that the tool is absent from the registry and returns `NotInstalled`.
+- If a record is found, the service passes the complete `InstalledTool` value to the internal restart operation.
+- Lookup failures are propagated as errors.
+
+The lookup occurs after lock acquisition so that the restart decision and subsequent lifecycle operation share the same per-tool coordination boundary.
 
 ## Installation-Specific Restart Behavior
 
-### Service Installations
-
-For `Installation::Service`, Tool Restart Service performs an explicit platform service start after the stop succeeds. Service tools are not supervised by `ToolRunManager`, so merely clearing a busy flag would not bring them back.
-
-A failure from the first `start_service` call is not immediately treated as terminal:
-
-1. The service checks whether the tool process is already running.
-2. If it is running, the restart is accepted. This covers an OS supervisor that relaunched the service while the explicit start call returned an error.
-3. If it is not running, the service logs a warning and retries `start_service` once.
-4. A failed retry is returned with context naming the service.
-
-```mermaid
-sequenceDiagram
-    participant RestartService as Tool Restart Service
-    participant KillService as Tool Kill Service
-    participant SystemService as Platform Service
-    participant ProcessCheck as Process Check
-    RestartService->>KillService: Stop service installation
-    KillService-->>RestartService: Stop completed
-    RestartService->>SystemService: Start service
-    alt Initial start succeeds
-        SystemService-->>RestartService: Service started
-    else Initial start fails
-        SystemService-->>RestartService: Start error
-        RestartService->>ProcessCheck: Is tool running?
-        alt Tool is already running
-            ProcessCheck-->>RestartService: Running
-        else Tool is not running
-            ProcessCheck-->>RestartService: Not running
-            RestartService->>SystemService: Retry start once
-            SystemService-->>RestartService: Start result
-        end
-    end
-```
-
-### Standard and GUI Application Installations
-
-For other installation variants, the service stops the tool and calls `ToolRunManager.run_new_tool` with a clone of the persisted tool record. The run manager owns the supervised process lifecycle and tracks currently running tool identifiers. It ignores a duplicate run request when the tool is already marked running, rather than creating another runner.
+The internal restart operation first calls `ToolKillService::stop_installed_tool(tool, false)`. The boolean argument selects the normal restart stop behavior used by the client.
 
 ```mermaid
 flowchart LR
-    RestartService["Tool Restart Service"] --> Stop["Stop existing tool"]
-    Stop --> RunManager["Tool Run Manager"]
-    RunManager --> RunningCheck{"Already tracked as running?"}
-    RunningCheck -->|"yes"| Skip["Skip duplicate launch"]
-    RunningCheck -->|"no"| StartRunner["Run tool under supervision"]
+    Tool["Installed Tool"] --> Stop["Stop Installed Tool"]
+    Stop --> ServiceCheck{"Installation Is A Service?"}
+    ServiceCheck -->|"Yes"| ExplicitStart["Start OS Service"]
+    ServiceCheck -->|"No"| ManagedStart["Run New Tool Through Supervisor"]
+    ExplicitStart --> Running["Restart Triggered"]
+    ManagedStart --> Running
 ```
 
-## Outcomes and Failure Semantics
+### Service Installation
 
-`RestartOutcome` represents normal, non-exceptional results. Errors are reserved for failed restart work, a timeout, or a captured panic.
+For `Installation::Service`, stopping is expected to stop the operating-system service and kill detached children associated with the tool. Once the stop succeeds, the service calls `start_service_tool` explicitly because service installations are not supervised by `ToolRunManager`.
 
-| Result | Meaning | Caller implication |
-|---|---|---|
-| `Restarted` | The tool was found, stopped, and its service start or supervision request completed. | The restart was triggered. For a supervised process, actual execution is owned by the run manager. |
-| `NotInstalled` | No persisted record matches the requested tool agent identifier. | No local process or service action was attempted. |
-| `Busy` | Another operation already holds the per-tool lock. | Retry or allow the owning lifecycle operation to finish. |
-| Error with restart context | Lookup, stop, start, retry, or supervision failed. | The tool may be stopped; inspect the error and lifecycle logs. |
-| Timeout error | The guarded work exceeded `TOOL_RESTART_TIMEOUT_SECS`, currently 600 seconds. | The lock is released. A later self-heal or server-sent restart can attempt recovery. |
-| Panic error | The inner restart future panicked and was captured. | The lock is released and the caller receives a tool-specific failure. |
+If stopping a service fails, the implementation makes a best-effort recovery attempt by starting the service again. This protects against a failed stop that may have left the service's restart actions disabled. The recovery error is logged as a warning, while the original stop error remains the operation's failure.
 
-A timeout is deliberately not a rollback. The code notes that a timed-out tool can remain stopped, while later self-heal or server-initiated restart cycles provide recovery opportunities.
+If the stop succeeds but the explicit service start fails, the start error is returned with service-specific context.
 
-## State and Concurrency Guarantees
+### Non-Service Installation
 
-The service’s correctness depends on the boundaries around `restart_guarded`:
+For all other installation kinds, the service does not launch the process directly. It calls `ToolRunManager::run_new_tool` with a clone of the installed-tool record. The run manager is responsible for restoring supervision and relaunching the tool according to the normal client lifecycle policy.
 
-- **Per-tool isolation:** locks are keyed by tool agent identifier, so unrelated tools can restart independently.
-- **No queuing under contention:** an unavailable lock produces `Busy`; the method does not wait for it.
-- **Busy lifetime:** the busy mark begins only after the lock is acquired and lasts until the guarded operation has resolved, timed out, panicked, or been cancelled.
-- **Bounded blocking:** the complete inner restart future is wrapped in a 600-second timeout.
-- **Panic containment:** `catch_unwind` converts a panic in the inner future into a returned error instead of propagating it through the caller.
-- **Registry-based targeting:** process actions are only performed for a tool represented by a current installed-tools record.
+If supervision cannot be established, the error includes the tool-agent identifier and is returned to the caller.
 
-## Operational Observability
+## Error And Recovery Semantics
 
-The service writes informational lifecycle messages for these transitions:
+The following table summarizes the observable outcomes:
 
-- an unregistered tool has nothing to restart;
-- restart stop begins;
-- a service tool is started;
-- a service start error is tolerated because the process is already running; and
-- restart triggering completes.
+| Situation | Result | Recovery Or Follow-Up |
+| --- | --- | --- |
+| Lock is already held | `Ok(Busy)` | Caller can retry after the current operation completes. |
+| Tool is absent from the registry | `Ok(NotInstalled)` | No lifecycle action is taken. |
+| Tool lookup fails | Error | Caller receives the persistence or lookup failure. |
+| Stop fails for a service | Error after best-effort service start | Warning is logged if recovery start also fails. |
+| Stop times out | Error | The tool may remain stopped; self-heal or a later restart request may recover it. |
+| Restart panics | Error | Panic is contained by the guarded boundary. |
+| Service start fails | Error | The service may remain stopped and requires later recovery. |
+| Supervised relaunch fails | Error | The run manager's normal recovery mechanisms can be invoked by the surrounding client. |
 
-It logs a warning before retrying a failed service start. Failures also receive contextual error messages that identify the tool agent identifier or service name. These messages are intended to be correlated with the client’s general logging and metrics pipeline.
+Errors are enriched with operation context using `anyhow::Context`, including the tool-agent identifier and, for service starts, the operating-system service name.
 
-## Maintainer Considerations
+## State And Concurrency Model
 
-When modifying Tool Restart Service, preserve these behavioral boundaries:
+The service is asynchronous and designed for concurrent client activity, but restart work for an individual tool is serialized by `ToolOps`. The guard covers both the stop and start phases, not merely the lookup or process termination call.
 
-1. Acquire the `ToolOps` lock before touching an installed tool and retain it across all restart activity.
-2. Keep the busy flag tied to the same guard lifetime as the lock.
-3. Preserve the timeout and panic boundary around the complete restart sequence, not only individual OS calls.
-4. Stop the recorded installation before selecting its recovery path.
-5. Continue using direct system-service startup for service installations and run-manager supervision for other installations.
-6. Treat an initial service-start failure as ambiguous until process inspection confirms the tool is absent.
-7. Avoid turning `NotInstalled` or `Busy` into errors; callers rely on these as expected control-flow outcomes.
+```mermaid
+sequenceDiagram
+    participant Caller as Restart Caller
+    participant Restart as Tool Restart Service
+    participant Ops as Tool Operations
+    participant Registry as Installed Tools Service
+    participant Kill as Tool Kill Service
+    participant Runner as Tool Run Manager
 
-The service is intentionally small, but it sits at a critical lifecycle boundary: incorrect locking can overlap update and restart operations, while incorrect installation dispatch can leave service tools stopped or cause duplicate supervised process launches.
+    Caller->>Restart: restart_guarded(tool-agent-id)
+    Restart->>Ops: try_lock(tool-agent-id)
+    Ops-->>Restart: operation guard
+    Restart->>Ops: mark busy
+    Restart->>Registry: get_by_tool_agent_id(tool-agent-id)
+    Registry-->>Restart: installed tool or none
+    alt no installed record
+        Restart-->>Caller: NotInstalled
+    else installed record
+        Restart->>Kill: stop_installed_tool(tool, false)
+        alt service installation
+            Restart->>Kill: start_service_tool(tool, service-name)
+        else supervised installation
+            Restart->>Runner: run_new_tool(tool)
+        end
+        Restart-->>Caller: Restarted
+    end
+```
+
+The timeout and unwind boundary surrounds the inner restart operation while the guard remains held. This is important for correctness: cancellation, timeout, or panic must not leave the busy state or lock permanently retained.
+
+## Logging And Diagnostics
+
+The module emits informational logs for the main lifecycle milestones:
+
+- A missing registry entry is logged as an informational event.
+- The stop phase is logged with the tool-agent identifier.
+- Service starts include the service name.
+- Successful restart triggering is logged with the tool-agent identifier.
+
+A failed recovery start after a failed service stop is logged as a warning. The error returned to callers remains the failure from the stop operation, preserving the primary cause.
+
+## Operational Considerations
+
+### Restart May Be Disruptive
+
+The stop occurs before the relaunch path is selected. Callers should expect a short availability gap and should not treat `Restarted` as proof that the tool has completed all post-start initialization; it means the restart was triggered successfully through the selected lifecycle mechanism.
+
+### Timeout Is A Safety Cap
+
+The timeout prevents a blocked operating-system call from freezing callers such as mesh self-healing. It is not a rollback mechanism. If the operation exceeds the cap, the tool can remain stopped and must be recovered by a later lifecycle cycle or restart request.
+
+### Service And Supervised Tools Differ
+
+Service installations are restarted directly through the operating-system service adapter. Non-service installations return to the run manager, preserving the client's supervision and relaunch policy. Any troubleshooting should therefore inspect the service manager for service installations and the run manager's process state for other installations.
+
+### Lock Contention Is Normal
+
+`Busy` is a normal control-flow outcome, not an internal failure. It indicates that another operation currently owns the tool's operation lock, such as installation, update, stop, or another restart-related action.
+
+## Related Responsibilities In The Client
+
+The Tool Restart Service relies on adjacent `openframe-client` responsibilities without duplicating them:
+
+- Installed-tool persistence is owned by the installed-tools service.
+- Process and service termination is owned by the tool kill service.
+- Relaunch and supervision are owned by the tool run manager.
+- Operation serialization and busy tracking are owned by tool operations.
+- Restart-triggering command handling is part of the listener and service orchestration layers.
+
+These responsibilities are represented as sibling modules in the supplied module tree. Their implementation details should remain in their respective module documentation rather than being repeated here.
+
+## Source Reference
+
+- [Tool Restart Service source](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/services/tool_restart_service.rs)

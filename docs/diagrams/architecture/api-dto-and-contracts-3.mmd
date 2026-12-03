@@ -1,0 +1,5 @@
+flowchart LR
+    Input["LogFilterInput and LogSortInput"] --> Resolver["Log Query Resolver"]
+    Resolver --> Filter["Date, Time, Device, and Facet Filters"]
+    Filter --> Sort["Timestamp Sort"]
+    Sort --> Result["Audit Log Result"]

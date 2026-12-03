@@ -1,11 +1,38 @@
-flowchart TD
-    SourceKind["SourceKind"] --> Source["UpdateSource"]
-    SourceOrigin["SourceOrigin"] --> Source
-    Source --> Predicate["is_user()"]
-    PackageRef["PackageRef"] --> Request["PackageUpdateMessage"]
-    Source --> Request
-    UpdateMode["UpdateMode"] --> Request
-    Countdown["Optional countdown seconds"] --> Request
-    Request --> Handler["Package update handler"]
-    Predicate --> Handler
-    Handler --> Status["Status reporter"]
+classDiagram
+    class DeliveryEnvelope {
+        delivery reference
+        package-update payload
+    }
+    class PackageUpdateMessage {
+        requestId: String
+        source: UpdateSource
+        package: PackageRef
+        mode: UpdateMode
+        countdownSeconds: Option~u64~
+    }
+    class UpdateSource {
+        kind: SourceKind
+        origin: Option~SourceOrigin~
+        is_user()
+    }
+    class PackageRef {
+        package identity
+    }
+    class UpdateMode {
+        WAIT
+        FORCE
+    }
+    class SourceKind {
+        AUTO
+        MANUAL
+    }
+    class SourceOrigin {
+        ADMIN
+        USER
+    }
+    DeliveryEnvelope *-- PackageUpdateMessage
+    PackageUpdateMessage *-- UpdateSource
+    PackageUpdateMessage *-- PackageRef
+    PackageUpdateMessage --> UpdateMode
+    UpdateSource --> SourceKind
+    UpdateSource --> SourceOrigin

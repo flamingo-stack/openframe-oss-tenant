@@ -1,0 +1,9 @@
+flowchart LR
+    UpdateService["OpenFrame Client Update Service"] -->|"UpdaterParams"| Launcher["Platform Updater Launcher Macos"]
+    Launcher -->|"UPDATE_SCRIPT_MACOS"| Script["Staged Bash Updater"]
+    Launcher -->|"UPDATER_PLIST_TEMPLATE"| Plist["Temporary launchd Property List"]
+    Launcher -->|"launchctl load"| Launchd["launchd"]
+    Launchd -->|"runs after client stop"| Script
+    Script --> Binary["Target Client Binary"]
+    Script --> State["Update State and Boot Marker Files"]
+    Script --> Lkg["Last-Known-Good Data"]

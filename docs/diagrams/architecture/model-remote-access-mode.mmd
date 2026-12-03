@@ -1,6 +1,9 @@
 flowchart LR
-    Variant["RemoteAccessMode variant"] -->|"Serde serialization"| WireName["Canonical SCREAMING SNAKE CASE name"]
-    WireName -->|"persist or send"| ConfigAndApi["Install configuration and device mode API"]
-    ConfigAndApi -->|"read persisted name"| Parser["from wire name"]
-    Parser -->|"recognized"| KnownMode["Some remote access mode"]
-    Parser -->|"unknown or invalid"| UnknownMode["None"]
+    Install["Install Command"] --> Mode["RemoteAccessMode"]
+    Config["Initial Configuration"] --> Mode
+    Mode --> Serialize["Serde Wire Conversion"]
+    Serialize --> Backend["Backend Configuration"]
+    Backend --> Deserialize["from_wire_name"]
+    Deserialize --> Mode
+    Mode --> RemoteClient["Remote Access Client"]
+    Mode --> Listener["Remote Access Message Listener"]

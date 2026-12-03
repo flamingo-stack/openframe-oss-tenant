@@ -1,7 +1,14 @@
 flowchart TD
-    Start["Receive tool identifier and declared version"] --> Query["Call lookup with tool identifier"]
-    Query --> Match{"Enabled override matches?"}
-    Match -->|"Yes"| Embedded["Return embedded override version"]
-    Match -->|"No"| Declared["Keep declared message version"]
-    Embedded --> Resolved["Use resolved version for installation"]
-    Declared --> Resolved
+    Start["Receive tool key"] --> Match["Evaluate match expression"]
+    Match --> Chat{"Chat feature compiled?"}
+    Match --> Mesh{"MeshCentral feature compiled?"}
+    Match --> Fleet{"FleetMDM feature compiled?"}
+    Match --> Osquery{"osquery feature compiled?"}
+    Chat -->|"yes and key matches"| ChatVersion["Return OPENFRAME_CHAT_VERSION"]
+    Mesh -->|"yes and key matches"| MeshVersion["Return MESHCENTRAL_AGENT_VERSION"]
+    Fleet -->|"yes and key matches"| FleetVersion["Return FLEETMDM_AGENT_VERSION"]
+    Osquery -->|"yes and key matches"| OsqueryVersion["Return OSQUERY_VERSION"]
+    Chat -->|"no or key differs"| None["Return None"]
+    Mesh -->|"no or key differs"| None
+    Fleet -->|"no or key differs"| None
+    Osquery -->|"no or key differs"| None

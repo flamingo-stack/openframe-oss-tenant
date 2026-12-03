@@ -1,0 +1,13 @@
+sequenceDiagram
+    participant Manager as Os Updates Report Run Manager
+    participant Reader as Platform Reader
+    participant Builder as Report Builder
+    participant Publisher as Report Publisher
+    Manager->>Manager: Sleep until the scheduled attempt
+    Manager->>Reader: Start bounded inventory read
+    Reader-->>Manager: Inventory and manageability
+    Manager->>Builder: Build report from inventory
+    Builder-->>Manager: Report payload
+    Manager->>Publisher: Publish with timeout
+    Publisher-->>Manager: Success or failure
+    Manager->>Manager: Select regular or retry delay

@@ -1,9 +1,8 @@
 flowchart TD
-    Caller["Privileged Caller"] --> EnsureWritable["ensure writable"]
-    EnsureWritable --> Attributes["Clear restrictive attributes"]
-    EnsureWritable --> Ownership["Attempt ownership acquisition"]
-    EnsureWritable --> WritableAcl["Grant writable ACL entries"]
-    Caller --> HardenExecutable["harden executable"]
-    HardenExecutable --> AdminOwner["Attempt Administrators ownership"]
-    HardenExecutable --> ReplaceAcl["Replace inherited ACL entries"]
-    ReplaceAcl --> RuntimeBinary["Restricted Executable"]
+    Caller["OpenFrame client caller"] --> Api["Platform File Acl API"]
+    Api --> Target{"Windows target?"}
+    Target -->|"Yes"| WritablePath["ensure_writable path"]
+    Target -->|"Yes"| HardenPath["harden_executable path"]
+    Target -->|"No"| NoOp["Return success without changing ACLs"]
+    WritablePath --> NativeWrite["attrib, takeown, and icacls"]
+    HardenPath --> NativeHarden["takeown and icacls"]

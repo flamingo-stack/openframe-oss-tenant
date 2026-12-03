@@ -1,0 +1,8 @@
+flowchart LR
+    Inventory["Installed program inventory"] --> Matcher["Rmm Software Matching Service"]
+    Catalog["Package catalog repository"] --> Matcher
+    Matcher --> Match["PackageMatch results"]
+    Match --> Adoption["Adoption and software state workflows"]
+    Match --> Delivery["RMM package operations"]
+    Tenant["Tenant identity"] --> Cache["Tenant scoped cask index cache"]
+    Cache --> Matcher

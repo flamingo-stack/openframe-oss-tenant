@@ -1,0 +1,15 @@
+flowchart TD
+    Submit["Submit Adoption Order"] --> Enqueue["Append Job To Waiting Queue"]
+    Enqueue --> Notify["Notify Worker"]
+    Notify --> Next["Claim Oldest Job"]
+    Next --> Deadline["Create Or Use 30 Minute Deadline"]
+    Deadline --> Dispatch{"Supported Package?"}
+    Dispatch -->|"Yes"| Gate["Enter Install Gate"]
+    Dispatch -->|"No"| Refuse["Create Not Supported Refusal"]
+    Gate --> Adopt["Run Platform Adoption"]
+    Adopt --> Report["Build Status Event"]
+    Refuse --> Report
+    Report --> Publish["Publish Through Status Outbox"]
+    Publish --> Handled["Record Delivery As Done"]
+    Handled --> Release["Release Operation Guard"]
+    Release --> Next

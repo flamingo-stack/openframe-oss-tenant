@@ -1,0 +1,7 @@
+flowchart LR
+    TestService["OpenFrame Test Service"] --> Dto["Softwareaction Dto"]
+    Dto --> Edge["SoftwareActionRunEdge"]
+    Edge --> Node["SoftwareActionRun Node"]
+    Edge --> Cursor["Pagination Cursor"]
+    Dto -.-> Jackson["Jackson Serialization"]
+    Dto -.-> Lombok["Lombok Generated Methods"]

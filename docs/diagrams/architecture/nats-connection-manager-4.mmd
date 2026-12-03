@@ -1,20 +1,22 @@
 flowchart TD
-    Start["Start watchdog"] --> Tick["Wait fifteen seconds"]
-    Tick --> Gap{"Probe delay exceeds forty five seconds?"}
-    Gap -->|"yes"| Rearm["Record activity and re-arm"]
+    Tick["Probe Every 15 Seconds"] --> Gap["Measure Scheduler Gap"]
+    Gap --> GapCheck{{"Gap Greater Than 45 Seconds?"}}
+    GapCheck -->|"Yes"| Rearm["Re-arm Health State"]
+    GapCheck -->|"No"| Suspension["Check Suspension Grace"]
     Rearm --> Tick
-    Gap -->|"no"| Suspend{"Client suspended or grace active?"}
-    Suspend -->|"yes"| Grace["Record activity and skip judgment"]
-    Grace --> Tick
-    Suspend -->|"no"| Client{"Current client available?"}
-    Client -->|"no"| Tick
-    Client -->|"yes"| Bytes{"Traffic counters changed?"}
-    Bytes -->|"yes"| Healthy["Record activity and possibly reset window"]
+    Suspension --> Grace{{"Within Grace Period?"}}
+    Grace -->|"Yes"| MarkActive["Record Activity"]
+    Grace -->|"No"| Client["Get Current NATS Client"]
+    MarkActive --> Tick
+    Client --> Available{{"Client Available?"}}
+    Available -->|"No"| Tick
+    Available -->|"Yes"| Stats["Read Inbound And Outbound Bytes"]
+    Stats --> Changed{{"Counters Changed?"}}
+    Changed -->|"Yes"| Healthy["Record Activity And Continue"]
+    Changed -->|"No"| Idle["Measure Idle Duration"]
     Healthy --> Tick
-    Bytes -->|"no"| Idle{"Idle duration reaches stall window?"}
-    Idle -->|"no"| Tick
-    Idle -->|"yes"| Replace["Connect and replace client"]
-    Replace --> ReplaceOk{"Replacement succeeded?"}
-    ReplaceOk -->|"yes"| Widen["Widen stall window"]
-    Widen --> Tick
-    ReplaceOk -->|"no"| Tick
+    Idle --> Stall{{"Idle Reaches Stall Window?"}}
+    Stall -->|"No"| Tick
+    Stall -->|"Yes"| Replace["Connect And Replace Client"]
+    Replace --> Window["Widen Stall Window After Success"]
+    Window --> Tick

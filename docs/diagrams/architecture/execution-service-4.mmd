@@ -1,9 +1,6 @@
-flowchart TD
-    Request["Execution Request"] --> Platform{"Windows Platform?"}
-    Platform -->|"No"| UnixMap["Map Admin to Agent, User to User"]
-    Platform -->|"Yes"| Policy{"Interactive Elevated Policy?"}
-    Policy -->|"Yes"| Elevated["Use Elevated User"]
-    Policy -->|"No"| WindowsMap["Map Admin to Agent, User to User"]
-    UnixMap --> Params["Script Parameters"]
-    Elevated --> Params
-    WindowsMap --> Params
+stateDiagram-v2
+    [*] --> Idle
+    Idle --> Running: execute starts
+    Running --> Running: another request starts
+    Running --> Idle: final guard drops
+    Running --> Running: one guard drops while others remain

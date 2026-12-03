@@ -1,0 +1,10 @@
+sequenceDiagram
+    participant Test as "Device Logs Test"
+    participant Api as "DeviceLogApi"
+    participant Service as "GraphQL API"
+
+    Test->>Api: Query default or bounded logs
+    Api->>Service: Submit deviceLogs request
+    Service-->>Api: Connection with nodes and page info
+    Api-->>Test: Map DTOs
+    Test->>Test: Assert ordering, filters, and cursors

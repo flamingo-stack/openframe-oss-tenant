@@ -1,13 +1,21 @@
-stateDiagram-v2
-    [*] --> NoState
-    NoState --> AwaitingLaunch: "Update request persists state"
-    AwaitingLaunch --> UpdaterLaunched: "Updater starts"
-    UpdaterLaunched --> Verifying: "Replacement requires verification"
-    UpdaterLaunched --> Success: "Running version equals target"
-    Verifying --> Success: "Running version equals target"
-    AwaitingLaunch --> Failure: "Client restarts before updater launch"
-    UpdaterLaunched --> Failure: "Crash-loop limit reached"
-    Verifying --> Failure: "Crash-loop limit reached"
-    Success --> Cleaned
-    Failure --> Cleaned
-    Cleaned --> [*]
+sequenceDiagram
+    participant Boot as Client Startup
+    participant Handler as Update Handler Service
+    participant State as Update State Service
+    participant Lkg as Last-Known-Good Service
+    participant Info as Client Info Service
+    participant Result as Result Store
+    participant Cleanup as Update Cleanup Service
+
+    Boot->>Handler: handle_pending_update()
+    Handler->>State: load()
+    State-->>Handler: target matches running version
+    Handler->>Lkg: promote(target version)
+    Handler->>Cleanup: remove pre-swap copy
+    Handler->>Info: update version and mark Updated
+    Handler->>Result: settle awaiting restart as Done
+    Handler->>Result: record applied sequences
+    Handler->>Cleanup: cleanup all update artifacts
+    Handler->>Lkg: prune updater transcripts
+    Handler->>State: clear()
+    Handler-->>Boot: success

@@ -1,0 +1,4 @@
+flowchart TD
+    JsonInput["JSON String"] --> Parse["Document.parse(json)"]
+    Parse --> ParsedDocument["BSON Document"]
+    ParsedDocument --> ReadResult["Map<String, ?> Result"]

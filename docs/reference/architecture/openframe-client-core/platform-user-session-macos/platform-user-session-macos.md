@@ -1,168 +1,259 @@
 # Platform User Session Macos
 
-Platform User Session Macos is the macOS-specific user-session boundary for the OpenFrame client agent. It identifies the person currently controlling the physical console, determines whether that person's graphical desktop is ready, detects an existing process, and starts a program inside that user's session. This is necessary when the agent runs with service-level privileges but an integrated graphical application must run in the logged-in user's Aqua session.
+## Overview
 
-The implementation is supplied by the OpenFrame OSS Library's `openframe_agent_lib` Cargo artifact and is run by this repository's OpenFrame client. The authoritative implementation is [macos.rs](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/clients/openframe-client/src/platform/user_session/macos.rs).
+The Platform User Session Macos module provides macOS-specific user-session and process-launching primitives for the OpenFrame client. It identifies the regular user associated with `/dev/console`, determines whether that user’s graphical session is ready, checks whether an executable is already running, and launches an executable in the console user’s context.
 
-## Scope and Responsibilities
+The module is implemented in the OpenFrame OSS Library and consumed at runtime by the OpenFrame client included in OpenFrame OSS Tenant. Its source is [`macos.rs`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/platform/user_session/macos.rs). The library artifact represented by this code is `openframe_agent_lib` version `v0.0.5`.
 
-The module is deliberately small and platform-specific. It does not authenticate users, manage the client service, install tools, or maintain session state. Instead, it provides the primitives needed by higher-level tool and application lifecycle code:
+## Purpose And Scope
 
-- Resolve the interactive console account from the owner of `/dev/console`.
-- Reject login-window and Setup Assistant owners rather than treating them as real users.
-- Resolve the account's numeric UID for macOS session targeting.
-- Verify basic GUI readiness by requiring both Dock and Finder for that UID.
-- Determine whether a process matching an executable path is already running.
-- Launch an executable as the console user, with dedicated handling for application bundles.
-- Prefer `launchctl asuser` and use `sudo -u` only if that primary launch mechanism fails.
+The Platform User Session Macos module bridges privileged or service-oriented client processes and the interactive macOS desktop session. Its responsibilities are deliberately narrow:
 
-## Position in the Client Architecture
+- Resolve the current console user and numeric user ID.
+- Reject login-window, root, and underscore-prefixed system accounts as interactive users.
+- Detect whether the Dock and Finder processes indicate a usable graphical session.
+- Detect an existing process by matching its executable path through `pgrep`.
+- Launch applications and executables as the console user.
+- Prefer `launchctl asuser` and fall back to `sudo -u` when the preferred launch path fails.
 
-The OpenFrame client service can run independently of a user's desktop session. Platform User Session Macos bridges that service context to the active GUI context when an installed tool must be launched for the logged-in user.
+The module does not manage user authentication, create accounts, install services, or persist session state. It also does not provide a general multi-user session abstraction: on macOS, it treats the console owner as the relevant graphical session user.
+
+## Position In The Client
+
+The module belongs to the `platform.user_session.macos` area of the OpenFrame client core. It is a platform adapter used by higher-level client services that need to start or inspect user-facing applications while the client itself may be running as a service.
 
 ```mermaid
 flowchart LR
-    ClientService["OpenFrame Client Service"] --> ToolLifecycle["Tool Lifecycle Logic"]
-    ToolLifecycle --> SessionModule["Platform User Session Macos"]
-    SessionModule --> ConsoleDevice["macOS Console Device"]
-    SessionModule --> ProcessTools["macOS Process Utilities"]
-    SessionModule --> LaunchControl["launchctl asuser"]
-    SessionModule --> SudoFallback["sudo User Fallback"]
-    LaunchControl --> UserDesktop["Active User Desktop Session"]
-    SudoFallback --> UserDesktop
-    UserDesktop --> GuiTool["GUI Application or Executable"]
+    ClientService["OpenFrame Client Service"] --> SessionAdapter["Platform User Session Macos"]
+    SessionAdapter --> Console["/dev/console"]
+    SessionAdapter --> ProcessTools["stat, id, pgrep"]
+    SessionAdapter --> Launchctl["launchctl asuser"]
+    SessionAdapter --> Sudo["sudo -u fallback"]
+    Launchctl --> Desktop["macOS Graphical Session"]
+    Sudo --> Desktop
 ```
 
-The module is part of the `platform.user_session.macos` implementation in the OpenFrame OSS Library. Its only direct operating-system dependencies are standard macOS utilities:
+## Architecture Overview
 
-| Dependency | Role | How it is used |
-|---|---|---|
-| `/dev/console` | Identifies the active console owner | Its owner is read with `stat -f %Su /dev/console`. |
-| `stat` | Reads the console owner name | Supplies the candidate account name. |
-| `id` | Resolves a UID | Converts the accepted account name to the numeric UID used by `launchctl`. |
-| `pgrep` | Checks process presence | Tests Dock and Finder readiness and searches for an executable-path match. |
-| `launchctl` | Preferred session launcher | Runs a command within the selected user's context. |
-| `open` | Application-bundle launcher | Opens an application bundle without foreground activation. |
-| `sudo` | Fallback launcher | Runs a non-bundle executable as the username when `launchctl` fails. |
+The implementation is a small, stateless functional adapter with one public data structure and five public operations:
 
-## Core Components
+- `ConsoleUser` carries the resolved username and UID.
+- `get_console_user` obtains the console owner and validates that it is a regular login user.
+- `is_gui_session_ready` checks for both Dock and Finder under a specified UID.
+- `is_process_running` checks for a matching running process.
+- `launch_as_user` validates the executable and coordinates the launch strategy.
 
-### Console User
-
-`ConsoleUser` is the data boundary between discovery and launching. It holds:
-
-| Field | Meaning |
-|---|---|
-| `username` | The accepted owner name of `/dev/console`. |
-| `uid` | The numeric UID resolved for that username. |
-
-Keeping both representations prevents repeated account lookups: the UID is used for `launchctl asuser`, while the username is used by the fallback `sudo -u` command.
-
-### Console User Discovery
-
-`get_console_user` reads the owner of `/dev/console` with `stat`, then validates it before looking up the UID with `id -u`.
-
-An account is accepted only when it is non-empty, not `root`, and does not begin with an underscore. This filtering matters because macOS can report `root` while the login window owns the console and can report an underscore-prefixed system account during Setup Assistant. In either situation, the module logs a warning and returns no user instead of launching software into a non-interactive or system-owned context.
-
-`session_user` follows the same console-based model. Its input session identifier is intentionally ignored because the implementation treats the current console owner as authoritative on a Mac with one GUI session.
+The launch operation delegates to private helpers for application bundles, ordinary executables, and fallback execution. Tokio is used for asynchronous process spawning, while synchronous standard-library commands are used for quick console-user and GUI checks.
 
 ```mermaid
 flowchart TD
-    Start["Discover Console User"] --> ReadOwner["Run stat for console owner"]
-    ReadOwner --> OwnerFound{"Owner available?"}
-    OwnerFound -->|"no"| NoUser["Return no console user"]
-    OwnerFound -->|"yes"| ValidateUser{"Regular login user?"}
-    ValidateUser -->|"no"| Warn["Log warning and return no user"]
-    ValidateUser -->|"yes"| ResolveUid["Run id to resolve UID"]
-    ResolveUid --> UidFound{"UID parsed?"}
-    UidFound -->|"no"| NoUser
-    UidFound -->|"yes"| ConsoleUser["Return ConsoleUser"]
+    Resolve["get_console_user"] --> Stat["stat /dev/console"]
+    Stat --> Validate["Validate regular login user"]
+    Validate --> Id["id -u username"]
+    Id --> ConsoleUser["ConsoleUser username and UID"]
+    Ready["is_gui_session_ready"] --> PgrepDesktop["pgrep Dock and Finder"]
+    Running["is_process_running"] --> PgrepProcess["pgrep executable path"]
+    Launch["launch_as_user"] --> Exists["Executable exists"]
+    Exists --> Preferred["launchctl asuser"]
+    Preferred --> Bundle[".app bundle via open -g -a"]
+    Preferred --> Executable["Non-bundle executable"]
+    Preferred --> Fallback["sudo -u username"]
 ```
 
-### GUI Session Readiness
+## Public API
 
-`is_gui_session_ready` provides a lightweight readiness gate. It runs `pgrep -u <uid> -x` for both `Dock` and `Finder`, returning `true` only when both process checks succeed. Failure to execute a check is treated as `false`.
+### ConsoleUser
 
-This does not prove that every macOS user-interface facility is ready. It is a conservative signal that the principal desktop shell processes exist for the selected UID, suitable for avoiding a launch during the login transition.
+`ConsoleUser` is a cloneable, debuggable value containing:
 
-### Existing-Process Detection
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `username` | `String` | The regular account owning `/dev/console`. |
+| `uid` | `u32` | The numeric user ID returned by `id -u`. |
 
-`is_process_running` asynchronously invokes `pgrep -f` with the supplied executable path. A successful process search is reported as running, and matching PIDs are logged. If `pgrep` cannot start, the function returns `false`.
+The structure is returned only after both console-owner validation and UID parsing succeed.
 
-The operation is a detection primitive, not a locking mechanism. Callers that require single-instance behavior need to re-check close to launch or use their own coordination. The module's application-bundle launch path deliberately relies on a plain `open` invocation, which can coalesce with an instance that is already starting.
+### get_console_user
 
-### User-Context Launching
+`get_console_user() -> Option<ConsoleUser>` resolves the user currently associated with the physical console.
 
-`launch_as_user` first verifies that the requested executable path exists. It then attempts the preferred `launchctl` path and logs the failure before falling back to `sudo -u`.
+The operation runs:
 
-For a path located inside an application bundle, the module walks the path's ancestors and selects the first name ending in `.app`. It then runs the equivalent of `launchctl asuser <uid> open -g -a <bundle>`, appending `--args` and caller-provided arguments when needed. The `-g` option prevents the service-triggered launch from taking focus. The module intentionally omits `open -n`, allowing ordinary macOS application-opening behavior to reuse or coalesce with an in-progress instance.
+1. `stat -f %Su /dev/console` to obtain the console owner.
+2. `is_login_user` to reject empty names, `root`, and names beginning with `_`.
+3. `id -u username` to resolve the numeric UID.
+4. A `ConsoleUser` construction when all steps succeed.
 
-For an executable that is not inside an application bundle, it invokes `launchctl asuser <uid> <executable>` followed by the caller's arguments. If either launchctl strategy cannot be spawned, the fallback invokes `sudo -u <username> <executable>` with the same arguments.
+Command failures, invalid UTF-8-to-value conversion, invalid usernames, and UID parse failures result in `None`. Successful resolution is logged with the username and UID. Rejected owners are logged as warnings.
+
+A macOS login window may own the console as `root`, and Setup Assistant may use an underscore-prefixed system account. Both cases intentionally produce no console user.
+
+### is_gui_session_ready
+
+`is_gui_session_ready(uid: u32) -> bool` checks whether both `Dock` and `Finder` are running for the supplied UID. It invokes `pgrep -u UID -x Dock` and `pgrep -u UID -x Finder`, returning `true` only when both commands succeed.
+
+This is a readiness heuristic rather than a full WindowServer or session-state query. A missing process, failed command, or non-success exit status makes the result `false`.
+
+### is_process_running
+
+`is_process_running(executable_path: &str) -> bool` invokes `pgrep -f executable_path` asynchronously. A successful `pgrep` status means a matching process exists. When a process is found, the matching PIDs are logged.
+
+The argument is passed as a `pgrep` pattern rather than being interpreted by a shell. Callers should therefore provide a stable executable-path pattern and account for `pgrep -f` matching the complete command line.
+
+### launch_as_user
+
+`launch_as_user(executable: &str, args: &[String], user: &ConsoleUser) -> Result<tokio::process::Child>` starts a process in the console user’s context.
+
+Before launching, it verifies that the executable path exists. It then attempts `launchctl asuser` and falls back to `sudo -u` if the preferred route returns an error. The returned child owns piped standard output and standard error, allowing the caller to supervise or collect process output.
+
+An absent executable produces an error immediately and does not invoke either launch strategy.
+
+## Launch Strategy
+
+### Application Bundles
+
+If the executable path is located inside an ancestor whose name ends in `.app`, the module extracts that ancestor as the application bundle path. It launches the bundle with:
+
+```bash
+launchctl asuser UID open -g -a APP_PATH
+```
+
+When arguments are present, it appends `--args` followed by the supplied argument list. The `-g` option prevents the daemon launch from stealing focus. The implementation intentionally omits `-n`, allowing a normal `open` operation to coalesce with an instance that is already starting.
+
+### Non-Bundle Executables
+
+For paths that are not inside an application bundle, the module launches the executable directly:
+
+```bash
+launchctl asuser UID EXECUTABLE ARGUMENTS
+```
+
+Both bundle and non-bundle launches use Tokio’s process API and pipe standard output and standard error.
+
+### Fallback Launch
+
+If `launchctl asuser` cannot spawn successfully, the module logs a warning and tries:
+
+```bash
+sudo -u USERNAME EXECUTABLE ARGUMENTS
+```
+
+The fallback uses the resolved username rather than the UID. It is a process-launch fallback only; the module does not attempt to merge or reinterpret errors from the preferred and fallback paths.
 
 ```mermaid
 flowchart TD
-    Request["Launch Request"] --> Exists{"Executable exists?"}
-    Exists -->|"no"| Missing["Return executable not found error"]
-    Exists -->|"yes"| Bundle{"Path is inside an app bundle?"}
-    Bundle -->|"yes"| OpenBundle["Launch with launchctl and open"]
-    Bundle -->|"no"| LaunchBinary["Launch executable with launchctl"]
-    OpenBundle --> LaunchctlResult{"Launchctl spawned?"}
-    LaunchBinary --> LaunchctlResult
-    LaunchctlResult -->|"yes"| Started["Return child process"]
-    LaunchctlResult -->|"no"| Fallback["Launch with sudo as username"]
-    Fallback --> FallbackResult{"Fallback spawned?"}
-    FallbackResult -->|"yes"| Started
-    FallbackResult -->|"no"| LaunchError["Return contextual launch error"]
+    Start["Launch request"] --> Check["Executable exists?"]
+    Check -->|"No"| Error["Return error"]
+    Check -->|"Yes"| BundleCheck["Path contains .app ancestor?"]
+    BundleCheck -->|"Yes"| AppLaunch["launchctl asuser with open -g -a"]
+    BundleCheck -->|"No"| DirectLaunch["launchctl asuser with executable"]
+    AppLaunch --> Result["Return child"]
+    DirectLaunch --> Result
+    AppLaunch -->|"Spawn failure"| Sudo["sudo -u username"]
+    DirectLaunch -->|"Spawn failure"| Sudo
+    Sudo --> Result
 ```
 
-## End-to-End Interaction
+## Console User Resolution Flow
 
-A caller coordinating a GUI tool uses the primitives in sequence: discover the user, wait for a viable desktop session, avoid an unnecessary duplicate launch, then start the tool in the user context.
+The console-user lookup is intentionally conservative. The owner of `/dev/console` is not automatically treated as an interactive user because macOS can assign that device to system identities during boot, the login window, or Setup Assistant.
 
 ```mermaid
 sequenceDiagram
-    participant Caller as Tool Lifecycle Caller
-    participant Session as Platform User Session Macos
-    participant Macos as macOS Utilities
-    participant Desktop as User Desktop Session
-    Caller->>Session: get_console_user()
-    Session->>Macos: stat console owner
-    Session->>Macos: id username UID
-    Macos-->>Session: ConsoleUser
-    Caller->>Session: is_gui_session_ready(uid)
-    Session->>Macos: pgrep Dock and Finder
-    Macos-->>Session: readiness result
-    Caller->>Session: is_process_running(executable path)
-    Session->>Macos: pgrep executable path
-    Macos-->>Session: running result
-    Caller->>Session: launch_as_user(executable arguments user)
-    Session->>Macos: launchctl asuser
-    Macos->>Desktop: launch application or executable
-    Desktop-->>Session: child process created
-    Session-->>Caller: launch result
+    participant Client as Client Service
+    participant Mac as macOS
+    participant Stat as stat
+    participant Id as id
+    Client->>Mac: get_console_user
+    Mac->>Stat: stat -f %Su /dev/console
+    Stat-->>Mac: Console owner
+    Mac->>Mac: Reject root or underscore-prefixed account
+    Mac->>Id: id -u username
+    Id-->>Mac: Numeric UID
+    Mac-->>Client: ConsoleUser or None
 ```
 
-## Operational Outcomes and Failure Handling
+## Process And Session Readiness
 
-| Condition | Behavior | Operational implication |
-|---|---|---|
-| No logged-in regular user | Returns `None` from console discovery and logs a warning for a rejected owner. | The caller should defer GUI work rather than launch as `root` or a setup account. |
-| UID lookup fails or is not numeric | Returns `None`. | The module cannot target a user session safely. |
-| Dock or Finder is absent | GUI readiness is `false`. | The caller should retry according to its own lifecycle policy. |
-| Executable path does not exist | `launch_as_user` returns an error before attempting a launcher. | The caller must resolve installation or path issues. |
-| `launchctl` setup or spawn fails | Logs a warning and tries `sudo -u`. | The fallback can preserve launch capability but is not equivalent to the primary session launcher. |
-| `sudo` setup or spawn fails | Returns an error annotated with the username. | The caller receives failure context for logging and recovery. |
-| Process lookup command fails | Reports no running process. | Callers should not interpret this as strong evidence that no instance exists. |
+The module separates three related but distinct questions:
 
-## Security and Maintenance Considerations
+1. **Who is the interactive user?** `get_console_user` answers this through `/dev/console`.
+2. **Is the desktop ready?** `is_gui_session_ready` requires both Dock and Finder for a UID.
+3. **Is a target already running?** `is_process_running` searches the process list using the executable path.
 
-- Treat `ConsoleUser` as an operating-system-derived identity. The module uses the console owner rather than caller-provided user input to select the target account.
-- Preserve the regular-user filter when changing discovery logic. Launching as `root` or an underscore-prefixed system account would violate the module's GUI-session contract.
-- Keep the initial executable existence check before process creation. It produces an immediate, explicit error instead of relying on launcher-specific failure behavior.
-- Preserve argument forwarding exactly in both launch paths. Application bundles receive arguments only after `--args`; direct executables and the fallback receive the argument list directly.
-- Do not treat `is_gui_session_ready` or `is_process_running` as synchronization guarantees. They are best-effort observations of mutable operating-system state.
-- Test changes on macOS at the login window, during Setup Assistant where applicable, after a normal desktop login, and with both application-bundle and ordinary executable paths.
+This separation lets callers avoid launching a duplicate application and avoid launching too early during login. The module does not itself sequence these checks; callers decide whether to resolve the user, wait for GUI readiness, check liveness, and then launch.
 
-## Relationship to the Wider Platform
+## Error Handling And Observability
 
-Platform User Session Macos is a leaf platform adapter within the OpenFrame client library. Higher-level client functionality determines which integrated tool should run and when; this adapter only establishes whether an interactive macOS user context exists and how to start a selected local program in that context. The surrounding client and service lifecycle documentation should be consulted for tool installation, update orchestration, and process ownership policies.
+The module uses `anyhow::Result` for asynchronous launch operations and `Option` for best-effort discovery operations.
+
+- Missing executables fail fast with an explicit error.
+- `launchctl` failures are logged as warnings before fallback to `sudo`.
+- Successful launches log the selected mechanism and child process ID when available.
+- Console-user discovery logs successful resolution and warns when the console owner is not a regular login user.
+- Process detection logs matching PIDs only when a process is found.
+- Discovery commands that cannot execute generally return `None` or `false` rather than propagating an error.
+
+This distinction reflects the expected use: user and process discovery are probes, while launching a requested executable is an actionable operation that must report failure.
+
+## Security And Operational Considerations
+
+- The module executes operating-system commands by argument vectors, not through a shell, which avoids shell parsing of supplied arguments.
+- `launch_as_user` depends on the caller having sufficient authority to use `launchctl asuser` or `sudo -u`.
+- The executable path is checked for existence, but this is not a complete authorization or integrity check. Callers remain responsible for selecting trusted executable paths.
+- `pgrep -f` uses pattern matching over the full command line. A broad path or pattern can match more than one process.
+- `open -g` avoids moving focus to a newly launched application, which is important when the client is operating as a background service.
+- The module identifies one console user at a time. It is not intended to coordinate multiple simultaneous graphical accounts.
+
+## Integration Guidance
+
+A typical higher-level flow is:
+
+1. Call `get_console_user`.
+2. If no regular console user exists, defer the user-facing operation.
+3. Call `is_gui_session_ready` with the resolved UID when desktop readiness matters.
+4. Call `is_process_running` before starting a long-lived or GUI application.
+5. Call `launch_as_user` with the executable, arguments, and resolved `ConsoleUser`.
+6. Supervise the returned Tokio child and capture its piped output as required by the caller.
+
+The module should remain macOS-specific. Platform-neutral services should depend on an abstraction or dispatch to the corresponding platform implementation rather than invoking macOS commands directly.
+
+## Testing Surface
+
+The source declares a platform-local test module through `macos_tests.rs`. The provided implementation does not expose the test cases in this module, so behavior that depends on actual `/dev/console`, `stat`, `id`, `pgrep`, `launchctl`, `open`, or `sudo` should be validated in a macOS environment or through controlled command-boundary tests.
+
+Important scenarios include:
+
+- Root or underscore-prefixed console owners.
+- A regular console user with a valid UID.
+- Missing or invalid console-owner output.
+- A GUI session with Dock and Finder both present.
+- A GUI session missing either process.
+- An executable outside an application bundle.
+- An executable nested inside a `.app` bundle.
+- An existing process match and a non-match.
+- `launchctl asuser` success, failure, and `sudo -u` fallback.
+- Argument forwarding for both bundle and non-bundle launches.
+
+## Dependencies And Ownership
+
+The Platform User Session Macos module is supplied by the OpenFrame OSS Library and assembled into the OpenFrame client runtime. The tenant repository consumes the library’s `openframe_agent_lib` artifact; the module itself is not implemented in the tenant repository.
+
+The direct operating-system dependencies are macOS command-line facilities:
+
+| Facility | Use |
+| --- | --- |
+| `/dev/console` | Identify the account associated with the physical console. |
+| `stat` | Read the console owner name. |
+| `id` | Convert the username to a numeric UID. |
+| `pgrep` | Check GUI processes and executable-path liveness. |
+| `launchctl` | Launch in the target user’s launch/session context. |
+| `open` | Open `.app` bundles without taking focus. |
+| `sudo` | Fallback user-context launch mechanism. |
+
+The module uses Rust standard-library process and filesystem APIs for synchronous probes, Tokio process APIs for asynchronous child creation, `anyhow` for launch errors and context, and `tracing` for operational logs.
+
+## Source Reference
+
+- [OpenFrame OSS Library macOS user-session implementation](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/platform/user_session/macos.rs)

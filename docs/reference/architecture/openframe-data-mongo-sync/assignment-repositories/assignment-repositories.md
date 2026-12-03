@@ -1,107 +1,202 @@
 # Assignment Repositories
 
-Assignment Repositories provide the MongoDB query layer for resolving which targets are assigned to an OpenFrame item. The module is supplied at runtime by the OpenFrame OSS Library artifact `com.openframe.oss:openframe-data-mongo-sync` version `7.0.11`; this tenant repository assembles that library into its services.
+## Purpose
 
-The module operates on tenant-scoped `ItemAssignment` documents. An assignment relates one item, such as a ticket or knowledge article, to a typed target, such as an organization, device, ticket, or knowledge article. It supports three complementary access patterns:
+The Assignment Repositories module provides tenant-aware MongoDB persistence for item-to-target assignments in OpenFrame. It is delivered by the `com.openframe.oss:openframe-data-mongo-sync` library from OpenFrame OSS Library, pinned by this repository to version `7.0.11`.
 
-- cursor-based browsing of an item's assignments for one target type;
-- counts for pagination and target-type summaries; and
-- reverse lookup of items assigned to a particular target.
+The module contains a repository contract and its MongoDB implementation:
 
-## Position in the System
+- `CustomItemAssignmentRepository` defines the query, counting, cursor, and validation operations used by assignment-oriented services.
+- `CustomItemAssignmentRepositoryImpl` implements those operations with Spring Data MongoDB, tenant isolation, filtered queries, aggregation, and keyset pagination.
 
-The repository belongs to the OpenFrame Data Mongo Sync layer. Application services and GraphQL-facing features can use the repository contract to read assignment relationships without embedding MongoDB query construction in higher layers. The repository receives a tenant-aware Mongo template, so normal find and count operations are constrained to the current tenant. Its aggregation explicitly adds tenant criteria because aggregation pipelines are not automatically scoped.
+Source files:
+
+- [`CustomItemAssignmentRepository.java`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/assignment/CustomItemAssignmentRepository.java)
+- [`CustomItemAssignmentRepositoryImpl.java`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/assignment/CustomItemAssignmentRepositoryImpl.java)
+
+## Architectural Role
+
+Assignment records associate an item with a target. The repository supports both directions of that relationship:
+
+- Starting with an item, retrieve or count its assignments by target type.
+- Starting with a target, find the item identifiers assigned to it.
+- Group an item's assignments by target type for summary views.
+
+The implementation extends `TenantAwareRepositorySupport` and receives a `TenantAwareMongoTemplate`. This places tenant criteria and tenant-aware data access at the repository boundary rather than relying on every caller to add isolation predicates manually.
 
 ```mermaid
 flowchart LR
-    Application["Application Service or GraphQL Layer"] --> Contract["Custom Item Assignment Repository"]
-    Contract --> Implementation["Custom Item Assignment Repository Implementation"]
-    Implementation --> Template["Tenant Aware Mongo Template"]
-    Template --> MongoDB[("MongoDB item assignments")]
-    Implementation --> Aggregation["Tenant Scoped Aggregation"]
-    Aggregation --> MongoDB
+    Caller["Assignment Service or API Caller"] --> Contract["CustomItemAssignmentRepository"]
+    Contract --> Implementation["CustomItemAssignmentRepositoryImpl"]
+    Implementation --> TenantSupport["TenantAwareRepositorySupport"]
+    TenantSupport --> MongoTemplate["TenantAwareMongoTemplate"]
+    MongoTemplate --> MongoDB[("MongoDB Assignment Documents")]
+    Implementation --> Cursor["Keyset Cursor Logic"]
+    Implementation --> Aggregation["Target Type Aggregation"]
 ```
 
-The `ItemAssignment` document stores `tenantId`, `itemId`, `itemType`, `targetType`, `targetId`, `displayName`, and `createdAt`. The underlying collection has a uniqueness constraint on the item, target type, and target ID combination, plus an index for target lookups. The currently defined item types are ticket, knowledge article, and insight. Target types are organization, device, ticket, and knowledge article.
+The implementation is conditional on `openframe.tenant-isolation.enabled=true`. When that property is not enabled, Spring does not activate this implementation, preventing it from being used outside the expected tenant-isolated configuration.
 
-## Components
+## Repository Contract
 
-### Repository Contract
-
-[`CustomItemAssignmentRepository`](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/assignment/CustomItemAssignmentRepository.java) defines the persistence operations expected by assignment consumers:
+`CustomItemAssignmentRepository` exposes the following operations:
 
 | Operation | Responsibility |
-|---|---|
-| `findAssignmentsWithCursor` | Returns one page of assignments for an item and target type, with optional display-name search, ordering, and a cursor. |
-| `countAssignments` | Counts assignments matching the same item, target type, and optional search criteria used by list pagination. |
-| `countByItemIdGroupedByTargetType` | Produces a per-target-type summary for an item. |
-| `findItemIdsByTarget` | Performs the reverse lookup from a typed target to assigned item IDs of a requested item type. |
-| `isSortableField` and `getDefaultSortField` | Expose the sorting policy to callers so requests can be validated before querying. |
+| --- | --- |
+| `findAssignmentsWithCursor` | Retrieves a page of assignments for an item and target type, optionally filtered by display name and ordered with a cursor. |
+| `keysetCursor` | Builds a cursor from an assignment row for the requested sort field and direction. |
+| `countAssignments` | Counts assignments using the same item, target type, and search filters as the page query. |
+| `countByItemIdGroupedByTargetType` | Returns counts for an item grouped by `AssignmentTargetType`. |
+| `findItemIdsByTarget` | Finds item identifiers assigned to a specified target and item type. |
+| `isSortableField` | Validates whether a requested sort field is supported. |
+| `getDefaultSortField` | Returns the default sort field, `createdAt`. |
 
-### MongoDB Implementation
+The contract uses domain types rather than raw strings for assignment categories:
 
-[`CustomItemAssignmentRepositoryImpl`](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/assignment/CustomItemAssignmentRepositoryImpl.java) implements the contract using `TenantAwareMongoTemplate` and is created only when `openframe.tenant-isolation.enabled` is `true`.
+- `AssignmentItemType` identifies the kind of item being assigned.
+- `AssignmentTargetType` identifies the kind of target receiving the item.
+- `ItemAssignment` represents the persisted assignment.
+- `CursorPosition` and `KeysetCursor` represent pagination state.
 
-Its query builder requires both `itemId` and `targetType`, then optionally adds a case-insensitive literal match against `displayName`. The search term is trimmed and quoted before being used as a regular expression, so user input is treated as text rather than as a regular-expression pattern.
+## Query Operations
 
-The implementation accepts only `createdAt` and `displayName` as client-sortable fields. `createdAt` is the default. For non-ID sorting, MongoDB orders by the selected field and then by `_id` in the same direction. The `_id` tie-breaker makes page boundaries deterministic when several assignments share the same sort value.
+### Assignment Listing
 
-## Cursor Pagination
+`findAssignmentsWithCursor` builds a query constrained by `itemId` and `targetType`. When a search value is present, it trims the value and performs a case-insensitive regular-expression match against `displayName`. The search text is wrapped with `Pattern.quote`, so user-provided characters are treated as literal text rather than regular-expression syntax.
 
-A cursor is a MongoDB ObjectId identifying the final document from the preceding page. The implementation resolves the cursor document to obtain the corresponding selected sort value and creates a two-part continuation condition:
+Results are ordered by the requested sort field and then by MongoDB `_id`. The `_id` tie-breaker makes ordering deterministic when multiple assignments have the same `createdAt` or `displayName`. The query applies the requested limit after adding its criteria and sort.
 
-1. rows past the cursor sort value; or
-2. rows with the same sort value and an ObjectId past the cursor ID.
+Supported sortable fields are:
 
-The direction is reversed for descending order. When sorting by `_id`, or when the cursor is malformed, absent, or has no usable sort value, the implementation falls back to an ObjectId-only continuation condition. Invalid and missing cursor documents are logged as warnings rather than causing the query to fail.
+- `createdAt`
+- `displayName`
+
+The default sort field is `createdAt`. Any other field is rejected by `isSortableField` at the repository validation boundary.
+
+### Counting Assignments
+
+`countAssignments` reuses the item, target type, and search criteria used by assignment listing. This keeps a page's total count semantically aligned with the rows returned by the listing query.
+
+### Grouped Counts
+
+`countByItemIdGroupedByTargetType` uses a MongoDB aggregation pipeline:
+
+1. Apply the active tenant criteria and match the requested `itemId`.
+2. Group records by `targetType`.
+3. Count each group.
+4. Project the group key into the `targetType` field and retain the count.
+5. Convert recognized string values into `AssignmentTargetType` keys in an `EnumMap`.
+
+Unknown target type values are logged as warnings and skipped rather than causing the complete aggregation result to fail. This gives the caller a valid result for known enum values while making data drift observable.
+
+### Reverse Lookup
+
+`findItemIdsByTarget` filters by `targetType`, `targetId`, and `itemType`. It projects only `itemId`, then maps the result documents to a list of item identifiers. This projection avoids loading unrelated assignment fields for a reverse lookup.
+
+## Keyset Pagination
+
+The listing query uses keyset pagination instead of offset pagination. A cursor contains the sort field, sort direction, sort value, and the assignment identifier used as a tie-breaker.
 
 ```mermaid
 flowchart TD
-    Request["List Request"] --> Query["Build Item and Target Query"]
-    Query --> Search{"Search Provided?"}
-    Search -->|"yes"| Filter["Add Literal Display Name Filter"]
-    Search -->|"no"| Cursor{"Cursor Provided?"}
-    Filter --> Cursor
-    Cursor -->|"no"| Sort["Apply Selected Sort and ID Tie Breaker"]
-    Cursor -->|"yes"| Resolve["Resolve Cursor ObjectId and Document"]
-    Resolve --> Continue["Add Continuation Criteria"]
-    Continue --> Sort
-    Sort --> Limit["Apply Page Limit"]
-    Limit --> Results["Return Item Assignments"]
+    Start["Listing Request"] --> Position{"Cursor Position"}
+    Position --> None["No Cursor"]
+    Position --> Keyset["Keyset Cursor"]
+    Position --> RowId["Row Identifier"]
+    Position --> Invalid["Unrecognised Cursor"]
+    None --> Query["Build Base Query"]
+    Keyset --> Validate["Require Matching Sort"]
+    Validate --> Anchor["Build Keyset Anchor"]
+    RowId --> LoadRow["Load Anchor Row"]
+    LoadRow --> Anchor
+    Invalid --> Error["Throw InvalidCursorException"]
+    Anchor --> Query
+    Query --> Sort["Sort With Identifier Tie-Breaker"]
+    Sort --> Limit["Apply Limit"]
+    Limit --> Results["Return Assignment Page"]
 ```
+
+### Cursor Types
+
+The implementation handles cursor positions as follows:
+
+- `CursorPosition.None` starts from the beginning of the ordered result set.
+- `KeysetCursor` is validated with `requireSort`, ensuring that a cursor cannot be reused with a different sort field or direction.
+- `CursorPosition.RowId` is converted into a keyset anchor by loading the referenced assignment. If the row is missing, a fallback anchor is available for `createdAt`; unsupported missing-row cases raise `InvalidCursorException`.
+- `CursorPosition.Unrecognised` immediately raises `InvalidCursorException`.
+
+Cursor identifiers must be valid MongoDB `ObjectId` values. Invalid identifiers are rejected before they are used in a query.
+
+### Sort Direction and Backward Paging
+
+The requested direction is `DESC` when the caller supplies `DESC`, and `ASC` for all other values. The implementation combines that direction with the `backward` flag to determine the fetch direction. It then applies the corresponding comparison operators:
+
+- Ascending fetches use greater-than comparisons for values and identifiers.
+- Descending fetches use less-than comparisons.
+- Rows with equal sort values are ordered by `_id`.
+
+For non-identifier sorts, the implementation also handles null sort values. Descending traversal includes the null group as the final portion of the ordered result, while ascending traversal accounts for rows outside the current null group.
 
 ## Tenant Isolation
 
-`ItemAssignment` is tenant-scoped. `TenantAwareMongoTemplate` injects the current `tenantId` into standard `find` and `count` operations for tenant-scoped entity types. Therefore, list, count, reverse-lookup, and cursor-document retrieval operations are isolated through the template.
+The implementation is enabled only when tenant isolation is active. Query paths that aggregate across assignments explicitly start from `tenantCriteria()`, and all access is routed through `TenantAwareMongoTemplate` inherited through `TenantAwareRepositorySupport`.
 
-MongoDB aggregations are intentionally not auto-scoped by the template. `countByItemIdGroupedByTargetType` consequently starts its pipeline with the tenant criterion before matching the item ID, grouping by `targetType`, and projecting the count. Results are collected in an enum-keyed map; unknown persisted target type values are ignored after a warning is logged.
+This design is important for grouped counts because an aggregation pipeline must include tenant constraints before grouping. Without that constraint, counts could combine assignments belonging to different tenants.
+
+## Error Handling and Data Quality
+
+The repository uses `InvalidCursorException` for invalid pagination state, including:
+
+- Malformed MongoDB identifiers.
+- Cursors whose sort metadata does not match the current request.
+- Unsupported cursor anchors when the referenced row cannot be found.
+- Unrecognised cursor position variants.
+
+Grouped target counts handle unknown persisted enum values separately. The implementation logs the unknown value and continues processing recognized values, avoiding a hard failure for an individual unexpected group.
+
+## Data Flow Example
+
+The following flow describes a typical assignment page request:
 
 ```mermaid
-flowchart LR
-    Tenant["Current Tenant ID"] --> Template["Tenant Aware Mongo Template"]
-    Template --> QueryOps["Find and Count Operations"]
-    QueryOps --> ScopedQuery["tenantId Constraint"]
-    Tenant --> Aggregate["Explicit Aggregation Match"]
-    Aggregate --> Group["Group by Target Type"]
-    ScopedQuery --> Collection[("Item Assignments")]
-    Group --> Collection
+sequenceDiagram
+    participant Caller as "Assignment Caller"
+    participant Repository as "Custom Item Assignment Repository"
+    participant Mongo as "Tenant Aware Mongo Template"
+    participant Database as "MongoDB"
+
+    Caller->>Repository: Request page for item and target type
+    Repository->>Repository: Validate sort and cursor metadata
+    Repository->>Repository: Build tenant, item, target, and search criteria
+    Repository->>Mongo: Execute sorted keyset query
+    Mongo->>Database: Find matching assignment documents
+    Database-->>Mongo: Return bounded result page
+    Mongo-->>Repository: Return assignment rows
+    Repository-->>Caller: Return page and cursor-ready rows
 ```
-
-## Reverse Lookup and Summary Queries
-
-The reverse lookup method filters by all three relationship dimensions: `itemType`, `targetType`, and `targetId`. It projects only `itemId` and returns those IDs, making it suited to callers that must find work items associated with a particular entity.
-
-The summary method answers a different question: how many assignments does a single item have for each target type? It returns only types present in the data, rather than pre-populating zero values. Callers that need a complete presentation set should add zeroes for absent enum values at their boundary.
 
 ## Operational Considerations
 
-- The implementation is conditional on tenant isolation. Deployments without `openframe.tenant-isolation.enabled=true` do not create this custom repository implementation.
-- Validate requested sort fields with `isSortableField`; the implementation itself applies the supplied field name to the Mongo sort definition.
-- Use the returned last document ID as the next cursor while retaining the same filter and sort inputs across pages.
-- Search applies only to `displayName`; it is not a general full-text search.
-- The grouping query explicitly protects tenant boundaries. New aggregation methods in this layer must likewise prepend tenant criteria.
-- The target-lookup collection index aligns with the reverse-lookup filter's `targetType` and `targetId` prefix. The item-target uniqueness index prevents duplicate assignment tuples within the collection's modeled key.
+- Keep `openframe.tenant-isolation.enabled` enabled wherever this repository is used in a multi-tenant deployment.
+- Use `createdAt` or `displayName` for sorting. Callers should validate fields with `isSortableField` before requesting a page.
+- Preserve the cursor's sort field and direction between page requests.
+- Treat `InvalidCursorException` as a client-side pagination reset condition where appropriate, because a stale or malformed cursor cannot safely identify a continuation point.
+- Monitor warnings for unknown assignment target types because they indicate persisted values that are not represented by the current enum.
+- Use the grouped count operation for summary data and the paged query for assignment details; they serve different access patterns even though both are tenant-aware.
 
-## Source and Ownership
+## Component Summary
 
-The two documented components are maintained in the OpenFrame OSS Library repository and consumed by this tenant deployment through `com.openframe.oss:openframe-data-mongo-sync` version `7.0.11`. The tenant repository publishes and deploys the services that use this library; it does not contain the repository implementation source.
+| Component | Type | Responsibility |
+| --- | --- | --- |
+| `CustomItemAssignmentRepository` | Interface | Defines assignment query, count, reverse lookup, cursor, and sort-validation capabilities. |
+| `CustomItemAssignmentRepositoryImpl` | Spring repository implementation | Executes tenant-aware MongoDB queries, aggregation, deterministic sorting, and keyset pagination. |
+| `TenantAwareRepositorySupport` | Base repository support | Supplies shared tenant-aware repository behavior and criteria support. |
+| `TenantAwareMongoTemplate` | Data access dependency | Executes tenant-aware MongoDB queries and aggregations. |
+| `KeysetCursor` | Pagination model | Captures sort metadata and the row anchor needed for continuation queries. |
+| `InvalidCursorException` | Domain exception | Signals malformed or incompatible pagination state. |
+
+## Dependency Context
+
+The Assignment Repositories module is part of the OpenFrame OSS Library's MongoDB synchronization data layer. In this tenant repository, it is consumed through the pinned `openframe-data-mongo-sync` artifact rather than reimplemented locally. The surrounding data layer supplies tenant configuration, assignment document types, cursor models, and MongoDB infrastructure.
+
+For the broader service deployment, assignment persistence is one part of the tenant platform's data services. It complements API and service modules that expose assignment workflows, while this repository remains focused on persistence queries and pagination semantics.

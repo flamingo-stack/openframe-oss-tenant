@@ -1,17 +1,13 @@
-sequenceDiagram
-    participant Service as Service Management
-    participant Client as Client Application
-    participant Registration as Registration Processor
-    participant Auth as Authentication Processor
-    participant Nats as NATS Connection Manager
-    participant Listeners as Runtime Listeners
-
-    Service->>Client: Start endpoint agent
-    Client->>Registration: Register device when needed
-    Registration-->>Client: Registration complete
-    Client->>Auth: Authenticate agent
-    Auth-->>Client: Tokens persisted
-    Client->>Nats: Connect through gateway
-    Nats-->>Client: Active NATS client
-    Client->>Listeners: Start command and execution listeners
-    Listeners-->>Client: Receive endpoint work
+flowchart TD
+    Config["Initial and Agent Configuration"] --> Auth["Agent Auth Service"]
+    Auth --> Token["Shared Token and Token Refresh Services"]
+    Token --> Nats["NATS Connection Manager"]
+    Nats --> Publisher["NATS Message Publisher"]
+    Nats --> Listeners["Execution and Command Listeners"]
+    Listeners --> Handlers["Command Handlers"]
+    Handlers --> Tools["Tool Installation and Update Services"]
+    Handlers --> Packages["Package Manager Services"]
+    Listeners --> Execution["Execution Service"]
+    Execution --> Executor["Unix or Windows Executor"]
+    Services["Client Services"] --> Platform["Platform Services"]
+    Platform --> Host["Operating System"]

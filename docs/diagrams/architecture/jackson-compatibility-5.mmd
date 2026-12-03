@@ -1,0 +1,8 @@
+flowchart LR
+    Tenant["OpenFrame OSS Tenant"] --> Core["openframe-core 7.0.11"]
+    Core --> Auto["Spring Boot Auto-Configuration"]
+    Core --> WebFlux["WebClient JSON Codecs"]
+    Core --> Rest["RestClient JSON Converter"]
+    Auto --> Policy["Jackson2 Compatibility Policy"]
+    WebFlux --> Policy
+    Rest --> Policy

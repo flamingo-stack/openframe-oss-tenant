@@ -1,6 +1,12 @@
-flowchart TD
-    Request["Get all connections"] --> Read["Read JSON through shared file utility"]
-    Read --> State{"File state"}
-    State -->|"Parsed"| Records["Return parsed records"]
-    State -->|"Missing"| Empty["Return empty collection"]
-    State -->|"Read error"| Failure["Return contextual error"]
+sequenceDiagram
+    participant Processor as Tool Connection Processing
+    participant Store as Tool Connection Service
+    participant FS as Local JSON File
+    participant Publisher as Connection Message Publisher
+    Processor->>Store: save(connection)
+    Store->>FS: read current list
+    FS-->>Store: complete JSON list
+    Store->>FS: atomically write updated list
+    FS-->>Store: write result
+    Store-->>Processor: success or error
+    Processor->>Publisher: publish connection state when required

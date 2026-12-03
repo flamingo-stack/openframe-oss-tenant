@@ -1,14 +1,7 @@
-sequenceDiagram
-    participant Test as Test code
-    participant Mapper as Jackson mapper
-    participant Dto as OrganizationFilterOption
-    Test->>Mapper: Deserialize organization option
-    Mapper->>Dto: Create empty instance
-    Mapper->>Dto: Set id
-    Mapper->>Dto: Set name
-    alt Known property
-        Dto-->>Mapper: Property accepted
-    else Unknown property
-        Dto-->>Mapper: Property ignored
-    end
-    Mapper-->>Test: Return populated DTO
+flowchart TD
+    Input["Filter JSON or Test Data"] --> Decode["Jackson Deserialization or Builder Construction"]
+    Decode --> Model["OrganizationFilterOption"]
+    Model --> ReadId["Read id"]
+    Model --> ReadName["Read name"]
+    ReadId --> Consumer["Log Test Consumer"]
+    ReadName --> Consumer

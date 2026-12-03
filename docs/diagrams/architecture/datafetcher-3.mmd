@@ -1,0 +1,5 @@
+flowchart TD
+    Runtime["DGS GraphQL Runtime"] --> Fetcher["ClientFeatureFlagsDataFetcher"]
+    Fetcher --> Service["OpenFrameClientConfigurationService"]
+    Service --> Domain["ClientFeatureFlag"]
+    Fetcher --> Contract["ClientFeatureFlagResponse"]

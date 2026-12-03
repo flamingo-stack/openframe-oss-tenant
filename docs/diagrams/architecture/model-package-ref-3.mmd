@@ -1,11 +1,9 @@
-sequenceDiagram
-    participant Server as "Control plane"
-    participant Client as "Endpoint client"
-    participant Update as "Package update runner"
-    participant Manager as "Selected package manager"
-    Server->>Client: Package update with PackageRef
-    Client->>Update: Submit update target
-    Update->>Manager: Resolve or install reference
-    Manager-->>Update: Report package identity
-    Update->>Update: Compare references with matches
-    Update-->>Client: Record update outcome
+flowchart TD
+    Event["Package operation event"] --> Ref["Deserialize PackageRef"]
+    Ref --> Discover["Select manager-specific handling"]
+    Discover --> Compare["Match against local package identity"]
+    Compare --> Adopt["Adoption flow"]
+    Compare --> Update["Update flow"]
+    Adopt --> Status["Operation status"]
+    Update --> Status
+    Status --> Serialize["Serialize result or follow-up message"]

@@ -1,0 +1,20 @@
+sequenceDiagram
+    participant Caller as Caller
+    participant Service as Info Service
+    participant Directory as Directory Manager
+    participant Files as Filesystem Utilities
+    participant Disk as Secured JSON File
+
+    Caller->>Service: Construct with Directory Manager
+    Service->>Directory: Ensure secured directories
+    Directory-->>Service: Directory ready
+    Caller->>Service: Update version or status
+    Service->>Files: Read JSON or quarantine
+    Files->>Disk: Read openframe_client_info.json
+    Disk-->>Files: Missing, valid, or corrupt content
+    Files-->>Service: Parsed model or default path
+    Service->>Files: Serialize and atomic write
+    Files->>Disk: Replace JSON file atomically
+    Disk-->>Files: Write completed
+    Files-->>Service: Success
+    Service-->>Caller: Updated result

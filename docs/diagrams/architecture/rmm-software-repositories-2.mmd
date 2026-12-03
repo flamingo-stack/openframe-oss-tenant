@@ -1,0 +1,9 @@
+flowchart TD
+    Request["RMM inventory or software request"] --> Criteria["Build tenant and filter criteria"]
+    Criteria --> Query["Query Software documents"]
+    Query --> Page["Return paged software titles"]
+    Request --> DeviceFilter["Match connected DeviceSoftware records"]
+    DeviceFilter --> Facets["Run title or CVE aggregation"]
+    Facets --> Normalize["Normalize sets, names, versions, and counts"]
+    Normalize --> Rollup["Return domain rollup"]
+    DeviceFilter --> Target["Find distinct machine IDs"]

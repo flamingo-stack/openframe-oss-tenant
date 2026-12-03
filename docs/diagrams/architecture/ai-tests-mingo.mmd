@@ -1,0 +1,13 @@
+flowchart LR
+    TestCase["Mingo Test Case"] --> Base["Mingo Base Test"]
+    Base --> Dialog["Fresh Dialog"]
+    Dialog --> Runner["Assistant Runner"]
+    Runner --> Product["OpenFrame Product API"]
+    Product --> Tools["Mingo Tools"]
+    Tools --> Systems["Machines and Domain Services"]
+    TestCase --> Verify["Independent Verification"]
+    Verify --> ProductApi["Product APIs"]
+    Verify --> SSH["SSH Machine Verifier"]
+    ProductApi --> Assertions["Assertions"]
+    SSH --> Assertions
+    Runner --> Assertions

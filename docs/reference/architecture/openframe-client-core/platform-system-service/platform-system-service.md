@@ -1,209 +1,264 @@
 # Platform System Service
 
-Platform System Service is the operating-system service lifecycle layer used by the OpenFrame Client agent. It abstracts how the agent starts, stops, verifies, and, when appropriate, removes its background service on macOS, Linux, and Windows. The implementation is supplied by the OpenFrame OSS Library's Rust client package and is assembled into this repository's OpenFrame Client runtime.
+The Platform System Service module provides the OpenFrame client with a cross-platform abstraction for controlling its operating-system service. It coordinates service start, stop, verification, restart suspension, recovery, and removal across Windows Service Control Manager (SCM), macOS `launchctl`, and Linux `systemctl`.
 
-Its central responsibility is safety during installation, upgrade, recovery, and removal. In particular, the Windows implementation prevents Service Control Manager (SCM) calls from indefinitely blocking asynchronous work, distinguishes retryable failures from permanent ones, and avoids deleting a service during update paths that cannot recreate it.
+The implementation is supplied by the `openframe_agent_lib` artifact from OpenFrame OSS Library and is run by this repository's `clients/openframe-client`. The dependency is pinned to version `v0.0.5` for the Rust artifact in the repository ecosystem. The authoritative implementation is [system_service.rs](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/platform/system_service.rs).
 
-**Implementation source:** [system service module](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/clients/openframe-client/src/platform/system_service.rs)
+## Purpose and Scope
 
-## Scope and Public Operations
+Platform System Service isolates operating-system service-management details from higher-level installation, update, restart, and uninstall workflows. Its responsibilities are to:
 
-The module exposes the following lifecycle operations:
+- Start a service and confirm that it becomes operational.
+- Stop a service using the platform's native service manager.
+- Bound and classify potentially blocking Windows SCM calls.
+- Retry transient start failures without retrying known permanent failures.
+- Prevent Windows failure actions from restarting a service during a controlled stop.
+- Escalate a wedged Windows service from a normal stop to process termination and, when explicitly permitted, deletion.
+- Determine whether a service exists, is stopped, is running, or is safe to overwrite during installation.
+- Restore failure actions left behind by an interrupted Windows stop.
 
-| Operation | Purpose | Platform behavior |
-|---|---|---|
-| `start_service` | Starts a registered agent service. | Runs `launchctl load` on macOS, `systemctl start` on Linux, and SCM start plus running-state confirmation on Windows. |
-| `stop_service` | Requests service shutdown. The `allow_delete` argument controls whether a wedged Windows service can be deleted as a recovery measure. | Uses `launchctl unload`, `systemctl stop`, or the SCM stop path. |
-| `verify_service_running` | Confirms that a newly installed Windows service reaches `RUNNING`; starts it when needed. | A deliberate no-op on macOS and Linux. |
-| `service_clear_for_install` | Determines whether installation or reinstall may safely proceed. | Windows requires the service to be missing or stopped; other platforms return safe-to-install. |
-| `remove_service` | Removes an existing service registration. | Implements SCM deletion on Windows; no-op elsewhere. |
-| `service_exists` | Checks whether a Windows service can be queried. | Windows-only synchronous SCM query. |
-| `service_not_stopped` | Tests whether a Windows service is in a non-stopped state. | Windows-only synchronous SCM query. |
-| `service_running_state` | Obtains a bounded asynchronous Windows state check. | Returns `Some` for a successful query and `None` if SCM is unavailable or the query fails. |
+The module does not register or configure a service. Service registration and lifecycle orchestration are handled by the surrounding client service layers; this module supplies the low-level control and safety checks those layers call.
 
-The synchronous state helpers are documented in the code as off the restart path. The operations that may run as part of restart, stop, install, or deletion flows use the timed SCM wrapper instead.
+## Architectural Position
 
-## Architecture
-
-The operating-system-neutral API selects a platform-specific implementation at compile time. `cfg` gates ensure that only the relevant service manager integration is included in the target binary.
+Platform System Service sits below the client service and installation workflows. It consumes platform-specific service-manager APIs and shared retry and timing configuration, while coordinating with process termination utilities when a Windows service cannot be stopped normally.
 
 ```mermaid
 flowchart TD
-    Caller["Agent lifecycle caller"] --> API["Platform System Service API"]
-    API --> Start["start service"]
-    API --> Stop["stop service"]
-    API --> Verify["verify service running"]
-    API --> InstallCheck["service clear for install"]
-    API --> Remove["remove service"]
-    Start --> MacStart["macOS launchctl load"]
-    Start --> LinuxStart["Linux systemctl start"]
-    Start --> WindowsStart["Windows SCM start and poll"]
-    Stop --> MacStop["macOS launchctl unload"]
-    Stop --> LinuxStop["Linux systemctl stop"]
-    Stop --> WindowsStop["Windows SCM stop and recovery"]
-    Verify --> WindowsVerify["Windows SCM query and start"]
-    InstallCheck --> WindowsCheck["Windows missing or stopped check"]
-    Remove --> WindowsRemove["Windows delete and confirm"]
-    WindowsStart --> Pool["Timed permit pool"]
-    WindowsStop --> Pool
-    WindowsVerify --> Pool
-    WindowsCheck --> Pool
-    WindowsRemove --> Pool
-    Pool --> SCM["Windows Service Control Manager"]
+    Lifecycle["Client lifecycle workflows"] --> ServiceCore["Service control callers"]
+    ServiceCore --> SystemService["Platform System Service"]
+    SystemService --> Windows["Windows SCM"]
+    SystemService --> MacOS["macOS launchctl"]
+    SystemService --> Linux["Linux systemctl"]
+    SystemService --> ProcessKill["Windows process termination"]
+    SystemService --> ServiceConfig["Service stop configuration"]
+    SystemService --> FailureStore["Windows saved failure actions"]
 ```
 
-### Runtime Context and Dependencies
+## Platform Implementations
 
-Platform System Service belongs to the Rust OpenFrame Client implementation from the OpenFrame OSS Library. The tenant repository consumes the `openframe_agent_lib` Cargo artifact at version `v0.0.5`; the client runtime provides the higher-level installation, service-management, upgrade, and uninstallation workflows that invoke this module.
+The public functions are compiled for all supported platforms, but their behavior is selected at compile time with Rust `cfg` attributes.
 
-At the module boundary, its direct responsibilities are intentionally narrow:
+| Platform | Start mechanism | Stop mechanism | Status and recovery model |
+| --- | --- | --- | --- |
+| Windows | Windows SCM API | SCM stop, status polling, process-tree termination, and optionally SCM deletion | Timeboxed SCM calls, retries, failure-action suspension, and explicit wedge handling |
+| macOS | `sudo launchctl load` against `/Library/LaunchDaemons/{service}.plist` | `sudo launchctl unload` against the same plist | Missing or already-unloaded services are treated as non-fatal in stop paths |
+| Linux | `sudo systemctl start` | `sudo systemctl stop` | Command exit status and selected “not found” messages determine the result |
 
-- It uses service stop configuration for retry schedules, call timeouts, poll intervals, retry limits, and Windows SCM capacity limits.
-- It uses Tokio process execution for macOS, Linux, and Windows utility commands, plus Tokio timers for Windows polling and backoff.
-- It uses the timed permit pool to bound blocking SCM work that must be moved off the asynchronous runtime.
-- On Windows it uses `windows_service` for SCM access, `taskkill` for process-tree termination, and `sysinfo` for fallback process discovery by executable path.
-- It emits operational tracing at information, warning, and error levels so lifecycle failures include service names, attempts, platform command output, and SCM details.
+On macOS and Linux, `verify_service_running` and `service_clear_for_install` are intentionally lightweight no-ops. The implementation avoids blindly reissuing a start command for launchd or systemd units when the platform does not expose the Windows-specific `StopPending` failure mode addressed by this module.
 
-The module does not install service definitions itself. Instead, it coordinates the registered service lifecycle after higher-level service management has created or selected the service.
+## Public API
 
-## Platform Lifecycle Behavior
+### Service Lifecycle Operations
 
-### macOS and Linux
+| Component | Role |
+| --- | --- |
+| `start_service` | Starts a service. Unix platforms retry once after the configured delay; Windows uses SCM calls, bounded retries, and running-state confirmation. |
+| `stop_service` | Stops a service. The `allow_delete` flag controls whether a wedged Windows service may be deleted as a last resort. |
+| `remove_service` | Removes a service where supported. Windows stops and deletes it, while non-Windows platforms return success without a removal operation. |
+| `verify_service_running` | Confirms that a newly installed Windows service reaches `RUNNING`, starting it if necessary. It is a no-op on non-Windows platforms. |
+| `service_clear_for_install` | Reports whether a service is absent or stopped and therefore safe to replace. Windows returns false when status cannot be queried. |
 
-macOS derives a LaunchDaemon plist path under `/Library/LaunchDaemons` and runs `sudo launchctl load` to start or `sudo launchctl unload` to stop. Stop treats an absent plist and an already-unloaded service as non-fatal conditions, which supports idempotent cleanup.
+### Restart and Failure-Action Control
 
-Linux invokes `sudo systemctl start` and `sudo systemctl stop` for the supplied service name. Stop similarly treats manager messages indicating a unit is not loaded or not found as a successful cleanup result. Command-launch failures and unsuccessful commands with other error output are returned with context.
+| Component | Role |
+| --- | --- |
+| `RestartSuspension` | Owns the Windows failure-action state captured before a controlled stop. |
+| `suspend_restart` | Temporarily clears Windows service failure actions so SCM does not restart a process that is being stopped. |
+| `RestartSuspension::restore` | Restores the captured failure actions after the stop operation. |
+| `restore_saved_failure_actions` | Recovers failure actions persisted by an interrupted stop. |
 
-Verification after installation and service-clear checks are intentionally relaxed outside Windows. The code avoids issuing an additional start against launchd or systemd because doing so might fail for an already-loaded unit, while the Windows-specific stop-pending recovery problem does not apply in the same way.
+### Windows Status Queries
 
-### Windows
-
-Windows provides the full recovery logic. Blocking SCM work is run through a shared `TimedPermitPool`. A call has a deadline and a bounded number of parked SCM threads. Consequently, a wedged SCM cannot consume unbounded async runtime capacity or cause each retry to create another permanently blocked worker.
-
-The module classifies failed starts as follows:
-
-| Failure class | Response |
-|---|---|
-| Transient SCM or confirmation failure | Retry according to the configured start-delay schedule. |
-| Permanent SCM error | Fail immediately. The code identifies missing image paths, disabled services, non-existent services, and services already marked for deletion as permanent. |
-| Unresponsive SCM after a timed call | Fail immediately to avoid adding more blocked SCM calls. |
-
-A successful SCM start request is not considered sufficient. The module polls status and requires the service to reach `RUNNING`. It treats an already-running response as successful, preserving idempotent start behavior.
+| Component | Role |
+| --- | --- |
+| `service_exists` | Synchronously checks whether SCM can open the named service. Intended for callers outside restart-sensitive paths. |
+| `service_not_stopped` | Synchronously reports whether the service exists and is not in the `Stopped` state. |
+| `service_running_state` | Performs a pooled, timeboxed query and returns `Some(true)` for any state other than `Stopped`, `Some(false)` for `Stopped`, or `None` when the query fails. |
 
 ## Start Flow
 
-The Windows start sequence uses a bounded number of attempts. Each successful start request is followed by status polling; failure to reach `RUNNING` is retryable only while the SCM remains responsive.
+The start path differs substantially between Unix-like systems and Windows.
 
 ```mermaid
 flowchart TD
-    Begin["Start requested"] --> Call["Run SCM start in timed permit pool"]
-    Call --> StartOk{"Start call succeeded?"}
-    StartOk -->|"yes"| Poll["Poll SCM status for RUNNING"]
-    StartOk -->|"no"| Classify["Classify SCM failure"]
-    Poll --> Running{"Service is RUNNING?"}
-    Running -->|"yes"| Success["Return success"]
-    Running -->|"no"| Retryable["Treat confirmation failure as transient"]
-    Classify --> Permanent{"Permanent or unresponsive?"}
-    Permanent -->|"yes"| Failed["Return error"]
-    Permanent -->|"no"| Retryable
-    Retryable --> Delay{"Retry delay remains?"}
-    Delay -->|"yes"| Wait["Wait configured backoff"]
-    Wait --> Call
-    Delay -->|"no"| Exhausted["Return attempts exhausted error"]
+    Start["start_service"] --> Platform{{"Target platform?"}}
+    Platform -->|"macOS"| LoadMac["Validate plist and run launchctl load"]
+    Platform -->|"Linux"| StartLinux["Run systemctl start"]
+    Platform -->|"Windows"| StartScm["Run bounded SCM start call"]
+    LoadMac --> MacResult{{"Command succeeded?"}}
+    StartLinux --> LinuxResult{{"Command succeeded?"}}
+    MacResult -->|"Yes"| Started["Return success"]
+    LinuxResult -->|"Yes"| Started
+    MacResult -->|"No"| RetryUnix["Wait configured delay and retry once"]
+    LinuxResult -->|"No"| RetryUnix
+    RetryUnix --> LoadMac
+    RetryUnix --> StartLinux
+    StartScm --> Confirm["Poll for RUNNING"]
+    Confirm --> Running{{"RUNNING confirmed?"}}
+    Running -->|"Yes"| Started
+    Running -->|"No"| Classify["Classify failure"]
+    Classify --> Permanent["Permanent SCM error"]
+    Classify --> Unresponsive["SCM unresponsive"]
+    Classify --> Transient["Transient failure"]
+    Transient --> Backoff["Back off and retry"]
+    Backoff --> StartScm
+    Permanent --> Failure["Return error"]
+    Unresponsive --> Failure
 ```
 
-The permanent-error fast path matters during reinstall work: retries cannot restore a missing executable, enable a disabled service, recreate an absent registration, or clear a service that SCM has marked for deletion.
+### macOS and Linux
 
-## Stop, Force Stop, and Delete Safety
+The Unix implementation invokes the native command through Tokio's asynchronous process API:
 
-`stop_service` accepts `allow_delete` because its callers have different guarantees:
+- macOS constructs the launch daemon plist path, checks that it exists, and runs `sudo launchctl load` or `sudo launchctl unload`.
+- Linux runs `sudo systemctl start` or `sudo systemctl stop` with the supplied service name.
+- Start failures are retried once using the first value from `SERVICE_START_RETRY_DELAYS_SECS`.
+- Stop operations treat a missing or already-unloaded service as effectively stopped, based on the command's error output.
 
-- Install, reinstall, and uninstall paths may pass `true`. They can recreate or intentionally remove the service registration, so deleting a permanently wedged Windows service is an allowed final recovery action.
-- Update and restore paths must pass `false`. Those paths do not re-register the service. Deleting it there would leave the installed agent unable to start as a service.
+### Windows
 
-The Windows stop path first sends an SCM stop control through the timed pool. Missing services and inactive services are already-safe outcomes. If stop fails, cannot accept control, times out, or does not reach `STOPPED` after the configured poll count, the module escalates to force-stop handling.
+Windows start is designed around the possibility that SCM calls can block or become unresponsive:
+
+1. A call obtains a permit from a shared `TimedPermitPool`.
+2. The blocking SCM operation runs off the asynchronous runtime and is subject to a timeout.
+3. The service is opened with start and status access.
+4. An already-running service is treated as a successful start.
+5. After a successful start request, status is polled until `RUNNING` is observed or the polling budget is exhausted.
+6. Transient failures use the configured backoff schedule.
+7. Permanent errors, including missing executable paths, disabled services, missing services, and services marked for deletion, fail immediately.
+8. A timed-out SCM operation is classified as unresponsive and is not repeatedly issued in a way that would accumulate blocked calls.
+
+## Stop Flow and Wedge Recovery
+
+Stopping a Windows service is a staged process. The `allow_delete` argument is a safety boundary: installation, reinstallation, and uninstall flows may pass `true` because they recreate or remove the service, while update and restore flows must pass `false` because deleting the service could leave the client unusable.
 
 ```mermaid
 flowchart TD
-    Request["Stop requested"] --> StopCall["Request SCM stop"]
-    StopCall --> Stopped{"Stopped or absent?"}
-    Stopped -->|"yes"| Complete["Return success"]
-    Stopped -->|"no"| Force["Force-stop recovery"]
-    Force --> Pid{"SCM exposes process ID?"}
-    Pid -->|"yes"| Taskkill["Run taskkill for process tree"]
-    Pid -->|"no"| Image["Read service image path"]
-    Image --> Match["Find processes with exact executable path"]
-    Match --> Kill["Terminate matching process trees"]
-    Taskkill --> Recheck["Recheck SCM state"]
-    Kill --> Recheck
-    Recheck --> Cleared{"Stopped or absent?"}
-    Cleared -->|"yes"| Complete
-    Cleared -->|"no"| DeleteAllowed{"Deletion allowed?"}
-    DeleteAllowed -->|"no"| StopError["Return recovery error"]
-    DeleteAllowed -->|"yes"| Delete["Delete service through SCM"]
-    Delete --> Confirm["Poll until service is absent"]
-    Confirm --> Complete
+    Stop["stop_service"] --> Suspend["Optionally suspend restart actions"]
+    Suspend --> StopCall["Issue bounded SCM stop call"]
+    StopCall --> StopAccepted{{"Stop accepted?"}}
+    StopAccepted -->|"Yes"| PollStop["Poll until STOPPED"]
+    StopAccepted -->|"Already absent or inactive"| Success["Return success"]
+    StopAccepted -->|"No or SCM timeout"| ForceStop["Begin force-stop recovery"]
+    PollStop --> Stopped{{"STOPPED confirmed?"}}
+    Stopped -->|"Yes"| Success
+    Stopped -->|"No"| ForceStop
+    ForceStop --> FindPid["Use SCM PID when available"]
+    FindPid --> KillTree["Terminate process tree"]
+    KillTree --> Recheck["Recheck service state"]
+    Recheck --> Clear{{"Stopped or missing?"}}
+    Clear -->|"Yes"| Success
+    Clear -->|"No"| DeleteGate{{"allow_delete?"}}
+    DeleteGate -->|"No"| Failure["Return failure without deleting"]
+    DeleteGate -->|"Yes"| Delete["Mark service for deletion"]
+    Delete --> WaitDelete["Wait until service disappears"]
+    WaitDelete --> Success
 ```
 
-The image-path fallback addresses transitional SCM states, such as stop pending, where SCM may hide the process identifier. It parses the registered executable path and only targets processes whose full executable path exactly matches it. Matching full paths, rather than only an executable filename, prevents collateral termination of another tool with the same filename.
+When SCM does not expose a process ID, the Windows recovery path queries the configured executable image path and searches for live processes whose full executable path matches it. Full-path matching avoids terminating unrelated tools that happen to use the same executable filename. The current client process is excluded from this search.
 
-Deletion is also confirmed by polling until SCM reports that the service is absent. This prevents an immediate reinstall from racing a still-open SCM handle and receiving a service-marked-for-deletion error.
+If the service remains wedged after all force-stop attempts:
 
-## Installation and Removal Contracts
+- `allow_delete = false` returns an error and preserves the service registration for a later repair attempt.
+- `allow_delete = true` marks the service for deletion, waits for SCM to release it, and allows a subsequent installation to recreate it.
 
-The installation path should call `service_clear_for_install` before registering over an existing Windows service. A `true` result means the service is absent or stopped. A failed or unresponsive status query returns `false`, deliberately stopping an unsafe overwrite of a live, wedged, or unqueryable service.
+## Restart Suspension and Recovery
 
-After registration, `verify_service_running` checks whether the service is already running and otherwise delegates to the robust start flow. This validates the post-install state rather than trusting installer success alone.
+Windows failure actions can automatically restart a service when its process exits. That behavior conflicts with a deliberate stop, update, or reinstall. `suspend_restart` therefore captures the service's existing failure actions, saves them under the machine-level registry location `SOFTWARE\\OpenFrameSavedFailureActions`, and temporarily replaces them with an empty action list.
 
-`remove_service` is a Windows-specific cleanup routine. It skips removal when the service is already missing, attempts a stop without allowing the stop path itself to delete the service, then sends the SCM delete operation and waits for disappearance. Failure to stop is logged before deletion is attempted, allowing deletion to recover registrations that cannot be gracefully stopped.
+The ownership model is defensive:
 
-## Component Interaction Sequence
+- `RestartSuspension::restore` puts the original actions back and removes the saved registry value.
+- If restoration fails, the saved value remains available for a later recovery attempt.
+- If the suspension object is dropped while restoration is still pending, its Windows drop implementation starts a dedicated thread so a blocking SCM call does not block or cancel the async runtime.
+- `restore_saved_failure_actions` scans all saved service entries and restores each one, allowing the next client start to repair an interrupted stop.
+- Unknown serialized action types are not applied, preventing the module from silently writing an incomplete failure-action configuration.
+- If the service was removed during the stop, restoration is treated as unnecessary.
 
-This sequence summarizes the relationship among a lifecycle caller, the service module, its bounded blocking-call facility, the SCM, and the process fallback.
+## Status Semantics
 
-```mermaid
-sequenceDiagram
-    participant Caller
-    participant ServiceModule
-    participant PermitPool
-    participant SCM
-    participant ProcessControl
-    Caller->>ServiceModule: stop service with deletion policy
-    ServiceModule->>PermitPool: run timed SCM stop call
-    PermitPool->>SCM: request stop
-    SCM-->>PermitPool: stop result
-    PermitPool-->>ServiceModule: result or timeout
-    alt service reaches stopped state
-        ServiceModule-->>Caller: success
-    else stop fails or remains active
-        ServiceModule->>PermitPool: run timed SCM status query
-        PermitPool->>SCM: query state and process ID
-        SCM-->>PermitPool: status
-        PermitPool-->>ServiceModule: status
-        alt process ID available
-            ServiceModule->>ProcessControl: terminate process tree
-        else image path fallback
-            ServiceModule->>PermitPool: query service configuration
-            PermitPool->>SCM: read executable path
-            SCM-->>PermitPool: executable path
-            PermitPool-->>ServiceModule: executable path
-            ServiceModule->>ProcessControl: terminate exact path matches
-        end
-        ServiceModule->>SCM: recheck stopped or absent state
-        SCM-->>ServiceModule: current state
-        ServiceModule-->>Caller: success or policy constrained error
-    end
-```
+The module deliberately distinguishes a stopped service, a missing service, and an unqueryable service.
 
-## Operational Notes for Maintainers
+| Result | Meaning | Typical use |
+| --- | --- | --- |
+| `Some(true)` from `service_running_state` | SCM returned a state other than `Stopped` | Service is present and active or transitioning |
+| `Some(false)` from `service_running_state` | SCM returned `Stopped` | Service is present but inactive |
+| `None` from `service_running_state` | SCM query failed, timed out, or the service could not be opened | Do not assume the service is safe to overwrite |
+| `true` from `service_clear_for_install` | Service is stopped or absent | Installation may proceed |
+| `false` from `service_clear_for_install` | Service is active, transitional, or unqueryable | Installation should stop rather than overwrite the registration |
 
-- Preserve the distinction between an SCM call that cannot acquire capacity and a call that has timed out while still parked in SCM. The latter must not be retried blindly because it continues to hold a permit.
-- Preserve post-start confirmation. A successful request to start does not prove the service reached `RUNNING`.
-- Keep the `allow_delete` policy at call sites explicit. Passing `true` from an update or restore flow risks deleting a service that the flow cannot recreate.
-- Treat missing and already-stopped services as idempotent stop outcomes. This makes cleanup and uninstall resilient to partial prior state.
-- Preserve exact executable-path matching in the no-process-ID force-stop branch. A filename-only match can terminate unrelated installed tools.
-- The non-Windows no-op behavior for selected verification and install-clear functions is deliberate platform policy, not an omission of service manager support.
+The conservative install check is important for `StopPending`: replacing a service while an old process or registration is still active can leave the client with an unusable service definition.
 
-## Failure Visibility
+## Error Handling and Observability
 
-The module wraps process execution and SCM errors with operation-specific context. Logging records start attempt counts, retry delays, SCM status-query failures, stop escalation, process identifiers, executable-path fallback actions, and deletion confirmation problems. These records should be the primary diagnostic evidence when an install, upgrade, or uninstall reports a service lifecycle failure.
+The module uses `anyhow` for contextual errors and `tracing` for operational logs. Log messages identify the service name, platform operation, retry attempt, SCM state, and escalation stage. Important observability points include:
+
+- Start retry and permanent-error classification.
+- SCM call timeouts and permit-pool exhaustion.
+- Failure-action suspension and restoration problems.
+- Stop polling failures and consecutive SCM query failures.
+- Process-tree termination attempts and executable-path fallback matching.
+- Service deletion and confirmation that the service disappeared.
+
+The implementation surfaces Windows API error text, including the underlying operating-system error detail for `Winapi` failures, instead of retaining only a generic wrapper message.
+
+## Configuration Dependencies
+
+Platform System Service reads service-stop timing and retry values from the client configuration module. The provided implementation references these categories of configuration:
+
+- Start retry delays.
+- Windows SCM query timeout.
+- Windows start and stop call timeouts.
+- Maximum in-flight SCM calls.
+- Polling interval and maximum polling attempts.
+- Maximum consecutive SCM query failures.
+- Maximum force-kill attempts.
+
+The module intentionally obtains these values from shared configuration rather than defining lifecycle timing locally. This keeps start, stop, and recovery behavior adjustable without changing the platform algorithms.
+
+## Concurrency and Safety Design
+
+Several design choices protect the client from service-manager edge cases:
+
+1. **Blocking SCM isolation:** Windows SCM calls run outside the async runtime.
+2. **Permit bounding:** The shared timed permit pool limits how many timed-out calls can remain parked in SCM.
+3. **No unsafe repeated starts:** A successful start call is followed by status confirmation, and retries are limited to the configured schedule.
+4. **Controlled deletion:** Service deletion is opt-in through `allow_delete` and is reserved for workflows that can recreate the service.
+5. **Full-path process matching:** Fallback termination targets the configured executable path, not only an image name.
+6. **Interrupted-stop recovery:** Failure actions are persisted before being cleared, so a process crash does not permanently remove restart behavior.
+7. **Conservative installation checks:** An unqueryable service is not considered safe to replace.
+
+## Typical Lifecycle Scenarios
+
+### Fresh Installation
+
+A service installation workflow can use `service_clear_for_install` before replacing an existing registration, stop the existing service with deletion permitted when required, install the new service definition, and call `verify_service_running` to confirm that the new registration is active.
+
+### Client Update
+
+An update workflow should suspend restart actions before stopping the service, pass `allow_delete = false` to `stop_service`, perform the binary replacement, restore failure actions, and verify the service after restart. If stopping fails, the service registration remains available for repair instead of being deleted.
+
+### Uninstall
+
+An uninstall workflow can stop the service, permit deletion when the service is wedged, and then remove the service registration. The Windows deletion path waits for the service to disappear so a later installation does not encounter `ERROR_SERVICE_MARKED_FOR_DELETE`.
+
+### Interrupted Windows Stop
+
+If a process terminates after failure actions are cleared but before normal restoration, the saved registry record remains. A later invocation of `restore_saved_failure_actions` reconstructs the original action list and removes the saved record after successful restoration.
+
+## Maintenance Guidance
+
+When changing this module:
+
+- Preserve the distinction between transient SCM errors, permanent errors, and an unresponsive SCM.
+- Do not broaden `allow_delete` usage into update or restore paths.
+- Keep blocking Windows calls outside the async runtime and within the permit-pool limits.
+- Update the stop-configuration values and tests together when changing retry or polling behavior.
+- Preserve full executable-path matching in force-stop fallback logic.
+- Treat failure-action persistence as recovery state, not disposable cache data.
+- Test Windows-specific behavior separately from macOS and Linux command invocation because most safety logic is conditionally compiled.
+
+## Source Reference
+
+The implementation documented here is maintained in the OpenFrame OSS Library source file [system_service.rs](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/platform/system_service.rs).

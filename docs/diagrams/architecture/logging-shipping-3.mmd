@@ -1,14 +1,18 @@
-flowchart LR
-    subgraph Library["OpenFrame OSS Library artifact"]
-        Shipping["Logging Shipping"]
-        Parser["Logging Parse"]
-        Sources["Logging Sources"]
-        Rotation["Logging Rotation"]
-        Streaming["Logging NATS Streaming"]
-        KeyService["Log Key Service"]
+sequenceDiagram
+    participant Caller as Log Producer
+    participant Handle as LogShipper
+    participant Queue as Tokio Channel
+    participant Worker as Shipping Task
+    participant Server as Logging Endpoint
+
+    Caller->>Handle: send(log)
+    Handle->>Queue: enqueue String
+    Queue-->>Worker: receive log
+    Worker->>Worker: append to batch
+    alt batch reaches 100 logs
+        Worker->>Server: POST JSON LogBatch
+    else queue is quiet for 30 seconds
+        Worker->>Server: POST JSON LogBatch
     end
-    Parser -->|"parsed entries"| Sources
-    Sources -->|"source reads"| Rotation
-    Shipping -->|"HTTP JSON batches"| HttpEndpoint["Configured endpoint"]
-    Streaming -->|"NATS publish path"| Nats["NATS"]
-    KeyService -->|"retrieves log key"| HttpEndpoint
+    Server-->>Worker: HTTP response
+    Worker-->>Caller: send already returned after queue acceptance

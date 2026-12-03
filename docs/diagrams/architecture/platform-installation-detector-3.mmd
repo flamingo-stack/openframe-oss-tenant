@@ -1,24 +1,16 @@
 sequenceDiagram
     participant Caller
-    participant Detector as "Platform Installation Detector"
-    participant Directories as "DirectoryManager"
-    participant Host as "Operating system"
-    Caller->>Detector: detect_actual_installation(tool ID, config, directories)
+    participant Detector
+    participant OS
+    participant Dirs
+    Caller->>Detector: detect_actual_installation(tool_id, config, directories)
     Detector->>Detector: Inspect installation type
-    alt Service configuration
-        Detector->>Detector: Read service name
-        alt Service name missing
-            Detector-->>Caller: None
-        else Service name available
-            Detector->>Host: Check platform service registration
-            alt Registration found
-                Detector->>Directories: Resolve tool executable path
-                Directories-->>Detector: Expected executable path
-                Detector-->>Caller: Service installation metadata
-            else Registration absent or unsupported platform
-                Detector-->>Caller: None
-            end
-        end
-    else Standard or GUI application configuration
+    Detector->>OS: Check service registration or LaunchDaemon plist
+    OS-->>Detector: Exists or does not exist
+    alt Service exists
+        Detector->>Dirs: Resolve tool executable path
+        Dirs-->>Detector: Executable path
+        Detector-->>Caller: Installation::Service
+    else Service is absent
         Detector-->>Caller: None
     end

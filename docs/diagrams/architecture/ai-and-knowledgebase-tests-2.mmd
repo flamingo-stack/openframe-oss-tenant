@@ -1,0 +1,8 @@
+flowchart TD
+    Start["Start ordered suite"] --> Setup["Create or read prerequisite state"]
+    Setup --> Exercise["Call domain API facade"]
+    Exercise --> Assert["Assert response and persisted state"]
+    Assert --> Next["Run next ordered case"]
+    Next --> Exercise
+    Assert --> Cleanup["Reset or archive test state"]
+    Cleanup --> Finish["Finish suite"]

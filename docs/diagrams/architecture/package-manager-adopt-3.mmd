@@ -1,0 +1,10 @@
+stateDiagram-v2
+    [*] --> Created
+    Created --> Started: start succeeds
+    Created --> Created: repeated start rejected
+    Started --> Idle: no queued job
+    Idle --> Running: notification received
+    Running --> Reporting: adoption completes or is refused
+    Reporting --> Settling: status publication attempted
+    Settling --> Idle: delivery handled and running cleared
+    Idle --> [*]: process stops

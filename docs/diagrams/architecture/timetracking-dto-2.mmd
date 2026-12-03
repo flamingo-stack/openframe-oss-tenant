@@ -1,6 +1,26 @@
-flowchart TD
-    TestService["OpenFrame test service"] -->|"uses"| TestLibrary["OpenFrame test service core library"]
-    TestLibrary -->|"contains"| TimetrackingDto["Timetracking Dto"]
-    TimetrackingDto -->|"models edge from"| ApiLayer["API time-entry query"]
-    ApiLayer -->|"reads through"| RepositoryLayer["Time-entry repository support"]
-    RepositoryLayer -->|"stores"| MongoDb["MongoDB"]
+classDiagram
+    class TimeEntryConnection {
+        +List~TimeEntryEdge~ edges
+        +PageInfo pageInfo
+        +Integer filteredCount
+        +nodes() List~TimeEntry~
+        +ids() List~String~
+    }
+    class TimeEntryEdge {
+        +TimeEntry node
+        +String cursor
+    }
+    class TimeEntry {
+        +String id
+        +String userId
+        +String ticketId
+        +String organizationId
+        +String startedAt
+        +String endedAt
+        +Long durationSeconds
+        +Long breakSeconds
+        +String state
+        +String source
+    }
+    TimeEntryConnection "1" o-- "0..*" TimeEntryEdge
+    TimeEntryEdge "1" --> "0..1" TimeEntry

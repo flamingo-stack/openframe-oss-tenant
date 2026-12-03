@@ -1,173 +1,228 @@
 # Machine Timezone Run Manager
 
-Machine Timezone Run Manager is an asynchronous OpenFrame client worker that keeps the platform informed of a managed machine's current IANA timezone. It waits for the client's NATS connection, reads the operating system timezone, and publishes a timezone report when the value changes, at the periodic reporting interval, or whenever the client reconnects.
+The Machine Timezone Run Manager is a background coordination service in the OpenFrame client. It periodically resolves the host machine's system timezone and publishes that value through NATS so the platform can maintain current device metadata. It also republishes the timezone after an NATS reconnect, allowing the server-side view to recover after a connection interruption.
 
-The implementation is supplied by the `openframe_agent_lib` Cargo dependency from OpenFrame OSS Library and runs inside this repository's OpenFrame client deployment. Its core implementation is available in the [OpenFrame OSS Library source](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/clients/openframe-client/src/services/machine_timezone_run_manager.rs).
+The implementation is supplied by the `openframe_agent_lib` artifact from OpenFrame OSS Library and is run by this repository's OpenFrame client. The source file is [machine_timezone_run_manager.rs](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/services/machine_timezone_run_manager.rs).
 
-## Purpose and Scope
+## Purpose And Responsibilities
 
-Accurate timezone data lets the server associate a device with its reported local timezone. The manager is deliberately narrow in scope:
+The Machine Timezone Run Manager has four responsibilities:
 
-- It orchestrates when timezone reports are attempted.
-- It obtains the timezone through `DeviceDataFetcher`.
-- It delegates message construction, machine identity lookup, serialization, and JetStream acknowledgement to `MachineTimezonePublisher`.
-- It does not persist a timezone cache, alter the host timezone, or process inbound commands.
+- Wait until the NATS client is connected before beginning reports.
+- Poll the local device timezone every five minutes.
+- Avoid repeatedly publishing an unchanged timezone during ordinary polling.
+- Force a fresh report after reconnection, with a 30-second publication timeout.
 
-The in-memory `last_sent` value suppresses unchanged values on ordinary timer ticks. A client restart resets that value, so the new process reports again after it becomes connected.
+The manager does not discover the timezone itself and does not construct the wire message directly. It delegates local discovery to `DeviceDataFetcher` and delivery to `MachineTimezonePublisher`.
 
-## Runtime Placement
-
-The OpenFrame client constructs and owns the manager as part of its application composition. During client startup, registration and authentication complete, the NATS connection is established, and the NATS watchdog starts before the client invokes `MachineTimezoneRunManager.start()`. Calling `start()` logs startup and spawns the manager's asynchronous loop; it does not block the remaining client startup sequence.
+## Architecture Overview
 
 ```mermaid
 flowchart LR
-    ClientStart["OpenFrame client startup"] --> NatsConnect["Connect to NATS"]
-    NatsConnect --> Watchdog["Start NATS connection watchdog"]
-    Watchdog --> TimezoneStart["Start Machine Timezone Run Manager"]
-    TimezoneStart --> Worker["Background timezone worker"]
-    Worker --> Publisher["Machine Timezone Publisher"]
-    Publisher --> JetStream["NATS JetStream"]
-    JetStream --> Listener["Server timezone listener"]
-    Listener --> MachineService["Machine timezone service"]
-```
-
-On the server side, the Java `MachineTimezoneListener` consumes `machine.*.timezone` from the `MACHINE_TIMEZONE` stream. It extracts the machine identifier from the subject, deserializes the timezone message, ignores blank timezone values after acknowledging them, and otherwise updates the machine timezone before acknowledging the JetStream delivery. Exceptions are left unacknowledged so JetStream can redeliver them.
-
-## Components and Responsibilities
-
-| Component | Responsibility |
-| --- | --- |
-| `MachineTimezoneRunManager` | Coordinates connection readiness, periodic polling, reconnect notifications, duplicate suppression, publish timeout handling, and task termination when its reconnect channel closes. |
-| `DeviceDataFetcher` | Resolves the operating system's IANA timezone using the client-side timezone provider. A resolution failure returns no value, causing the current reporting opportunity to be skipped. |
-| `MachineTimezonePublisher` | Retrieves the configured machine ID, builds `MachineTimezoneMessage`, serializes it as JSON, and publishes with a JetStream acknowledgement requirement. |
-| `NatsConnectionManager` | Exposes the active client and a broadcast subscription that signals successful reconnects after the initial connection. |
-| `NatsMessagePublisher` | Performs JetStream publication and waits for the broker acknowledgement. |
-| `MachineTimezoneMessage` | Wire payload containing the `timezone` string. |
-| Server `MachineTimezoneListener` | Validates and applies reports on the server-side consumer. |
-
-## Dependency Architecture
-
-The manager has three constructor dependencies. All are value-owned and clonable, allowing `start()` to move a clone into the Tokio task while the owning client remains available for other runtime services.
-
-```mermaid
-flowchart TD
-    RunManager["Machine Timezone Run Manager"] --> Fetcher["Device Data Fetcher"]
-    RunManager --> Publisher["Machine Timezone Publisher"]
+    ClientRuntime["OpenFrame Client Runtime"] --> RunManager["Machine Timezone Run Manager"]
+    RunManager --> DeviceFetcher["Device Data Fetcher"]
+    DeviceFetcher --> SystemTimezone["Host System Timezone"]
     RunManager --> ConnectionManager["NATS Connection Manager"]
-    Fetcher --> HostTimezone["Host IANA timezone"]
-    ConnectionManager --> ActiveClient["Active NATS client"]
-    ConnectionManager --> ReconnectEvents["Reconnect broadcast receiver"]
-    Publisher --> ConfigService["Agent Configuration Service"]
+    ConnectionManager --> NatsState["NATS Connection State"]
+    RunManager --> Publisher["Machine Timezone Publisher"]
     Publisher --> Message["Machine Timezone Message"]
-    Publisher --> NatsPublisher["NATS Message Publisher"]
-    NatsPublisher --> JetStream["NATS JetStream"]
-    ConfigService --> MachineId["Configured machine ID"]
+    Publisher --> Nats["NATS"]
 ```
 
-### Construction
+The manager is an orchestration layer. The connection manager supplies connection readiness and reconnect notifications, while the publisher owns the transport and configuration details required to send the report.
 
-`MachineTimezoneRunManager.new(...)` receives a ready-to-use publisher, data fetcher, and connection manager. It performs no I/O and does not validate connection state. This separates dependency assembly from background execution.
+## Core Components
 
-### Startup and Connection Readiness
+### Machine Timezone Run Manager
 
-`start()` spawns `run()` onto Tokio. The worker first subscribes to reconnect notifications, then polls the connection manager every 500 milliseconds until it can obtain a client whose connection state is `Connected`. No timezone lookup or publish is attempted before this condition holds.
+`MachineTimezoneRunManager` is a cloneable service object containing three collaborators:
 
-The NATS connection manager emits its reconnect broadcast only on a later `Connected` event, not the initial connection. Therefore, normal initial reporting comes from the interval-driven path after the readiness wait, while reconnect reporting is explicitly event-driven.
+- `MachineTimezonePublisher` for publishing the resolved timezone.
+- `DeviceDataFetcher` for reading the current system timezone.
+- `NatsConnectionManager` for checking connection state and subscribing to reconnect events.
 
-## Reporting Flow
+The public methods are:
 
-After connection readiness, the manager creates a 300-second Tokio interval and initializes `last_sent` as empty. Tokio intervals yield an initial tick immediately, so a connected client normally attempts an initial report without waiting five minutes.
-
-```mermaid
-flowchart TD
-    Start["Worker starts"] --> WaitConnection["Wait for connected NATS client"]
-    WaitConnection --> Trigger["Wait for timer tick or reconnect event"]
-    Trigger --> Resolve["Resolve host timezone"]
-    Resolve --> Found{"Timezone available?"}
-    Found -->|"no"| Skip["Log warning and skip report"]
-    Found -->|"yes"| Changed{"Reconnect or value changed?"}
-    Changed -->|"no"| Suppress["Suppress duplicate report"]
-    Changed -->|"yes"| Publish["Publish with 30 second timeout"]
-    Publish --> Delivered{"Publish acknowledged?"}
-    Delivered -->|"yes"| Remember["Store timezone as last sent"]
-    Delivered -->|"no"| Failure["Log error and retain previous value"]
-    Remember --> Trigger
-    Skip --> Trigger
-    Suppress --> Trigger
-    Failure --> Trigger
-```
-
-### Trigger Rules
-
-| Trigger | Behavior |
+| Method | Role |
 | --- | --- |
-| Initial interval tick | Attempts the first report after NATS is connected. |
-| Five-minute interval tick | Reads the timezone and publishes only if it differs from the last successfully sent value. |
-| Reconnect event | Reads and publishes even when the timezone matches `last_sent`, refreshing server state after reconnection. |
-| Lagged reconnect receiver | Treats the receiver lag as a reconnect trigger, favoring a refresh instead of dropping the report opportunity. |
-| Closed reconnect receiver | Logs an error and stops the worker permanently. |
+| `new` | Creates a manager from the publisher, device data fetcher, and NATS connection manager. |
+| `start` | Logs startup and spawns the asynchronous run loop without blocking the caller. |
+| `run` | Internal asynchronous loop that waits for connectivity, schedules reports, filters duplicates, and handles reconnects. |
 
-### Publish Contract
+### Device Data Fetcher
 
-`MachineTimezonePublisher.publish_timezone(...)` obtains the registered machine ID from agent configuration, serializes a payload shaped as `MachineTimezoneMessage`, and sends it to the subject `machine.{machineId}.timezone`. The underlying publisher creates a JetStream context and waits for the broker acknowledgement. The run manager applies an additional 30-second timeout around that operation.
+`DeviceDataFetcher::get_timezone` is the local data source. It returns an optional timezone value. When the operating system timezone cannot be resolved, the manager logs a warning and skips that reporting cycle rather than publishing an incomplete message.
 
-A successful acknowledgement is the only outcome that updates `last_sent`. Publisher errors and timeouts are logged, but do not advance the cache. The next timer tick or reconnect therefore has another opportunity to send the current timezone.
+### Machine Timezone Publisher
+
+`MachineTimezonePublisher::publish_timezone` is the delivery boundary. The manager passes the timezone string to this collaborator and treats the operation as successful only when it completes within the configured timeout and returns `Ok(())`.
+
+The publisher assembles a `MachineTimezoneMessage` whose payload contains a single `timezone` field:
+
+```rust
+pub struct MachineTimezoneMessage {
+    pub timezone: String,
+}
+```
+
+### NATS Connection Manager
+
+`NatsConnectionManager` provides two inputs used by the run loop:
+
+- `get_client`, used to determine whether a client currently exists and is in the `Connected` state.
+- `subscribe_reconnect`, used to receive notifications when the connection is re-established.
+
+The manager treats a reconnect notification as a synchronization trigger, not merely as a transport event: the next available timezone is published even if it matches the value most recently sent before the disconnect.
+
+## Runtime Flow
 
 ```mermaid
 sequenceDiagram
-    participant Manager as Machine Timezone Run Manager
+    participant Runtime as Client Runtime
+    participant Manager as Timezone Run Manager
+    participant NatsManager as NATS Connection Manager
     participant Fetcher as Device Data Fetcher
-    participant Publisher as Machine Timezone Publisher
-    participant Nats as NATS JetStream
-    participant Server as Server Timezone Listener
+    participant Publisher as Timezone Publisher
+    participant Nats as NATS
 
-    Manager->>Fetcher: get timezone
-    Fetcher-->>Manager: IANA timezone or no value
-    alt timezone available and report required
-        Manager->>Publisher: publish timezone
-        Publisher->>Nats: publish machine timezone subject
-        Nats-->>Publisher: JetStream acknowledgement
-        Publisher-->>Manager: success
-        Nats->>Server: deliver timezone message
-        Server->>Server: update machine timezone
-        Server->>Nats: acknowledge delivery
-    else timezone unavailable or unchanged tick
-        Manager->>Manager: log skip or suppress duplicate
+    Runtime->>Manager: start()
+    Manager->>Manager: Spawn asynchronous run loop
+    Manager->>NatsManager: get_client()
+    NatsManager-->>Manager: Connection state
+    loop Until Connected
+        Manager->>Manager: Sleep 500 milliseconds
+        Manager->>NatsManager: get_client()
+        NatsManager-->>Manager: Connection state
+    end
+    loop Every five minutes or after reconnect
+        NatsManager-->>Manager: Reconnect notification or timer tick
+        Manager->>Fetcher: get_timezone()
+        Fetcher-->>Manager: Optional timezone
+        Manager->>Publisher: publish_timezone(timezone)
+        Publisher->>Nats: Publish timezone report
+        Nats-->>Publisher: Publish result
+        Publisher-->>Manager: Success or error
     end
 ```
 
-## Failure Handling and Operational Semantics
+## Startup And Connection Readiness
 
-The worker is resilient to transient reporting failures but intentionally has bounded behavior:
+Calling `start` performs two actions:
 
-- **Unavailable connection at startup:** it remains in the 500-millisecond readiness loop until a connected client becomes available.
-- **Timezone lookup failure:** it warns and skips the current trigger. No fallback value is generated.
-- **Broker or serialization failure:** it logs the error and retains the last successful value, allowing a later trigger to retry.
-- **Publish stall:** it logs a timeout after 30 seconds, indicating that NATS may be disconnected; the task continues.
-- **Reconnect burst:** broadcast receiver lag is treated as a reason to publish rather than as a terminal error.
-- **Reconnect channel closure:** it is considered terminal for this worker. The worker logs an error and returns.
+1. It writes an informational startup log.
+2. It spawns `run` on the Tokio runtime using a clone of the manager.
 
-Because the cache is memory-only, no local durable state needs migration or cleanup. This also means the module offers at-least-opportunity reporting rather than a durable outbox: failed reports are retried only through future interval or reconnect triggers.
+The run loop subscribes to reconnect events before waiting for the initial connection. It then repeatedly calls `get_client` until the client exists and reports `State::Connected`. The polling delay is 500 milliseconds, represented by `CONNECT_WAIT_POLL`.
 
-## Maintenance Guidance
+This startup gate prevents the initial timezone report from racing the creation of the NATS connection. It does not impose a maximum wait duration; if NATS remains unavailable, the task continues waiting.
 
-When changing this module, preserve the following behavioral boundaries:
+## Reporting And Deduplication
 
-1. Keep connection readiness ahead of the first report so the publisher is not used before NATS is usable.
-2. Preserve reconnect-triggered publication even when the timezone is unchanged; this refreshes data after transport recovery.
-3. Update `last_sent` only after the publisher completes successfully within the timeout.
-4. Treat an unresolved timezone as non-fatal and avoid publishing an invented default.
-5. Maintain the bounded publish timeout so a stalled transport does not permanently block the reporting loop.
-6. Keep the subject and payload compatible with the server listener: the machine ID belongs in the subject and the JSON payload supplies a nonblank timezone string.
+After connection readiness, the manager creates a five-minute Tokio interval using `TIMEZONE_POLL_INTERVAL`. It stores the last successfully published timezone in `last_sent`.
 
-## Observability
+For each interval tick, the manager:
 
-The manager emits structured tracing at key lifecycle points:
+1. Calls `get_timezone`.
+2. Skips the cycle and logs a warning if no timezone is available.
+3. Compares the resolved value with `last_sent`.
+4. Skips ordinary polling when the value has not changed.
+5. Publishes the value when it is new or when the trigger was a reconnect.
+6. Updates `last_sent` only after a successful publication.
 
-| Level | Event |
+This means a failed publish does not suppress a later retry: the failed value is not recorded as sent.
+
+```mermaid
+flowchart TD
+    Tick["Timer Tick Or Reconnect"] --> Resolve["Resolve System Timezone"]
+    Resolve --> Available{"Timezone Available?"}
+    Available -->|"No"| Warn["Log Warning And Skip"]
+    Available -->|"Yes"| Reconnect{"Reconnect Trigger?"}
+    Reconnect -->|"Yes"| Publish["Publish With Timeout"]
+    Reconnect -->|"No"| Changed{"Timezone Differs From Last Sent?"}
+    Changed -->|"No"| Skip["Skip Duplicate"]
+    Changed -->|"Yes"| Publish
+    Publish --> Result{"Publication Succeeds?"}
+    Result -->|"Yes"| Remember["Remember Last Sent Timezone"]
+    Result -->|"No"| LogError["Log Error Without Updating State"]
+```
+
+## Reconnect Behavior
+
+The manager receives reconnect events through a Tokio broadcast receiver. The `select` operation classifies the event source as follows:
+
+- A timer tick sets `on_reconnect` to `false`.
+- A successful reconnect notification sets `on_reconnect` to `true`.
+- A lagged broadcast receiver also sets `on_reconnect` to `true`, favoring resynchronization when one or more notifications were missed.
+- A closed reconnect channel logs an error and terminates the run loop.
+
+When `on_reconnect` is true, duplicate suppression is bypassed. The current timezone is therefore sent again even when it equals `last_sent`, which re-establishes the report after a transport interruption.
+
+## Error And Timeout Handling
+
+The manager handles failures locally within the background task:
+
+| Condition | Behavior |
 | --- | --- |
-| Info | The manager starts. |
-| Warn | The local timezone cannot be resolved. |
-| Error | Publishing fails, a report times out, or the reconnect channel closes. |
+| System timezone cannot be resolved | Log a warning and skip the current cycle. |
+| Publisher returns an error | Log an error and leave `last_sent` unchanged. |
+| Publication exceeds 30 seconds | Log a timeout error and leave `last_sent` unchanged. |
+| Reconnect broadcast is lagged | Treat the next cycle as a reconnect and publish the current timezone. |
+| Reconnect broadcast is closed | Log an error and stop the run loop. |
+| NATS is not connected at startup | Continue checking every 500 milliseconds. |
 
-To diagnose stale timezone data, first confirm that the client authenticated and connected to NATS, then inspect client logs for timezone resolution, publish, or timeout failures. Next, verify the server-side timezone consumer is receiving messages on the machine timezone stream. The publisher logs the resolved timezone and destination subject only after a successful broker-acknowledged publish.
+`TIMEZONE_PUBLISH_TIMEOUT` limits the time spent awaiting `publish_timezone` to 30 seconds. The timeout message explicitly indicates that NATS may be disconnected, but the manager itself does not perform a separate reconnect operation; that responsibility belongs to `NatsConnectionManager`.
+
+## Timing Model
+
+The service uses three independent timing values:
+
+| Constant | Value | Purpose |
+| --- | ---: | --- |
+| `TIMEZONE_POLL_INTERVAL` | 300 seconds | Ordinary timezone polling interval. |
+| `TIMEZONE_PUBLISH_TIMEOUT` | 30 seconds | Maximum wait for one publication attempt. |
+| `CONNECT_WAIT_POLL` | 500 milliseconds | Delay between initial connection checks. |
+
+A reconnect notification can cause a report between ordinary five-minute ticks. The implementation does not compare timestamps or calculate timezone transitions itself; it samples the current value whenever a timer or reconnect event selects the reporting branch.
+
+## State And Concurrency
+
+The manager is `Clone` because `start` moves a clone into a Tokio task while allowing the caller to retain the original service handle. The run loop owns its `last_sent` state, so duplicate suppression is local to one manager task and requires no shared lock.
+
+The event loop waits on either:
+
+- The interval timer, or
+- The reconnect broadcast receiver.
+
+The reporting operation is awaited with a timeout, allowing the task to continue handling future events after a bounded publication failure. No explicit shutdown method is exposed by this module. Normal termination occurs when the reconnect channel is closed or when the process shuts down.
+
+## Integration Boundaries
+
+The Machine Timezone Run Manager fits into the client service layer as follows:
+
+```mermaid
+flowchart TD
+    ServiceStartup["Client Service Startup"] --> ManagerStart["Machine Timezone Run Manager start()"]
+    ManagerStart --> Readiness["Wait For Connected NATS Client"]
+    Readiness --> Schedule["Five Minute Polling Loop"]
+    Reconnect["NATS Reconnect Event"] --> Schedule
+    Schedule --> Fetch["Device Data Fetcher get_timezone()"]
+    Fetch --> Publish["Machine Timezone Publisher publish_timezone()"]
+    Publish --> Wire["Machine Timezone Message"]
+    Wire --> Transport["NATS Transport"]
+```
+
+The module should remain focused on scheduling and retry semantics. Changes to timezone detection belong in the device data fetching layer, changes to message shape belong in the machine timezone model, and changes to NATS subject or authentication behavior belong in the publisher and connection layers.
+
+## Operational Considerations
+
+- A timezone report is emitted at most once per five-minute polling interval when the timezone is unchanged, plus an additional report after reconnect.
+- A timezone change is detected on the next polling tick unless it coincides with a reconnect-triggered cycle.
+- The first report is deferred until NATS is connected.
+- A successful publish is the only event that advances deduplication state.
+- Reconnect events intentionally override deduplication to restore downstream state.
+- Missing timezone data is non-fatal and does not stop the background task.
+- The run manager depends on the OpenFrame OSS Library implementation consumed by the OpenFrame client. The repository ecosystem records the upstream Maven libraries at version `7.0.11` and the Cargo `openframe_agent_lib` artifact at version `0.0.5`.
+
+## Source And Ownership
+
+The Machine Timezone Run Manager is implemented in OpenFrame OSS Library rather than in this tenant repository. Use the linked upstream source when reviewing implementation details, changing timing constants, or tracing the publisher and connection-manager contracts. This repository runs the assembled client artifact as part of the OpenFrame tenant deployment.

@@ -1,0 +1,16 @@
+sequenceDiagram
+    participant Caller as Test Service
+    participant Client as Slack Integration/Slack Client
+    participant Slack as Slack Transport
+    Caller->>Client: postMessage(text)
+    Client->>Client: Select configured transport
+    alt Bot transport
+        Client->>Slack: chatPostMessage(channel, text)
+        Slack-->>Client: API response
+    else Webhook transport
+        Client->>Slack: Send webhook payload(text)
+        Slack-->>Client: Webhook response
+    else No transport
+        Client->>Client: Write warning and message to logs
+    end
+    Client-->>Caller: Return void

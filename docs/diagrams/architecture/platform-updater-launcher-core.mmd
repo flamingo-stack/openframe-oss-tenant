@@ -1,0 +1,11 @@
+flowchart LR
+    Client["OpenFrame Client"] --> UpdateService["Client Update Orchestration"]
+    UpdateService --> Launcher["Platform Updater Launcher Core"]
+    Launcher --> Linux["Linux Launcher"]
+    Launcher --> MacOS["macOS Launcher"]
+    Launcher --> Windows["Windows Launcher"]
+    Linux --> Updater["Updater Process"]
+    MacOS --> Updater
+    Windows --> Updater
+    Updater --> Target["Target Client Binary"]
+    Updater --> State["Update State and Recovery Files"]

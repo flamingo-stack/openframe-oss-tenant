@@ -1,13 +1,14 @@
 flowchart TD
-    Start["Read persisted machine info"] --> ReadOnce["Read platform store"]
-    ReadOnce --> Missing{"Store missing?"}
-    Missing -->|"yes"| Fresh["Return no record"]
-    Missing -->|"no"| Permission{"Permission denied?"}
-    Permission -->|"yes"| Repair["Repair storage permissions"]
-    Repair --> Retry["Read platform store once more"]
-    Retry --> RetryResult{"Valid complete record?"}
-    RetryResult -->|"yes"| Reuse["Return persisted record"]
-    RetryResult -->|"no"| ReadError["Return read error"]
-    Permission -->|"no"| Valid{"Valid complete record?"}
-    Valid -->|"yes"| Reuse
-    Valid -->|"no"| ReadError
+    Start["Caller invokes read"] --> Attempt["Read platform store"]
+    Attempt --> Missing{{"Store absent?"}}
+    Missing -->|"Yes"| Fresh["Return Ok(None)"]
+    Missing -->|"No"| Decode["Decode JSON and validate required fields"]
+    Decode --> Valid{{"Record valid?"}}
+    Valid -->|"Yes"| Found["Return Ok(Some(info))"]
+    Valid -->|"No"| Failure["Return contextual error"]
+    Attempt --> Permission{{"Permission denied?"}}
+    Permission -->|"No"| Failure
+    Permission -->|"Yes"| Repair["Repair platform permissions"]
+    Repair --> Retry["Retry read once"]
+    Retry --> Decode
+    Retry --> Failure

@@ -1,8 +1,28 @@
-flowchart TD
-    Run["run()"] --> Registry["winreg Registry Access"]
-    Run --> Errors["anyhow Result Boundary"]
-    Run --> Logs["tracing Events"]
-    Registry --> RawValue["Raw Path Value"]
-    RawValue --> Decision["Type and Content Decision"]
-    Decision --> Write["Corrected Registry Value"]
-    Errors --> Logs
+sequenceDiagram
+    participant Start as OpenFrame Client Startup
+    participant Run as Path Migration Runner
+    participant Reg as Windows Registry
+    participant Trace as Tracing Logger
+    Start->>Run: run()
+    Run->>Reg: Open machine Environment key
+    Reg-->>Run: Key handle or error
+    Run->>Reg: Read raw Path value
+    Reg-->>Run: Type and UTF-16 bytes
+    alt Type is not REG_SZ
+        Run-->>Start: Return without change
+    else Type is REG_SZ
+        Run->>Run: Decode path and inspect percent characters
+        alt No percent character
+            Run-->>Start: Return without change
+        else Expandable variable detected
+            Run->>Trace: Log repair start
+            Run->>Reg: Write same text as REG_EXPAND_SZ
+            Reg-->>Run: Success or error
+            alt Write succeeds
+                Run->>Trace: Log repair success
+            else Write fails
+                Run->>Trace: Log warning
+            end
+            Run-->>Start: Return
+        end
+    end

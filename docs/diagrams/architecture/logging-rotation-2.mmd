@@ -1,7 +1,12 @@
-stateDiagram-v2
-    [*] --> Reading
-    Reading --> Reading: "offset below file size"
-    Reading --> Eligible: "offset reaches file size, size at least 10 MiB"
-    Eligible --> Archived: "gzip archive succeeds"
-    Archived --> Reading: "truncate log, set offset to zero"
-    Eligible --> Reading: "archive operation fails"
+flowchart TD
+    Start["Rotation Check"] --> Metadata["Read Active Log Metadata"]
+    Metadata -->|"read fails"| Return["Return Without Changes"]
+    Metadata -->|"read succeeds"| Complete{{"Offset At Or Beyond File Size?"}}
+    Complete -->|"no"| Wait["Keep Active File"]
+    Complete -->|"yes"| Size{{"File Size At Least 10 MiB?"}}
+    Size -->|"no"| Wait
+    Size -->|"yes"| Compress["Compress Full Log"]
+    Compress -->|"fails"| Error["Log Error, Preserve Offset"]
+    Compress -->|"succeeds"| Truncate["Truncate Active Log"]
+    Truncate --> Reset["Reset Offset To Zero"]
+    Reset --> Persist["Persist Zero Offset"]

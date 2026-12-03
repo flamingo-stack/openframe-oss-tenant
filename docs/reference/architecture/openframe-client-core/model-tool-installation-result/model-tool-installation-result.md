@@ -1,124 +1,198 @@
 # Model Tool Installation Result
 
-Model Tool Installation Result defines the minimal Rust payload used to identify the tool-agent record associated with a tool installation result. It is implemented by the `ToolInstallationResult` struct in the upstream **OpenFrame OSS Library** crate, `openframe_agent_lib`, which this repository consumes at version `v0.0.5`.
+## Overview
 
-The module contains one serializable model with one field: `tool_agent_id`. It carries identity only; it does not encode success or failure, diagnostics, installed version, timestamps, or artifact metadata. Consumers that need those semantics must obtain them from the surrounding installation workflow or a different message model.
+The Model Tool Installation Result module defines the result payload produced by the OpenFrame client after a tool installation operation. It is a small Rust data model containing the identifier of the tool agent associated with the installation.
 
-## Source and Ownership
+The model is implemented in the OpenFrame OSS Library and is consumed at runtime by this repository's OpenFrame client. Its source is [`tool_installation_result.rs`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/models/tool_installation_result.rs).
 
-The model is supplied by the OpenFrame OSS Library rather than implemented in this repository. The repository assembles that library into the OpenFrame client runtime.
+## Purpose
 
-| Item | Value |
-|---|---|
-| Crate | `openframe_agent_lib` |
-| Type | `ToolInstallationResult` |
-| Upstream source | [tool_installation_result.rs](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/clients/openframe-client/src/models/tool_installation_result.rs) |
+The Model Tool Installation Result module provides a stable, serializable representation of the tool agent created, updated, or otherwise associated with a tool installation request. Its responsibilities are intentionally narrow:
+
+- Identify the tool agent related to an installation result.
+- Serialize the result for transport or persistence.
+- Deserialize an incoming result into a strongly typed Rust value.
+- Provide a shared contract between tool-installation processing and result publication.
+
+The model does not perform installation, download assets, validate operating-system compatibility, manage processes, or publish messages by itself. Those concerns belong to the surrounding tool installation and messaging components.
+
+## Source And Ownership
+
+| Property | Value |
+| --- | --- |
+| Source repository | OpenFrame OSS Library |
+| Source file | `clients/openframe-client/src/models/tool_installation_result.rs` |
+| Runtime consumer | OpenFrame client in OpenFrame OSS Tenant |
+| Rust type | `ToolInstallationResult` |
 | Serialization | Serde `Serialize` and `Deserialize` |
-| Payload field | `tool_agent_id: String` |
+| Fields | `tool_agent_id: String` |
+
+The module is part of the `openframe_agent_lib` client library surface used by the tenant repository. Because the implementation is supplied by the library, changes to the structure or its serialization behavior should be coordinated with the library version consumed by the client.
+
+## Architecture Context
+
+The model sits at the boundary between tool-installation execution and result handling. A command handler or installation service performs the operation, constructs a `ToolInstallationResult`, and passes the value to the client result or message pipeline. The result pipeline can then serialize the value for transport or durable delivery.
+
+```mermaid
+flowchart LR
+    Request["Tool installation request"] --> Handler["Tool installation handler"]
+    Handler --> Service["Tool installation service"]
+    Service --> Result["ToolInstallationResult"]
+    Result --> Serializer["Serde serialization"]
+    Serializer --> Delivery["Result delivery or persistence"]
+    Delivery --> Consumer["Platform or API consumer"]
+```
+
+The diagram describes the contract boundary represented by this module. The model itself is passive: it carries data between the active components around it.
 
 ## Data Model
 
-`ToolInstallationResult` derives `Debug`, `Serialize`, and `Deserialize`. Serde therefore maps the public Rust field directly to the JSON property `tool_agent_id` unless an enclosing transport applies additional transformation.
+### ToolInstallationResult
+
+`ToolInstallationResult` is a public Rust structure with one field:
+
+| Field | Rust type | Meaning |
+| --- | --- | --- |
+| `tool_agent_id` | `String` | Identifier of the tool agent associated with the installation result. |
+
+The field is owned rather than borrowed. This allows the result to be moved between asynchronous tasks, message buffers, result stores, and serialization boundaries without retaining a reference to the source request.
+
+The source definition is equivalent to the following:
 
 ```rust
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Serialize, Deserialize)]
 pub struct ToolInstallationResult {
     pub tool_agent_id: String,
 }
 ```
 
-A serialized instance has this shape:
+### Serialization Contract
 
-```json
-{
-  "tool_agent_id": "tool-agent-identifier"
-}
-```
+The type derives Serde's `Serialize` and `Deserialize` traits. This gives the client a standard serialization contract without adding custom conversion logic in the model.
 
-### Contract Boundaries
+The serialized representation contains the `tool_agent_id` property. The exact wire envelope, transport subject, and surrounding message fields are defined by the caller that embeds this model; they are not defined in this file.
 
-| Concern | Responsibility of Model Tool Installation Result |
-|---|---|
-| Correlation | Identifies the target or completed tool-agent record through `tool_agent_id`. |
-| Encoding | Supports serialization and deserialization through Serde. |
-| Domain outcome | Not represented by this struct. There is no result-status or error field. |
-| Validation | Not performed by the struct itself. An empty or malformed identifier is not rejected at this model boundary. |
-| Persistence and delivery | Not implemented by this module. |
+The type also derives `Debug`, which supports diagnostic logging and inspection during installation-result processing. It does not implement installation state transitions, retry policy, or error classification.
 
-## Architecture Context
+## Installation Result Flow
 
-The model belongs to the Rust OpenFrame client model layer. It sits alongside installation-command and installed-tool models, while the client command handler and installation service provide the execution context. The supplied code establishes those neighboring components, but the available code graph records no direct callers, downstream consumers, or tests for `ToolInstallationResult`; do not infer a concrete publication subject or persistence path from this identity payload alone.
-
-```mermaid
-flowchart LR
-    CommandMessage["Tool installation command"] --> Handler["Tool installation handler"]
-    Handler --> InstallationService["Tool installation service"]
-    InstallationService --> InstalledTools["Installed tools service"]
-    InstallationService --> ResultModel["Model Tool Installation Result"]
-    ResultModel --> ResultPayload["Serialized tool agent identifier"]
-```
-
-The diagram describes the module's architectural neighborhood: command processing and installation execution are separate responsibilities, while this module contributes only the identifier payload. It does not claim that the result is emitted at a particular point, because that behavior is not present in the supplied model implementation.
-
-## Component Relationships
-
-```mermaid
-flowchart TD
-    InstallationMessage["Tool installation message"] -->|"supplies tool agent identifier"| InstallationService["Tool installation service"]
-    InstallationService -->|"coordinates installation"| DownloadClient["Tool API and download clients"]
-    InstallationService -->|"records installed state"| InstalledTools["Installed tools service"]
-    InstallationService -->|"associates result identity"| ResultModel["ToolInstallationResult"]
-    ResultModel -->|"Serde serialization"| WirePayload["JSON payload"]
-```
-
-Related responsibilities are deliberately distinct:
-
-- **Tool installation message** carries installation instructions such as the tool-agent identifier, tool identity, version, assets, commands, and service details.
-- **Tool installation service** coordinates downloading, parameter resolution, local directories, process management, installed-tool storage, and connection processing.
-- **Installed tools service** stores information about installed tools.
-- **Model Tool Installation Result** remains a compact correlation model. It identifies the tool-agent record without duplicating installation command or installed-tool state.
-
-## Data Flow
-
-When an installation workflow needs to represent the associated tool-agent identity as a result payload, it creates or deserializes this model and serializes it at the transport boundary.
+The normal conceptual flow is:
 
 ```mermaid
 sequenceDiagram
-    participant Sender as "Result producer"
+    participant Command as "Command handler"
+    participant Install as "Installation service"
     participant Model as "ToolInstallationResult"
-    participant Serde as "Serde"
-    participant Receiver as "Result consumer"
-    Sender->>Model: Create with tool agent identifier
-    Model->>Serde: Serialize
-    Serde-->>Receiver: JSON with tool_agent_id
-    Receiver->>Model: Deserialize when required
+    participant Store as "Result store"
+    participant Transport as "Message transport"
+    Command->>Install: Process installation request
+    Install-->>Command: Return installation outcome
+    Command->>Model: Create result with tool agent identifier
+    Model->>Store: Provide serializable result payload
+    Store->>Transport: Publish or retry result
+    Transport-->>Command: Delivery acknowledgement or failure
 ```
 
-The only guaranteed datum in the payload is the identifier. A receiver must treat completion state, error details, and installed version as unavailable unless another contract supplies them.
+The sequence separates three concerns:
 
-## Lifecycle and Processing Guidance
+1. Installation logic determines whether the operation completes and which tool agent is relevant.
+2. The model carries the resulting identifier in a typed value.
+3. Result storage and transport determine how the value is delivered and recovered.
 
-The model has no methods and no internal state transitions. Its effective lifecycle is determined by its owner:
+## Relationship To Nearby Components
+
+The module tree identifies several components that are logically adjacent to this model:
+
+- **Model Tool Installation Message** supplies the installation request-side data, including asset and source information.
+- **Tool Installation Service** performs or coordinates reserved tool installation work.
+- **Tool Installation Handler** receives command-level installation events and invokes the appropriate service.
+- **Installed Tools Service** maintains installed-tool records after installation processing.
+- **Result Store Core** and **Result Store Ledger** provide durable result handling, recovery, and delivery-state tracking.
+- **Delivery Results Service** settles delivery outcomes for client operations.
+- **Tool API Client** retrieves tool assets needed by installation workflows.
+
+These components are related by responsibility, but the `ToolInstallationResult` type itself only defines the tool agent identifier. Details such as installation status, error messages, asset metadata, and delivery state must be obtained from their respective request, service, or result-envelope types.
+
+## Component Interaction
 
 ```mermaid
 flowchart TD
-    Create["Create or deserialize result"] --> Identify["Read tool agent identifier"]
-    Identify --> Serialize["Serialize for transport or storage"]
-    Serialize --> Consume["Consumer correlates with tool agent"]
+    Message["Model Tool Installation Message"] --> Handler["Tool Installation Handler"]
+    Handler --> Installation["Tool Installation Service"]
+    Installation --> AssetClient["Tool API Client"]
+    Installation --> InstalledTools["Installed Tools Service"]
+    Installation --> ResultModel["ToolInstallationResult"]
+    ResultModel --> ResultStore["Result Store Core"]
+    ResultStore --> Ledger["Result Store Ledger"]
+    Ledger --> Delivery["Delivery Results Service"]
 ```
 
-For maintainers:
+This interaction view distinguishes the request model from the result model. The request describes what should be installed; `ToolInstallationResult` identifies the tool agent associated with the completed operation. The surrounding services determine how that identity is persisted and reported.
 
-1. Preserve the `tool_agent_id` field name when changing transport contracts, because Serde's default mapping exposes that exact name.
-2. Treat the type as a correlation envelope, not an authoritative installation-status record.
-3. Add fields only when every relevant producer and consumer can evolve compatibly; the current model is intentionally minimal.
-4. Keep validation outside this DTO or introduce explicit validation at a service boundary if identifier constraints become required.
+## Invariants And Expectations
+
+The implementation establishes the following practical expectations:
+
+- `tool_agent_id` is always present because it is a non-optional `String`.
+- The model can be serialized and deserialized through Serde.
+- The identifier is represented as text rather than as a numeric value or a domain-specific identifier type.
+- The model is suitable for asynchronous ownership transfer because it owns its string data.
+- No validation rule is enforced by the structure itself. Empty or otherwise invalid identifiers are not rejected by this type alone.
+- No installation outcome enum is present in the structure. A caller that needs success, failure, retry, or pending information must carry that information separately.
+
+Validation, authorization, correlation, and delivery semantics therefore belong to the caller and to the wider client protocol.
+
+## Error Handling
+
+The model does not define an error type or custom deserialization behavior. Errors can still occur at integration boundaries, including:
+
+- Malformed serialized input.
+- A missing `tool_agent_id` property when deserializing a serialized object.
+- A value that is syntactically valid but rejected by a downstream service.
+- An identifier that does not correspond to an installed or registered tool agent.
+
+Callers should handle serialization errors at the transport or persistence boundary and should apply domain validation before acting on the identifier.
 
 ## Operational Considerations
 
-- Logging a `ToolInstallationResult` through its `Debug` implementation exposes the tool-agent identifier. Apply the client logging policy when that identifier is considered sensitive in a deployment.
-- Deserialization accepts the string representation required by Serde; the struct itself does not establish semantic identifier validation.
-- Because no direct callers or tests are recorded for this type in the available full code graph, changes require end-to-end contract review rather than relying on detected in-organization references alone.
+### Logging
 
-## Scope Summary
+Because the type implements `Debug`, callers can inspect it in diagnostic logs. The identifier should be treated as operational metadata: log it only where tool-agent identifiers are appropriate, and avoid exposing broader installation credentials or secrets in the same log context.
 
-Model Tool Installation Result is a library-provided, transport-ready identifier model used in the OpenFrame client domain. Its narrow design helps result-handling code correlate an installation-related payload to a tool-agent record without coupling the payload to the broader download, installation, persistence, or command-processing implementation.
+### Persistence And Retry
+
+The model contains enough information to identify the tool agent, but not enough to reconstruct an installation operation by itself. Durable retry systems should persist the surrounding operation context, request correlation data, and delivery state alongside this result where required.
+
+### Compatibility
+
+Adding fields to a serialized result can affect consumers, especially if they require a fixed schema. Changing the type of `tool_agent_id`, renaming it, or making it optional would be a contract change. Such changes should be reviewed against the client library, result-store code, message consumers, and any API or transport adapters that deserialize the result.
+
+## Testing Guidance
+
+Tests for this module should focus on the contract it actually owns:
+
+1. Construct a result with a representative tool-agent identifier.
+2. Serialize it through the configured Serde format.
+3. Confirm that the serialized object contains `tool_agent_id`.
+4. Deserialize the serialized value and compare the identifier.
+5. Verify that malformed input is rejected by the deserialization boundary.
+6. Exercise empty or unusual identifiers at the caller's validation boundary if the protocol forbids them.
+
+Installation workflow tests should remain in the installation service, command handler, result store, or delivery-service test areas rather than duplicating behavior in this passive model.
+
+## Maintenance Notes
+
+When modifying this module:
+
+- Preserve the public field name unless all serialized consumers are updated together.
+- Keep serialization behavior explicit and compatible with the library's existing Serde conventions.
+- Do not add installation side effects to the data model.
+- Document any new field's ownership, wire representation, and compatibility expectations.
+- Coordinate changes with the OpenFrame OSS Library version consumed by the tenant client.
+
+## Summary
+
+The Model Tool Installation Result module is the typed result-side contract for tool installation processing. Its single public field, `tool_agent_id`, connects installation execution with result publication and delivery. Serde derives make the value transportable, while the surrounding handlers, services, result store, and delivery components provide the operational behavior that the model intentionally does not contain.

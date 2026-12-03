@@ -1,138 +1,225 @@
 # Update State Service
 
-The Update State Service persists the OpenFrame client update checkpoint on the managed device. It is implemented by the `UpdateStateService` Rust type in the OpenFrame OSS Library's `openframe_agent_lib` artifact, which this repository runs through its OpenFrame client. The checkpoint lets later client starts determine whether an update completed, remains pending verification, or must be handled as a failure.
+The Update State Service is the OpenFrame Client Core component responsible for persisting and recovering the client updater's progress. It stores one JSON state record in the client secured directory, writes changes atomically, quarantines unreadable state files, and exposes a recovery-oriented check for incomplete updates.
 
-Source: [update_state_service.rs](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/clients/openframe-client/src/services/update_state_service.rs)
+The implementation is supplied by the `openframe_agent_lib` artifact from OpenFrame OSS Library and runs inside the OpenFrame client distributed by OpenFrame OSS Tenant.
 
-## Responsibilities
+## Purpose And Scope
 
-- Resolve the checkpoint location as `update_state.json` below the client secured directory.
-- Ensure the required client directories exist before the service is used.
-- Save an `UpdateState` record atomically so an interrupted write does not replace a valid checkpoint with a partial file.
-- Read and classify checkpoint files as missing, corrupt, or successfully parsed.
-- Quarantine malformed JSON through the shared filesystem utility, allowing a clean update attempt to proceed.
-- Remove the checkpoint after update success or terminal failure has been processed.
-- Provide a simple pending-update predicate for recovery-oriented callers.
+The Update State Service provides a small durable-state boundary between the running client and the platform-specific updater. Its responsibilities are to:
 
-The service is deliberately local-only: it does not download binaries, launch an updater, or publish a network result. Those activities belong to the client update and update handler services; this module supplies their durable handoff record.
+- Determine the state-file location from a `DirectoryManager`.
+- Create the required client directories during construction.
+- Load a parsed `UpdateState` when the state file exists and is valid.
+- Distinguish a missing file from a corrupt file when callers need recovery details.
+- Save state as formatted JSON through an atomic filesystem replacement.
+- Remove state after an update lifecycle has been finalized.
+- Report whether any parsed state remains and therefore whether recovery should be attempted.
 
-## Architecture
+It does not download binaries, launch an updater, verify a new executable, or decide whether an update is safe. Those concerns belong to the surrounding update services and platform updater components.
+
+## Module Location And Ownership
+
+| Item | Value |
+| --- | --- |
+| Runtime module | `openframe-client-core` |
+| Rust implementation | `services/update_state_service.rs` |
+| Defining artifact | `openframe_agent_lib` |
+| Upstream source | [OpenFrame OSS Library update state service](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/services/update_state_service.rs) |
+| State filename | `update_state.json` |
+| Storage root | `DirectoryManager::secured_dir()` |
+
+The source file also declares a colocated test module at `update_state_service_tests.rs`; the supplied component list does not expose those test definitions, so test-specific behavior is not inferred here.
+
+## Architecture Overview
+
+The service is intentionally thin. `DirectoryManager` supplies the durable location, `UpdateState` supplies the serialized domain model, and filesystem helpers provide safe persistence and corruption handling.
 
 ```mermaid
 flowchart LR
-    UpdateService["Update State Service"] -->|"uses"| DirectoryManager["Directory Manager"]
-    DirectoryManager -->|"provides"| SecuredDirectory["Secured directory"]
-    UpdateService -->|"stores"| StateFile["update_state.json"]
-    UpdateService -->|"serializes"| UpdateState["Update State model"]
-    UpdateService -->|"writes through"| AtomicWrite["Atomic write utility"]
-    UpdateService -->|"parses through"| JsonRecovery["JSON recovery utility"]
-    ClientUpdate["Client update service"] -->|"creates and saves checkpoint"| UpdateService
-    UpdateHandler["Update handler service"] -->|"loads and clears checkpoint"| UpdateService
+    ClientUpdateService["OpenFrame Client Update Service"] --> StateService["Update State Service"]
+    UpdateHandler["Update Handler Service"] --> StateService
+    StateService --> DirectoryManager["Directory Manager"]
+    StateService --> UpdateState["Update State"]
+    StateService --> JsonHelpers["JSON Filesystem Helpers"]
+    DirectoryManager --> SecuredDirectory["Secured Directory"]
+    JsonHelpers --> StateFile["update_state.json"]
 ```
 
-### Initialization and file placement
+The Update State Service is shared by update orchestration and post-update handling. The service itself has no network dependency and does not publish messages. Its observable integration surface is the state file and the result of its asynchronous methods.
 
-`new(directory_manager)` asks `DirectoryManager` for its secured directory, appends `update_state.json`, and calls `ensure_directories()`. Directory initialization includes creation and verification of the secured directory with administrator-only permissions. Construction fails if that directory cannot be prepared, rather than deferring the failure to the first update.
+## State Model
 
-The persisted path is available through `get_state_file_path()` for diagnostics. The returned value is a displayable path string, not an update protocol field.
+`UpdateState` is the persisted record. A newly created record is initialized with a target version, the `Validating` phase, zero boot attempts, a UTC RFC 3339 start timestamp, and no error.
 
-## Persisted update record
+| Field | Meaning | Initialization |
+| --- | --- | --- |
+| `target_version` | Version the update is intended to install | Required constructor input |
+| `phase` | Current update lifecycle phase | `Validating` |
+| `boot_attempts` | Number of boot attempts associated with the update | `0` |
+| `started_at` | Update start time | Current UTC timestamp |
+| `last_error` | Failure reason written by updater logic | None |
 
-The service stores the `UpdateState` model as pretty-printed JSON. The model provides these fields:
+The phase enum includes `Validating`, `Downloading`, `Extracting`, `PreparingUpdater`, `UpdaterLaunched`, `Completed`, `Verifying`, `RolledBack`, and `Failed`. Older state files may contain phases that newer clients no longer save before `UpdaterLaunched`, so deserialization remains important for compatibility.
 
-| Field | Meaning |
-| --- | --- |
-| `target_version` | Canonical version the client is trying to run after the update. |
-| `phase` | Current update lifecycle phase. |
-| `boot_attempts` | Count used by recovery logic for unresolved post-launch updates. Missing values default to zero for compatibility. |
-| `started_at` | Optional RFC 3339 timestamp established when a new state is created. |
-| `last_error` | Optional failure reason written by updater logic. |
+```mermaid
+stateDiagram-v2
+    [*] --> Validating
+    Validating --> Downloading
+    Downloading --> Extracting
+    Extracting --> PreparingUpdater
+    PreparingUpdater --> UpdaterLaunched
+    UpdaterLaunched --> Verifying
+    Verifying --> Completed
+    Verifying --> RolledBack
+    Validating --> Failed
+    Downloading --> Failed
+    Extracting --> Failed
+    PreparingUpdater --> Failed
+    UpdaterLaunched --> Failed
+    Failed --> [*]
+    Completed --> [*]
+    RolledBack --> [*]
+```
 
-`UpdateState::new` initializes a record in the `Validating` phase, with zero boot attempts and a start timestamp. Its `set_phase` method updates the phase in memory; callers must call `save` to persist that transition.
+The diagram describes the model's conceptual lifecycle. The Update State Service does not enforce these transitions; `set_phase` merely replaces the current phase on the model before a caller saves it.
 
-The recognized phases are `Validating`, `Downloading`, `Extracting`, `PreparingUpdater`, `UpdaterLaunched`, `Completed`, `Verifying`, `RolledBack`, and `Failed`. The client comments note that current clients persist state immediately before the external updater launches, while older checkpoint files can contain phases preceding `UpdaterLaunched`. Recovery therefore remains compatible with historical state files.
+## Construction And File Location
 
-## Read, save, and cleanup behavior
+`UpdateStateService::new` accepts a `DirectoryManager` and computes:
+
+```text
+<secured directory>/update_state.json
+```
+
+Before returning, it calls `ensure_directories`. If directory preparation fails, construction returns an error with the context `Failed to ensure secured directory exists`. Once constructed, the service retains the resulting `PathBuf`, so later operations use a stable path even if a caller's directory configuration changes elsewhere.
+
+`get_state_file_path` exposes the resolved path as a lossy UTF-8 `String`. This is intended for diagnostics and logging rather than path manipulation.
+
+## Public Operations
+
+| Operation | Result | Behavior |
+| --- | --- | --- |
+| `new(directory_manager)` | `Result<UpdateStateService>` | Resolves the secured state path and ensures directories exist |
+| `load()` | `Result<Option<UpdateState>>` | Returns a parsed state, or `None` for missing or corrupt JSON |
+| `read_state()` | `Result<JsonFile<UpdateState>>` | Preserves `Missing`, `Corrupt`, and `Parsed` outcomes |
+| `save(state)` | `Result<()>` | Pretty-serializes and atomically writes the state |
+| `clear()` | `Result<()>` | Removes the state file when present; otherwise succeeds |
+| `has_incomplete_update()` | `Result<bool>` | Returns true whenever `load` finds any parsed state |
+| `get_state_file_path()` | `String` | Returns the configured state-file path |
+
+All filesystem-facing operations are declared asynchronous, but the supplied implementation performs ordinary filesystem reads, writes, and removal inside those methods. Callers should therefore treat them as part of the client's service API while accounting for their synchronous filesystem work.
+
+## Read Flow
+
+`load` delegates to `read_state` and then calls `JsonFile::parsed`. This gives ordinary callers a simple optional result. Callers that need to distinguish a fresh installation from damaged state should call `read_state` directly.
 
 ```mermaid
 flowchart TD
-    Start["Caller requests checkpoint"] --> Exists{"State file exists?"}
-    Exists -->|"no"| Missing["Return missing state"]
-    Exists -->|"yes"| Read["Read file bytes"]
-    Read --> Parse{"JSON parses?"}
-    Parse -->|"yes"| Parsed["Return parsed update state"]
-    Parse -->|"no"| Quarantine["Move corrupt file aside when possible"]
-    Quarantine --> Corrupt["Return corrupt file classification"]
-    Save["Caller saves update state"] --> Serialize["Serialize pretty JSON"]
-    Serialize --> Atomic["Write, flush, and atomically replace file"]
-    Clear["Caller clears state"] --> Remove{"State file exists?"}
-    Remove -->|"yes"| Delete["Remove file"]
-    Remove -->|"no"| Noop["Finish without changes"]
+    Start["Load requested"] --> Exists{"State file exists?"}
+    Exists -->|"No"| Missing["Return JsonFile::Missing"]
+    Exists -->|"Yes"| Read["Read file bytes"]
+    Read --> Parse{"JSON parses as UpdateState?"}
+    Parse -->|"Yes"| Parsed["Return JsonFile::Parsed"]
+    Parse -->|"No"| Quarantine["Move file to quarantine path"]
+    Quarantine --> Corrupt["Return JsonFile::Corrupt"]
+    Missing --> Optional["load maps to None"]
+    Corrupt --> Optional
+    Parsed --> Value["load maps to Some(UpdateState)"]
 ```
 
-### Read APIs
+The service logs the path before checking it, logs when no file is found, logs the raw content after a successful read, and logs the target version and phase for parsed state. The raw-content log is an operational consideration because state may contain a failure message in `last_error`.
 
-`read_state()` is the diagnostic API. It returns the shared `JsonFile<UpdateState>` classification:
+## Corrupt-State Handling
 
-- `Missing` when no checkpoint is present.
-- `Parsed(state)` when valid JSON deserializes into an update record.
-- `Corrupt` when JSON cannot be parsed. The filesystem utility attempts to rename the invalid file to a quarantine path and logs the condition. If the rename fails, the result is still classified as corrupt.
+`parse_json_or_quarantine` attempts to deserialize the file. If parsing fails, it tries to rename the original file to the helper-defined quarantine path and returns `JsonFile::Corrupt`. A rename failure is logged, but it does not turn the corrupt-file result into a hard service error.
 
-`load()` is a convenience API that maps both `Missing` and `Corrupt` to `None`, while returning `Some(state)` only for a parsed record. Use `read_state()` when recovery code must distinguish an absent checkpoint from data loss or schema corruption.
+This creates an important semantic distinction:
 
-`has_incomplete_update()` calls `load()` and returns true only for a parsed state. Consequently, a corrupt checkpoint is treated as not incomplete by this predicate after the parser has attempted quarantine. Callers needing explicit corruption handling must use `read_state()` instead.
+- `read_state` preserves corruption and lets an updater decide how to treat it.
+- `load` treats both missing and corrupt state as `None`.
+- `has_incomplete_update` returns `false` for both missing and corrupt state because it is implemented in terms of `load`.
 
-### Durable writes
+The documented reason for `read_state` is that an updater may interpret a corrupt file as an uninstalled client, while still needing to distinguish that case from a file that was never present.
 
-`save(state)` serializes JSON and delegates to `atomic_write`. The shared utility creates a temporary file beside the destination, writes and synchronizes its contents, then atomically persists it over the target. On Unix it applies mode `0644` to the temporary file; secured-directory access controls still govern the enclosing location. On Windows, the utility includes a fallback for replacing a held target.
+## Save And Atomicity
 
-This sequence minimizes the chance that power loss leaves the checkpoint at its final path with incomplete contents. If an existing state is unreadable, parsing quarantines it rather than allowing a subsequent save to silently overwrite the evidence.
-
-`clear()` removes the state file only when it exists. It is idempotent for an absent file and propagates filesystem failures when deletion is attempted.
-
-## Interaction with the update lifecycle
+`save` serializes the complete `UpdateState` with pretty JSON and passes the result to `atomic_write`. The helper creates a temporary file in the destination directory, writes the bytes, flushes them to disk, and atomically replaces the destination path. On Windows it also has a replacement path for a held target file.
 
 ```mermaid
 sequenceDiagram
-    participant Listener as Command listener
-    participant Update as Client update service
-    participant State as Update State Service
-    participant Updater as Platform updater
-    participant Boot as Update handler service
-    Listener->>Update: update request
-    Update->>Update: validate and reserve update work
-    Update->>State: save target version and launch phase
-    Update->>Updater: launch external updater
-    Updater-->>Boot: client starts after replacement
-    Boot->>State: load checkpoint
-    alt running version matches target
-        Boot->>State: clear after success handling
-    else updater launched or verifying
-        Boot->>State: retain state for a later boot
-    else terminal failure
-        Boot->>State: clear after failure cleanup
-    end
+    participant Caller
+    participant Service as Update State Service
+    participant Helper as Atomic Write Helper
+    participant Disk
+    Caller->>Service: save(state)
+    Service->>Service: Serialize UpdateState
+    Service->>Helper: atomic_write(path, JSON)
+    Helper->>Disk: Create temporary file
+    Helper->>Disk: Write and sync contents
+    Helper->>Disk: Atomically replace update_state.json
+    Disk-->>Helper: Result
+    Helper-->>Service: Result
+    Service-->>Caller: Success or contextual error
 ```
 
-The client update service coordinates the forward path. It validates the requested version, prevents overlapping update work, considers the last-known-good version when downgrade protection applies, records update status, and creates the `UpdateState` model. Its documented flow saves the checkpoint immediately before the updater is launched. If update execution returns an error, it clears stale state so a prior attempt cannot incorrectly influence crash-loop accounting.
+Serialization failures are returned with `Failed to serialize update state to JSON`. Write failures include the target path in the error context. Because replacement occurs only after the temporary file is written and synchronized, a failed save should not partially overwrite the previous state file.
 
-On startup, the update handler service loads the persisted record:
+## Clearing State
 
-1. If no parsed state exists while handling a pending update, it reports that the update was interrupted before launch.
-2. If the running client version equals `target_version`, it follows its success path.
-3. If the state phase is `UpdaterLaunched` or `Verifying` and the target version is not yet running, it retains the record for a later boot.
-4. For other phases, it treats the update as failed, records failure status and delivery output, cleans update artifacts, prunes retained updater transcripts, and clears the checkpoint.
+`clear` checks whether the state path exists. If it does, it removes the file and logs `Cleared update state`. If the file is already absent, it returns success without attempting removal. Removal failures include the path in the returned error context.
 
-For unresolved `UpdaterLaunched` or `Verifying` states that target a different version, the handler increments and saves `boot_attempts`. After its configured crash-loop threshold is reached, it handles the update as failed and initiates reserve rollback processing. A checkpoint that already targets the currently running version is excluded from this crash-loop accounting.
+Clearing is deliberately separate from saving a terminal phase. A caller can retain a `Completed`, `RolledBack`, or `Failed` record for inspection, or remove the record when the surrounding update workflow has finished its recovery and reporting responsibilities.
 
-## Operational guidance
+## Incomplete-Update Detection
 
-- Treat the checkpoint as recovery metadata, not as a user-editable configuration file.
-- Investigate a quarantined file together with client logs and updater transcripts before deleting related diagnostic material.
-- Preserve the distinction between `load()` and `read_state()` in new recovery paths: only the latter exposes corruption explicitly.
-- Keep state writes on lifecycle boundaries. The checkpoint must describe a recoverable, durable update condition rather than a transient in-memory step.
-- Clear state only after the corresponding success or terminal-failure path has completed its required bookkeeping.
+`has_incomplete_update` returns true for any successfully parsed state, regardless of its phase. The implementation treats the presence of a readable state record as evidence that recovery is needed; it does not inspect whether the phase is `Completed` or `RolledBack`.
 
-## Scope and dependencies
+This behavior means that callers must not interpret the boolean as a precise phase classifier. It is a conservative recovery signal:
 
-The Update State Service is supplied by the OpenFrame OSS Library artifact `openframe_agent_lib` version `v0.0.5`, consumed by this repository's OpenFrame client runtime. It depends on the library's update-state model, directory manager, and filesystem JSON utilities. It is used by the client update service to establish the durable pre-launch checkpoint and by the update handler service to recover or finalize that checkpoint after a restart.
+```mermaid
+flowchart TD
+    Check["has_incomplete_update"] --> Load["load state"]
+    Load --> ParsedState{"Parsed state exists?"}
+    ParsedState -->|"Yes"| Recover["Return true"]
+    ParsedState -->|"No, missing or corrupt"| Fresh["Return false"]
+```
+
+## Error And Recovery Semantics
+
+The service uses `anyhow::Result` and adds operation-specific context to errors. The main failure classes are:
+
+- Directory creation failure during construction.
+- State-file read failure after the file is found.
+- JSON serialization failure during save.
+- Atomic-write failure during save.
+- File-removal failure during clear.
+
+Invalid JSON is handled differently from I/O failure: it is converted into a `Corrupt` result and quarantined when possible. This allows recovery logic to continue without treating malformed persisted state as an unavailable filesystem.
+
+## Integration Guidance
+
+Update orchestration should generally follow this pattern:
+
+1. Construct the service with the client `DirectoryManager`.
+2. Load or inspect the existing state before starting a new update.
+3. Create an `UpdateState` for the target version.
+4. Change its phase with `set_phase` as work advances.
+5. Persist after meaningful lifecycle changes with `save`.
+6. On restart, use `read_state` when missing versus corrupt state matters.
+7. Clear the file only after the surrounding update and recovery workflow no longer needs it.
+
+The service is suitable for restart recovery because the state is durable and writes are atomic. It is not a locking service, so callers coordinating multiple update actors must provide their own process or task-level exclusion.
+
+## Operational Considerations
+
+- The state file is located under the configured secured directory, not the general logs directory.
+- `save` uses formatted JSON, which improves inspection and diagnostics.
+- `read_state` logs file contents at info level; deployments should account for the sensitivity of `last_error` and any future state fields.
+- Corrupt files are moved aside when possible, preventing repeated parsing of the same bad content.
+- `get_state_file_path` uses lossy conversion for non-UTF-8 paths, so the returned string is diagnostic rather than a lossless path representation.
+- The service does not validate phase transitions, target-version format, timestamps, or boot-attempt limits.
+
+## Summary
+
+The Update State Service is the durable state adapter for OpenFrame Client Core updates. Its narrow design separates lifecycle data from update execution, uses atomic replacement to protect recovery metadata, and provides both a convenient optional loader and a detailed loader that preserves missing-versus-corrupt information. The implementation comes from OpenFrame OSS Library and is consumed at runtime by the OpenFrame client in OpenFrame OSS Tenant.

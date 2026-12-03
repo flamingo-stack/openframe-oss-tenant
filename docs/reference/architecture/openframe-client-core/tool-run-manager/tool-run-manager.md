@@ -1,170 +1,265 @@
 # Tool Run Manager
 
-Tool Run Manager supervises installed endpoint tools in the Rust OpenFrame client. It starts eligible tools, prevents duplicate supervisors, stops stale processes before relaunching them, waits around tool updates, and applies bounded retry behavior when a process cannot be started or exits too early.
+The Tool Run Manager is the OpenFrame client service responsible for supervising installed, non-service tools. It starts tools, prevents duplicate supervisors, detects failed launches, restarts processes, coordinates tool updates, and stops or resumes supervision during client shutdown, deactivation, and recovery workflows.
 
-The implementation is supplied by the `openframe_agent_lib` dependency from OpenFrame OSS Library and is executed by this repository’s OpenFrame client. The authoritative implementation is [Tool Run Manager source](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/clients/openframe-client/src/services/tool_run_manager.rs).
+The implementation is supplied by the OpenFrame OSS Library and runs as part of the OpenFrame client. The source file for this module is [`tool_run_manager.rs`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/services/tool_run_manager.rs).
 
-## Responsibilities
+## Module Scope
 
-Tool Run Manager provides these lifecycle guarantees:
+Tool Run Manager operates at the boundary between installed-tool state and operating-system processes. It does not install or uninstall tools, decide whether a tool update is valid, or persist the complete installed-tool record. Instead, it consumes those services and maintains the runtime supervision state needed to keep eligible tools available.
 
-- Reads the persisted installed-tool registry at startup and when recovering from an aborted client update.
-- Keeps at most one supervisor loop for each tool identifier using a shared running-tool set.
-- Treats service installations as self-managed by the operating system rather than launching child processes for them.
-- Supervises standard installations as child processes and relaunches them after exit.
-- Uses platform-specific behavior for graphical applications: Windows defers normal launch ownership to the machine autorun entry, while macOS waits for a usable console session and launches under that user.
-- Coordinates with exclusive tool operations so an installer or updater can stop, replace, and explicitly release a tool without a concurrent relaunch.
-- Supports reversible deactivation stops, client-update shutdown, and recovery when a client update does not complete.
-- Repairs selected interrupted installation records only when a non-service executable is present and non-empty.
+Its responsibilities are:
 
-## Place in the Client
+- Load installed tools and recover records left in an intermediate installation state.
+- Supervise standard managed processes and GUI applications.
+- Leave service installations to the operating system service manager.
+- Prevent concurrent launch loops for the same tool.
+- Stop stale processes before launching a standard tool.
+- Wait for tool operations to release a tool before relaunching it.
+- Classify quick exits as failed starts and apply escalating retry delays.
+- Coordinate shutdown and recovery around client self-updates.
+- Stop, restart, or relaunch tools during deactivation and update recovery.
+- Forward managed-process output to the client logger while reducing repeated failure noise.
 
-The manager is an in-process coordinator. It does not download or install assets itself; surrounding services persist the installed-tool record, resolve command arguments, hold update locks, and stop existing processes. The manager converts that state into supervised processes.
+## Position in the Client
+
+The module belongs to the Rust OpenFrame client service layer. The repository consumes this implementation from the OpenFrame OSS Library's client artifact. Its immediate collaborators are the installed-tool registry, command-parameter resolver, process-kill service, per-tool operation coordinator, and platform service and process utilities.
 
 ```mermaid
 flowchart LR
-    Registry["Installed tools registry"] -->|"tool records"| Manager["Tool Run Manager"]
-    Resolver["Command parameter resolver"] -->|"resolved launch arguments"| Manager
-    Operations["Tool operation coordinator"] -->|"busy and release state"| Manager
-    Killer["Tool stop service"] -->|"stop leftovers"| Manager
-    Manager -->|"spawn and supervise"| Standard["Standard tool process"]
-    Manager -->|"start through operating system"| Service["Service installation"]
-    Manager -->|"launch for logged-in user"| Gui["Graphical application"]
+    Registry["Installed Tools Service"] --> Manager["Tool Run Manager"]
+    Resolver["Tool Command Parameters Resolver"] --> Manager
+    Ops["Tool Operations"] --> Manager
+    Killer["Tool Kill Service"] --> Manager
+    Manager --> Process["Managed Tool Process"]
+    Manager --> Gui["User Session GUI Application"]
+    Manager --> Service["Operating System Service Manager"]
+    Manager --> Logs["Client Logging"]
 ```
 
-### Collaborators
+The manager receives an `InstalledTool` record and uses its installation type, executable path, command arguments, and record state to choose the runtime behavior. A service installation is not spawned directly. A standard installation is launched as a child process. A GUI application is launched using platform-specific user-session behavior where supported.
 
-| Collaborator | Contribution to Tool Run Manager |
-|---|---|
-| Installed Tools Service | Persists tool records and exposes the complete registry or a record by tool identifier. The manager also changes a recoverable record from installing to installed. |
-| Tool Command Parameters Resolver | Resolves persisted launch arguments and exposes the directory manager used to locate executables and verify artifact presence. |
-| Tool Stop Service | Stops a managed installation before a standard process is launched and reports whether a graphical application is already running. |
-| Tool Operations | Exposes per-tool busy state and a release signal. A busy tool is not relaunched until its operation completes. |
-| Operating-system service support | Starts service installations during a full restart; the normal supervisor deliberately does not own these processes. |
-| Failure Log Backoff | Limits repetitive failure logging while retaining a failure streak for retry timing. |
+## Core Types And State
 
-## Tool Eligibility and Installation Forms
+### `ToolRunManager`
 
-The persisted installation describes how Tool Run Manager should handle the tool.
+`ToolRunManager` is cloneable and keeps shared supervision state so its asynchronous methods can coordinate with independently spawned run loops. Its principal fields are:
 
-| Installation form | Manager behavior |
-|---|---|
-| Standard | Stops leftover processes, resolves arguments, spawns the executable with piped output, observes the child, then relaunches it after termination. |
-| Graphical application | Uses graphical-session rules. On Windows, a new installation can be launched into a user session while later logon launches are owned by the autorun entry. On macOS, the manager waits for a console user and ready graphical session, writes bundle preferences when a bundle identifier is configured, then launches as that user. |
-| Service | Is not spawned by a supervisor loop. A full restart attempts to start its named operating-system service. |
+| State or dependency | Purpose |
+| --- | --- |
+| `InstalledToolsService` | Lists tools, refreshes current installation data, and changes records from `Installing` to `Installed` when recovery checks succeed. |
+| `ToolCommandParamsResolver` | Resolves dynamic command parameters and exposes directory and asset checks. |
+| `ToolKillService` | Stops stale processes, checks whether a tool is running, and supports installation-related process cleanup. |
+| `ToolOps` | Indicates whether an update or other tool operation currently owns a tool and can request a relaunch. |
+| `running_tools` | An asynchronous set of tool-agent identifiers with an active supervision loop. |
+| `shutting_down` | An atomic flag that prevents new launches and terminates run loops during client shutdown or self-update. |
+| `tools_stopped` | Records that a deactivation stop is authoritative and must not be undone by update-failure recovery. |
+| `client_update_pending` | A time-limited flag that tells callers to reject new tool operations while a client update is pending. |
 
-At startup, the manager inspects records still marked as installing. It only changes a record to installed when the executable is present for a non-service installation. Missing artifacts remain awaiting reinstallation; service records remain installing because file presence cannot verify service registration.
+### `ClientUpdatePendingFlag`
 
-## Supervision Model
+`ClientUpdatePendingFlag` stores the time at which a client update became pending. `mark` records the current time, `clear` removes it, and `is_pending` checks whether the elapsed time is less than the configured client-update pending time-to-live. The public `ClientUpdatePending` view exposes the TTL-aware `is_pending` query without exposing mutation.
 
-A shared asynchronous read-write lock protects the set of currently supervised tool identifiers. A tool is entered into this set before its loop is created. Any later request for the same identifier is ignored until the loop removes it. This is also the synchronization boundary for shutdown and recovery decisions.
+This design prevents an old pending marker from blocking tool operations forever if a later recovery path fails to clear it.
 
-```mermaid
-stateDiagram-v2
-    [*] --> Registered
-    Registered --> Supervised: "manager accepts tool"
-    Supervised --> Waiting: "tool operation is busy"
-    Waiting --> Supervised: "operation is released"
-    Supervised --> Launching: "standard or graphical launch"
-    Launching --> Running: "process stays up"
-    Launching --> Retrying: "launch fails or exits quickly"
-    Running --> Retrying: "process exits"
-    Retrying --> Launching: "delay expires"
-    Supervised --> Stopped: "shutdown or unsupervised"
-    Waiting --> Stopped: "shutdown or unsupervised"
-    Running --> Stopped: "shutdown or unsupervised"
-    Stopped --> [*]
-```
+### Supervision Set
 
-A process that exits within the first minute is considered a failed start unless a tool operation is active. Failed starts use an escalating delay sequence of 5, 30, 120, 300, and then 900 seconds. Other restart paths use a five-second delay. Long waits are evaluated in one-second slices so shutdown, removal from supervision, or a tool-operation release can interrupt the wait promptly.
+`try_mark_running` acquires the write lock for `running_tools` and inserts a tool identifier only when it is not already present. This makes `run` and `run_new_tool` idempotent with respect to concurrent callers. `clear_running_tool` removes the identifier so a later request can create a new supervisor.
 
-Before a fresh standard launch, the manager attempts to stop leftovers. Failures to stop leftovers defer the launch and use an escalating delay capped at 300 seconds. After a successful stop, it also reaps orphaned helper processes. On Windows, graphical applications are excluded from this leftover-kill behavior because the autorun mechanism owns them.
+The set represents supervision ownership rather than proof that a process is currently alive. A supervisor can be present while it is waiting for an update operation, retrying a failed start, or waiting for a GUI session.
 
-## Standard Process Data Flow
+## Startup And Recovery
 
-```mermaid
-sequenceDiagram
-    participant Manager as Tool Run Manager
-    participant Ops as Tool Operations
-    participant Registry as Installed Tools Registry
-    participant Killer as Tool Stop Service
-    participant Resolver as Parameter Resolver
-    participant Process as Tool Process
+`run` performs the normal startup sequence:
 
-    Manager->>Ops: Check whether the tool is busy
-    alt Tool operation is active
-        Manager->>Manager: Wait until the operation releases the tool
-    else Tool is available
-        Manager->>Registry: Refresh installation and stored arguments
-        Manager->>Killer: Stop leftover processes
-        Manager->>Resolver: Resolve command arguments
-        Manager->>Process: Spawn executable with arguments
-        Manager->>Process: Read standard output and error output
-        alt Process exits within one minute
-            Manager->>Manager: Record failed start and delay retry
-        else Process remains running
-            Manager->>Manager: Clear failed-start streak
-            Process-->>Manager: Eventually exits
-            Manager->>Manager: Delay then supervise again
-        end
-    end
-```
+1. Retrieve all installed tools.
+2. Return successfully when no tools are registered.
+3. Reconcile records left in `Installing`.
+4. For recoverable non-service records, verify that the executable and required command asset exist.
+5. Mark a recoverable record as `Installed`.
+6. Attempt to claim supervision for every tool.
+7. Start a run loop for each tool claimed by this manager.
 
-Child standard output and error output are consumed asynchronously. During a failure streak, output forwarding follows the logging backoff decision. Once a process survives the quick-exit window, output forwarding is enabled and a prior failure streak is recorded as recovered.
-
-## Shutdown, Deactivation, and Update Recovery
-
-Tool Run Manager uses separate state for lifecycle intent:
-
-- **Shutdown signal:** prevents new launches and causes active supervision loops to remove their identifiers and exit. This is used before a client self-update terminates the service.
-- **Tools stopped flag:** records a deactivation stop. It prevents an aborted client update from restarting tools that were intentionally stopped because their tenant is unavailable.
-- **Client update pending flag:** has a timestamp and expires after the configured client-update pending lifetime. Consumers can view this flag and refuse new tool operations as busy until it is cleared or expires.
+An `Installing` record is not automatically repaired when its executable or command asset is absent. Such a record remains pending a reinstall. Service records are also left in `Installing` because disk presence cannot verify service registration.
 
 ```mermaid
 flowchart TD
-    UpdateStart["Client update begins"] --> Signal["Signal supervisor shutdown"]
-    Signal --> Pending["Mark client update pending"]
-    Pending --> Outcome{"Update outcome?"}
-    Outcome -->|"service stops"| Restart["New client instance starts supervision"]
-    Outcome -->|"update aborts"| Resume["Clear shutdown signal"]
-    Resume --> Deactivated{"Tools stopped by deactivation?"}
-    Deactivated -->|"yes"| KeepStopped["Keep tools stopped"]
-    Deactivated -->|"no"| Relaunch["Relaunch missing non-service supervisors"]
-    Outcome -->|"tenant deactivation"| StopAll["Stop every installed tool"]
-    StopAll --> KeepStopped
+    Start["Start supervision"] --> Load["Load installed tools"]
+    Load --> Empty{"No tools?"}
+    Empty -->|"Yes"| Done["Return successfully"]
+    Empty -->|"No"| Reconcile["Check Installing records"]
+    Reconcile --> Binary{"Executable and asset present?"}
+    Binary -->|"No"| Await["Leave record awaiting reinstall"]
+    Binary -->|"Yes"| Service{"Service installation?"}
+    Service -->|"Yes"| AwaitService["Leave state for verified repair"]
+    Service -->|"No"| Mark["Mark record Installed"]
+    Mark --> Claim["Claim supervision"]
+    Await --> Claim
+    AwaitService --> Claim
+    Claim --> Loop["Start run loop"]
+    Loop --> Done
 ```
 
-A reversible full stop first takes the supervision lock, sets the stopped state, signals shutdown, and clears the running set. It then requests the Tool Stop Service to stop every installed tool without uninstalling it. A later full restart clears both flags, clears the running set, starts registered operating-system services, and runs the normal launch path for non-service tools.
+`run_new_tool` performs the same duplicate-supervision protection for one supplied record. It is intended for a newly installed tool or an explicit relaunch request.
 
-If a client update aborts while the client process is still alive, recovery clears only the shutdown signal. It does not resume after a deactivation stop. Otherwise, it reloads the registry and creates supervisors for non-service tools that are not already represented in the running set.
+## Run Loop Lifecycle
 
-## Graphical Application Behavior
+Each non-service tool is handled by an asynchronous loop created by `run_tool`. The loop follows this order on every iteration:
 
-Graphical applications are intentionally not treated exactly like ordinary daemon processes.
+1. Stop if shutdown has been signalled. The shutdown check removes the tool from the supervision set while holding the same lock used by resume operations.
+2. Wait while the tool is busy with an update or another exclusive operation.
+3. Refresh installation data and command arguments from the registry.
+4. Stop if the tool is no longer supervised.
+5. Decide whether this attempt should emit detailed failure logs using `FailureLogBackoff`.
+6. Stop leftover processes when the installation type permits it.
+7. Reap orphaned helper processes left by tools such as Orbit.
+8. Resolve command parameters.
+9. Launch the tool according to its installation type.
+10. Monitor the process, record its result, and choose the next retry delay.
+11. Sleep in one-second slices so shutdown, unsupervision, or a released tool operation can interrupt the delay.
 
-- On Windows, a fresh tool request may launch the application in the current user session. If it is already running, no second instance is started. For normal relaunches, the machine autorun entry owns launch at user logon, and the supervisor removes the tool from its running set.
-- On macOS, the manager waits until it can identify a console user and the graphical session is ready. It verifies process absence both before and after the waits. When a bundle identifier is present, resolved arguments are written as application preferences and the application receives only the optional background launch flag; otherwise it receives the resolved arguments directly.
-- On non-macOS Unix systems, a graphical application falls through to the standard spawn path.
+```mermaid
+sequenceDiagram
+    participant M as Tool Run Manager
+    participant O as Tool Operations
+    participant R as Installed Tools Service
+    participant K as Tool Kill Service
+    participant P as Tool Process
+    M->>M: Check shutdown and supervision flags
+    M->>O: Wait while the tool is busy
+    M->>R: Refresh installation and command arguments
+    M->>K: Stop leftover processes when allowed
+    M->>M: Resolve command parameters
+    M->>P: Launch the tool
+    P-->>M: Exit or remain running
+    M->>M: Record success or failed start
+    M->>M: Sleep with an interruptible retry delay
+```
 
-The optional background flag is only selected for the client’s designated chat tool on Windows and macOS.
+## Installation Modes
 
-## Operational Notes
+### Standard Installations
 
-- A service record is intentionally skipped by the per-tool loop. If service execution is unexpectedly needed, investigate service registration and operating-system service state rather than adding child-process supervision.
-- A duplicate launch warning usually means the tool is already in the running-tool set. This protects against simultaneous startup, on-demand graphical launch, and update recovery requests.
-- Repeated early exits signal either a bad binary, invalid resolved arguments, or an environment problem. The retry sequence reaches fifteen minutes, reducing churn while retaining eventual recovery.
-- A loop refreshes its tool record before launch. Installation metadata and stored arguments changed by an update can therefore take effect without recreating Tool Run Manager.
-- An update operation that holds the per-tool busy state is allowed to stop the process without that stop being classified as a failed start.
+A standard tool is spawned with `tokio::process::Command`. The manager passes the resolved arguments and pipes both standard output and standard error. Each stream is read asynchronously line by line and forwarded to the client logger when the current attempt is eligible for detailed logging.
 
-## Maintenance Boundaries
+A process is considered a failed start when it exits before the 60-second `QUICK_EXIT_WINDOW`, unless a tool operation is actively stopping it. A process that remains alive beyond that window counts as a successful start. After that point, the supervisor waits for the process to exit and then restarts it because standard tools are expected to remain available.
 
-Changes to Tool Run Manager should preserve these invariants:
+The configured failed-start delay sequence is five seconds, 30 seconds, 120 seconds, 300 seconds, and 900 seconds. The final delay is reused for subsequent failures. Ordinary retry work uses a five-second delay, while failure to kill a leftover process uses an escalating delay capped at 300 seconds.
 
-1. Add a tool identifier to the running set before creating its supervisor, and remove it whenever the loop terminates or transfers ownership to platform launch behavior.
-2. Check shutdown while holding the supervision lock immediately before launch, not only at loop entry.
-3. Never relaunch a tool while Tool Operations reports it busy.
-4. Keep deactivation stops stronger than client-update recovery.
-5. Preserve the distinction between service, standard, and graphical installations; each has a different process owner.
-6. Treat rapid exits differently from long-running process exits so persistent startup failures back off more aggressively.
+### GUI Applications
 
-The core behaviors are implemented by the `ToolRunManager` type and its constructor, registry startup, single-tool startup, graphical-app assurance, all-tool stop and restart, update-abort recovery, and client-update-pending operations in the linked OpenFrame OSS Library source.
+GUI applications are launched differently from standard processes:
+
+- On Windows, a GUI application is launched in the user session only when an immediate launch is requested. Normal service startup leaves later launches to the HKLM Run autorun mechanism. The manager avoids killing Windows GUI applications because they are owned by that autorun path.
+- On macOS, the manager waits for a console user and a ready GUI session, writes bundle preferences when a bundle identifier is available, launches as the console user, and verifies that the process is running.
+- On Linux, the code falls back to the standard child-process path after logging that a GUI-specific launch is unavailable.
+
+`ensure_gui_app_running` first checks whether the tool is busy. If an update owns the tool, the method does nothing because the updater controls the relaunch. Otherwise, it loads the record and launches it only when it is a fully installed `GuiApp`. The helper `launchable_gui_app` rejects records that are still installing.
+
+### Service Installations
+
+Service installations are managed by the operating system service manager. `run_tool` deliberately does not spawn them and releases their supervision claim immediately. `restart_all` explicitly calls `system_service::start_service` for registered service tools before starting supervision for standard and GUI tools.
+
+## Process Safety And Concurrency
+
+The manager uses several independent controls because no single flag describes every lifecycle state:
+
+- `running_tools` prevents duplicate supervisors.
+- `ToolOps` prevents launches during updates and distinguishes an intentional stop from a failed start.
+- `shutting_down` prevents a self-update or client shutdown from being undone by a run loop.
+- `tools_stopped` ensures deactivation remains authoritative when update recovery is attempted.
+- `RwLock` protects the supervision set across asynchronous tasks.
+- Atomic ordering ensures shutdown and stop decisions are visible across spawned tasks.
+
+Before a standard launch, the manager attempts to stop old processes. After a stop, it reaps known orphaned helpers. When the process exits, the retry wait is broken into short intervals rather than one long sleep, allowing lifecycle changes to take effect promptly.
+
+## Update And Deactivation Coordination
+
+### Client Update Pending
+
+`mark_client_update_pending` records that a client update is pending and logs that new tool operations should be treated as busy. Callers can use either `is_client_update_pending` or the public `client_update_pending` view to query the TTL-controlled state. `clear_client_update_pending` reopens the operation window.
+
+This flag is separate from `shutting_down`: an update can be pending before the service is asked to stop launching tools.
+
+### Self-Update Shutdown
+
+`signal_shutdown` sets the shutdown flag. Existing run loops observe it before launching and terminate after removing their tool identifier from the supervision set. This gives the updater a stable point at which no new child process will be launched.
+
+### Reversible Stop
+
+`stop_all` is used when the client must pause tool activity without uninstalling tools. It marks `tools_stopped`, signals shutdown, clears the supervision set under the write lock, stops every installed tool, and reaps orphaned helpers. Errors stopping individual tools are logged and do not prevent remaining tools from being processed.
+
+### Restart After Deactivation
+
+`restart_all` clears the stopped and shutdown flags, clears the supervision set, starts service installations through the operating system service manager, and invokes `run` for standard and GUI tools.
+
+### Aborted Update Recovery
+
+`resume_after_update_failure` clears shutdown only when a deactivation stop has not been recorded. It then reloads installed tools and relaunches supervisors that are not services and are not already claimed. This prevents an aborted self-update from leaving tools permanently unsupervised while also preventing it from reviving tools intentionally stopped by deactivation.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Supervising
+    Supervising --> ShutdownSignalled: signal_shutdown
+    ShutdownSignalled --> Stopped: stop_all
+    ShutdownSignalled --> Supervising: resume_after_update_failure
+    Stopped --> Supervising: restart_all
+    Supervising --> PendingUpdate: mark_client_update_pending
+    PendingUpdate --> Supervising: clear_client_update_pending
+    PendingUpdate --> ShutdownSignalled: update begins
+```
+
+## Failure Handling And Observability
+
+The manager uses `FailureLogBackoff` to avoid repeating identical failure messages on every retry while preserving detailed logs for the first failure, selected later failures, and explicit relaunch requests. It records:
+
+- Failure to stop leftover processes.
+- Failure to resolve command arguments.
+- Missing executables.
+- Failure to spawn a process.
+- Non-success exit statuses.
+- Failure to wait for a process.
+- GUI-session readiness and launch failures.
+- Successful recovery after a streak of failed starts.
+
+Standard-process output is streamed through the client logger. Output forwarding starts according to the current logging decision and is enabled after a process has stayed up beyond the quick-exit window. GUI application child output on macOS is drained asynchronously so pipes do not block the launch path.
+
+## Public Operations
+
+| Operation | Behavior |
+| --- | --- |
+| `new` | Builds a manager with the installed-tool, parameter, kill, and operation dependencies. |
+| `run` | Loads and reconciles all installed tools, then starts eligible supervisors. |
+| `run_new_tool` | Claims and supervises one newly installed tool. |
+| `ensure_gui_app_running` | Relaunches a fully installed GUI application unless it is busy or already running. |
+| `stop_all` | Stops all installed tools and prevents relaunch during a reversible pause. |
+| `restart_all` | Restores supervision and starts service installations before relaunching managed tools. |
+| `signal_shutdown` | Prevents new launches and causes active run loops to exit. |
+| `resume_after_update_failure` | Restores supervision after an update abort unless deactivation owns the stop. |
+| `clear_running_tool` | Releases one supervision claim. |
+| `mark_client_update_pending` | Starts the TTL window during which new tool operations are refused as busy. |
+| `is_client_update_pending` | Returns whether the update-pending window is active. |
+| `client_update_pending` | Returns a read-only query view of the update-pending flag. |
+| `clear_client_update_pending` | Clears the update-pending marker. |
+| `is_pending` | Checks whether the client update marker is active for its configured TTL. |
+
+## Operational Invariants
+
+Maintainers should preserve these invariants when changing the module:
+
+1. A tool has at most one active run loop per `ToolRunManager` instance.
+2. Service installations are started through the platform service manager rather than spawned as ordinary child processes.
+3. A tool operation can intentionally stop a process without causing the run loop to classify that stop as a failed start.
+4. A shutdown signal prevents launches that race with the signal.
+5. A deactivation stop cannot be undone by aborted-update recovery.
+6. An installing record is promoted only when the required executable and command asset are present, and service records remain conservative.
+7. Retry waits remain interruptible by shutdown, unsupervision, and released tool operations.
+8. GUI applications are launched in the appropriate user context and are not duplicated when an instance is already running.
+
+## Testing Considerations
+
+The source includes a test-only supervision surface with `supervise` and `supervises`. These helpers allow tests to claim a tool and verify that the running set reflects the claim without starting an operating-system process. Tests should also cover duplicate claims, shutdown races, update-operation stops, quick exits, service exclusions, installing-record reconciliation, and deactivation recovery behavior.
+
+## Related Runtime Boundaries
+
+Tool Run Manager depends on the surrounding OpenFrame client services for installation records, command-parameter resolution, process termination, tool-operation locks, directory and asset checks, and platform-specific launch behavior. Those services remain separate so process supervision can be changed without duplicating installation, update, or persistence rules.

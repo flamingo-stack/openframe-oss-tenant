@@ -1,23 +1,7 @@
-classDiagram
-    class UpdateState {
-        +String target_version
-        +UpdatePhase phase
-        +u32 boot_attempts
-        +Option started_at
-        +Option last_error
-        +new(target_version)
-        +set_phase(phase)
-    }
-    class UpdatePhase {
-        <<enumeration>>
-        Validating
-        Downloading
-        Extracting
-        PreparingUpdater
-        UpdaterLaunched
-        Completed
-        Verifying
-        RolledBack
-        Failed
-    }
-    UpdateState --> UpdatePhase : "records"
+flowchart LR
+    Request["Update request"] --> State["UpdateState"]
+    State --> Persistence["Update state service"]
+    Persistence --> Disk["Serialized state file"]
+    State --> Launcher["Updater launcher"]
+    State --> Recovery["Update handler and recovery"]
+    Recovery --> State

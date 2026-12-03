@@ -1,15 +1,9 @@
 flowchart LR
-    ClientAgent["OpenFrame Client Agent"]
-    ProcessingManager["Tool Connection Processing Manager"]
-    ConnectionService["Tool Connection Service"]
-    RegistryFile["Secured tool connections JSON"]
-    Publisher["Tool Connection Message Publisher"]
-    Nats["NATS messaging"]
-    Backend["OpenFrame client backend"]
-
-    ClientAgent --> ProcessingManager
-    ProcessingManager --> ConnectionService
-    ConnectionService --> RegistryFile
-    ProcessingManager --> Publisher
-    Publisher --> Nats
-    Nats --> Backend
+    Caller["Client Service"] --> Service["Tool Connection Service"]
+    Service --> Model["Tool Connection Model"]
+    Service --> Directory["Directory Manager"]
+    Service --> Read["JSON Read And Quarantine Helper"]
+    Service --> Write["Atomic Write Helper"]
+    Directory --> Secured["Secured Application Directory"]
+    Read --> File["tool_connections.json"]
+    Write --> File

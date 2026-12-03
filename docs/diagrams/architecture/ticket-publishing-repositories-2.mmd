@@ -1,15 +1,12 @@
 sequenceDiagram
-    participant Publisher as "Publishing framework"
-    participant Projection as "Ticket on Time Entries Projection"
-    participant TimeEntries as "Time Entry Projection Repository"
+    participant Publisher as "Ticket event publisher"
+    participant Projection as "TicketOnTimeEntriesProjection"
+    participant Entries as "TimeEntry projection repository"
+    participant Mongo as "MongoDB time entries"
 
-    Publisher->>Projection: Count changes for ticket event
-    Projection->>TimeEntries: Count entries with stale title
-    TimeEntries->>Projection: Bounded change count
-    Projection->>Publisher: Change count
-    loop "Each batch"
-        Publisher->>Projection: Apply batch with cursor and batch size
-        Projection->>TimeEntries: Update matching ticket title batch
-        TimeEntries->>Projection: Next cursor
-        Projection->>Publisher: Next cursor
-    end
+    Publisher->>Projection: PublishedRecord with tenant and TicketEvent
+    Projection->>Entries: updateTicketTitle(tenantId, ticketId, title)
+    Entries->>Mongo: Update matching time entries
+    Mongo-->>Entries: Updated count
+    Entries-->>Projection: Updated count
+    Projection-->>Publisher: Projection handling completes

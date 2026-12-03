@@ -1,67 +1,163 @@
 # Onboarding Repositories
 
-## Purpose
+The Onboarding Repositories module provides MongoDB persistence interfaces for tracking onboarding progress at two scopes:
 
-Onboarding Repositories provide the MongoDB persistence boundary for onboarding progress in the OpenFrame tenant runtime. They are supplied by the `com.openframe.oss:openframe-data-mongo-sync` library at version `7.0.11`, which this repository consumes. The two repositories keep progress at distinct scopes:
+- **Tenant scope**: one progress record per tenant.
+- **User scope**: one progress record per user within a tenant.
 
-- **Tenant onboarding progress** is one record per tenant and is looked up with an explicit tenant identifier.
-- **User onboarding progress** is one record per user and tenant pair and is looked up with both identifiers.
+The module is supplied by the OpenFrame OSS Library through the `com.openframe.oss:openframe-data-mongo-sync` artifact. In this repository, that dependency is pinned to version `7.0.11`. The repository interfaces are implemented at runtime by Spring Data MongoDB, so the module contains persistence contracts rather than hand-written query or service logic.
 
-Both interfaces extend Spring Data `MongoRepository`, so callers receive the standard document CRUD operations in addition to the onboarding-specific lookup method. They are deliberately ordinary Spring `@Repository` beans rather than tenant-aware repositories: the SaaS-side runtime disables tenant isolation and bypasses the tenant aspect. A caller must therefore always supply the tenant identifier when it reads progress.
+## Module Position
 
-## Architecture
+Onboarding Repositories belongs to the MongoDB synchronization and persistence layer. It is consumed by application services that need to read or update onboarding state, while MongoDB provides the durable storage backend.
+
+```mermaid
+flowchart LR
+    Services["Onboarding Services"] --> Repositories["Onboarding Repositories"]
+    Repositories --> SpringData["Spring Data MongoDB"]
+    SpringData --> MongoDB[("MongoDB")]
+    Repositories --> TenantRecord["Tenant Onboarding Progress"]
+    Repositories --> UserRecord["User Onboarding Progress"]
+```
+
+## Responsibilities
+
+The module has two repository interfaces:
+
+| Repository | Aggregate scope | Lookup key | Return type |
+| --- | --- | --- | --- |
+| `TenantOnboardingProgressRepository` | Tenant | `tenantId` | `Optional<TenantOnboardingProgress>` |
+| `UserOnboardingProgressRepository` | User within tenant | `userId` and `tenantId` | `Optional<UserOnboardingProgress>` |
+
+Both interfaces extend `MongoRepository`, which supplies standard CRUD operations such as creation, retrieval by document identifier, replacement, and deletion. Each interface adds a derived finder for the business key used by its scope.
+
+## Architecture Overview
 
 ```mermaid
 flowchart TD
-    Caller["Onboarding workflow or service"] -->|"tenant ID"| TenantRepository["Tenant Onboarding Progress Repository"]
-    Caller -->|"user ID and tenant ID"| UserRepository["User Onboarding Progress Repository"]
-    TenantRepository -->|"Spring Data MongoRepository"| MongoDB[("MongoDB")]
-    UserRepository -->|"Spring Data MongoRepository"| MongoDB
-    TenantRepository -->|"persists"| TenantProgress["Tenant onboarding progress"]
-    UserRepository -->|"persists"| UserProgress["User onboarding progress"]
+    TenantService["Tenant Onboarding Service"] --> TenantRepository["TenantOnboardingProgressRepository"]
+    UserService["User Onboarding Service"] --> UserRepository["UserOnboardingProgressRepository"]
+    TenantRepository --> TenantMongo["MongoRepository<TenantOnboardingProgress, String>"]
+    UserRepository --> UserMongo["MongoRepository<UserOnboardingProgress, String>"]
+    TenantMongo --> TenantCollection[("Tenant Progress Documents")]
+    UserMongo --> UserCollection[("User Progress Documents")]
 ```
 
-The repositories sit in the synchronous Mongo data layer. They do not implement workflow decisions, tenant-context resolution, or authorization. Their responsibility is to retrieve and persist the relevant progress document; services above this layer select the onboarding step and provide scope identifiers.
+The two paths are intentionally separate. Tenant progress is addressed by a single tenant identifier, whereas user progress requires both the user identifier and tenant identifier to preserve tenant context.
 
-## Repository Responsibilities
+## Tenant Onboarding Progress Repository
 
-### Tenant Onboarding Progress Repository
+`TenantOnboardingProgressRepository` is a Spring `@Repository` for `TenantOnboardingProgress` documents. It models one onboarding progress record per tenant.
 
-[`TenantOnboardingProgressRepository`](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/onboarding/TenantOnboardingProgressRepository.java) manages `TenantOnboardingProgress` documents, with one document expected for each tenant.
+### Persistence Contract
 
-Its domain-specific operation is `findByTenantId(String tenantId)`, which returns an `Optional`. The optional result makes an absent progress document an expected state that callers must handle, for example when onboarding has not yet been initialized. The explicit key is also important because no tenant-aware repository aspect contributes an implicit tenant constraint in this runtime.
+- Extends `MongoRepository<TenantOnboardingProgress, String>`.
+- Uses `String` as the MongoDB entity identifier type.
+- Exposes `findByTenantId(String tenantId)`.
+- Returns `Optional<TenantOnboardingProgress>` when a matching record exists.
+- Returns an empty `Optional` when no tenant progress record exists.
 
-The related tenant step vocabulary is defined by `TenantOnboardingStep` in the shared Mongo document library. The available stages are `MSP_SETUP`, `CUSTOMERS_SETUP`, `DEVICE_MANAGEMENT`, and `MEET_MINGO`.
+The finder name is a Spring Data derived query. Spring Data interprets `findByTenantId` as a query against the `tenantId` property without requiring a manually written query document.
 
-### User Onboarding Progress Repository
+### Tenant Isolation Consideration
 
-[`UserOnboardingProgressRepository`](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/onboarding/UserOnboardingProgressRepository.java) manages `UserOnboardingProgress` documents, scoped to a user within a tenant.
+This repository is deliberately a plain `@Repository`, not a tenant-aware repository. The SaaS-side runtime runs with tenant isolation disabled and bypasses the tenant aspect for this access path. Callers must therefore provide the tenant identifier explicitly through `findByTenantId`.
 
-Its domain-specific operation is `findByUserIdAndTenantId(String userId, String tenantId)`, which returns an `Optional`. Both values form the lookup scope, preventing a user identifier from being used without its tenant context. As with tenant progress, callers must explicitly provide the tenant identifier and define behavior for a missing record.
+That design makes the tenant boundary visible at the call site and avoids relying on implicit tenant context for this cross-tenant-aware persistence operation.
 
-The shared `UserOnboardingStep` vocabulary covers `MEET_MINGO`, `DEVICES`, `TICKETS`, `SCRIPTING`, `MONITORING`, `LOGGING`, `INCIDENTS`, and `KNOWLEDGE_MANAGEMENT`.
+[View the Tenant Onboarding Progress Repository source](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/onboarding/TenantOnboardingProgressRepository.java)
 
-## Progress Lookup Flow
+## User Onboarding Progress Repository
+
+`UserOnboardingProgressRepository` is a Spring `@Repository` for `UserOnboardingProgress` documents. It models one onboarding progress record for a user and tenant combination.
+
+### Persistence Contract
+
+- Extends `MongoRepository<UserOnboardingProgress, String>`.
+- Uses `String` as the MongoDB entity identifier type.
+- Exposes `findByUserIdAndTenantId(String userId, String tenantId)`.
+- Returns `Optional<UserOnboardingProgress>` when a matching record exists.
+- Returns an empty `Optional` when no matching user and tenant record exists.
+
+The compound finder makes the tenant boundary explicit. A user identifier alone is not sufficient for lookup because the same user identity may need to be interpreted within a tenant-specific onboarding context.
+
+### Tenant Isolation Consideration
+
+Like the tenant repository, this interface is deliberately a plain `@Repository` rather than a tenant-aware repository. Callers must pass both `userId` and `tenantId` to `findByUserIdAndTenantId` so that the query is scoped explicitly.
+
+[View the User Onboarding Progress Repository source](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/onboarding/UserOnboardingProgressRepository.java)
+
+## Read And Write Flow
+
+The repositories do not define onboarding transitions themselves. A service above them is responsible for deciding whether to create, read, update, or delete progress. The repository layer supplies the persistence operations and scoped lookup methods.
 
 ```mermaid
 sequenceDiagram
-    participant Workflow as "Onboarding Workflow"
-    participant Repository as "Progress Repository"
-    participant Mongo as "MongoDB"
-    Workflow->>Repository: Look up progress with explicit scope identifiers
-    Repository->>Mongo: Query onboarding progress document
-    Mongo-->>Repository: Matching document or no document
-    Repository-->>Workflow: Optional progress result
-    Note over Workflow: Initialize or update progress when no record exists
+    participant Service as "Onboarding Service"
+    participant Repo as "Repository Interface"
+    participant Spring as "Spring Data MongoDB"
+    participant DB as "MongoDB"
+
+    Service->>Repo: Lookup progress with explicit scope
+    Repo->>Spring: Execute derived finder
+    Spring->>DB: Query progress document
+    DB-->>Spring: Matching document or no result
+    Spring-->>Repo: Optional progress value
+    Repo-->>Service: Progress state
+    Service->>Repo: Save updated progress
+    Repo->>Spring: Persist entity
+    Spring->>DB: Insert or replace document
+    DB-->>Spring: Persistence acknowledgement
+    Spring-->>Repo: Saved entity
+    Repo-->>Service: Updated progress
 ```
 
-## Operational Considerations
+## Data Access Semantics
 
-- **Always scope reads explicitly.** Use the tenant identifier for tenant progress and both the user and tenant identifiers for user progress.
-- **Treat absence intentionally.** The lookup APIs return `Optional`, so callers should distinguish first-time onboarding from an existing progress record rather than assuming a document exists.
-- **Keep scope boundaries separate.** Tenant progress represents organization-wide onboarding, while user progress represents an individual user's experience inside that tenant.
-- **Use inherited persistence operations carefully.** `MongoRepository` supplies save, delete, and identifier-based retrieval; onboarding-specific code should preserve the intended one-per-tenant and one-per-user-and-tenant semantics when creating or updating documents.
+### Optional Results
 
-## System Context
+Both scoped finder methods return `Optional`. Consumers should handle the first-onboarding case explicitly rather than assuming that a progress document already exists. A typical service-level flow is:
 
-This module belongs to the `openframe-data-mongo-sync` library assembled into the OpenFrame OSS Tenant service. Its data documents and onboarding step enums come from the related shared Mongo document layer. The running tenant platform configures MongoDB as a shared datasource; the repository interfaces provide the synchronous Spring Data entry point for onboarding progress persistence.
+1. Query using the complete scope key.
+2. Treat an empty result as an uninitialized onboarding record.
+3. Create or initialize the corresponding progress entity.
+4. Save the entity through the inherited `MongoRepository` contract.
+5. Update the record as onboarding steps complete.
+
+### Explicit Scope Keys
+
+The lookup methods encode the module's scope rules:
+
+- Tenant records use `tenantId`.
+- User records use the pair `(userId, tenantId)`.
+
+Services should not substitute a broader query or omit `tenantId`. Doing so would weaken the intended tenant boundary and could associate progress with the wrong tenant context.
+
+### Inherited CRUD Operations
+
+Because both interfaces extend `MongoRepository`, consumers also receive Spring Data's standard repository operations. The exact document schema, collection naming, indexes, and lifecycle rules are defined by the corresponding `TenantOnboardingProgress` and `UserOnboardingProgress` document models and the surrounding MongoDB configuration, not by these interfaces.
+
+## Dependency And Runtime Context
+
+The module is part of the OpenFrame OSS Library's MongoDB synchronization artifact:
+
+- **Artifact**: `com.openframe.oss:openframe-data-mongo-sync`
+- **Pinned version consumed by OpenFrame OSS Tenant**: `7.0.11`
+- **Implementation technology**: Spring Data MongoDB
+- **Persistence backend**: MongoDB
+- **Repository package**: `com.openframe.data.repository.onboarding`
+
+The repository source is maintained in the upstream library rather than this tenant repository. The source links above therefore point to the upstream OpenFrame OSS Library at the exact commit represented in the supplied component metadata.
+
+## Operational And Maintenance Notes
+
+- Preserve the explicit `tenantId` parameter in both lookup paths.
+- Avoid replacing these interfaces with tenant-aware variants without reviewing the SaaS runtime's tenant-isolation behavior.
+- Keep finder property names aligned with the document fields: `tenantId` and `userId`.
+- Treat an empty `Optional` as a supported state for a new tenant or user.
+- Put onboarding business rules and state transitions in services rather than repository interfaces.
+- When changing the document identifiers or scope fields, review indexes and every caller that relies on the derived finder names.
+
+## Summary
+
+Onboarding Repositories is a small but important persistence boundary. It separates tenant-level and user-level onboarding state, uses Spring Data's derived queries for scoped retrieval, and requires callers to pass tenant context explicitly. Its two interfaces provide the durable storage contract while leaving onboarding workflows, initialization, and transition rules to higher-level services.

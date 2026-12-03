@@ -1,12 +1,14 @@
 sequenceDiagram
-    participant Test as "Test Case"
-    participant Mapper as "Jackson Mapper"
+    participant Api as "Knowledge Base API Response"
+    participant Jackson as "Jackson Mapper"
     participant Author as "KnowledgeBaseAuthor"
     participant Image as "KnowledgeBaseImage"
+    participant Test as "OpenFrame Test"
 
-    Test->>Mapper: Read knowledge-base response JSON
-    Mapper->>Author: Populate author fields
-    Mapper->>Image: Populate imageUrl and hash
-    Image-->>Author: Assign nested image
-    Note over Mapper,Author: Unknown author and image fields are ignored
-    Author-->>Test: Provide test-side author model
+    Api->>Jackson: JSON author and image fields
+    Jackson->>Author: Create author DTO
+    Jackson->>Image: Create nested image DTO
+    Jackson->>Author: Attach image metadata
+    Author-->>Test: Expose mapped author data
+    Test->>Jackson: Serialize fixture or request model
+    Jackson-->>Test: JSON representation

@@ -1,0 +1,5 @@
+flowchart LR
+    Service["Feature Flag Service"] --> Repository["FeFeatureFlagsRepository"]
+    Repository --> Spring["Spring Data MongoDB Proxy"]
+    Spring --> Tenant["Tenant Data Aspect"]
+    Tenant --> Mongo["MongoDB Feature Flag Document"]

@@ -1,0 +1,13 @@
+flowchart TD
+    Start["Inventory Snapshot"] --> Facts["Read System Facts"]
+    Facts --> Envelope["Build Windows Message Envelope"]
+    Envelope --> Gate{"Manageable And System Facts Present?"}
+    Gate -->|"No"| Minimal["Return Identity And Manageability"]
+    Gate -->|"Yes"| Scan["Classify Scan Freshness"]
+    Scan --> Confidence["Determine Update List Confidence"]
+    Confidence --> Applicable["Filter Definition Updates"]
+    Applicable --> Patch["Derive Patch State"]
+    Patch --> History["Build Recent History And Last OS Install"]
+    History --> Details["Attach Windows Details"]
+    Details --> Complete["Return Detailed MachineOsUpdatesMessage"]
+    Minimal --> Complete

@@ -1,104 +1,126 @@
 
 # Introduction
 
-## What is OpenFrame OSS Tenant?
+## What Is OpenFrame OSS Tenant?
 
-**OpenFrame OSS Tenant** is the deployable, self-hosted tenant distribution for [OpenFrame](https://openframe.ai), the unified, AI-driven MSP (Managed Service Provider) platform built by [Flamingo](https://flamingo.run). It assembles Spring Boot services (Java), a Rust endpoint agent, shared configuration, and Kubernetes/Helm manifests into one running platform that integrates multiple IT management tools behind a single gateway and a single operational surface.
+**OpenFrame OSS Tenant** is the deployable tenant service that powers [OpenFrame](https://openframe.ai), the unified, AI-driven MSP platform built by [Flamingo](https://flamingo.run). This repository (`flamingo-stack/openframe-oss-tenant`) assembles Spring Boot application entry points, shared OpenFrame OSS Library modules, tenant configuration, Kubernetes and Helm manifests, data infrastructure, and release automation into a complete, runnable OpenFrame tenant.
 
-Rather than reimplementing platform behavior, this repository owns the **tenant-specific composition**: thin service entry points, runtime configuration, Helm charts, Argo CD application definitions, and the release pipeline that publishes container images and Maven artifacts. Most of the domain logic it runs — authentication, GraphQL and REST APIs, RMM orchestration, stream processing, and more — is consumed from the **OpenFrame OSS Library** (`flamingo-stack/openframe-oss-lib`), pinned at version `7.0.11` for Java modules and `v0.0.5`/`0.1.0` for the Rust client agent.
+Rather than implementing domain logic from scratch, this repository is primarily a **composition and deployment layer**: it starts the OpenFrame services, wires them to shared infrastructure (MongoDB, Redis, Kafka, NATS, Cassandra, Pinot, Zookeeper), and packages everything for Argo CD-driven Kubernetes deployment. Most of the actual API, authorization, client, and stream behavior comes from the pinned [OpenFrame OSS Library](https://github.com/flamingo-stack/openframe-oss-lib) at version `7.0.11`.
 
-Flamingo replaces expensive proprietary MSP tooling with open-source alternatives enhanced by AI automation, and OpenFrame is the integration layer that brings those tools — RMM, remote access, ticketing, and more — into one AI-assisted interface for technicians and clients.
+OpenFrame integrates multiple MSP tools — including Fleet MDM and MeshCentral — into a single interface, automating IT support operations across the stack. It is part of Flamingo's broader mission to replace expensive proprietary MSP software with open-source alternatives enhanced by AI (Mingo for technicians, Fae for clients).
+
+[![OpenFrame Product Walkthrough (Beta Access)](https://img.youtube.com/vi/awc-yAnkhIo/maxresdefault.jpg)](https://www.youtube.com/watch?v=awc-yAnkhIo)
 
 ## Key Features and Benefits
 
-- **Unified gateway entry point.** `openframe-gateway` is the single edge router for browser, API, and managed-endpoint traffic, enforcing JWT and API-key boundaries before forwarding to backend services.
-- **OAuth 2.0 / OpenID Connect authorization server.** `openframe-authorization-server` provides tenant-aware login, SSO (Google, Microsoft, Apple), invitation acceptance, password reset, and signed JWT issuance.
-- **Managed-endpoint platform.** `openframe-client` (server-side) coordinates registration, telemetry, delivery, and RMM commands with the Rust `openframe-client` agent running on each managed device.
-- **GraphQL and REST APIs.** `openframe-api` exposes the main operational API (devices, tickets, RMM, software, knowledge base); `openframe-external-api` exposes an API-key-protected integration surface for third parties.
-- **Event-driven data pipeline.** `openframe-stream` consumes Kafka events for enrichment, log routing, execution history, and software projections, backed by Cassandra, Pinot, and MongoDB.
-- **Centralized configuration.** `openframe-config` is a Spring Cloud Config Server distributing shared settings to every service.
-- **Platform reconciliation.** `openframe-management` handles startup reconciliation, NATS stream provisioning, Fleet MDM setup, and package catalog synchronization.
-- **Kubernetes-native delivery.** An Argo CD app-of-apps structure under `manifests/` deploys platform services, datasources (MongoDB, Redis Cluster, Cassandra, Kafka, NATS, Pinot, ZooKeeper, MySQL), and tenant workloads (Fleet MDM, MeshCentral, OpenFrame services, frontend) in ordered sync waves.
-- **Open-source foundation.** Built on Spring Boot, Spring Cloud, and a Rust agent, with integrated upstream MSP tools such as Fleet (osquery-based device management) and MeshCentral (remote access).
+| Area | What This Repository Delivers |
+| --- | --- |
+| **Tenant API** | `openframe-api` — the main tenant-facing REST and GraphQL API service |
+| **Authorization** | `openframe-authorization-server` — a tenant-aware OAuth 2.0 / OpenID Connect server |
+| **Client/agent runtime** | `openframe-client` (Java service) and the `openframe-client` Rust binary (Cargo crate `openframe_client`) that runs on managed endpoints |
+| **External API** | `openframe-external-api` — authenticated, API-key-based programmatic access |
+| **Gateway** | `openframe-gateway` — the single HTTP/WebSocket ingress point that routes to every backend service |
+| **Management** | `openframe-management` — operational tasks, scheduled maintenance, and initialization |
+| **Stream processing** | `openframe-stream` — Kafka-based event normalization and enrichment |
+| **Configuration** | `openframe-config` — a Spring Cloud Config Server for centralized service configuration |
+| **Infrastructure manifests** | Helm charts and Argo CD application definitions for MongoDB, Redis Cluster, Kafka, NATS, Cassandra, Pinot, Zookeeper, ingress-nginx, and more |
+| **Tenant integrations** | Fleet MDM and MeshCentral, deployed and wired into the same tenant namespace |
+
+Because the heavy domain logic lives in the shared OpenFrame OSS Library, this repository stays focused on **composition, tenant configuration, and deployment packaging** — making it straightforward to understand how a complete OpenFrame tenant is assembled and shipped as container images and Helm charts.
 
 ## Target Audience
 
-This repository is for:
+This repository is most relevant to:
 
-- **Platform operators and MSPs** who want to self-host the OpenFrame stack to manage client devices, tickets, and RMM operations.
-- **Backend engineers** working on the Java services that compose OpenFrame OSS Library modules into deployable Spring Boot applications.
-- **Platform/DevOps engineers** maintaining the Helm charts, Argo CD application definitions, and release pipeline that deliver OpenFrame to Kubernetes.
-- **Contributors** extending tenant-specific configuration, service wiring, or deployment topology, as distinct from the shared domain logic maintained upstream in the OpenFrame OSS Library.
+- **Platform engineers and SREs** who deploy and operate an OpenFrame tenant on Kubernetes using the manifests under `manifests/`.
+- **Backend developers** extending OpenFrame's Java services (`openframe/services/*`) or integrating with the shared OpenFrame OSS Library modules.
+- **Contributors building or maintaining the Rust client** found under `clients/openframe-client`, which is a thin binary over the shared `openframe-agent-lib`.
+- **MSP technicians and administrators** evaluating OpenFrame as a replacement for proprietary RMM/PSA tooling, who want to understand what ships in a self-hosted tenant.
 
 ## Quick Overview
 
-```mermaid
-flowchart LR
-    User["Browser, API Client, or Managed Endpoint"] --> Gateway["OpenFrame Gateway"]
+The gateway is the single entry point for all tenant traffic. It routes requests to the authorization server, API, external API, client service, and frontend, while backend services share MongoDB, Redis, Kafka, and NATS infrastructure. The stream service consumes Kafka events and keeps projections and analytics data (Pinot) up to date.
 
+```mermaid
+flowchart TD
+    Users["Users and API Clients"] --> Gateway["OpenFrame Gateway"]
     Gateway --> Auth["Authorization Server"]
     Gateway --> Api["OpenFrame API"]
-    Gateway --> ExternalApi["External API"]
-    Gateway --> ClientService["Client Service"]
+    Gateway --> External["External API"]
+    Gateway --> Client["OpenFrame Client"]
     Gateway --> Frontend["OpenFrame Frontend"]
 
-    Api --> Mongo["MongoDB"]
-    Api --> Redis["Redis Cluster"]
-    Api --> Cassandra["Cassandra"]
-    Api --> Pinot["Pinot"]
+    Management["Management Service"] --> Mongo["MongoDB"]
+    Management --> Redis["Redis Cluster"]
+    Management --> Nats["NATS"]
+    Management --> Pinot["Pinot"]
 
-    ClientService --> Nats["NATS"]
-    ClientService --> Kafka["Kafka"]
-    ClientService --> Mongo
+    Api --> Mongo
+    Api --> Redis
+    Api --> Kafka["Kafka"]
+    Api --> Nats
 
-    Management["Management Service"] --> Nats
-    Management --> Mongo
-    Management --> Redis
-
+    Client --> Kafka
+    Client --> Nats
+    External --> Kafka
+    External --> Nats
     Stream["Stream Service"] --> Kafka
-    Stream --> Cassandra
-    Stream --> Pinot
     Stream --> Mongo
 
-    Config["Config Service"] --> Api
-    Config --> ClientService
-    Config --> Gateway
-    Config --> Stream
+    Config["Config Server"] --> Services["OpenFrame Services"]
+    Services --> Shared["OpenFrame OSS Library Modules"]
 
-    TenantTools["Fleet MDM and MeshCentral"] --> Mongo
+    subgraph apps["OpenFrame Applications"]
+        Auth
+        Api
+        External
+        Client
+        Gateway
+        Management
+        Config
+        Stream
+    end
+
+    subgraph data["Tenant Data and Messaging Infrastructure"]
+        Mongo
+        Redis
+        Kafka
+        Nats
+        Pinot
+    end
 ```
 
-The gateway routes `/sas/**` to the authorization server, `/api/**` to the main API, `/api-docs/**` to the External API's documentation surface, `/clients/**` to the client service, and all remaining browser traffic to the OpenFrame frontend, as defined in `configs/base/openframe-gateway.yml`.
+Each Java service under `openframe/services/` is a deliberately thin Spring Boot bootstrap class: for example, `ApiApplication` (`openframe/services/openframe-api/src/main/java/com/openframe/api/ApiApplication.java`) just logs a startup message and calls `SpringApplication.run`, while the actual controllers, GraphQL data fetchers, and domain services come from the pinned `com.openframe.oss:openframe-api-service-core` and `com.openframe.oss:openframe-api-lib` artifacts. The same pattern holds for `OpenFrameAuthorizationServerApplication`, `ClientApplication`, `ConfigServerApplication`, `ExternalApiApplication`, `GatewayApplication`, `ManagementApplication`, and `StreamApplication`.
 
-At the code level, this repository owns nine Maven modules under `openframe/services/` (`openframe-api`, `openframe-authorization-server`, `openframe-client`, `openframe-config`, `openframe-external-api`, `openframe-gateway`, `openframe-management`, `openframe-stream`, `openframe-test`), each a thin Spring Boot application — see for example `openframe/services/openframe-api/src/main/java/com/openframe/api/ApiApplication.java` and `openframe/services/openframe-gateway/src/main/java/com/openframe/gateway/GatewayApplication.java` — plus the Rust agent entry point at `clients/openframe-client/src/main.rs`, which delegates all logic to the `openframe-agent-lib` crate pinned in `clients/openframe-client/Cargo.toml`.
+### Ecosystem Position
 
-> The OpenFrame ecosystem graph shows this repository has no recorded downstream consumers in the organization: it is a leaf service that pulls in the OpenFrame OSS Library and publishes deployable artifacts and container images, rather than being consumed as a library by other repositories.
+Per the organization's dependency graph, OpenFrame OSS Tenant pulls in the [OpenFrame OSS Library](https://github.com/flamingo-stack/openframe-oss-lib) as its primary upstream dependency (Maven artifacts pinned at `7.0.11`, plus the `openframe_agent_lib` Cargo crate at `v0.0.5`). No other repository is currently recorded as consuming artifacts published by this one, though graph coverage is partial — an empty consumer list here does not prove nothing else depends on it.
 
-## Watch: Getting Started with OpenFrame
+```mermaid
+flowchart LR
+  Lib["OpenFrame OSS Library"]
+  Tenant["OpenFrame OSS Tenant"]
+  Tenant -->|"maven 7.0.11"| Lib
+```
 
-[![Getting Started with OpenFrame - Organization Setup Basics](https://img.youtube.com/vi/-_56_qYvMWk/maxresdefault.jpg)](https://www.youtube.com/watch?v=-_56_qYvMWk)
+Release automation builds container images for each service (published to `ghcr.io/flamingo-stack/openframe-oss-tenant/*`) and packages the `manifests/app-of-apps` Helm chart, which Argo CD uses to roll out platform, datasource, and tenant applications in waves.
 
 ## Where to Go Next
 
+To get OpenFrame OSS Tenant running and start contributing, continue with the other getting-started guides:
+
 - [Prerequisites](./prerequisites.md) — what you need installed before working with this repository.
-- [Quick Start](./quick-start.md) — the fastest path to running the platform.
-- [First Steps](./first-steps.md) — initial orientation after setup.
-- [Local Development Setup](../development/setup/local-development.md) — running services locally.
-- [Environment Configuration](../development/setup/environment.md) — configuring runtime settings.
-- [Architecture Overview](../development/architecture/README.md) — how the services, data stores, and manifests fit together.
-- [Testing](../development/testing/README.md) — how test coverage is organized.
-- [Contributing Guidelines](../development/contributing/guidelines.md) — how to propose changes.
-- [Security](../development/security/README.md) — security posture and practices.
-- [Development Overview](../development/README.md) — the development documentation index.
-- [Ecosystem Reference](../reference/architecture/ecosystem.md) — published artifacts, upstream dependencies, and delivery chain in full detail.
-- [Architecture Reference](../reference/architecture/README.md) — the detailed repository structure and module-by-module breakdown.
+- [Quick Start](./quick-start.md) — the fastest path to a running environment.
+- [First Steps](./first-steps.md) — what to do once your environment is up.
 
-For the OpenFrame command-line tooling, see the separate [OpenFrame CLI repository](https://github.com/flamingo-stack/openframe-cli) and its [installation guide](https://github.com/flamingo-stack/openframe-cli#installation); it is maintained outside this repository.
+For a deeper dive into how the repository is structured and how its modules relate to one another, see the [Architecture Overview](../reference/architecture/README.md) and the generated [Ecosystem](../reference/architecture/ecosystem.md) reference. Development workflow details, including environment setup and local development, are covered under [Development](../development/README.md).
 
-For questions, support, and community discussion, this project does not use GitHub Issues or Discussions — join the [OpenMSP Slack community](https://www.openmsp.ai/) or use the [direct Slack invite](https://join.slack.com/t/openmsp/shared_invite/zt-36bl7mx0h-3~U2nFH6nqHqoTPXMaHEHA).
+The CLI used to interact with OpenFrame deployments, `openframe-cli`, is maintained in a separate repository at [flamingo-stack/openframe-cli](https://github.com/flamingo-stack/openframe-cli); refer to its own installation and documentation there rather than expecting it inside this repository.
+
+This project does not use GitHub Issues or GitHub Discussions for support or feature requests. Community coordination happens on the [OpenMSP Slack community](https://www.openmsp.ai/).
 
 ## License
 
-This repository is licensed under **The Flamingo AI Unified License v1.1** (Copyright © 2025 Flamingo AI, Inc.), as stated in `LICENSE.md`. The license governs the source code Flamingo AI publishes in this repository; it does not govern the hosted OpenFrame service, OpenMSP, or the Flamingo website, which are covered separately by the Flamingo AI Terms of Service.
+This repository is licensed under **The Flamingo AI Unified License v1.1** (see `LICENSE.md`), copyright Flamingo AI, Inc. The license governs the source code Flamingo AI publishes, including OpenFrame and every repository in the flamingo-stack organization; it does not govern the hosted OpenFrame service, OpenMSP, or the Flamingo website, which are covered separately by the Flamingo AI Terms of Service.
 
-The license requires that forks, modifications, and redistributions — including via network use — remain licensed under the same terms, and it restricts offering this software as a competing commercial managed service without a separate commercial license from Flamingo AI. Upstream components incorporated into the platform, such as Fleet (MIT) and MeshCentral Agent (Apache-2.0), remain under their own original licenses as listed in the Appendix of `LICENSE.md`.
+Some components incorporated into OpenFrame remain under their original upstream licenses, as noted in the license's appendix — for example Fleet (MIT, with documentation under CC BY-SA 4.0), Osquery (dual-licensed Apache-2.0 OR GPL-2.0-only), and the MeshCentral Agent (Apache-2.0). The Rust client crate under `clients/openframe-client` additionally declares an MIT license in its own `Cargo.toml`. Review `LICENSE.md` directly for the complete terms before redistributing or modifying this code.

@@ -1,0 +1,19 @@
+sequenceDiagram
+    participant Scheduler as Heartbeat Run Manager
+    participant Producer as Heartbeat Publisher
+    participant Config as Agent Configuration Service
+    participant Model as Heartbeat Message
+    participant Nats as NATS Publisher
+    participant Broker as NATS Broker
+    Scheduler->>Producer: publish_heartbeat()
+    Producer->>Config: get_machine_id()
+    Config-->>Producer: machine_id
+    Producer->>Model: new()
+    Model->>Model: Read process session ID
+    Model-->>Producer: MachineHeartbeatMessage
+    Producer->>Nats: Publish heartbeat payload
+    Nats->>Broker: Publish machine.{machine_id}.heartbeat
+    Nats->>Broker: Flush
+    Broker-->>Nats: Publish completion
+    Nats-->>Producer: Result
+    Producer-->>Scheduler: Success or error

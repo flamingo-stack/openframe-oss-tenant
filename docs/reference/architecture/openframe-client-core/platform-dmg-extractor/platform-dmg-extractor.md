@@ -1,149 +1,241 @@
 # Platform Dmg Extractor
 
-Platform Dmg Extractor provides the OpenFrame client agent's macOS-specific path for expanding a downloaded disk image into a target directory. It accepts an in-memory DMG, writes a uniquely named temporary image, mounts that image read-only with `hdiutil`, copies either the complete mounted volume or a configured item within it, and then attempts to detach the volume and delete the temporary image.
+The Platform Dmg Extractor module provides the macOS-specific extraction primitive used by the OpenFrame client for unpacking Apple Disk Image files. It accepts DMG content in memory, mounts that content through the macOS `hdiutil` utility, copies either the complete mounted volume or a selected source path into a target directory, and then cleans up the temporary file and mount point.
 
-The implementation is supplied by the **OpenFrame OSS Library** through the `openframe_agent_lib` Cargo artifact, version `v0.0.5`, which this repository consumes. Its source is [dmg_extractor.rs](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/clients/openframe-client/src/platform/dmg_extractor.rs). It is intended to be used by higher-level download and tool-installation workflows rather than as a standalone service.
+The implementation is supplied by the OpenFrame OSS Library's `openframe_agent_lib` artifact and runs as part of the OpenFrame client. The source file is [`dmg_extractor.rs`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/platform/dmg_extractor.rs).
 
-## Responsibilities
+## Purpose and Scope
 
-- Construct a lightweight, clonable `DmgExtractor` using `new`; `Default` delegates to the same constructor.
-- On macOS, safely stage a DMG from `Bytes` in the system temporary directory.
-- Attach the staged image without browsing and in read-only mode.
-- Select either the mounted root or the configured `source_path` inside the mounted volume.
-- Replace a pre-existing destination item that has the selected source's filename, including a symbolic link.
-- Copy the selected source recursively into the target directory with the platform `cp -R` command.
-- Attempt cleanup after the copy path completes, retaining the original copy result if cleanup also fails.
-- Refuse extraction on non-macOS targets with an explicit error rather than trying to interpret a DMG.
+Platform Dmg Extractor isolates DMG handling behind a small, asynchronous Rust API:
 
-## Architecture and Boundaries
+- `DmgExtractor::new` constructs a stateless extractor.
+- `DmgExtractor::extract_all` extracts DMG bytes into a target directory.
+- macOS builds perform the complete mount, copy, unmount, and temporary-file lifecycle.
+- Non-macOS builds expose the same asynchronous method but return an explicit unsupported-platform error.
 
-`DmgExtractor` is a platform adapter inside the Rust OpenFrame client. It owns only image staging, mounting, copy, and best-effort cleanup. Artifact acquisition, compatibility selection, installation bookkeeping, and post-copy execution remain outside this module.
+The module does not authenticate downloads, select an asset, install an application, or manage the resulting executable. Those responsibilities belong to the surrounding client download and installation flows. Platform Dmg Extractor only transforms DMG bytes into files on disk.
+
+## Module Location and Ownership
+
+| Item | Value |
+| --- | --- |
+| Runtime | OpenFrame client |
+| Upstream artifact | `openframe_agent_lib` from OpenFrame OSS Library |
+| Source module | `openframe-oss-lib.clients.openframe-client.src.platform.dmg_extractor` |
+| Main type | `DmgExtractor` |
+| Public operations | `new`, `extract_all` |
+| Platform implementation | macOS, selected with Rust conditional compilation |
+| Copy mechanism | macOS `cp -R` |
+| Mount mechanism | macOS `hdiutil attach` and `hdiutil detach` |
+
+## Architecture Overview
+
+Platform Dmg Extractor is a thin adapter between the OpenFrame client and native macOS filesystem utilities. The extractor owns temporary paths and cleanup, while the caller supplies the bytes, destination, and optional path within the mounted image.
 
 ```mermaid
 flowchart LR
-    DownloadService["Download and installation workflow"] -->|"DMG bytes and extraction settings"| Extractor["Platform Dmg Extractor"]
-    Extractor -->|"write temporary image"| TempStorage["System temporary directory"]
-    Extractor -->|"read-only attach and detach"| Hdiutil["macOS hdiutil"]
-    Hdiutil -->|"mounted volume"| MountPoint["Temporary mount point"]
-    Extractor -->|"recursive copy"| CopyTool["macOS cp"]
-    CopyTool -->|"installed files"| TargetDirectory["Caller-selected target directory"]
+    Client["OpenFrame Client"] --> Extractor["DmgExtractor"]
+    Extractor --> Temp["Temporary DMG File"]
+    Extractor --> Hdiutil["macOS hdiutil"]
+    Hdiutil --> Mount["Read-only Mount Point"]
+    Extractor --> Copy["macOS cp -R"]
+    Copy --> Target["Target Directory"]
+    Extractor --> Cleanup["Unmount and Remove Temporary Files"]
 ```
 
-### Public Surface
+The implementation is intentionally stateless. A `DmgExtractor` value contains no configuration or retained mount state; each extraction creates a unique temporary DMG path and mount point using a UUID.
 
-| Component | Role |
-|---|---|
-| `DmgExtractor::new` | Creates the stateless extractor value. |
-| `DmgExtractor::extract_all` | Asynchronously stages, mounts, selects, replaces, copies, verifies, and cleans up an image on macOS. On other operating systems it returns an unsupported-operation error. |
-| `Default` | Convenience construction equivalent to `DmgExtractor::new`. |
+## Public API
 
-The mounting, unmounting, and recursive-copy helpers are internal implementation details and are compiled only for macOS.
+### `DmgExtractor::new`
 
-## Extraction Flow
+`new` returns an empty `DmgExtractor`. It performs no filesystem or platform checks and does not allocate extraction resources.
 
-```mermaid
-sequenceDiagram
-    participant Caller
-    participant Extractor as "Platform Dmg Extractor"
-    participant Filesystem as "Temporary filesystem"
-    participant Hdiutil as "macOS hdiutil"
-    participant Copy as "macOS cp"
-    Caller->>Extractor: extract_all(bytes, target, source path)
-    Extractor->>Filesystem: Write uniquely named temporary DMG
-    Extractor->>Hdiutil: Attach read-only image at temporary mount point
-    Hdiutil-->>Extractor: Mounted volume
-    Extractor->>Extractor: Select mounted root or configured source
-    Extractor->>Filesystem: Remove existing destination item when applicable
-    Extractor->>Copy: Copy selected source recursively to target
-    Copy-->>Extractor: Copy result
-    Extractor->>Hdiutil: Detach mount point
-    Extractor->>Filesystem: Remove temporary DMG
-    Extractor-->>Caller: Original copy result
-```
+The type also implements `Default`, which delegates to `new`. This allows callers to construct the extractor either explicitly or through Rust's default-construction conventions.
 
-The following decision flow summarizes platform selection and source selection:
+### `DmgExtractor::extract_all`
+
+The operation accepts:
+
+| Parameter | Meaning |
+| --- | --- |
+| `dmg_bytes: Bytes` | Complete DMG content held in memory. |
+| `target_dir: &Path` | Directory receiving the copied item or mounted contents. |
+| `source_path: Option<&str>` | Optional path relative to the mounted DMG. With no value, the mount point itself is copied. |
+
+The method returns `Result<()>`. A successful result means the copy command completed successfully and the cleanup sequence was attempted. A failure can originate from temporary-file creation, mounting, copying, or another fatal operation in the extraction sequence.
+
+## Extraction Lifecycle
+
+On macOS, `extract_all` follows a deterministic sequence:
+
+1. Log the target, optional source path, and DMG size.
+2. Create a UUID-based temporary DMG filename under the operating system temporary directory.
+3. Create a UUID-based mount-point directory under the same temporary directory.
+4. Write the in-memory bytes to the temporary DMG file.
+5. Mount the DMG read-only with `hdiutil attach -nobrowse -readonly -mountpoint`.
+6. Resolve the copy source:
+   - `mount_point.join(source_path)` when `source_path` is provided.
+   - The mount point itself when it is omitted.
+7. Remove an existing destination item with the source item's filename. Symlinks are removed as files; other existing items are removed recursively as directories.
+8. Copy recursively with `cp -R source target_dir`.
+9. Attempt to detach the mount with `hdiutil detach -quiet`.
+10. Attempt to remove the temporary DMG file and mount-point directory.
+11. Return the copy result, preserving copy failures for the caller.
 
 ```mermaid
 flowchart TD
-    Start["Extraction request"] --> MacCheck{{"macOS target?"}}
-    MacCheck -->|"no"| Unsupported["Return unsupported extraction error"]
-    MacCheck -->|"yes"| Stage["Write uniquely named temporary DMG"]
-    Stage --> Mount["Attach image read-only at temporary mount point"]
-    Mount --> SourceCheck{{"Source path supplied?"}}
-    SourceCheck -->|"yes"| SelectedPath["Select path inside mounted volume"]
-    SourceCheck -->|"no"| SelectedRoot["Select mounted volume root"]
-    SelectedPath --> Replace["Remove conflicting destination item"]
-    SelectedRoot --> Replace
-    Replace --> Copy["Copy recursively to target directory"]
-    Copy --> Cleanup["Attempt detach and remove temporary DMG"]
-    Cleanup --> Result["Return copy result"]
+    Start["Receive DMG Bytes"] --> Paths["Create UUID Temporary Paths"]
+    Paths --> Write["Write Temporary DMG"]
+    Write --> Mount["Attach Read-only DMG"]
+    Mount --> Source{"Source Path Provided?"}
+    Source -->|"Yes"| Selected["Use Path Within Mount"]
+    Source -->|"No"| Entire["Use Entire Mount"]
+    Selected --> Replace["Remove Existing Destination Item"]
+    Entire --> Replace
+    Replace --> Copy["Copy Recursively"]
+    Copy --> Detach["Detach Mount"]
+    Detach --> Remove["Remove Temporary DMG"]
+    Remove --> Result["Return Copy Result"]
 ```
 
-## Detailed Behavior
+## Source Selection and Destination Replacement
 
-### Temporary Resources
+When `source_path` is present, the source is resolved relative to the generated mount point. For example, a source path of `Applications/MyTool.app` identifies an item inside the mounted image; it is not interpreted as an absolute host filesystem path by this module.
 
-Each macOS extraction uses a randomly generated UUID to derive both the staged DMG filename and mount-point directory in the system temporary directory. This avoids collisions between concurrent extraction requests. The module writes all supplied bytes before invoking the operating system mount utility.
+When `source_path` is absent, the source is the mount point. The implementation therefore copies the mounted image's contents through the recursive copy command rather than selecting one named child.
 
-The mount command is equivalent to the following conceptual operation:
+Before copying, the implementation derives the source item's filename and checks for a destination item with the same name under `target_dir`:
+
+- Existing symlinks are removed with `remove_file`.
+- Other existing items are removed recursively with `remove_dir_all`.
+- Removal errors are intentionally ignored at this stage, so the subsequent copy operation remains the authority for whether replacement succeeded.
+
+This replacement behavior is important for update scenarios where an application or directory from an earlier extraction is already present.
+
+## Native macOS Operations
+
+### Mounting
+
+The macOS implementation creates the mount directory and invokes:
 
 ```bash
-hdiutil attach -nobrowse -readonly -mountpoint TEMPORARY_MOUNT_POINT TEMPORARY_DMG_PATH
+hdiutil attach -nobrowse -readonly -mountpoint <mount-point> <temporary-dmg>
 ```
 
-Read-only mounting limits the extractor's interaction with the disk image. `-nobrowse` prevents the volume from being surfaced through Finder browsing behavior.
+The command's exit status, standard output, and standard error are logged. A non-success status becomes an error containing the exit status and standard error. The DMG is mounted read-only, which prevents extraction from modifying the image.
 
-### Source and Destination Semantics
+### Copying
 
-When `source_path` is present, Platform Dmg Extractor resolves it relative to the temporary mount point. When it is absent, it selects the mount point itself and copies the full mounted content.
+The mounted content is copied with:
 
-Before copying a selected item with a filename, the module examines the corresponding item in the target directory:
+```bash
+cp -R <source> <target-directory>
+```
 
-1. An existing symbolic link is removed as a file.
-2. Any other existing item is removed recursively as a directory.
-3. The selected source is copied with `cp -R` into the target directory.
+The command is launched asynchronously through Tokio. A non-success status becomes an error containing the exit status and standard error. The implementation delegates recursive copying semantics, including macOS application bundles and filesystem entries, to the native `cp` utility.
 
-This makes the operation replacement-oriented for the selected item's destination name. Callers must therefore ensure that the target directory and any configured source path are appropriate for the artifact being installed.
+### Unmounting
 
-### Result and Cleanup Semantics
+The mount point is detached with:
 
-The copy outcome is the operation's authoritative result. After the copy attempt, the extractor independently tries to detach the mounted image and delete the staged DMG. Failures during either cleanup action are logged as warnings and do not replace a successful or failed copy result.
+```bash
+hdiutil detach -quiet <mount-point>
+```
 
-If staging or mounting fails, execution stops at that failure through error propagation. In particular, cleanup after the copy is not reached when the mount operation itself fails. Logs include the target, optional source path, image size, temporary paths, command results, and copy verification details to help diagnose these cases.
+Unmount failure is logged as a warning rather than replacing the copy result. After a successful detach, the mount-point directory is removed on a best-effort basis.
 
-## Error Handling and Observability
+## Data Flow
 
-Platform Dmg Extractor adds contextual errors around the major operations:
+The data path has two distinct representations: the DMG is first held in memory, then materialized temporarily so that macOS can mount it. Extracted data is never read back into Rust; the native copy process writes directly to the target directory.
 
-| Stage | Failure reported to caller |
-|---|---|
-| Staging | Failure to write the temporary DMG, including its path. |
-| Mounting | Failure to create the mount point, execute `hdiutil`, or attach the image successfully. |
-| Copying | Failure to run `cp -R` or a nonzero copy exit status. |
-| Unsupported platform | A message that DMG extraction is supported only on macOS, including the requested target directory. |
+```mermaid
+sequenceDiagram
+    participant Caller as "Client Caller"
+    participant Extractor as "DmgExtractor"
+    participant Disk as "Temporary Filesystem"
+    participant Tools as "hdiutil and cp"
+    participant Target as "Target Directory"
+    Caller->>Extractor: extract_all(bytes, target, source)
+    Extractor->>Disk: Write UUID.dmg
+    Extractor->>Tools: Attach DMG read-only
+    Tools-->>Extractor: Mounted path
+    Extractor->>Tools: Copy selected source recursively
+    Tools->>Target: Write extracted files
+    Tools-->>Extractor: Copy status
+    Extractor->>Tools: Detach mount
+    Extractor->>Disk: Remove temporary DMG and mount directory
+    Extractor-->>Caller: Result
+```
 
-The module logs progress with `info` and cleanup or copy failures with `warn`. On a successful copy it also logs whether the expected copied item exists when the selected source has a filename. This check is informational; it does not add a separate failure condition.
+## Error Handling and Cleanup
+
+The method distinguishes fatal extraction failures from cleanup failures:
+
+- Failure to write the temporary DMG returns an error immediately.
+- Failure to create or attach the mount returns an error and prevents copying.
+- Failure to copy is retained in the returned `Result`.
+- Failure to detach is logged as a warning after the copy attempt.
+- Failure to remove the temporary DMG is logged as a warning after the copy attempt.
+- The copy result is returned even when cleanup produces warnings.
+
+This policy ensures that a successful copy is not reported as failed solely because a cleanup command failed. It also means operators should inspect the module's warning logs when diagnosing leftover mounts or temporary files.
+
+The implementation logs operation boundaries and command output with the `[DMG]` prefix, including paths, byte counts, command statuses, and copy outcomes. These logs are useful for diagnosing mount failures, invalid images, missing source paths, and destination replacement problems.
+
+## Platform Behavior
+
+Rust conditional compilation provides a portable API without pretending that DMG extraction is portable:
+
+```mermaid
+flowchart TD
+    Build["Build OpenFrame Client"] --> Platform{"Target macOS?"}
+    Platform -->|"Yes"| Mac["Compile hdiutil, cp, and Tokio Filesystem Path"]
+    Platform -->|"No"| Other["Compile Unsupported-Platform Path"]
+    Mac --> Extract["Perform DMG Extraction"]
+    Other --> Error["Return Explicit Platform Error"]
+```
+
+On non-macOS targets, `extract_all` does not attempt to parse or extract the bytes. It returns an error stating that DMG extraction is supported only on macOS and includes the target directory in the message. The platform-specific helper methods `mount`, `unmount`, and `copy_recursive` are not compiled for those targets.
+
+## Integration Boundaries
+
+Platform Dmg Extractor expects its caller to provide:
+
+- A complete DMG payload as `bytes::Bytes`.
+- A target directory whose parent and permission requirements are managed by the surrounding client flow.
+- An optional source path known to exist within the image.
+- A macOS runtime with `hdiutil` and `cp` available when running a macOS build.
+
+The module provides:
+
+- Unique temporary paths for concurrent extraction attempts.
+- Read-only image mounting.
+- Recursive native copying.
+- Replacement of an existing same-named destination item.
+- Best-effort unmount and temporary-file cleanup.
+- Explicit unsupported-platform behavior.
+
+It does not provide archive validation, checksum verification, download retries, installation registration, application launching, or rollback of a partially completed copy.
 
 ## Operational Considerations
 
-- **Platform requirement:** DMG extraction must execute in a macOS build and runtime environment. Other target operating systems return an error by design.
-- **System tools:** The host must provide `hdiutil` and `cp`, and the process must have permission to write to the temporary directory and selected target directory.
-- **Target lifecycle:** Existing destination content matching the selected source name can be deleted before copying. Use an installation-specific directory rather than a shared location.
-- **Cleanup diagnostics:** A failed detach or temporary-file removal is logged but does not alter the returned copy status. Investigate recurring warnings because they can leave mounted volumes or temporary images behind.
-- **Artifact trust:** This module operates on bytes passed to it; it does not validate download origin, checksums, signatures, or the existence of a configured source path. Those concerns belong to the artifact acquisition and installation layers.
+### Temporary Storage
 
-## Relationship to the OpenFrame Client
+The complete DMG is written to the operating system temporary directory before mounting. The host therefore needs enough temporary storage for the input image in addition to space required by the mounted image and extracted destination.
 
-Within the client agent, Platform Dmg Extractor is one of several operating-system adapters used during software delivery. Download configuration determines which artifacts apply to the current operating system, while download and installation services acquire the artifact and coordinate its installation. This module performs the narrow macOS disk-image expansion step and returns control to that workflow for subsequent installation, tracking, and process-management actions.
+### Permissions
 
-```mermaid
-flowchart LR
-    ArtifactConfig["Artifact configuration"] --> Selection["Operating system selection"]
-    Selection --> Download["Artifact download"]
-    Download --> Extractor["Platform Dmg Extractor"]
-    Extractor --> Files["Extracted application or tool files"]
-    Files --> Install["Installation and update workflow"]
-    Install --> Tracking["Installed tool tracking and lifecycle management"]
-```
+Mounting and copying rely on the permissions of the process running the OpenFrame client. The target directory must permit replacement and recursive writes. Permission preparation is outside this module's API.
 
-No standalone configuration keys, network endpoints, persistent records, or background workers are defined by Platform Dmg Extractor itself.
+### Source Paths
+
+A caller selecting a nested source should use a path relative to the mounted image. Because the implementation joins that value to the generated mount point, callers should validate source-path expectations at a higher level and should not treat this function as a general path-sanitization boundary.
+
+### Cleanup Monitoring
+
+Unmount and temporary-file cleanup failures do not necessarily fail the operation. Production diagnostics should therefore monitor `[DMG]` warning messages in addition to the returned result.
+
+## Summary
+
+Platform Dmg Extractor is the OpenFrame client's macOS bridge for turning in-memory DMG content into filesystem content. Its design keeps platform-specific concerns localized: UUID-based temporary resources prevent path collisions, `hdiutil` supplies a read-only mount, `cp -R` performs native recursive copying, and cleanup is attempted regardless of copy success. Other platforms retain the same API shape but receive a clear unsupported-platform error.

@@ -1,11 +1,16 @@
-flowchart TD
-    Entry["Directory entry"] --> Match{"Recognized updater artifact?"}
-    Match -->|"No"| Keep["Leave unchanged"]
-    Match -->|"Yes"| Policy{"Minimum age supplied?"}
-    Policy -->|"No"| Delete["Delete file or directory"]
-    Policy -->|"Yes"| Age{"Old enough and age known?"}
-    Age -->|"No"| Keep
-    Age -->|"Yes"| Delete
-    Delete --> Result{"Removal succeeded?"}
-    Result -->|"Yes"| Count["Log removal and increment count"]
-    Result -->|"No"| Warn["Log warning and continue"]
+sequenceDiagram
+    participant Handler as Update Handler
+    participant Updater as Updater Process
+    participant Client as OpenFrame Client
+    participant Cleanup as Update Cleanup Service
+    participant FS as Filesystem
+    Handler->>Updater: Launch replacement workflow
+    Updater->>FS: Stage and swap executable
+    Updater-->>Client: Start replacement client
+    Client->>Handler: Record boot attempt
+    Handler->>Handler: Verify successful boot
+    Handler->>Cleanup: Run routine cleanup
+    Cleanup->>FS: Remove old backups
+    Cleanup->>FS: Sweep aged updater artifacts
+    Handler->>Cleanup: Remove pre-swap copy after promotion
+    Cleanup->>FS: Remove executable.prev

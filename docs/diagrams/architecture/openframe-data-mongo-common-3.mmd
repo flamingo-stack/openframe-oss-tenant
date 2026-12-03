@@ -1,9 +1,11 @@
-flowchart TD
-    Writer["Catalog Synchronizer"] --> Upsert["upsertAll Entries"]
-    Upsert --> Bulk["Unordered Bulk Replace with Upsert"]
-    Bulk --> CatalogCollection["Package Catalog Collection"]
-    Query["Search Request"] --> MatchManager["Match Package Manager"]
-    MatchManager --> Score["Score Exact, Prefix, or Contains"]
-    Score --> Rank["Rank by Score and Requested Order"]
-    Rank --> Cursor["Apply Cursor and Limit Plus One"]
-    Cursor --> Page["Hits, Total, Has More, Cursor"]
+sequenceDiagram
+    participant Caller as "Catalog Service"
+    participant Repo as "PackageCatalogRepositoryImpl"
+    participant Mongo as "MongoDB"
+    Caller->>Repo: searchByName(manager, query, order, cursor, limit)
+    Repo->>Mongo: Match manager and compute score
+    Mongo-->>Repo: Ranked candidates
+    Repo->>Mongo: Apply cursor and fetch limit plus one
+    Repo->>Mongo: Count all matching entries
+    Mongo-->>Repo: Hits, total, and extra-row signal
+    Repo-->>Caller: PackageCatalogPage with cursor and hasMore

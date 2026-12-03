@@ -1,0 +1,10 @@
+flowchart TD
+    Start["Compare Parsed Versions"] --> Major["Compare Major"]
+    Major -->|"different"| MajorResult["Major Determines Result"]
+    Major -->|"equal"| Minor["Compare Minor"]
+    Minor -->|"different"| MinorResult["Minor Determines Result"]
+    Minor -->|"equal"| Patch["Compare Patch"]
+    Patch -->|"different"| PatchResult["Patch Determines Result"]
+    Patch -->|"equal"| Pre["Compare Pre-release"]
+    Pre -->|"different"| PreResult["Pre-release Determines Result"]
+    Pre -->|"equal"| Equal["Equal Precedence"]

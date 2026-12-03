@@ -1,8 +1,14 @@
-flowchart LR
-    LogKeyService["Log Key Service"] -->|"reads and saves keys"| InitialConfig["Initial configuration service"]
-    LogKeyService -->|"gets bearer token"| AgentConfig["Agent configuration service"]
-    LogKeyService -->|"GET request"| ClientApi["Client API"]
-    LogKeyService -->|"stops retries when applicable"| Deactivation["Deactivation service"]
-    LogKeyService -->|"notified on failed connection"| LogStream["Log streaming run manager"]
-    LogKeyService -->|"drain and request"| RestartGate["Restart gate"]
-    RestartGate --> ServiceManager["Platform service manager"]
+flowchart TD
+    Start["Service starts"] --> Missing{"Usable log key missing?"}
+    Missing -->|"Yes"| Fetch["Fetch log key"]
+    Missing -->|"No"| Clear["Clear initial enrollment key"]
+    Clear --> WaitFailure["Wait for log-stream connection failure"]
+    WaitFailure --> Fetch
+    Fetch --> Retry["Retry through backend retry policy"]
+    Retry --> Compare{"Returned key differs?"}
+    Compare -->|"No"| Delay["Wait up to 10 minutes"]
+    Delay --> WaitNext["Wait for connection-failure notification"]
+    WaitNext --> Fetch
+    Compare -->|"Yes"| Save["Save log key"]
+    Save --> ClearSaved["Clear initial enrollment key"]
+    ClearSaved --> Restart["Request client restart"]

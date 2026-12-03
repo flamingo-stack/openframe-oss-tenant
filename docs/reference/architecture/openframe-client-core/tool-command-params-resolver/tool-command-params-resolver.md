@@ -1,172 +1,248 @@
 # Tool Command Params Resolver
 
-The Tool Command Params Resolver prepares command-line arguments for an integrated tool running on an OpenFrame client. It replaces well-known configuration placeholders and per-tool asset-path placeholders with values available on the managed device. The implementation is supplied by the OpenFrame OSS Library's `openframe_agent_lib` artifact, version `v0.0.5`, and is executed by the tenant repository's OpenFrame client deployment.
+The Tool Command Params Resolver module prepares installed-tool command arguments for execution on a managed machine. It replaces client-specific placeholders with runtime values such as the server URL, shared-token secret, token-file path, machine identifier, and tool asset paths. It also provides a preflight check that identifies the first referenced asset that is not present on disk.
 
-The source implementation is [Tool Command Params Resolver](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/clients/openframe-client/src/services/tool_command_params_resolver.rs).
+The implementation is supplied by the OpenFrame OSS Library and runs as part of the OpenFrame client. In this repository, the corresponding client artifact consumes the library's `openframe_agent_lib` implementation.
 
-## Responsibilities
+Source: [Tool Command Params Resolver implementation](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/services/tool_command_params_resolver.rs)
 
-The resolver has a narrow transformation role:
+## Purpose And Scope
 
-- Preserve the number, order, and otherwise literal contents of incoming command arguments.
-- Resolve server, machine identity, token-file, and OpenFrame secret placeholders.
-- Resolve `${client.assetPath.<asset-name>}` occurrences against the asset directory for the current tool-agent identifier.
-- Avoid reading the server URL and machine identifier unless an input argument actually references the associated placeholder.
-- Return a fallible result so configuration and path-resolution errors prevent launching a partially resolved command.
+Tool definitions can contain arguments that are portable across machines but require client-local values at runtime. The Tool Command Params Resolver centralizes that substitution instead of requiring each tool handler to construct paths and credentials independently.
 
-It does not execute the command, download an asset, authenticate to a service, or persist configuration. Those responsibilities remain with the surrounding client and tool lifecycle services.
+Its responsibilities are:
 
-## Placement in the Client
+- Construct resolved command arguments without mutating the input vector.
+- Resolve fixed client placeholders in every argument.
+- Resolve dynamic asset placeholders relative to a specific tool agent.
+- Build the filesystem path to the client's shared token file.
+- Detect a missing referenced command asset before execution.
+
+The module does not execute commands, download assets, authenticate with the server, or persist tool metadata. It delegates configuration and filesystem concerns to injected services.
+
+## Architecture Overview
+
+`ToolCommandParamsResolver` is a small service object with three injected collaborators:
+
+- `DirectoryManager` supplies secured-directory, asset-path, and artifact-presence operations.
+- `InitialConfigurationService` supplies the configured server host.
+- `AgentConfigurationService` supplies the machine identifier.
+
+The shared-token module supplies the token filename and the secret key constant used for placeholder substitution.
 
 ```mermaid
 flowchart LR
-    ToolDefinition["Tool command definition"] --> Resolver["Tool Command Params Resolver"]
-    InitialConfig["Initial Configuration Service"] --> Resolver
-    AgentConfig["Agent Configuration Service"] --> Resolver
-    DirectoryManager["Directory Manager"] --> Resolver
-    Resolver --> ResolvedArgs["Resolved command arguments"]
-    ResolvedArgs --> ToolRuntime["Tool runtime and process launch"]
-    DirectoryManager --> ToolAssets["Per-tool asset directory"]
-    DirectoryManager --> SecuredStorage["Secured client storage"]
+    ToolDefinition["Installed Tool Command Arguments"] --> Resolver["Tool Command Params Resolver"]
+    Resolver --> DirectoryManager["Directory Manager"]
+    Resolver --> InitialConfig["Initial Configuration Service"]
+    Resolver --> AgentConfig["Agent Configuration Service"]
+    Resolver --> SharedToken["Shared Token Module"]
+    DirectoryManager --> ResolvedArgs["Resolved Command Arguments"]
+    InitialConfig --> ResolvedArgs
+    AgentConfig --> ResolvedArgs
+    SharedToken --> ResolvedArgs
 ```
 
-`ToolCommandParamsResolver` is constructed with three collaborators:
+The implementation belongs to the `openframe-oss-lib` repository rather than this tenant repository. The tenant's OpenFrame client consumes the library version recorded in the repository ecosystem metadata: `openframe_agent_lib` version `v0.0.5` for the Rust client path.
 
-| Collaborator | Used for | Resolver behavior |
+## Core Components
+
+### Tool Command Params Resolver
+
+`ToolCommandParamsResolver` is a cloneable service containing the dependencies required for command parameter resolution:
+
+```rust
+pub struct ToolCommandParamsResolver {
+    pub directory_manager: DirectoryManager,
+    pub initial_configuration_service: InitialConfigurationService,
+    pub agent_configuration_service: AgentConfigurationService,
+}
+```
+
+The fields are public, which allows the surrounding client composition code to inspect or construct the service state, while the operational behavior is exposed through `new`, `process`, and `missing_command_asset`.
+
+### Constructor
+
+`new` accepts a `DirectoryManager`, an `InitialConfigurationService`, and an `AgentConfigurationService`, then stores them in the resolver. Construction performs no I/O and does not validate configuration immediately.
+
+### Process Method
+
+`process` accepts a tool agent identifier and a vector of command arguments and returns either a new vector of resolved arguments or an error from the configuration services.
+
+Its resolution sequence is:
+
+1. Determine whether any argument uses the server URL placeholder.
+2. If needed, read the configured server host and prefix it with `https://`.
+3. Build the shared-token file path from the secured directory.
+4. If needed, read the machine identifier.
+5. Replace fixed placeholders in each argument.
+6. Replace dynamic asset placeholders using the supplied tool agent identifier.
+7. Return the transformed vector in its original argument order.
+
+The server URL and machine identifier are read conditionally. This avoids requesting those values when no argument needs them. The token path is built for every call, although the resulting string is only observable when its placeholder occurs in an argument.
+
+### Missing Command Asset
+
+`missing_command_asset` accepts an `InstalledTool` and scans both command-argument collections:
+
+- `tool_agent_id_command_args`
+- `run_command_args`
+
+For every dynamic asset placeholder it derives the corresponding local path and asks `DirectoryManager::tool_artifact_present` whether the artifact exists. The method returns the first missing path, or `None` when all referenced assets are present. It is asynchronous because artifact presence is checked through the directory manager's asynchronous API.
+
+### Internal Path Helpers
+
+The private helpers keep path construction consistent:
+
+- `build_token_path` joins the secured directory with `shared_token::FILE_NAME` and converts the result to a string.
+- `command_asset_path` resolves an asset name below the tool's asset directory, with the directory manager's `true` option requesting the path form used for command execution.
+- `process_assets_placeholders` replaces every asset placeholder in one argument, including multiple placeholders in the same argument.
+
+## Supported Placeholders
+
+The resolver recognizes the following fixed placeholders:
+
+| Placeholder | Replacement | Source and behavior |
 | --- | --- | --- |
-| `DirectoryManager` | Client-owned filesystem locations | Builds the encrypted shared-token path and locates named assets beneath the current tool's directory. |
-| `InitialConfigurationService` | Bootstrap configuration | Reads the configured server host when an argument contains `${client.serverUrl}`. |
-| `AgentConfigurationService` | Persisted agent registration configuration | Reads the machine identifier when an argument contains `${client.machineId}`. |
+| `${client.serverUrl}` | `https://` followed by the configured server host | Read from `InitialConfigurationService` only when used. |
+| `${client.openframeSecret}` | `shared_token::KEY` | Replaced with the shared-token module's key constant. |
+| `${client.openframeTokenPath}` | The secured-directory path joined with `shared_token::FILE_NAME` | Constructed by `DirectoryManager`. |
+| `${client.machineId}` | The configured machine identifier | Read from `AgentConfigurationService` only when used. |
+| `${client.assetPath.<name>}` | The local path for asset `<name>` under the current tool agent | Resolved through `DirectoryManager::get_asset_path`. |
 
-The directory manager maintains application support, secured, log, and optional user-log locations. The two configuration services hold file paths and serialize read-modify-write operations; the resolver only reads from them.
+The asset expression is matched by the regular expression `${client.assetPath.([^}]+)}`. The implementation uses the singular segment `assetPath`; callers using a different spelling are not resolved by this module.
 
-## Placeholder Contract
+A placeholder may appear as part of a larger argument, and fixed placeholders may occur more than once in the same argument. Asset replacement also uses a global replacement operation, so multiple asset placeholders in one argument are supported.
 
-The resolver performs literal substitution for four standard placeholders, then applies a regular expression replacement for asset paths.
-
-| Placeholder | Replacement source | Notes |
-| --- | --- | --- |
-| `${client.serverUrl}` | `InitialConfigurationService.get_server_url()` | The resolved host is prefixed with `https://`. The saved value is therefore expected to be a host or authority, not an already-prefixed URL. |
-| `${client.openframeSecret}` | A fixed 32-character placeholder string | The current implementation inserts `12345678901234567890123456789012`; it does not obtain a secret from a credential store. Treat this as implementation behavior rather than a dynamically issued secret. |
-| `${client.openframeTokenPath}` | `DirectoryManager.secured_dir()` plus `shared_token.enc` | Produces the local path to the client shared-token file. |
-| `${client.machineId}` | `AgentConfigurationService.get_machine_id()` | Read only if used by at least one argument. |
-| `${client.assetPath.<asset-name>}` | `DirectoryManager.get_asset_path(tool-agent-id, asset-name, true)` | The final `true` identifies command-referenced assets as typically executable. `<asset-name>` may contain any characters other than `}`. |
-
-The regular expression is anchored to the exact `client.assetPath` spelling and matches each occurrence within an argument. Placeholder names are case-sensitive. An unknown standard placeholder, or a differently spelled asset placeholder, is not changed.
-
-## Resolution Flow
+## Command Resolution Flow
 
 ```mermaid
 flowchart TD
-    Input["Command arguments and tool-agent identifier"] --> Scan["Scan arguments for conditional placeholders"]
-    Scan --> ServerNeeded{"Server URL used?"}
-    ServerNeeded -->|"yes"| ReadServer["Read configured server host"]
-    ServerNeeded -->|"no"| EmptyServer["Use empty server replacement"]
-    Scan --> MachineNeeded{"Machine ID used?"}
-    MachineNeeded -->|"yes"| ReadMachine["Read persisted machine identifier"]
-    MachineNeeded -->|"no"| EmptyMachine["Use empty machine replacement"]
-    ReadServer --> TokenPath["Build secured shared token path"]
-    EmptyServer --> TokenPath
-    ReadMachine --> TokenPath
-    EmptyMachine --> TokenPath
-    TokenPath --> Standard["Replace standard placeholders in every argument"]
-    Standard --> AssetMatch{"Asset placeholder present?"}
-    AssetMatch -->|"yes"| AssetPath["Resolve executable asset path for tool"]
-    AssetMatch -->|"no"| Output["Return resolved argument vector"]
-    AssetPath --> Output
+    Start["Receive Tool Agent ID And Command Arguments"] --> Scan["Scan Arguments For Fixed Placeholders"]
+    Scan --> ServerCheck{{"Server URL Used?"}}
+    ServerCheck -->|"Yes"| ReadServer["Read Server Host And Prefix HTTPS"]
+    ServerCheck -->|"No"| TokenPath["Build Shared Token Path"]
+    ReadServer --> TokenPath
+    TokenPath --> MachineCheck{{"Machine ID Used?"}}
+    MachineCheck -->|"Yes"| ReadMachine["Read Machine ID"]
+    MachineCheck -->|"No"| ReplaceFixed["Replace Fixed Placeholders"]
+    ReadMachine --> ReplaceFixed
+    ReplaceFixed --> ReplaceAssets["Resolve Asset Paths For Tool Agent"]
+    ReplaceAssets --> Finish["Return Resolved Arguments"]
 ```
 
-### Processing sequence
+The transformation preserves vector order and does not change the number of arguments. An argument with no recognized placeholder is returned unchanged.
 
-1. `process` receives the tool-agent identifier and an owned vector of argument strings.
-2. It scans the vector to determine whether it must read the server host or machine ID. This avoids configuration reads for unused values.
-3. It always builds the shared-token path from the secured directory.
-4. For each argument, it replaces the four fixed placeholder forms using chained literal replacements.
-5. It then finds every asset placeholder with the compiled `ASSETS_PATH_REGEX` expression and replaces each match with an asset path scoped to the provided tool-agent identifier.
-6. It returns the transformed argument vector, or propagates an error from required configuration reads or path resolution.
+## Asset Preflight Flow
 
-## Component Interaction
+```mermaid
+flowchart TD
+    AssetStart["Receive Installed Tool"] --> Collect["Collect Asset Placeholders From Both Argument Lists"]
+    Collect --> Build["Build A Local Path For Each Asset"]
+    Build --> Present{{"Artifact Present?"}}
+    Present -->|"No"| Missing["Return First Missing Path"]
+    Present -->|"Yes"| More{{"More Assets?"}}
+    More -->|"Yes"| Build
+    More -->|"No"| Complete["Return None"]
+```
+
+The check is intentionally ordered: the first missing path encountered is returned. The method does not aggregate all missing assets and does not download or repair them.
+
+## Data And Error Behavior
+
+### Inputs
+
+`process` requires:
+
+- A tool agent identifier used to scope asset paths.
+- An owned vector of command-argument strings.
+- A readable initial configuration when the server URL placeholder is used.
+- A readable agent configuration when the machine identifier placeholder is used.
+
+`missing_command_asset` requires an `InstalledTool` whose command argument collections may contain asset placeholders. It also requires the directory manager to be able to evaluate artifact presence.
+
+### Outputs
+
+`process` returns `Result<Vec<String>>`:
+
+- `Ok` contains the resolved arguments.
+- `Err` propagates failures from reading the server URL or machine identifier.
+
+`missing_command_asset` returns `Option<PathBuf>`:
+
+- `Some(path)` identifies the first missing referenced asset.
+- `None` means no referenced asset was found to be missing.
+
+The code does not report malformed asset names separately. A string that matches the asset regular expression is treated as an asset name and passed to the directory manager.
+
+## Integration Boundaries
+
+The resolver sits between tool metadata and the execution path. It prepares arguments but leaves execution to other client services. Its direct boundaries are:
 
 ```mermaid
 sequenceDiagram
-    participant Lifecycle as Tool Lifecycle Service
+    participant Tool as Installed Tool Metadata
     participant Resolver as Tool Command Params Resolver
-    participant Initial as Initial Configuration Service
-    participant Agent as Agent Configuration Service
-    participant Directories as Directory Manager
-    participant Runtime as Tool Runtime
-    Lifecycle->>Resolver: process(tool-agent-id, command-arguments)
-    alt Server placeholder present
-        Resolver->>Initial: get server URL
-        Initial-->>Resolver: configured host
-    end
-    alt Machine placeholder present
-        Resolver->>Agent: get machine ID
-        Agent-->>Resolver: machine identifier
-    end
-    Resolver->>Directories: get secured directory
-    Directories-->>Resolver: token directory
-    loop Every asset placeholder
-        Resolver->>Directories: get asset path
-        Directories-->>Resolver: executable asset path
-    end
-    Resolver-->>Lifecycle: resolved command arguments
-    Lifecycle->>Runtime: launch with resolved arguments
+    participant Config as Configuration Services
+    participant Dirs as Directory Manager
+    participant Runner as Tool Execution Path
+    Tool->>Resolver: Provide tool ID and command arguments
+    Resolver->>Config: Read server host or machine ID when required
+    Config-->>Resolver: Return configured value
+    Resolver->>Dirs: Resolve secured and asset paths
+    Dirs-->>Resolver: Return local paths
+    Resolver-->>Runner: Return resolved argument vector
 ```
 
-## Data and Filesystem Boundaries
+The module is therefore complementary to the client services that install, run, update, or manage tools. Those services remain responsible for lifecycle and process operations; this module only makes command parameters concrete for the current client and tool agent.
 
-The resolver operates on string arguments and exposes no network interface. Its meaningful boundaries are local configuration and filesystem paths:
+## Security Considerations
 
-- **Initial configuration:** supplies the server host used to construct the HTTPS endpoint value.
-- **Agent configuration:** supplies a locally persisted machine identifier.
-- **Secured directory:** determines the location of `shared_token.enc`; the resolver publishes the path but does not open the file.
-- **Tool asset directory:** is selected by `tool_agent_id` and asset name. The resolver marks command assets as executable when requesting the path.
+The resolver can place a shared secret directly into a command argument through `${client.openframeSecret}`. Callers should treat the returned vector as sensitive and avoid logging it before or after process creation. The token path is derived from the secured directory rather than exposed as an embedded token value, allowing commands that support file-based credentials to read the shared token from its managed location.
 
-The returned strings can contain sensitive operational locations and a machine identifier. Callers should avoid logging the fully resolved vector unless their logging policy permits those values. In particular, the static OpenFrame secret replacement becomes part of an argument string.
+The module does not validate whether a command is trusted or whether an argument is safe for a shell. Consumers should pass the returned strings using an argument-preserving process API rather than concatenating them into a shell command.
 
-## Error Handling and Edge Cases
+## Operational Characteristics
 
-| Situation | Result |
-| --- | --- |
-| No server or machine placeholder | No read is made to the respective configuration service. |
-| A needed configuration value cannot be read | `process` returns the underlying error; no resolved vector is returned. |
-| Multiple placeholders in one argument | All literal standard placeholders are replaced, then all matching asset placeholders are replaced. |
-| Multiple asset placeholders in one argument | Each regex match is independently resolved. |
-| Asset placeholder refers to a missing or invalid path | The behavior is delegated to `DirectoryManager.get_asset_path`; the resolver converts its returned path to a lossy string. |
-| A standard placeholder appears in an asset name | Standard replacement occurs first, so it can alter the asset-placeholder text before regular-expression processing. |
-| A placeholder is not recognized | It remains literal in the output. |
+- Resolution is synchronous and returns an owned vector.
+- Configuration lookups for the server host and machine ID are lazy with respect to placeholder usage.
+- Asset placeholders are resolved per argument and may occur multiple times.
+- Asset existence checking is asynchronous and stops at the first missing path.
+- No network operation is performed by this module.
+- No command process is launched by this module.
+- The resolver is cloneable, so it can be stored or passed into client components that require shared service configuration.
 
-## Maintenance Guidance
+## Example Transformation
 
-### Adding a standard placeholder
+The following example illustrates the substitution contract. The exact asset path is platform- and configuration-dependent, so it is shown symbolically.
 
-1. Define a dedicated constant on `ToolCommandParamsResolver`.
-2. Decide whether calculating its value requires I/O. If so, add a conditional `uses` check to preserve the existing lazy-read pattern.
-3. Add its literal replacement in the standard transformation stage.
-4. Add tests for absence, one occurrence, multiple occurrences, and interaction with asset placeholders.
-5. Document whether the new value can be safely logged and whether it is an argument, path, URL, identifier, or secret.
+```text
+Input arguments:
+  --endpoint=${client.serverUrl}/agent
+  --machine=${client.machineId}
+  --token-file=${client.openframeTokenPath}
+  --secret=${client.openframeSecret}
+  --helper=${client.assetPath.helper}
 
-### Changing asset resolution
+Resolved arguments:
+  --endpoint=https://configured-server.example
+  --machine=machine-identifier-from-agent-configuration
+  --token-file=<secured-directory>/shared-token-file
+  --secret=<shared-token-key>
+  --helper=<tool-agent-asset-directory>/helper
+```
 
-Keep asset lookup scoped to `tool_agent_id`; removing that input from lookup would risk resolving an asset belonging to a different integrated tool. The executable flag currently reflects the command-argument use case. A future non-executable asset placeholder should use a distinct contract rather than silently changing this resolver's existing behavior.
+The resolver performs string replacement inside each argument. It does not split arguments, normalize unrelated text, or remove unresolved placeholder text that does not match one of the supported forms.
 
-### Preserving argument semantics
+## Maintenance Notes
 
-Arguments are transformed as complete strings, not tokenized or shell-escaped. This is intentional: shell parsing and process invocation are owned by the execution layer. Do not add quoting, splitting, or command execution to this resolver, because such changes could alter platform-specific process behavior.
+When changing this module, preserve the following contracts:
 
-## Validation Focus
+- Keep the tool agent identifier in the asset-path calculation so identical asset names from different tools cannot be conflated.
+- Keep fixed-placeholder replacement independent from asset-placeholder replacement.
+- Preserve argument order and cardinality.
+- Continue propagating configuration errors from `process` rather than silently substituting an empty value when a required lookup fails.
+- Update the asset regular expression and documentation together if the placeholder syntax changes.
+- Treat changes to the shared-token constants as compatibility-sensitive because command definitions may depend on their current names.
 
-Tests or manual verification should cover the following behavior:
-
-- Server host becomes an HTTPS URL only when `${client.serverUrl}` is present.
-- Machine configuration is consulted only when `${client.machineId}` is present.
-- Token path ends in `shared_token.enc` under the secured directory.
-- Asset replacement uses the supplied tool-agent identifier and supports more than one asset placeholder in an argument.
-- Unrelated strings preserve order and content.
-- Errors from required configuration reads are surfaced to the caller.
-- A full resolved command is handled as sensitive operational data in diagnostics.
-
-## Source and Runtime Context
-
-This module is Rust client code from the OpenFrame OSS Library, consumed by this repository through the `openframe_agent_lib` Cargo dependency at `v0.0.5`. It participates in the managed endpoint client; it is not a server-side command API or a standalone command executor. The tenant deployment supplies the client runtime and its surrounding configuration, messaging, tool installation, lifecycle, and process-management services.
+The authoritative implementation and its surrounding type definitions are maintained in the linked OpenFrame OSS Library source file.

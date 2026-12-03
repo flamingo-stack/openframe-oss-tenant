@@ -1,0 +1,11 @@
+flowchart TD
+    Submit["submit"] --> Lock["Mutex-protected Orders"]
+    Lock --> Validate["Validate Sequence and Identity"]
+    Validate --> Deduplicate["Deduplicate or Attach"]
+    Deduplicate --> Persist["Atomic Persist"]
+    Persist --> Notify["Notify Waiting Worker"]
+    Lock --> Pending["pending and get"]
+    Lock --> Lifecycle["start_installing and finish"]
+    Lifecycle --> Persist
+    Load["load"] --> Read["Read or Quarantine JSON"]
+    Read --> Lock

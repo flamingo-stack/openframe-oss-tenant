@@ -1,0 +1,7 @@
+flowchart LR
+    BrewSchedule["Homebrew scheduler"] --> BrewFetch["Fetch formulae, casks, and analytics"]
+    WingetSchedule["winget scheduler"] --> WingetFetch["Fetch MSIX index"]
+    BrewFetch --> Normalize["Normalize catalog entries"]
+    WingetFetch --> Normalize
+    Normalize --> Upsert["Upsert current snapshot"]
+    Upsert --> Prune["Prune stale entries"]

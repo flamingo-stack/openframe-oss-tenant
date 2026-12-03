@@ -1,0 +1,9 @@
+flowchart LR
+    Config["TestRunnerConfig"] --> Runner["TestRunner"]
+    Runner --> Discovery["Classpath Discovery"]
+    Runner --> Filters["Include and Exclude Tag Filters"]
+    Runner --> Plan["JUnit TestPlan"]
+    Plan --> Execution["JUnit Launcher Execution"]
+    Plan --> Listing["Test Listing"]
+    Listing --> Model["Test"]
+    Execution --> Listeners["Configured TestExecutionListener Instances"]

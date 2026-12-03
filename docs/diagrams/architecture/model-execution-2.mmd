@@ -1,11 +1,12 @@
 flowchart TD
-    Payload["Incoming JSON payload"] --> Parse["Deserialize execution message"]
-    Parse --> Variant{"Message variant?"}
-    Variant -->|"Command"| CommandRequest["Create one command request"]
-    Variant -->|"Script or routed script"| ScriptRequest["Create one script request"]
-    Variant -->|"Scheduled script"| Items["Iterate scheduled script items"]
-    Items --> ManyRequests["Create one request per script"]
-    CommandRequest --> Normalized["Normalized execution request"]
-    ScriptRequest --> Normalized
-    ManyRequests --> Normalized
-    Normalized --> Execute["Execution service"]
+    Payload["JSON Payload"] --> Parse["ExecutionMessage from_payload"]
+    Parse --> Kind["Resolve Message Kind"]
+    Kind --> Command["CommandMessage"]
+    Kind --> Script["ScriptMessage"]
+    Kind --> Routed["Routed Script Message"]
+    Kind --> Schedule["Scheduled Script Message"]
+    Command --> Normalize["to_requests"]
+    Script --> Normalize
+    Routed --> Normalize
+    Schedule --> Normalize
+    Normalize --> Requests["One or More Execution Requests"]

@@ -1,16 +1,12 @@
 sequenceDiagram
-    participant Flow as "Email Policy Flow"
-    participant Source as "Stored Policy Source"
-    participant Repository as "Mongo Repository"
-    participant Database as "MongoDB"
-    Flow->>Source: Check canonical address or domain
-    Source->>Repository: existsById
-    Repository->>Database: Identity lookup
-    Database-->>Repository: Present or absent
-    Repository-->>Source: Boolean result
-    Source-->>Flow: Blocked or allowed
-    alt datastore access failure
-        Repository-->>Source: DataAccessException
-        Source->>Source: Log warning
-        Source-->>Flow: Allowed
-    end
+    participant Policy as "Registration Policy"
+    participant Source as "Address Source"
+    participant Repository as "Address Repository"
+    participant Mongo as "MongoDB"
+
+    Policy->>Source: Check canonical email address
+    Source->>Repository: existsById(canonical address)
+    Repository->>Mongo: Query address document
+    Mongo-->>Repository: Existence result
+    Repository-->>Source: true or false
+    Source-->>Policy: Block decision

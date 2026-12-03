@@ -1,0 +1,11 @@
+flowchart TD
+    Start["Receive actual and minimum versions"] --> ActualCheck{{"Actual version has text?"}}
+    ActualCheck -->|"No"| Reject["Return false"]
+    ActualCheck -->|"Yes"| MinimumCheck{{"Minimum version has text?"}}
+    MinimumCheck -->|"No"| Accept["Return true"]
+    MinimumCheck -->|"Yes"| Split["Split both versions on dots"]
+    Split --> Parts["Parse numeric prefix of each component"]
+    Parts --> Compare["Compare components, padding missing parts with zero"]
+    Compare --> Difference{{"A component differs?"}}
+    Difference -->|"Yes"| Ordered["Return numeric ordering"]
+    Difference -->|"No"| Equal["Return true for equal versions"]

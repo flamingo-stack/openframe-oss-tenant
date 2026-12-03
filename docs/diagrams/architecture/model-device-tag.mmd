@@ -1,5 +1,5 @@
 flowchart LR
-    CliArgs["Raw command-line tag arguments"] --> Parser["DeviceTag parse from CLI"]
-    Parser --> TagMap["Hash map keyed by tag name"]
-    TagMap --> Tags["Vector of Device Tag records"]
-    Tags --> ClientConfig["Client configuration and registration consumers"]
+    CliArgs["Raw CLI tag arguments"] --> Parser["DeviceTag::parse_from_cli"]
+    Parser --> Grouped["Grouped DeviceTag values"]
+    Grouped --> ClientConfig["Client configuration or registration flow"]
+    ClientConfig --> ClientRuntime["OpenFrame client runtime"]

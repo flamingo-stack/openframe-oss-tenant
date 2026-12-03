@@ -1,14 +1,26 @@
 sequenceDiagram
-    participant Operator
-    participant Management as "Management service"
-    participant Scheduler as "IdpConfigurationScheduler"
-    participant Store as "Registered client store"
-    participant Gateway
-    participant Authorization as "Authorization server"
-    Operator->>Management: Deploy new gateway secret
-    Operator->>Gateway: Restart with new gateway secret
-    Management->>Scheduler: Run startup initialization
-    Scheduler->>Store: Verify stored hash against configured secret
-    Scheduler->>Store: Save encoded replacement if different
-    Gateway->>Authorization: Authenticate using Basic credentials
-    Authorization->>Store: Load client and verify secret
+    participant Mgmt as Management Service
+    participant Repo as Registered Client Repository
+    participant Mongo as MongoDB
+    participant Gateway as OpenFrame Gateway
+    participant Auth as Authorization Server
+
+    Mgmt->>Repo: Find configured gateway client ID
+    Repo->>Mongo: Query registered client
+    Mongo-->>Repo: Existing client or no result
+    alt No registered client
+        Mgmt->>Mgmt: Build complete client policy
+        Mgmt->>Mgmt: Encode configured client secret
+        Mgmt->>Repo: Save new registered client
+        Repo->>Mongo: Insert client record
+    else Existing registered client
+        Mgmt->>Mgmt: Add missing custom grants
+        Mgmt->>Mgmt: Set client_secret_basic when needed
+        Mgmt->>Mgmt: Replace secret hash when needed
+        Mgmt->>Repo: Save only when a change exists
+        Repo->>Mongo: Update client record
+    end
+    Gateway->>Auth: OAuth request with configured client credentials
+    Auth->>Mongo: Read registered client policy
+    Mongo-->>Auth: Client configuration
+    Auth-->>Gateway: Authenticate or reject request

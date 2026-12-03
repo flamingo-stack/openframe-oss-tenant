@@ -1,0 +1,13 @@
+flowchart TD
+    Request["Outgoing HTTP Request"] --> RateDecision{"Rate Limited?"}
+    RateDecision -->|"No"| GatewayCall["Send Request"]
+    RateDecision -->|"Yes"| Pace["Wait For Shared Request Slot"]
+    Pace --> GatewayCall
+    GatewayCall --> StatusDecision{"Response Status"}
+    StatusDecision -->|"429"| RateRetry["Wait Retry-After Plus Grace"]
+    RateRetry --> GatewayCall
+    StatusDecision -->|"502 or 504"| MethodDecision{"Idempotent Method?"}
+    MethodDecision -->|"Yes"| TransientRetry["Wait Three Seconds"]
+    TransientRetry --> GatewayCall
+    MethodDecision -->|"No"| ReturnResponse["Return Response"]
+    StatusDecision -->|"Other"| ReturnResponse

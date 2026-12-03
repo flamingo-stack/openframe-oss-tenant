@@ -1,0 +1,10 @@
+flowchart TD
+    Start["Start test run"] --> Register["Register owner"]
+    Register --> Login["Log in owner"]
+    Login --> DefaultOrg["Verify default organization"]
+    DefaultOrg --> OrgLifecycle["Exercise organization lifecycle"]
+    OrgLifecycle --> OnboardingRead["Read original onboarding progress"]
+    OnboardingRead --> OnboardingMutations["Reset, complete, finish, skip, and start tour"]
+    OnboardingMutations --> Restore["Restore original onboarding progress"]
+    Restore --> Negative["Run registration rejection checks"]
+    Negative --> End["End"]

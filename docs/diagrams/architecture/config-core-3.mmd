@@ -1,11 +1,11 @@
-flowchart TD
-    UpdateRequest["Update or restart request"] --> AcquireGuard["Acquire tool update guard"]
-    AcquireGuard --> StopAttempt["Request graceful stop"]
-    StopAttempt --> Stopped{"Process or service stopped?"}
-    Stopped -->|"yes"| ReplaceBinary["Replace and synchronize executable"]
-    Stopped -->|"no"| Escalate["Force-kill within retry budget"]
-    Escalate --> Recheck["Poll process or service state"]
-    Recheck --> Stopped
-    ReplaceBinary --> WaitUnlock["Wait for executable unlock"]
-    WaitUnlock --> StartService["Start process or service with retry backoff"]
-    StartService --> ReleaseGuard["Release tool lock and updating flag"]
+sequenceDiagram
+    participant Caller as Client Operation
+    participant Policy as Config Core
+    participant Platform as Platform Adapter
+    participant Target as Process or Service
+    Caller->>Policy: Read stop or restart budget
+    Policy-->>Caller: Return timeout, retry, or polling constant
+    Caller->>Platform: Execute bounded operation
+    Platform->>Target: Stop, start, replace, or query state
+    Target-->>Platform: State or operation result
+    Platform-->>Caller: Success, retryable state, or failure

@@ -1,6 +1,6 @@
 # Ecosystem: OpenFrame OSS Tenant
 
-> Generated from the repository graph by the Flamingo documentation pipeline. Do not edit by hand: it is rebuilt from the manifests and sources on every merge.
+> Generated from the repository graph by the flamingo documentation pipeline. Do not edit by hand: it is rebuilt from the manifests and sources on every merge.
 
 ## Role
 
@@ -169,5 +169,6 @@ flowchart LR
 
 ## Index state
 
-- Snapshot: `a790747f39d6` on `main`, indexed 2026-11-14T21:25:22.74+00:00
-- Coverage: full (every other managed repository has a fresh graph, so a symbol with no consumer here has no consumer in the org)
+- Snapshot: `4ebe1453b77d` on `main`, indexed 2026-12-03T18:11:33.656+00:00
+- Coverage: partial (some repositories have no fresh graph, so an empty consumer list proves nothing about them)
+- Not indexed: 1 repository not visible to this repository

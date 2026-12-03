@@ -1,0 +1,12 @@
+flowchart TD
+    Contract["Feature contract tests"] --> Operations["ToolApi operations"]
+    Operations --> ListOp["List integrated tools"]
+    Operations --> FacetOp["Read tool filters"]
+    Operations --> FilterOp["Filter integrated tools"]
+    Operations --> SearchOp["Search integrated tools"]
+    ListOp --> ToolDto["IntegratedTool DTO"]
+    FacetOp --> FilterDto["ToolFilters DTO"]
+    FilterOp --> FilterInput["ToolFilterInput"]
+    SearchOp --> FilterInput
+    ToolDto --> Assertions["Contract assertions"]
+    FilterDto --> Assertions

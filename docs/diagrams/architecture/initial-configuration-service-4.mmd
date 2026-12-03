@@ -1,10 +1,14 @@
-flowchart TD
-    PersistedConfig["Persisted initial configuration"] --> AuthFlow["Initial authentication"]
-    PersistedConfig --> LocalTls["Local TLS setup"]
-    PersistedConfig --> LogFlow["Log key acquisition and streaming"]
-    PersistedConfig --> RemoteFlow["Remote access mode synchronization"]
-    AuthFlow --> Credentials["Agent credential store"]
-    LocalTls --> TrustedClient["TLS client configuration"]
-    LogFlow --> UpdatedLogKey["Persisted log key"]
-    RemoteFlow --> ModeAck["Backend mode acknowledgement"]
-    ModeAck --> ClearedMode["Cleared pending remote access mode"]
+sequenceDiagram
+    participant Caller as Client Service
+    participant Config as Initial Configuration Service
+    participant Lock as Shared Write Lock
+    participant FS as JSON Filesystem
+    Caller->>Config: Update one field
+    Config->>Lock: Acquire mutex
+    Config->>FS: Read complete JSON document
+    FS-->>Config: Typed configuration
+    Config->>Config: Replace requested field
+    Config->>FS: Serialize and atomically write full document
+    FS-->>Config: Write result
+    Config->>Lock: Release mutex
+    Config-->>Caller: Success or contextual error

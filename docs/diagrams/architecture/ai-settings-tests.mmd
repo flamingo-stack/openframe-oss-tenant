@@ -1,0 +1,9 @@
+flowchart TD
+    Read["Read tenant assistant configs"] --> EchoAdmin["Write admin config unchanged"]
+    EchoAdmin --> EchoClient["Write client config unchanged"]
+    EchoClient --> View["Override and reset client view"]
+    View --> InheritAi["Read organization AI inheritance"]
+    InheritAi --> OverrideAi["Override and reset organization AI config"]
+    OverrideAi --> Guardrails["Customize and reset guardrails"]
+    Guardrails --> Provider["Read and test AI provider configuration"]
+    Provider --> Save["Conditionally save configuration"]

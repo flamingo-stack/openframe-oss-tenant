@@ -1,0 +1,22 @@
+sequenceDiagram
+    participant Caller as OS update reporting caller
+    participant Publisher as Os Updates Report Publisher
+    participant Config as Agent Configuration Service
+    participant Nats as NATS Message Publisher
+    participant Broker as NATS broker
+    Caller->>Publisher: publish(report)
+    Publisher->>Config: get_machine_id()
+    Config-->>Publisher: machine ID or error
+    Publisher->>Nats: max_payload()
+    Nats-->>Publisher: maximum payload
+    Publisher->>Publisher: Serialize and check byte length
+    alt Report fits within limit
+        Publisher->>Nats: publish_acked(subject, bytes)
+    else Report is too large
+        Publisher->>Publisher: Remove update items and mark TooLarge
+        Publisher->>Nats: publish_acked(subject, reduced bytes)
+    end
+    Nats->>Broker: Publish and await acknowledgement
+    Broker-->>Nats: Acknowledgement
+    Nats-->>Publisher: Success or error
+    Publisher-->>Caller: Result

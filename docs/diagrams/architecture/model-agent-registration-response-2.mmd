@@ -1,14 +1,14 @@
 sequenceDiagram
-    participant Agent as Endpoint agent
-    participant Service as Registration service
-    participant Client as Registration client
-    participant Api as Registration API
-    participant Storage as Local secure storage
-    Agent->>Service: Start registration
-    Service->>Client: Register with initial key and device request
-    Client->>Api: POST register or reinstall
-    Api-->>Client: Agent registration response JSON
-    Client-->>Service: Parsed response
-    Service->>Storage: Persist machine ID and client secret
-    Service->>Storage: Save machine ID, client ID, and client secret
-    Service-->>Agent: Registration complete
+    participant Client as OpenFrame Client
+    participant Registration as Registration Client
+    participant Service as Registration Service
+    participant Server as Registration API
+    participant Config as Configuration Service
+    Client->>Service: Start agent registration
+    Service->>Registration: Build registration request
+    Registration->>Server: Send registration request
+    Server-->>Registration: JSON registration response
+    Registration->>Registration: Deserialize Agent Registration Response
+    Registration-->>Service: Return response model
+    Service->>Config: Save machine and client credentials
+    Config-->>Client: Registration state available

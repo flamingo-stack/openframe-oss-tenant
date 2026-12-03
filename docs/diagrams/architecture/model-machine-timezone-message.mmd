@@ -1,0 +1,5 @@
+flowchart LR
+    Fetcher["Device Data Fetcher"] -->|"timezone string"| Publisher["Machine Timezone Publisher"]
+    Publisher -->|"MachineTimezoneMessage"| Serializer["Serde Serializer"]
+    Serializer -->|"serialized payload"| Transport["Client Message Transport"]
+    Scheduler["Machine Timezone Run Manager"] -->|"triggers reporting"| Publisher

@@ -1,0 +1,12 @@
+sequenceDiagram
+    participant Consumer as Client lifecycle consumer
+    participant Probe as Platform Binary Version
+    participant File as Local executable
+    participant Child as Version process
+    Consumer->>Probe: Request version with path and limit
+    Probe->>File: Ensure executable permissions
+    Probe->>File: Wait for unlock on Windows
+    Probe->>Child: Start path with --version
+    Child-->>Probe: Exit status and stdout
+    Probe->>Probe: Validate status and parse first line
+    Probe-->>Consumer: Some(Version) or None

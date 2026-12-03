@@ -1,14 +1,13 @@
 sequenceDiagram
-    participant Publisher as "Publishing Framework"
-    participant Spec as "User Aggregate Spec"
-    participant Projection as "User On Tickets Projection"
-    participant Tickets as "Ticket Projection Repository"
-    Publisher->>Spec: Convert changed user to event
-    Spec->>Projection: Register projection work
+    participant Store as User store
+    participant Spec as Aggregate specification
+    participant Bus as Publication pipeline
+    participant Projection as Ticket projection
+    participant Tickets as Ticket repository
+
+    Store->>Spec: Read changed user
+    Spec->>Bus: Publish UserEvent for users
+    Bus->>Projection: Deliver tenant-scoped event
     Projection->>Projection: Build normalized full name
-    alt name is present
-        Projection->>Tickets: Update assignee and resolver copies
-        Tickets->>Projection: Return updated ticket count
-    else name is empty
-        Projection->>Projection: Preserve existing ticket copies
-    end
+    Projection->>Tickets: Update assigned and resolved name copies
+    Tickets-->>Projection: Return updated count or next cursor

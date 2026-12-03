@@ -1,0 +1,18 @@
+sequenceDiagram
+    participant Caller as Client Service
+    participant Read as Platform Os Updates
+    participant Wua as Windows Update Reader
+    participant Machine as Machine Signals
+    participant Cim as CIM Providers
+    participant Gate as Manageability Gate
+
+    Caller->>Read: read()
+    Read->>Wua: read update facts
+    Wua-->>Read: applicable updates, scans, history, services, reboot flag
+    Read->>Machine: read registry, join, enrollment, and service signals
+    Machine-->>Read: management, reboot, and system facts
+    Read->>Cim: read optional protection and filter facts
+    Cim-->>Read: Defender, BitLocker, and write-filter facts
+    Read->>Gate: manageability(inventory)
+    Gate-->>Read: Manageability
+    Read-->>Caller: Some inventory and manageability

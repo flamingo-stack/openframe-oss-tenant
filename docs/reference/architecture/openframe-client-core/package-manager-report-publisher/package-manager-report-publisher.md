@@ -1,151 +1,254 @@
 # Package Manager Report Publisher
 
-Package Manager Report Publisher is the OpenFrame Client agent component that discovers local package-manager availability and publishes a machine-scoped report over NATS. It belongs to the `openframe_client` Rust artifact supplied by OpenFrame OSS Library and run by this repository's OpenFrame Client service. The implementation is in [report_publisher.rs](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/clients/openframe-client/src/services/package_manager/report_publisher.rs).
+The Package Manager Report Publisher reports the package-manager inventory of an OpenFrame client machine. It is implemented in the OpenFrame OSS Library and executed by the OpenFrame client supplied by OpenFrame OSS Tenant. The publisher discovers the state of every known package manager, optionally inspects package-manager dependencies, serializes the result, and publishes it through NATS.
 
-Its single publishing operation produces an inventory snapshot for Brew, Chocolatey, and Winget. When enabled, it also reports known dependencies, but only for package managers confirmed as present. The report lets server-side listeners associate package-management capability with a specific enrolled machine.
+The implementation is provided by the `openframe_agent_lib` artifact. In this repository's ecosystem facts, that Cargo dependency is pinned to version `v0.0.5`.
 
-## Responsibilities
+## Module Scope
 
-- Retrieve the persisted agent machine identifier.
-- Detect whether a console user is present and use that context while determining each manager's state.
-- Evaluate every member of `ManagerId::ALL`: Brew, Chocolatey, and Winget.
-- Optionally include dependency state for managers that are present.
-- Serialize the report as JSON and publish it to the machine-specific NATS subject.
-- Surface configuration, serialization, connection, publish, and flush failures to its caller.
+Package Manager Report Publisher is a focused reporting service within the package-manager service area. It does not install, update, adopt, or remove packages. Those operations are handled by neighboring package-manager services. Its responsibility is to create and deliver a point-in-time state report.
 
-The component does not install, update, or remove packages. Package-update orchestration, order persistence, status reporting, and update gating are separate Package Manager modules.
+The module has three public components:
 
-## Position in the Client Architecture
+- `PackageManagerReportPublisher`, the clonable publisher service.
+- `new`, the constructor that supplies messaging, configuration, and reporting policy dependencies.
+- `publish`, the asynchronous operation that gathers state and sends the report.
+
+The implementation source is available in [the OpenFrame OSS Library report publisher](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/services/package_manager/report_publisher.rs).
+
+## Architectural Role
+
+The publisher sits between local package-manager detection and the client's NATS messaging layer. It obtains the machine identity from `AgentConfigurationService`, uses package-manager domain functions to determine state, and delegates transport to `NatsMessagePublisher`.
 
 ```mermaid
 flowchart LR
-    Config["Agent Configuration Service"] -->|"machine identifier"| Publisher["Package Manager Report Publisher"]
-    Console["Console user check"] -->|"session context"| Publisher
-    State["Package Manager State Resolver"] -->|"manager states"| Publisher
-    Dependency["Dependency Presence Resolver"] -->|"dependency states"| Publisher
-    Publisher -->|"serialized report"| Nats["NATS Message Publisher"]
-    Nats -->|"machine scoped subject"| Broker["NATS"]
-    Broker -->|"package manager report"| Platform["OpenFrame Client Service"]
+    RunManager["Package Manager Report Run Manager"] --> Publisher["Package Manager Report Publisher"]
+    Publisher --> Config["Agent Configuration Service"]
+    Publisher --> Detection["Package Manager State Detection"]
+    Publisher --> Nats["NATS Message Publisher"]
+    Nats --> Subject["machine.<machineId>.package-managers"]
+    Detection --> Report["Package Manager Report"]
+    Config --> Report
+    Report --> Nats
 ```
 
-The publisher receives its dependencies through its constructor:
+The report publisher is part of the `openframe-client-core` package-manager service group. Its direct implementation dependencies are:
 
-| Dependency | Purpose |
-|---|---|
-| `NatsMessagePublisher` | Serializes and sends the completed report, then flushes the NATS client. |
-| `AgentConfigurationService` | Provides the enrolled machine identifier used to address the report. |
-| `report_dependencies` | Controls whether dependency records are emitted. |
+| Dependency | Role |
+| --- | --- |
+| `AgentConfigurationService` | Supplies the machine identifier used to address the report. |
+| `NatsMessagePublisher` | Serializes and publishes the report to NATS. |
+| `ManagerId` | Enumerates the supported package managers. |
+| `ManagerState` | Represents the detected state of a package manager or dependency. |
+| `state_of` | Performs asynchronous package-manager state detection. |
+| `Dependency` | Enumerates known package-manager dependencies and identifies their manager. |
+| `Presence` | Converts dependency presence into report-facing state. |
+| `console_user_present` | Supplies whether a console user is currently present to state detection. |
 
-The adjacent Package Manager Report Run Manager owns periodic and on-demand invocation. It retains a publisher instance, waits for either its reporting interval or a wake notification, bounds each `publish` call with a timeout, and logs failures without terminating its loop.
+## Construction And Lifecycle
 
-## Report Model
+`PackageManagerReportPublisher::new` stores three values:
 
-The publisher builds a private `PackageManagerReport` value with camel-case JSON field names:
+- A `NatsMessagePublisher` for outbound messaging.
+- An `AgentConfigurationService` for machine identity lookup.
+- A `report_dependencies` Boolean that controls whether dependency entries are included.
 
-| Field | Type | Meaning |
-|---|---|---|
-| `packageManagers` | map from manager identifier to state | The state recorded for every known package manager. A `BTreeMap` provides deterministic key ordering before serialization. |
-| `dependencies` | list of dependency records | Optional details for known dependencies associated with present managers. |
+The publisher is `Clone`, allowing a run manager or service container to retain and pass the publisher to asynchronous execution contexts without rebuilding its dependencies.
 
-Each dependency record includes its owning manager, dependency name, and normalized state. At present, the dependency enumeration includes the Winget client module. Its raw presence is mapped as follows:
+```mermaid
+flowchart TD
+    Construct["Construct publisher"] --> Store["Store NATS publisher"]
+    Store --> StoreConfig["Store configuration service"]
+    StoreConfig --> StorePolicy["Store dependency reporting policy"]
+    StorePolicy --> Ready["Publisher ready"]
+    Ready --> Invoke["Invoke publish"]
+```
 
-| Presence result | Reported manager state |
-|---|---|
-| `Present` | `Present` |
-| `Absent` | `Missing` |
-| `Unknown` | `Unknown` |
+The constructor does not perform I/O, discover package managers, or validate the machine configuration. Those activities begin when `publish` is called.
 
-Manager state has four values: `Present`, `Missing`, `Unsupported`, and `Unknown`. Manager detection combines a manager-specific presence check, operating-system support, and whether a console-user session is active. The publisher reports the resulting state without altering it.
+## Publish Flow
 
-## Publication Flow
+The `publish` operation follows a deterministic sequence:
+
+1. Read the machine identifier from `AgentConfigurationService`.
+2. Build the NATS subject as `machine.<machine_id>.package-managers`.
+3. Determine whether a console user is present.
+4. Iterate through every identifier in `ManagerId::ALL`.
+5. Call `state_of` for each manager, passing the console-user status.
+6. Store the results in a `BTreeMap`, keyed by `ManagerId`.
+7. Select dependency entries only when dependency reporting is enabled and the owning manager is present.
+8. Convert dependency presence into report state.
+9. Log the manager and dependency report at info level.
+10. Publish the assembled `PackageManagerReport` through NATS.
 
 ```mermaid
 sequenceDiagram
-    participant Runner as Package Manager Report Run Manager
-    participant Publisher as Package Manager Report Publisher
+    participant Run as Report Run Manager
+    participant Pub as Package Manager Report Publisher
     participant Config as Agent Configuration Service
-    participant State as Package Manager State Resolver
+    participant Exec as Console User Detection
+    participant State as Package Manager State Detection
     participant Nats as NATS Message Publisher
-    participant Broker as NATS
-    Runner->>Publisher: publish()
-    Publisher->>Config: get_machine_id()
-    Config-->>Publisher: machine identifier
-    Publisher->>Publisher: check console user presence
-    loop Each known manager
-        Publisher->>State: state_of(manager, session context)
-        State-->>Publisher: manager state
+
+    Run->>Pub: publish()
+    Pub->>Config: get_machine_id()
+    Config-->>Pub: machine identifier
+    Pub->>Exec: console_user_present()
+    Exec-->>Pub: console-user status
+    loop Each ManagerId in ALL
+        Pub->>State: state_of(manager, console-user status)
+        State-->>Pub: ManagerState
     end
-    opt Dependency reporting enabled and manager present
-        Publisher->>Publisher: resolve dependency presence
-    end
-    Publisher->>Nats: publish(subject, report)
-    Nats->>Nats: serialize JSON
-    Nats->>Broker: publish and flush
-    Broker-->>Nats: transport completion
-    Nats-->>Publisher: success or error
-    Publisher-->>Runner: success or error
+    Pub->>Pub: Build dependency reports when enabled and manager is present
+    Pub->>Nats: publish(subject, report)
+    Nats-->>Pub: Result
+    Pub-->>Run: Result
 ```
 
-### Subject Addressing
+## Report Contract
 
-The report subject is constructed from the configured machine identifier and the fixed `package-managers` suffix:
+The internal report type is serialized with `serde` and uses camel-case field names. It contains two fields:
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `packageManagers` | Map of `ManagerId` to `ManagerState` | State of every manager in `ManagerId::ALL`. |
+| `dependencies` | List of dependency reports | Optional dependency-level state entries. |
+
+Each dependency entry contains:
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `manager` | `ManagerId` | Package manager associated with the dependency. |
+| `name` | `Dependency` | The known dependency being reported. |
+| `state` | `ManagerState` | Normalized dependency state. |
+
+The manager map is a `BTreeMap`, so its serialized ordering is deterministic according to the ordering of `ManagerId`. The dependency list follows the order of `Dependency::ALL` after filtering.
+
+## State Semantics
+
+Manager state is obtained directly from `state_of`. Dependency state is translated from `Presence` as follows:
+
+| Dependency presence | Reported dependency state |
+| --- | --- |
+| `Presence::Present` | `ManagerState::Present` |
+| `Presence::Absent` | `ManagerState::Missing` |
+| `Presence::Unknown` | `ManagerState::Unknown` |
+
+Dependency entries are subject to two conditions:
+
+- `report_dependencies` must be `true`.
+- The dependency's owning manager must have `ManagerState::Present` in the manager map.
+
+Consequently, a missing or unknown package manager suppresses dependency entries for that manager. This prevents dependency-level results from being reported when the corresponding package-manager runtime is unavailable.
+
+```mermaid
+flowchart TD
+    Start["Evaluate dependency"] --> Enabled{"Dependency reporting enabled?"}
+    Enabled -->|"No"| Skip["Exclude dependency"]
+    Enabled -->|"Yes"| Manager["Read owning manager state"]
+    Manager --> Present{"Manager present?"}
+    Present -->|"No"| Skip
+    Present -->|"Yes"| Presence["Read dependency presence"]
+    Presence --> Map["Map Present, Absent, or Unknown to ManagerState"]
+    Map --> Include["Include dependency report"]
+```
+
+## NATS Addressing
+
+The publisher uses the constant subject suffix `package-managers`. The complete subject is created at runtime from the configured machine identifier:
 
 ```text
-machine.<machine-id>.package-managers
+machine.<machine_id>.package-managers
 ```
 
-The machine identifier is required. If it cannot be read from the agent configuration, no discovery or publish is attempted and `publish` returns that error.
+The machine identifier is not hard-coded and is not accepted as an argument to `publish`; it is retrieved from `AgentConfigurationService`. If that lookup fails, `publish` returns the error and does not proceed to state collection.
 
-### Dependency Inclusion Rules
+The publisher also returns the result of `NatsMessagePublisher::publish`. Transport, serialization, and downstream acknowledgement behavior therefore remain the responsibility of the shared NATS publisher rather than this module.
 
-Dependency reporting is intentionally narrower than manager reporting:
+## Error And Retry Boundaries
 
-1. All package managers are placed in `packageManagers`, regardless of state.
-2. Dependencies are omitted when `report_dependencies` is false.
-3. When enabled, a dependency is included only when its owner is `Present` in the completed manager-state map.
-4. The dependency presence result is converted to a report state and placed in `dependencies`.
+`publish` returns `anyhow::Result<()>`. The visible implementation has two direct fallible boundaries:
 
-This prevents dependency details from being reported for an unavailable, unsupported, missing, or unknown manager.
+- Machine identity retrieval through `get_machine_id()`.
+- NATS publication through `NatsMessagePublisher::publish`.
+
+The state-detection calls and console-user check are asynchronous, but their exact error behavior is encapsulated by the package-manager and executor APIs. This module does not define a retry loop, persistence queue, or local outbox. Scheduling and retry policy belong to the caller, such as the Package Manager Report Run Manager or the broader client service lifecycle.
+
+## Relationship To Neighboring Package-Manager Components
+
+The module tree places Package Manager Report Publisher alongside the following responsibilities:
+
+- **Package Manager Core** defines `ManagerId`, `ManagerState`, `Dependency`, `Presence`, and the manager/dependency domain vocabulary consumed by this module.
+- **Package Manager State** exposes state lookup helpers used to determine manager availability.
+- **Package Manager Report Run Manager** owns recurring or externally triggered report execution and is the likely lifecycle boundary for calling `publish`.
+- **Package Manager Adopt** handles adoption workflows rather than inventory reporting.
+- **Package Manager Package Update** coordinates package update runs and restart signals.
+- **Package Manager Package Update Orders** persists and tracks update orders.
+- **Package Manager Package Update Status** reports update status transitions.
+- **Package Manager Update Gate Core** and **Package Manager Update Gate Decide** determine whether package changes may proceed.
+- **Package Manager Support** determines whether package-manager functionality is supported on the current platform.
+
+These components are referenced by name here to clarify boundaries; their implementation details are not duplicated in this document.
+
+## Operational Characteristics
+
+### Deterministic Report Assembly
+
+All managers are visited through `ManagerId::ALL`, ensuring that the manager report has a consistent coverage set. The use of `BTreeMap` gives stable key ordering, which is useful for diagnostics, serialized comparisons, and downstream processing.
+
+### Console-User Awareness
+
+The publisher obtains console-user presence before manager detection and passes it to every `state_of` call. This allows manager detection to account for platform conditions that depend on an interactive user session.
+
+### Optional Dependency Detail
+
+The `report_dependencies` flag provides a payload-size and privacy/control boundary. When disabled, the report still contains the full package-manager state map but contains an empty dependency list. When enabled, dependency reporting remains constrained to dependencies whose package manager is detected as present.
+
+### No Mutation Of Local Package State
+
+The implementation only reads configuration and package-manager state, then emits a message. It does not modify installed packages, manager configuration, update orders, or client state.
+
+## End-To-End Process
 
 ```mermaid
-flowchart TD
-    Start["Start dependency evaluation"] --> Enabled{"Dependency reporting enabled?"}
-    Enabled -->|"no"| Omit["Emit no dependency records"]
-    Enabled -->|"yes"| Owner{"Owning manager present?"}
-    Owner -->|"no"| Skip["Skip dependency"]
-    Owner -->|"yes"| Detect["Determine dependency presence"]
-    Detect --> Map["Map presence to report state"]
-    Map --> Add["Add dependency record"]
+flowchart LR
+    Trigger["Report trigger"] --> RunManager["Package Manager Report Run Manager"]
+    RunManager --> Machine["Read machine ID"]
+    Machine --> User["Detect console-user presence"]
+    User --> Managers["Detect all package-manager states"]
+    Managers --> Dependencies["Optionally detect dependency states"]
+    Dependencies --> Assemble["Assemble serialized report"]
+    Assemble --> Log["Write info log"]
+    Log --> Publish["Publish through NATS"]
+    Publish --> Consumers["Downstream package-manager reporting consumers"]
 ```
 
-## Runtime Behavior and Failure Boundaries
+The final consumer set is outside this module's implementation boundary. This repository's ecosystem facts record the NATS-backed client and service delivery topology, but do not record a specific downstream consumer for this published report.
 
-The publisher logs the manager map, dependency list, and console-user status immediately before publication. It does not retain a local outbox or retry failed reports itself. The NATS publisher is responsible for JSON serialization, obtaining the current connection, publishing, and flushing; any failure from these steps propagates through `publish`.
+## Testing Considerations
 
-The report run manager provides the operational boundary around that call:
+The source file includes a test module through `report_publisher_tests.rs`. Tests for this module should preserve the following behavioral contract:
 
-```mermaid
-flowchart TD
-    Start["Run manager starts"] --> Wait["Wait for interval or wake notification"]
-    Wait --> Publish["Call publisher with timeout"]
-    Publish --> Outcome{"Publish completed?"}
-    Outcome -->|"success"| Wait
-    Outcome -->|"error"| LogError["Log publish failure"]
-    LogError --> Wait
-    Outcome -->|"timeout"| LogTimeout["Log report timeout"]
-    LogTimeout --> Wait
-```
+- The subject includes the configured machine identifier and the `package-managers` suffix.
+- Every manager in `ManagerId::ALL` is represented in the manager map.
+- Dependency entries are omitted when `report_dependencies` is `false`.
+- Dependency entries are omitted when their owning manager is not present.
+- `Presence` values map to the expected `ManagerState` values.
+- Errors from machine identity lookup or NATS publication are returned to the caller.
+- The published report contains the manager map and the filtered dependency list.
 
-A successful return means the NATS client accepted the JSON payload and completed its flush operation. It is not an application-level acknowledgment from a downstream report consumer.
+## Maintenance Guidance
 
-## Maintenance Notes
+When changing this module, keep the following compatibility points in mind:
 
-- Add a manager by extending the package-manager identifiers and their state resolution; the publisher iterates the complete `ManagerId::ALL` set rather than maintaining a separate list.
-- Add a dependency by extending `Dependency::ALL` and defining its manager and presence behavior. The existing inclusion gate will apply automatically.
-- Preserve the machine-scoped subject suffix and the camel-case report fields unless coordinated with all NATS consumers.
-- Keep report generation side-effect free. Installation and update behavior should remain in the dedicated Package Manager update modules.
-- Treat `report_dependencies` as a payload-shaping setting, not as a switch that disables manager discovery.
+1. Treat the NATS subject suffix as a wire-level contract.
+2. Preserve the `packageManagers` and `dependencies` serialized field names unless all consumers are updated together.
+3. Preserve the distinction between missing and unknown dependency state.
+4. Do not infer dependency state when the owning package manager is absent.
+5. Keep machine identity retrieval centralized in `AgentConfigurationService`.
+6. Keep transport concerns in `NatsMessagePublisher` rather than adding transport logic here.
+7. If report scheduling, retry, or durability requirements change, update the run-manager or result-store boundary instead of silently adding policy to `publish`.
 
-## Source and Delivery Context
+## Summary
 
-The tenant repository consumes OpenFrame OSS Library as the Rust artifact `openframe_agent_lib` at version `v0.0.5`. This module's source is owned by that library, while the tenant repository builds and deploys the OpenFrame Client runtime that executes it. NATS is configured as a tenant datasource for the OpenFrame Client deployment.
+Package Manager Report Publisher is the read-and-publish boundary for package-manager inventory in the OpenFrame client. It combines machine identity, console-user-aware manager detection, optional dependency inspection, deterministic report assembly, structured logging, and NATS delivery. The service is intentionally side-effect limited: it observes local state and publishes a report while leaving package operations and scheduling to neighboring components.

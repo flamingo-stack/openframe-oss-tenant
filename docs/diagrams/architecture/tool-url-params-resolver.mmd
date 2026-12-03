@@ -1,5 +1,5 @@
 flowchart LR
-    ToolDefinition["Tool URL template"] --> Resolver["Tool Url Params Resolver"]
-    InitialConfig["Initial Configuration Service"] -->|"get_server_url()"| Resolver
-    StoredConfig["Persisted initial configuration"] --> InitialConfig
-    Resolver -->|"resolved URL"| ToolRuntime["Tool connection or launch workflow"]
+    Caller["Tool URL Consumer"] --> Resolver["Tool Url Params Resolver"]
+    Resolver --> Config["Initial Configuration Service"]
+    Config --> Stored["Persisted Initial Configuration"]
+    Resolver --> Result["Resolved URL Path"]

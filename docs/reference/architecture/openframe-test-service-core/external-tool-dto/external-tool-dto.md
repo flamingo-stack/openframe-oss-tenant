@@ -1,41 +1,64 @@
 # External Tool Dto
 
-External Tool Dto provides the small, JSON-deserializable response models used by the OpenFrame test service when it reads tool connection details from the External API. The models are supplied by the `com.openframe.oss:openframe-test-service-core` library and are generated from the External API OpenAPI contract exposed at `GET /api-docs`, version 1.1.0.
+## Overview
 
-The module represents three complementary configuration facets:
+The External Tool Dto module defines the Java response models used by the OpenFrame test-service integration for external-tool data. The models represent the connection information returned by the OpenFrame External API and are generated from the API's OpenAPI contract exposed through `GET /api-docs`, version `1.1.0`.
 
-- an API key, including its value, type, and display name;
-- optional username and password credentials, with an associated API key; and
-- a tool endpoint, including URL, port, and type.
+The module is part of the `openframe-test-service-core` artifact in the OpenFrame OSS Library. It contains three related response types:
 
-All three classes use Jackson's ignore-unknown-properties behavior. This gives test clients forward-compatible deserialization when the API adds response fields, while retaining the fields that current test assertions use.
+- `ToolUrlResponse` describes the external tool address and connection type.
+- `ToolApiKeyResponse` describes an API key configuration.
+- `ToolCredentialsResponse` groups username/password credentials with an optional API key configuration.
 
-## Architecture
+The source implementations are maintained in the OpenFrame OSS Library:
+
+- [ToolUrlResponse source](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-test-service-core/src/main/java/com/openframe/test/data/dto/external/tool/ToolUrlResponse.java)
+- [ToolApiKeyResponse source](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-test-service-core/src/main/java/com/openframe/test/data/dto/external/tool/ToolApiKeyResponse.java)
+- [ToolCredentialsResponse source](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-test-service-core/src/main/java/com/openframe/test/data/dto/external/tool/ToolCredentialsResponse.java)
+
+## Module Position
+
+The External Tool Dto module belongs to the external DTO area of the OpenFrame test-service core. It is a contract-facing model layer rather than a service, repository, controller, or transport implementation. The containing artifact supplies the models to external API tests and other test-support code that needs to deserialize tool-related responses.
 
 ```mermaid
 flowchart LR
-    ExternalApi["External API tool endpoint"] -->|"JSON response"| Jackson["Jackson deserialization"]
-    Jackson --> Credentials["Tool Credentials Response"]
-    Jackson --> Endpoint["Tool Url Response"]
-    Credentials --> ApiKey["Tool API Key Response"]
-    TestService["OpenFrame test service"] -->|"uses"| Credentials
-    TestService -->|"uses"| Endpoint
+    Contract["OpenAPI Contract 1.1.0"] -->|"GET /api-docs"| Models["External Tool Dto Models"]
+    Models --> Url["ToolUrlResponse"]
+    Models --> Credentials["ToolCredentialsResponse"]
+    Credentials --> ApiKey["ToolApiKeyResponse"]
+    Models --> Tests["OpenFrame Test-Service Consumers"]
 ```
 
-The models are boundary contracts rather than services: they do not perform authentication, network requests, secret storage, or validation. Those responsibilities remain with the caller and the External API. In particular, the presence of `password` and `key` fields means callers should treat populated instances as sensitive data and avoid serializing them to test output or logs.
+## Design Characteristics
 
-## Component Responsibilities
+### Contract-Oriented Models
 
-| Component | Responsibility | JSON shape |
-| --- | --- | --- |
-| [`ToolApiKeyResponse`](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/openframe-test-service-core/src/main/java/com/openframe/test/data/dto/external/tool/ToolApiKeyResponse.java) | Represents a tool API-key configuration. | `key`, `type`, `keyName` |
-| [`ToolCredentialsResponse`](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/openframe-test-service-core/src/main/java/com/openframe/test/data/dto/external/tool/ToolCredentialsResponse.java) | Carries username/password credentials and an optional nested API-key representation. | `username`, `password`, `apiKey` |
-| [`ToolUrlResponse`](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/openframe-test-service-core/src/main/java/com/openframe/test/data/dto/external/tool/ToolUrlResponse.java) | Carries a tool endpoint configuration. | `url`, `port`, `type` |
+Each class is a response DTO whose fields mirror the external API contract. The classes do not contain business logic, validation logic, persistence behavior, or network operations.
 
-## Data Model
+### Jackson Compatibility
+
+All three DTOs use `@JsonIgnoreProperties(ignoreUnknown = true)`. Deserialization therefore tolerates additional response properties that may be introduced by the API contract without being represented in the current model.
+
+### Lombok-Generated API
+
+Each DTO uses the following Lombok annotations:
+
+- `@Data` provides accessors, mutators, equality, hash-code, and string representation methods.
+- `@Builder` provides a builder-based construction API.
+- `@NoArgsConstructor` provides a no-argument constructor for serialization frameworks and general-purpose instantiation.
+- `@AllArgsConstructor` provides a constructor accepting every declared field.
+
+## Component Relationships
+
+The three DTOs form a small composition hierarchy. URL data and credential data are separate concerns. Credential data can contain an API key object, allowing a response to represent username/password authentication, API-key authentication, or both, depending on the contract payload.
 
 ```mermaid
 classDiagram
+    class ToolUrlResponse {
+        String url
+        String port
+        String type
+    }
     class ToolCredentialsResponse {
         String username
         String password
@@ -46,65 +69,128 @@ classDiagram
         String type
         String keyName
     }
-    class ToolUrlResponse {
-        String url
-        String port
-        String type
-    }
-    ToolCredentialsResponse --> ToolApiKeyResponse : contains
+    ToolCredentialsResponse *-- ToolApiKeyResponse : contains
 ```
 
-### Tool Api Key Response
+## Tool Url Response
 
-`ToolApiKeyResponse` is the nested API-key contract. Its fields preserve the key material and its descriptive metadata:
+`ToolUrlResponse` represents the address information needed to identify or reach an external tool.
 
-- `key` is the API-key value returned for the tool configuration.
-- `type` identifies the API-key category or authentication scheme as supplied by the API.
-- `keyName` holds the key's name.
+**Package:** `com.openframe.test.data.dto.external.tool`
 
-The class uses Lombok `@Data`, `@Builder`, no-argument, and all-argument constructor annotations. Consequently, test code can either deserialize JSON or construct expected values through a builder.
+**Fields:**
 
-### Tool Credentials Response
+| Field | Type | Description |
+|---|---|---|
+| `url` | `String` | The external tool URL or host address supplied by the API response. |
+| `port` | `String` | The port associated with the tool address. It is modeled as text rather than a numeric type. |
+| `type` | `String` | The connection or URL type associated with the tool address. |
 
-`ToolCredentialsResponse` aggregates username/password authentication and `ToolApiKeyResponse`. The nested object lets a response express API-key configuration alongside basic credential fields without flattening or duplicating key metadata.
+The class is defined in the [OpenFrame OSS Library](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-test-service-core/src/main/java/com/openframe/test/data/dto/external/tool/ToolUrlResponse.java).
 
-Its JSON tolerance is important for contract tests: fields introduced by newer API versions do not prevent existing test clients from reading recognized credentials fields. Tolerance does not imply validation; tests that need to assert required credentials should explicitly inspect the fields relevant to their scenario.
+## Tool Api Key Response
 
-### Tool Url Response
+`ToolApiKeyResponse` represents an API key configuration nested within tool credentials or returned as a tool authentication detail.
 
-`ToolUrlResponse` provides the connection target for a tool:
+**Package:** `com.openframe.test.data.dto.external.tool`
 
-- `url` is the endpoint address.
-- `port` is represented as a string by the generated contract.
-- `type` identifies the endpoint or connection type returned by the API.
+**Fields:**
 
-Consumers should preserve the contract's string representation of `port` unless a specific test needs numeric interpretation. Parsing and connection behavior are intentionally outside this DTO.
+| Field | Type | Description |
+|---|---|---|
+| `key` | `String` | The API key value. This field should be handled as sensitive data. |
+| `type` | `String` | The API key type or authentication scheme label. |
+| `keyName` | `String` | The name or identifier associated with the API key. |
 
-## Deserialization and Test Flow
+The class is defined in the [OpenFrame OSS Library](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-test-service-core/src/main/java/com/openframe/test/data/dto/external/tool/ToolApiKeyResponse.java).
+
+## Tool Credentials Response
+
+`ToolCredentialsResponse` groups the supported credential forms for an external tool.
+
+**Package:** `com.openframe.test.data.dto.external.tool`
+
+**Fields:**
+
+| Field | Type | Description |
+|---|---|---|
+| `username` | `String` | The username portion of username/password authentication. |
+| `password` | `String` | The password portion of username/password authentication. This field should be handled as sensitive data. |
+| `apiKey` | `ToolApiKeyResponse` | An API key configuration, including the key value, type, and key name. |
+
+The class is defined in the [OpenFrame OSS Library](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-test-service-core/src/main/java/com/openframe/test/data/dto/external/tool/ToolCredentialsResponse.java).
+
+## Response Composition Flow
+
+A consumer can deserialize address and authentication details independently, then use the nested API key when the response includes one. The DTO layer only carries the data; selecting an authentication method and connecting to the tool belong to consuming services or tests.
 
 ```mermaid
-sequenceDiagram
-    participant Test as "Test client"
-    participant API as "External API"
-    participant Mapper as "Jackson mapper"
-    participant DTO as "External Tool Dto"
-
-    Test->>API: Request tool configuration
-    API->>Test: Return JSON response
-    Test->>Mapper: Deserialize response body
-    Mapper->>DTO: Populate recognized fields
-    DTO-->>Test: Response object for assertions
-    Note over Mapper,DTO: Unknown JSON fields are ignored
+flowchart TD
+    Response["External Tool Response"] --> Address["ToolUrlResponse"]
+    Response --> Auth["ToolCredentialsResponse"]
+    Address --> Endpoint["URL, Port, and Type"]
+    Auth --> Basic["Username and Password"]
+    Auth --> Key["ToolApiKeyResponse"]
+    Key --> KeyDetails["Key, Type, and Key Name"]
 ```
 
-## Compatibility and Maintenance Notes
+## Serialization And Deserialization
 
-- These types mirror the External API contract at generation time. A contract change should be assessed for both JSON compatibility and the test expectations that construct or compare these DTOs.
-- Adding a response field is non-breaking for current readers because each class is annotated with `@JsonIgnoreProperties(ignoreUnknown = true)`.
-- Renaming, removing, or changing the meaning of one of the represented properties is potentially breaking for tests, even though unrelated added fields are ignored.
-- Builders and generated accessor methods are supplied by Lombok. Changes to field names change the JSON property mapping and the generated builder/accessor API together.
-- Treat `password` and `key` as secrets in diagnostics and fixtures. Mask them before emitting assertion failures or logs.
+The DTOs are designed for Jackson-based object mapping:
 
-## Source Ownership
+1. Jackson can instantiate each class through its no-argument constructor.
+2. JSON properties matching the declared field names can be assigned through Lombok-generated setters.
+3. Nested `apiKey` content can be mapped to `ToolApiKeyResponse`.
+4. Unknown JSON properties are ignored because of `@JsonIgnoreProperties(ignoreUnknown = true)`.
+5. Consumers can construct expected objects in tests with the generated builders or all-arguments constructors.
 
-Although this repository assembles and runs the test-service artifact, the implementation documented here is maintained in the OpenFrame OSS Library at `com.openframe.oss:openframe-test-service-core`. The source links in the component table point to the library revision from which these DTOs are supplied.
+The available source does not define custom property names, custom serializers, validation annotations, default values, or normalization rules. Consequently, field names are expected to follow the Java property names shown in the tables above.
+
+## Construction Example
+
+The generated builder APIs can be used to create a complete model graph in Java:
+
+```java
+ToolApiKeyResponse apiKey = ToolApiKeyResponse.builder()
+        .key("secret-value")
+        .type("api-key")
+        .keyName("external-tool-key")
+        .build();
+
+ToolCredentialsResponse credentials = ToolCredentialsResponse.builder()
+        .username("tool-user")
+        .password("secret-password")
+        .apiKey(apiKey)
+        .build();
+
+ToolUrlResponse url = ToolUrlResponse.builder()
+        .url("https://tool.example.test")
+        .port("443")
+        .type("https")
+        .build();
+```
+
+The values in this example are illustrative only. Production tests and integrations should obtain credentials from approved fixtures or secure configuration, not from source-controlled literals.
+
+## Operational And Security Considerations
+
+- Treat `key` and `password` as secrets. Avoid logging DTO instances because Lombok's generated `toString()` includes declared fields by default.
+- Keep credentials out of committed test data, snapshots, and diagnostic output.
+- Do not assume that `type` has a fixed finite set of values. The model stores it as a string because the supplied contract model does not declare an enum.
+- Do not assume that `port` is numeric. The contract model intentionally represents it as a `String`, so consumers should preserve that representation unless they have an explicit conversion requirement.
+- Handle a missing or null `apiKey` as a valid possibility at the DTO boundary. The class does not declare a non-null constraint.
+- Because unknown properties are ignored, contract additions may not be visible to consumers until the DTO model is regenerated or updated.
+
+## Compatibility And Maintenance
+
+The module is tied to the OpenFrame External API OpenAPI contract version `1.1.0` as documented in the source classes. When the contract changes, review the three DTOs for field additions, renames, type changes, and authentication-shape changes. In particular:
+
+1. Update the DTO definitions from the contract source.
+2. Re-run external-tool API tests that consume these response models.
+3. Check serialization and deserialization of nested `apiKey` data.
+4. Review test logging and assertion output for accidental secret exposure.
+5. Confirm that consumers still distinguish endpoint data from credential data.
+
+## Summary
+
+External Tool Dto is a compact, Jackson-compatible model set for external-tool endpoint and authentication responses. `ToolUrlResponse` carries connection location data, `ToolCredentialsResponse` carries username/password and nested API-key data, and `ToolApiKeyResponse` describes the API-key details. Together they provide a tolerant DTO boundary for OpenFrame External API contract version `1.1.0` without embedding transport or business behavior.

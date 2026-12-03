@@ -1,0 +1,5 @@
+flowchart TD
+    Start["Bundle Path"] --> MetadataRead["Read Filesystem Metadata"]
+    MetadataRead --> UnixOwner["Extract Unix UID"]
+    UnixOwner --> Success["Return Result<u32>"]
+    MetadataRead --> Failure["Return Contextual Error"]

@@ -1,200 +1,275 @@
 # Agent Registration Service
 
-The Agent Registration Service establishes or restores an OpenFrame client’s server identity during installation. It turns installation configuration and locally collected device facts into a registration request, calls the client service through the gateway, persists reinstall credentials, and saves the returned OAuth client credentials for later authentication.
+The Agent Registration Service coordinates the first registration of an OpenFrame client and the restoration of an existing machine identity during reinstall. It gathers local device and installation metadata, chooses between fresh registration and credential-based re-registration, persists the server-issued identity, and updates the client configuration used by later services.
 
-The implementation is supplied by the `openframe_agent_lib` Cargo dependency from OpenFrame OSS Library version `v0.0.5`. This tenant repository runs that library as part of its OpenFrame client. The authoritative implementation is [agent registration service source](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/clients/openframe-client/src/services/agent_registration_service.rs).
+The implementation is provided by the `openframe_agent_lib` artifact in the OpenFrame OSS Library and is executed by this repository's OpenFrame client. The source is available in the [Agent Registration Service implementation](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/services/agent_registration_service.rs).
 
-## Responsibilities
+## Scope and Runtime Context
 
-- Require a non-empty installation key before attempting registration.
-- Reuse persisted machine credentials when a client is reinstalled.
-- Preserve the original user association when a reinstall does not supply a new user ID.
-- Collect hostname, agent version, operating system, organization, and tags for the request.
-- Fall back to a new server-side machine registration when saved credentials are rejected.
-- Persist the returned machine identity and client credentials for subsequent startup and reinstall flows.
+Agent Registration Service is a client-side orchestration service. It does not expose a server endpoint itself. Instead, it uses the registration client to communicate with the OpenFrame backend and coordinates local configuration, machine identity, and device-information services.
 
-The service is an installation-time coordinator. It does not itself refresh tokens, process commands, or deregister a client; those are separate client-library concerns.
+The service is part of the `openframe-client-core` module and is consumed at runtime through the `openframe_agent_lib` Cargo artifact. The tenant repository pins the corresponding OpenFrame OSS Library dependencies to version `7.0.11`; the source link above identifies the exact implementation snapshot represented by the supplied component.
 
-## Position in the System
+Its responsibilities are deliberately narrow:
+
+- Validate that an installation key is still available.
+- Read credentials persisted by an earlier installation.
+- Preserve the configured user association when possible.
+- Build a registration request from local machine data.
+- Perform a fresh registration or a reinstall registration.
+- Recover from an invalid persisted client secret by registering a new machine.
+- Persist the resulting machine credentials and save registration data for the rest of the client.
+
+It does not own authentication token refresh, ongoing session management, deregistration, or periodic device reporting. Those concerns belong to adjacent client services.
+
+## Architecture Overview
+
+The service is constructed with five collaborators. `RegistrationClient` performs the remote registration operation. `DeviceDataFetcher` supplies host and client metadata. `InitialConfigurationService` supplies installation-time values. `MachineIdService` manages the local machine identifier when a restored identity must be replaced. `AgentConfigurationService` stores the successful registration result for subsequent client operations.
 
 ```mermaid
 flowchart LR
-    Installer["Installer or client startup"] --> InitialConfig["Initial Configuration Service"]
-    Installer --> RegistrationService["Agent Registration Service"]
-    RegistrationService --> DeviceData["Device Data Fetcher"]
-    RegistrationService --> MachineStore["Persisted Machine Info Store"]
+    Caller["Client startup or installation flow"] --> RegistrationService["Agent Registration Service"]
     RegistrationService --> RegistrationClient["Registration Client"]
+    RegistrationClient --> Backend["OpenFrame registration backend"]
+    RegistrationService --> DeviceData["Device Data Fetcher"]
+    RegistrationService --> InitialConfig["Initial Configuration Service"]
+    RegistrationService --> MachineId["Machine ID Service"]
+    RegistrationService --> PersistedInfo["Persisted machine information"]
     RegistrationService --> AgentConfig["Agent Configuration Service"]
-    RegistrationClient --> Gateway["OpenFrame Gateway"]
-    Gateway --> ClientService["OpenFrame Client Service"]
-    ClientService --> RegistrationEndpoint["Agent registration endpoints"]
+    DeviceData --> RegistrationService
+    InitialConfig --> RegistrationService
+    MachineId --> RegistrationService
+    Backend --> RegistrationClient
 ```
 
-The gateway routes `/clients/**` to the OpenFrame Client Service in the tenant deployment. The client-side `RegistrationClient` adds the gateway-facing `/clients` prefix before calling the backend’s `/api/agents/register` or `/api/agents/reinstall` endpoints. The server exposes these endpoints through `AgentController`; they require `X-Initial-Key` for both paths and additionally require `X-Machine-Id` and `X-Client-Secret` for reinstall.
+### Component Responsibilities
 
-## Core Components
+| Component | Role in registration |
+| --- | --- |
+| `AgentRegistrationService` | Orchestrates validation, credential selection, request construction, registration, fallback, and persistence. |
+| `RegistrationClient` | Sends the registration request with the installation key and, for reinstalls, previously persisted machine credentials. |
+| `DeviceDataFetcher` | Provides hostname, agent version, and operating-system type. |
+| `InitialConfigurationService` | Provides the initial key, organization ID, optional user ID, and tags. |
+| `MachineIdService` | Provides the local machine ID and renews it when restored server credentials are rejected. |
+| `AgentConfigurationService` | Saves the returned machine ID, client ID, and client secret for later authentication and service startup. |
+| Machine information persistence | Reads and writes the machine ID, client secret, user association, and local machine ID across installation cycles. |
 
-| Component | Role |
-|---|---|
-| `AgentRegistrationService` | Orchestrates fresh and reinstall registration, persistence, and configuration updates. |
-| `new` | Constructs the service from a registration client, device-data fetcher, agent configuration service, and initial configuration service. |
-| `register_agent` | Main asynchronous workflow. Validates the installation key, selects fresh or reinstall behavior, writes local state, and returns the server response. |
-| `read_persisted_credentials` | Reads the reinstall record with timed retries, returning no record after recovery is exhausted. |
+## Construction and Dependencies
 
-### Collaborators
+`AgentRegistrationService::new` receives all runtime dependencies explicitly and stores them in a cloneable service value. This keeps orchestration separate from transport and platform-specific data collection.
 
-| Collaborator | Input or output used by Agent Registration Service |
-|---|---|
-| Initial Configuration Service | Reads installation key, user ID, organization ID, and device tags. |
-| Device Data Fetcher | Supplies hostname, compiled agent version, and platform type. The platform type is `WINDOWS` on Windows and `MAC_OS` otherwise. |
-| Registration Client | Serializes the request as JSON and selects the fresh-registration or reinstall endpoint based on whether persisted credentials are provided. |
-| Persisted Machine Info Store | Stores the machine ID, client secret, and optional user ID used for a later reinstall. |
-| Agent Configuration Service | Saves the successful response’s machine ID, client ID, and client secret under an asynchronous write lock. |
+```rust
+pub fn new(
+    registration_client: RegistrationClient,
+    device_data_fetcher: DeviceDataFetcher,
+    config_service: AgentConfigurationService,
+    initial_configuration_service: InitialConfigurationService,
+    machine_id_service: MachineIdService,
+) -> Self
+```
 
-## Registration Request and Response Boundary
+The constructor performs no registration and no I/O. Registration starts only when `register_agent` is called.
 
-The service builds an `AgentRegistrationRequest` from local inputs:
+## Registration Lifecycle
 
-| Request field | Source | Behavior when unavailable |
-|---|---|---|
-| Hostname | Device Data Fetcher | Uses an empty value and emits a warning. |
-| Agent version | Device Data Fetcher | Uses an empty value if unavailable. |
-| Operating system | Device Data Fetcher | Determined from the compiled target platform. |
-| Organization ID | Initial Configuration Service | Uses an empty value if the configuration cannot supply one. |
-| User ID | Initial configuration or persisted machine info | An explicitly configured install-time value takes precedence. |
-| Tags | Initial Configuration Service | Uses an empty collection if unavailable. |
+`register_agent` is the public entry point. Its sequence is:
 
-A successful `AgentRegistrationResponse` provides the machine identity and OAuth client material consumed by subsequent client authentication. The service writes the machine ID and client secret to the persisted machine record, and writes the machine ID, client ID, and client secret to agent configuration.
+1. Read the installation-time initial key.
+2. Reject an empty key. The implementation treats an empty key as evidence that the device has already completed the relevant installation state and needs a fresh install command before another registration can occur.
+3. Read persisted machine information with bounded retry delays.
+4. Resolve the user ID, preferring the current installation configuration and then falling back to the persisted value.
+5. Select fresh registration or reinstall registration.
+6. Persist the returned server identity and local machine association.
+7. Save registration data in `AgentConfigurationService`.
+8. Return the `AgentRegistrationResponse` to the caller.
 
-## Fresh Registration and Reinstall Flow
+```mermaid
+flowchart TD
+    Start["register_agent called"] --> InitialKey["Read initial key"]
+    InitialKey --> KeyValid{"Initial key present?"}
+    KeyValid -->|"No"| Fail["Return validation error"]
+    KeyValid -->|"Yes"| ReadCredentials["Read persisted credentials"]
+    ReadCredentials --> CredentialsFound{"Credentials found?"}
+    CredentialsFound -->|"No"| Fresh["Perform fresh registration"]
+    CredentialsFound -->|"Yes"| Reinstall["Attempt reinstall registration"]
+    Reinstall --> SecretValid{"Saved secret accepted?"}
+    SecretValid -->|"Yes"| Persist["Persist returned identity"]
+    SecretValid -->|"No"| Renew["Renew restored local machine ID"]
+    Renew --> Fresh
+    Fresh --> Persist
+    Persist --> SaveConfig["Save registration data"]
+    SaveConfig --> ReturnResponse["Return registration response"]
+```
+
+## Registration Request Data
+
+The private `build_registration_request` method assembles an `AgentRegistrationRequest`. Values are collected independently so an unavailable optional local value does not prevent the request from being constructed.
+
+| Request field | Source | Fallback or behavior |
+| --- | --- | --- |
+| `hostname` | `DeviceDataFetcher::get_hostname` | Empty string when hostname resolution fails, with a warning. |
+| `agent_version` | `DeviceDataFetcher::get_agent_version` | Empty string when the version cannot be resolved. |
+| `organization_id` | `InitialConfigurationService::get_org_id` | Empty string when not configured. |
+| `user_id` | Resolved installation or persisted user ID | Empty string when neither source contains a value. |
+| `os_type` | `DeviceDataFetcher::get_os_type` | Taken from the platform data fetcher. |
+| `os_version` | Current platform OS version | Uses the current version value. |
+| `os_build` | Current platform OS version | Uses the current build value. |
+| `tags` | `InitialConfigurationService::get_tags` | Empty or default collection when no tags are configured. |
+
+The method logs the hostname selected for registration. It warns when no hostname is available, but it does not fail solely because the hostname is empty.
+
+## Fresh Registration
+
+`fresh_install` builds a request and calls `RegistrationClient::register` with:
+
+- The current initial key.
+- No prior machine credentials.
+- The collected registration request.
+
+In this path, the server is responsible for generating the machine ID and client secret. Transport or server failures are returned with the context `Failed to register agent`.
 
 ```mermaid
 sequenceDiagram
-    participant Startup as Client Startup
     participant Service as Agent Registration Service
-    participant Store as Machine Info Store
-    participant Config as Initial Configuration Service
+    participant Data as Device Data Fetcher
     participant Client as Registration Client
-    participant Server as Client Service
-
-    Startup->>Service: register agent
-    Service->>Config: read initial key
-    Service->>Store: read persisted credentials
-    alt Credentials are available
-        Service->>Config: resolve configured user ID
-        Service->>Client: register with machine credentials
-        Client->>Server: POST reinstall
-        alt Saved secret is valid
-            Server-->>Client: registration response
-        else Saved secret is invalid
-            Server-->>Client: credential rejection
-            Service->>Client: register without machine credentials
-            Client->>Server: POST register
-            Server-->>Client: registration response
-        end
-    else Credentials are absent or unrecoverable
-        Service->>Config: resolve configured user ID
-        Service->>Client: register without machine credentials
-        Client->>Server: POST register
-        Server-->>Client: registration response
-    end
-    Service->>Store: persist machine ID, secret, user ID
-    Service->>Service: save response in agent configuration
-    Service-->>Startup: registration response
+    participant Server as Registration backend
+    Service->>Data: Collect device metadata
+    Service->>Service: Build registration request
+    Service->>Client: register(initial key, no saved credentials, request)
+    Client->>Server: Submit fresh registration
+    Server-->>Client: Agent registration response
+    Client-->>Service: Return machine identity and client credentials
 ```
 
-### User ID Resolution
+## Reinstall Registration
 
-The service deliberately applies this order:
+When persisted machine information is available, `reinstall` sends the saved machine ID and client secret along with a newly built request. This allows the backend to associate the reinstall with the existing machine identity.
 
-1. Use a non-empty user ID supplied by the current initial configuration.
-2. Otherwise, use the optional user ID from persisted machine information.
-3. If neither exists, use an empty user ID.
+The result is handled in three ways:
 
-This allows a current install command to override prior association while preserving the original association across uninstall and reinstall cycles when no new user ID is present.
+- Successful registration returns the server response unchanged.
+- `RegistrationError::ClientSecretInvalid` is treated as a recoverable identity conflict. The service renews the restored local machine ID when possible, then executes the fresh-registration path.
+- Any other registration error is returned with the context `Failed to reinstall agent`.
 
-### Endpoint Selection
-
-| Case | Client request | Authentication headers |
-|---|---|---|
-| Fresh installation | `POST /clients/api/agents/register` | `X-Initial-Key` |
-| Reinstall with saved identity | `POST /clients/api/agents/reinstall` | `X-Initial-Key`, `X-Machine-Id`, and `X-Client-Secret` |
-
-Both requests set JSON content type and send the same registration-request body. Endpoint construction occurs in the Registration Client, leaving the service responsible for choosing whether a persisted machine record is passed.
-
-## Credential and Persistence Behavior
+The fallback is intentionally limited to an invalid saved secret. Other failures remain errors so network failures, malformed requests, and unexpected server responses are not silently converted into new machine registrations.
 
 ```mermaid
 flowchart TD
-    Begin["Start registration"] --> ReadKey["Read initial key"]
-    ReadKey --> KeyPresent{"Key is non-empty?"}
-    KeyPresent -->|"no"| FailKey["Fail with fresh-install instruction"]
-    KeyPresent -->|"yes"| ReadSaved["Read persisted machine info"]
-    ReadSaved --> SavedAvailable{"Credentials available?"}
-    SavedAvailable -->|"yes"| Reinstall["Attempt reinstall"]
-    SavedAvailable -->|"no"| Fresh["Register as new machine"]
-    Reinstall --> SecretValid{"Secret accepted?"}
-    SecretValid -->|"yes"| Persist["Persist successful response"]
-    SecretValid -->|"no"| Fresh
-    Fresh --> Persist
-    Persist --> SaveConfig["Save agent configuration"]
-    SaveConfig --> Complete["Return registration response"]
+    Begin["Saved machine information available"] --> Submit["Submit machine ID and client secret"]
+    Submit --> Result{"Registration result"}
+    Result -->|"Success"| Existing["Keep returned identity"]
+    Result -->|"Client secret invalid"| RenewLocal["Renew restored local machine ID"]
+    RenewLocal --> NewRegistration["Run fresh registration"]
+    Result -->|"Other error"| ReinstallError["Return reinstall error"]
 ```
 
-The initial key is mandatory. If it is empty, registration stops with an error explaining that the key is cleared after the device holds a log key and that registering again requires a fresh install command. The service does not send a request in this case.
+## Persisted Credential Reading
 
-After a successful registration response, writing the persisted machine record is best effort: a write failure is logged but does not prevent the configuration save or successful result from being returned. In contrast, saving registration data through the Agent Configuration Service is awaited and propagated as an error if it fails. This distinction means a registration can complete while reinstall continuity is unavailable, but it cannot report success if its primary agent configuration was not saved.
+`read_persisted_credentials` reads platform-persisted machine information before choosing the registration path. A read failure is retried with the following delays:
 
-## Retry and Recovery Semantics
+| Retry transition | Delay |
+| --- | ---: |
+| First retry | 1 second |
+| Second retry | 3 seconds |
+| Third retry | 5 seconds |
 
-Reading persisted machine information can fail because of local storage or permission problems. The underlying reader first attempts to repair permissions when it sees a permission-denied error, then retries the read. If the read still fails, the service applies three delays: one second, three seconds, and five seconds.
+After the retry schedule is exhausted, the service logs the failure and returns `Ok(None)`. That behavior intentionally treats unreadable persisted information as a signal to perform fresh registration rather than preventing the client from registering at all.
+
+A successful read can produce either a credential record or no record. No record selects the fresh-install path. A record containing a previous machine ID and client secret selects the reinstall path.
+
+## User Association Preservation
+
+`resolve_user_id` applies an explicit precedence rule:
+
+1. Use the user ID supplied by the current installation configuration when it is non-empty.
+2. Otherwise use the user ID persisted with the earlier machine information.
+3. Otherwise use an empty user ID.
+
+This preserves the original user association during uninstall and reinstall cycles when a new installation command does not provide a user ID.
+
+## Persistence and Configuration Handoff
+
+After either registration path returns an `AgentRegistrationResponse`, the service creates a `PersistedMachineInfo` record containing:
+
+- The returned machine ID.
+- The returned client secret.
+- The resolved user ID when it is non-empty.
+- The local machine ID when `MachineIdService::get` returns a non-empty value.
+
+The machine information persistence write is best effort. A write failure is logged, but it does not replace a successful registration response with an error.
+
+The subsequent `AgentConfigurationService::save_registration_data` call is required for the normal client configuration flow. Its failure is propagated, so callers can distinguish a registration that could not be made available to the running client from one that completed fully.
 
 ```mermaid
-flowchart TD
-    Read["Read persisted machine info"] --> Result{"Read succeeds?"}
-    Result -->|"yes"| UseRecord["Use returned record or no record"]
-    Result -->|"no"| RetryLeft{"Delay remains?"}
-    RetryLeft -->|"yes"| Wait["Wait 1, 3, or 5 seconds"]
-    Wait --> Read
-    RetryLeft -->|"no"| FreshPath["Log error and use fresh registration"]
+flowchart LR
+    Response["Agent registration response"] --> Record["Build PersistedMachineInfo"]
+    Record --> Disk["Write machine information"]
+    Record --> Config["Save machine ID, client ID, and client secret"]
+    Disk --> NextInstall["Available to a later reinstall"]
+    Config --> Runtime["Available to runtime client services"]
 ```
 
-The exhaustion path intentionally returns no saved credentials rather than failing the entire registration. This favors recovering an install with a new server-side machine identity when local reinstall state is unreadable. A separate reinstall failure caused specifically by an invalid client secret takes the same fresh-registration fallback. Other registration-client failures are returned with operation context and do not fall back.
+## Error and Recovery Behavior
+
+| Condition | Behavior |
+| --- | --- |
+| Initial key is empty | Return an error immediately and do not contact the registration backend. |
+| Persisted information read fails temporarily | Retry after 1, 3, and 5 seconds. |
+| Persisted information remains unreadable | Log the failure and continue as a fresh registration. |
+| Hostname or agent version is unavailable | Use an empty value and continue building the request. |
+| Fresh registration fails | Return an error with fresh-registration context. |
+| Saved client secret is invalid | Renew the restored local machine ID and retry as a fresh registration. |
+| Reinstall fails for another reason | Return an error with reinstall context. |
+| Machine information write fails | Log the error and continue. |
+| Configuration save fails | Propagate the error after registration and persistence handling. |
 
 ## Operational Considerations
 
-### Sensitive values
+### Identity Continuity
 
-The installation key, client secret, and machine ID are sent in request headers or stored locally. The registration logs shown by this service record state transitions and the hostname, but do not intentionally log these credential values. Implementers should retain that property when extending diagnostics.
+The preferred reinstall path keeps the server-side machine identity stable by reusing the persisted machine ID and client secret. The invalid-secret fallback intentionally breaks that continuity and creates a new registration. The local machine ID renewal prevents a stale restored local identity from being reused after that transition.
 
-### Identity changes
+### Safe Retry Boundaries
 
-A rejected saved client secret causes a clean registration. This may produce a new server-side machine identity rather than restoring the old one. Operators investigating unexpected duplicate devices should check whether the local machine-info record was missing, unreadable, or rejected.
+The service retries only local persisted-information reads. Registration requests themselves are not retried inside this service except for the specific invalid-secret recovery path. This avoids creating uncontrolled duplicate registrations for unknown transport or server failures.
 
-### Hostname quality
+### Logging
 
-The Device Data Fetcher rejects empty or unsuitable kernel hostnames and may use platform-specific fallback sources. Registration still proceeds when no valid hostname is found, with an empty hostname and a warning. The server must therefore not treat hostname alone as the durable device identity.
+The implementation emits informational logs for the selected registration mode and hostname, warnings for recoverable conditions, and errors for persistence-read exhaustion or machine-information write failures. Secrets are not included in the messages shown by the supplied implementation.
 
-### Failure surfaces
+### Idempotence Expectations
 
-| Stage | Result |
-|---|---|
-| Initial configuration cannot provide the initial key | Registration returns an error. |
-| Persisted record cannot be read after recovery attempts | Registration proceeds as fresh. |
-| Reinstall secret is rejected | Registration retries as fresh. |
-| Other registration HTTP or response parsing failures | Registration returns an error. |
-| Persisted record cannot be written | Error is logged, registration continues. |
-| Agent configuration cannot be saved | Registration returns an error after the server call. |
+A repeated call with valid persisted credentials attempts reinstall registration. A repeated call without usable credentials performs fresh registration. Therefore, callers should invoke registration as part of a controlled startup or installation lifecycle and should not treat arbitrary repeated calls as inherently idempotent.
 
-## Maintenance Guidance
+## Public API Summary
 
-When changing this service, keep the following invariants aligned with the server contract and the Registration Client:
+### `AgentRegistrationService::new`
 
-- A reinstall must include the saved machine ID and client secret, while fresh registration must omit them.
-- The initial key must be validated locally before any network call.
-- User ID precedence must remain current configuration before persisted value.
-- A client-secret-specific rejection may fall back to fresh registration; unrelated failures must remain visible to callers.
-- Persisted machine information must be complete before it is written, because later reinstall depends on both machine ID and client secret.
-- The response must update both the reinstall record and agent configuration, because they serve different consumers and durability expectations.
+Creates a service from the registration, data-collection, configuration, initial-configuration, and machine-ID collaborators. It performs no network or file operations.
 
-The receiving service is part of the OpenFrame Client Service library. Its registration controller defines the public server endpoints, and its registration processor extension point performs post-registration processing after the core registration operation.
+### `AgentRegistrationService::register_agent`
+
+Asynchronously executes the complete registration lifecycle and returns an `AgentRegistrationResponse` on success. It may return validation, persistence, transport, or configuration errors.
+
+### `AgentRegistrationService::read_persisted_credentials`
+
+Asynchronously reads persisted machine information with bounded retries. It returns `Some` for usable saved credentials, `None` when no credentials exist or reading ultimately fails, and an error only for failures outside the handled read path.
+
+## Related Data Contracts
+
+The service directly coordinates these supplied contracts:
+
+- `AgentRegistrationRequest` represents the local metadata sent to the registration client.
+- `AgentRegistrationResponse` contains the server-issued machine identity and client credentials returned from registration.
+- `PersistedMachineInfo` stores the values needed to recognize a reinstall and preserve local association data.
+- `RegistrationError::ClientSecretInvalid` identifies the one registration failure that triggers new-machine recovery.
+
+The detailed definitions of these contracts are maintained by their owning modules in the OpenFrame OSS Library. This document describes only how Agent Registration Service uses them.
+
+## Source and Ownership
+
+- Implementation: [openframe-oss-lib Agent Registration Service](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/services/agent_registration_service.rs)
+- Runtime artifact: `openframe_agent_lib`
+- Executing client module: `openframe-client-core`
+- Tenant-pinned OpenFrame OSS Library dependency line: `7.0.11`

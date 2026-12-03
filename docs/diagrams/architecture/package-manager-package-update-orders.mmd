@@ -1,0 +1,9 @@
+flowchart LR
+    CommandListener["Package Update Command Handler"] --> Message["Package Update Message"]
+    Message --> Orders["Package Manager Package Update Orders"]
+    Orders --> RunManager["Package Update Run Manager"]
+    RunManager --> Installer["Package Manager Execution"]
+    Installer --> Status["Package Update Status"]
+    Status --> Delivery["Delivery Result Handling"]
+    Orders --> Disk["Atomic JSON State"]
+    Disk --> Orders

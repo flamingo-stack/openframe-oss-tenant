@@ -1,115 +1,195 @@
 # System Info
 
-System Info is a small, synchronous telemetry collector in the OpenFrame client agent. It owns a reusable `sysinfo::System` snapshot behind a mutex, refreshes CPU and memory data for each collection, obtains host disk capacity through `sys_info`, and returns a serializable `SystemMetrics` value. The implementation is supplied by the `openframe_agent_lib` Cargo dependency from OpenFrame OSS Library version `v0.0.5`; the tenant repository assembles and runs that library as part of its client workload.
+The System Info module provides a small, thread-safe runtime snapshot of host resources for the OpenFrame client. It owns a `sysinfo::System` instance, refreshes CPU and memory data on demand, reads aggregate disk capacity through `sys-info`, and returns the result as a serializable `SystemMetrics` value.
 
-Source: [system.rs in OpenFrame OSS Library](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/clients/openframe-client/src/system.rs).
+The implementation is supplied by the OpenFrame OSS Library and is consumed at runtime by the OpenFrame client. Its source is [system.rs in OpenFrame OSS Library](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/system.rs).
 
-## Responsibilities
+## Purpose and Scope
 
-- Initialize the system-information backend with CPU and memory refresh capabilities.
-- Serialize access to the mutable backend so concurrent callers do not refresh or read it simultaneously.
-- Refresh and return the global CPU utilization, total memory, and used memory.
-- Attempt to read total and used disk capacity, while preserving a successful metrics response when disk discovery fails.
-- Timestamp every sample as Unix epoch seconds for downstream correlation.
+System Info is an on-demand metrics collector rather than a background monitor. Its responsibilities are to:
 
-System Info does not publish metrics itself, retain sample history, schedule collection, or calculate uptime. Its `uptime` output field is currently retained for compatibility and is set to `0`.
+- Initialize the platform-aware system information provider with CPU and memory refresh capabilities.
+- Serialize access to the provider so multiple client tasks can share one `SystemInfo` instance safely.
+- Refresh CPU and memory values immediately before each collection.
+- Read aggregate disk capacity and usage.
+- Add a Unix-epoch timestamp to each snapshot.
+- Return a stable metrics record even when disk information cannot be read.
 
-## Architecture
+The module does not persist metrics, publish them to a server, schedule collection, or calculate a non-zero uptime value. Those concerns belong to the services that call it.
+
+## Architecture Overview
+
+`SystemInfo` is the stateful boundary around the host-information libraries. `SystemMetrics` is the data-transfer boundary returned to the rest of the client.
 
 ```mermaid
 flowchart LR
-    Caller["Client Agent Caller"] -->|"collect_metrics()"| Collector["System Info"]
-    Collector -->|"lock and refresh"| Sysinfo["sysinfo System"]
-    Collector -->|"read capacity"| DiskInfo["sys_info Disk Info"]
-    Sysinfo --> CpuMemory["CPU and Memory Values"]
-    DiskInfo --> DiskValues["Disk Values or Zeroes"]
-    CpuMemory --> Metrics["System Metrics"]
-    DiskValues --> Metrics
-    Collector -->|"timestamp sample"| Metrics
-    Metrics --> Caller
+    Client["OpenFrame Client"] --> Info["SystemInfo"]
+    Info --> Lock["Mutex<System>"]
+    Lock --> Sysinfo["sysinfo CPU and memory"]
+    Info --> Disk["sys-info disk_info"]
+    Info --> Metrics["SystemMetrics"]
+    Metrics --> Serialize["serde serialization"]
 ```
 
-`SystemInfo` is the stateful collector. `SystemMetrics` is the output boundary: it derives `Serialize`, allowing a caller to encode a completed sample without exposing the internal `sysinfo::System` instance.
+The implementation is part of the `openframe_agent_lib` artifact supplied by the OpenFrame OSS Library. In this repository, the client runs that library code as part of the OpenFrame client deployment.
 
-## Core Types
+## Components
 
-| Component | Role | Important behavior |
-|---|---|---|
-| `SystemInfo` | Collector and synchronization boundary | Contains `Mutex<System>` so the mutable operating-system snapshot is safely shared between callers. |
-| `SystemMetrics` | Serializable sample | Carries timestamp, CPU utilization, memory totals and use, disk totals and use, plus the compatibility uptime field. |
-| `SystemInfo::new` | Constructor | Builds `sysinfo::System` with CPU and memory refresh details enabled. |
-| `SystemInfo::collect_metrics` | Sampling operation | Locks the backend, refreshes CPU and memory, reads disk information on a best-effort basis, and constructs one sample. |
+### SystemInfo
 
-## Metric Contract
+`SystemInfo` contains one private field:
 
-| Field | Type | Source | Semantics |
-|---|---|---|---|
-| `timestamp` | `u64` | System clock | Unix epoch seconds when the sample is created. Clock conversion failures are returned to the caller. |
-| `cpu_usage` | `f32` | Global CPU information | Current global CPU utilization as reported after CPU refresh. |
-| `memory_total` | `u64` | `sysinfo` | Total host memory reported by the backend. |
-| `memory_used` | `u64` | `sysinfo` | Used host memory reported by the backend. |
-| `disk_total` | `u64` | `sys_info` | Total disk space converted from the provider unit to bytes; `0` when disk discovery fails. |
-| `disk_used` | `u64` | `sys_info` | Total minus free disk space, converted to bytes; `0` when disk discovery fails. |
-| `uptime` | `u64` | Constant | Deprecated compatibility field, always `0` in this implementation. |
+```rust
+pub struct SystemInfo {
+    sys: Mutex<System>,
+}
+```
 
-The code multiplies the disk provider's `total` and `total - free` values by `1024`, so consumers should treat both disk fields as bytes. CPU and memory are refreshed immediately before their values are read. Disk capacity is fetched separately and does not cause `collect_metrics` to fail if the provider returns an error.
+The mutex provides shared-instance synchronization. A caller can retain one instance and invoke collection from multiple execution contexts without concurrently mutating the underlying `sysinfo::System` value.
 
-## Collection Flow
+### SystemMetrics
+
+`SystemMetrics` is a `serde::Serialize` record with the following fields:
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `timestamp` | `u64` | Collection time in seconds since the Unix epoch. |
+| `cpu_usage` | `f32` | Global CPU utilization reported by `sysinfo`. |
+| `memory_total` | `u64` | Total memory reported by `sysinfo`. |
+| `memory_used` | `u64` | Used memory reported by `sysinfo`. |
+| `disk_total` | `u64` | Aggregate disk capacity in bytes when disk lookup succeeds. |
+| `disk_used` | `u64` | Aggregate disk usage in bytes when disk lookup succeeds. |
+| `uptime` | `u64` | Currently always `0`; retained for compatibility and marked for deprecation removal in the implementation. |
+
+The fields are private to the Rust module, but the derived serializer exposes the record for transport through the client’s surrounding reporting or telemetry code.
+
+### External Runtime Providers
+
+The module uses two host-information providers:
+
+- `sysinfo::System` supplies CPU and memory values.
+- `sys_info::disk_info()` supplies aggregate disk totals and free space.
+
+CPU and memory use the `sysinfo` refresh model. Disk collection is independent and has a deliberately tolerant failure path.
+
+## Initialization Flow
+
+`SystemInfo::new` creates a `sysinfo::System` using a specific refresh configuration. CPU and memory refresh kinds are both enabled with their complete option sets, and the initialized value is placed inside a mutex.
 
 ```mermaid
 flowchart TD
-    Start["Caller Requests Metrics"] --> Lock["Lock System Snapshot"]
-    Lock --> RefreshCpu["Refresh CPU Data"]
-    RefreshCpu --> RefreshMemory["Refresh Memory Data"]
-    RefreshMemory --> ReadCore["Read CPU and Memory"]
-    ReadCore --> ReadDisk["Attempt Disk Discovery"]
-    ReadDisk --> DiskOk{"Disk Data Available?"}
-    DiskOk -->|"yes"| Convert["Convert Disk Values to Bytes"]
-    DiskOk -->|"no"| DefaultDisk["Use Zero Disk Values"]
-    Convert --> Timestamp["Read Unix Timestamp"]
-    DefaultDisk --> Timestamp
-    Timestamp --> Build["Build System Metrics"]
-    Build --> Return["Return Result"]
+    Start["SystemInfo::new"] --> Refresh["Build RefreshKind"]
+    Refresh --> Cpu["Enable complete CPU refresh"]
+    Cpu --> Memory["Enable complete memory refresh"]
+    Memory --> Provider["Create System"]
+    Provider --> Guard["Wrap System in Mutex"]
+    Guard --> Ready["Return SystemInfo"]
 ```
 
-### Error and fallback behavior
+Although the constructor returns `Result<Self>`, the shown initialization path does not introduce a custom failure branch. The result shape keeps construction compatible with the client’s broader fallible initialization patterns.
 
-- Mutex acquisition uses `lock().unwrap()`. A poisoned mutex therefore causes a panic rather than an error result.
-- `sys_info::disk_info()` is optional. Its failure produces zero-valued disk fields and still returns metrics.
-- Obtaining the timestamp uses `duration_since(UNIX_EPOCH)` and can return an error if the system clock precedes the Unix epoch.
-- The constructor currently returns `Result`, although its initialization path has no fallible operation in the shown implementation. Callers must still handle the declared result.
+## Metrics Collection Flow
 
-## Concurrency and Lifecycle
+`collect_metrics` performs a fresh read each time it is called:
 
-The collector is intended to be constructed once and reused. Reuse matters because `SystemInfo` stores the backend snapshot instead of allocating a new one per sample. The mutex makes individual collections mutually exclusive: a caller waits while another caller refreshes and reads the same snapshot. This avoids races in the stateful `sysinfo` backend, but it also means collection should remain short and no external work should be added while the lock is held.
+1. Lock the internal `System` value.
+2. Refresh CPU data.
+3. Refresh memory data.
+4. Read global CPU utilization, total memory, and used memory.
+5. Attempt to read aggregate disk information.
+6. Convert disk units from kibibytes to bytes when the disk read succeeds.
+7. Capture the current Unix timestamp.
+8. Return a `SystemMetrics` value.
 
 ```mermaid
 sequenceDiagram
-    participant A as Agent Task A
-    participant S as System Info
-    participant B as System Backend
-    participant D as Disk Provider
-    participant M as Metrics Value
-    A->>S: collect_metrics()
-    S->>S: Acquire mutex
-    S->>B: Refresh CPU and memory
-    B-->>S: Current CPU and memory
-    S->>D: Read disk information
-    D-->>S: Capacity or error
-    S->>M: Create timestamped sample
-    M-->>A: Result<SystemMetrics>
+    participant Caller as Client Caller
+    participant Info as SystemInfo
+    participant Sys as sysinfo System
+    participant Disk as sys-info
+    Caller->>Info: collect_metrics()
+    Info->>Info: Lock shared System
+    Info->>Sys: refresh_cpu()
+    Info->>Sys: refresh_memory()
+    Sys-->>Info: CPU and memory values
+    Info->>Disk: disk_info()
+    alt Disk lookup succeeds
+        Disk-->>Info: Total and free space
+        Info->>Info: Convert values to bytes
+    else Disk lookup fails
+        Disk-->>Info: Error
+        Info->>Info: Keep disk values at zero
+    end
+    Info->>Info: Capture Unix timestamp
+    Info-->>Caller: SystemMetrics
 ```
 
-## Integration Context
+## Disk Handling
 
-System Info belongs to the Rust OpenFrame client core and runs on managed endpoints, not as a tenant-side HTTP endpoint. It provides host-state data that a higher-level client workflow may consume alongside the client's logging, metrics, heartbeat, or message-publishing facilities. Those workflows own scheduling, transport, persistence, and any policy for reporting the collected values; System Info is deliberately limited to acquiring one local sample.
+Disk values are initialized to zero before the disk lookup:
 
-At the platform level, the tenant deployment includes the OpenFrame client service and publishes its container image as `ghcr.io/flamingo-stack/openframe-oss-tenant/openframe-client`. The shared configuration also identifies NATS and Kafka as client-service dependencies. This module itself does not open a network connection or depend directly on either service.
+```rust
+let mut disk_total = 0;
+let mut disk_used = 0;
+if let Ok(space) = sys_info::disk_info() {
+    disk_total = space.total * 1024;
+    disk_used = (space.total - space.free) * 1024;
+}
+```
+
+The provider reports disk quantities in kibibytes, so the implementation multiplies both values by `1024` to expose bytes. If `disk_info()` returns an error, collection still succeeds and both disk fields remain zero. Consumers should therefore distinguish a zero disk value from a measured empty disk: it can indicate that the platform disk query was unavailable.
+
+## Error and Concurrency Behavior
+
+### Fallible Operations
+
+The method returns `anyhow::Result<SystemMetrics>` because timestamp conversion can fail if the current system time precedes the Unix epoch. The disk lookup error is handled locally and is not propagated.
+
+### Mutex Poisoning
+
+The internal mutex is acquired with `lock().unwrap()`. If a thread previously panicked while holding the mutex, a poisoned lock causes collection to panic rather than returning a recoverable error. This is an important operational characteristic for callers that use the collector in long-running client tasks.
+
+### Snapshot Consistency
+
+CPU and memory values are refreshed while the mutex is held, and all values are read into local variables before the result is built. Disk information is read during the same collection call but comes from a separate provider, so CPU, memory, and disk values represent an approximate point-in-time snapshot rather than an atomic host-wide measurement.
+
+## Data Flow and Serialization Boundary
+
+```mermaid
+flowchart TD
+    Request["Metrics Request"] --> Acquire["Acquire Mutex"]
+    Acquire --> RefreshCpu["Refresh CPU"]
+    RefreshCpu --> RefreshMemory["Refresh Memory"]
+    RefreshMemory --> ReadMemory["Read CPU and memory"]
+    ReadMemory --> ReadDisk["Read aggregate disk"]
+    ReadDisk --> Convert["Convert disk units"]
+    Convert --> Timestamp["Add Unix timestamp"]
+    Timestamp --> Record["Build SystemMetrics"]
+    Record --> Json["Serialize with serde"]
+    Json --> Consumer["Client Consumer"]
+```
+
+The module itself stops at the `SystemMetrics` record. It does not define a wire subject, persistence format, retry policy, or transport destination. Those behaviors must be documented with the client service that invokes `collect_metrics`.
+
+## Operational Considerations
+
+- **Collection cost:** CPU and memory are explicitly refreshed for every call, so high-frequency callers should choose an appropriate polling interval.
+- **Shared access:** Prefer one shared `SystemInfo` instance when several client components need host metrics. The mutex serializes collection and prevents concurrent mutation of `sysinfo::System`.
+- **Disk availability:** Treat zero disk values as potentially unavailable data because disk lookup errors are intentionally suppressed.
+- **Units:** Memory units follow the values returned by `sysinfo`, while disk values are explicitly converted to bytes. Consumers should not assume the two categories use identical source units without checking the provider contract.
+- **Timestamp precision:** The timestamp has one-second precision because it uses `as_secs()`.
+- **Uptime compatibility:** `uptime` is currently a placeholder with value `0`. It must not be interpreted as the host uptime.
+
+## API Summary
+
+| Component | Role | Result |
+| --- | --- | --- |
+| `SystemInfo::new` | Creates the refresh-enabled system provider and synchronization guard. | `Result<SystemInfo>` |
+| `SystemInfo::collect_metrics` | Refreshes host data and creates a metrics snapshot. | `Result<SystemMetrics>` |
+| `SystemMetrics` | Serializable snapshot schema. | CPU, memory, disk, timestamp, and compatibility uptime fields |
 
 ## Maintenance Notes
 
-- Keep `SystemMetrics` serialization-compatible when fields are consumed outside the client process.
-- Preserve the best-effort disk fallback unless callers are changed to require disk availability explicitly.
-- If uptime is removed, coordinate the change with all serializers and consumers because the field remains part of the emitted structure even though it has no active value.
-- When adding a new metric provider, avoid holding the `SystemInfo` mutex across blocking I/O; collect independent data before or after the protected refresh/read section when possible.
-- Test platform-specific disk behavior and units whenever changing disk collection, because the byte conversion is part of the current contract.
+Changes to this module should preserve the distinction between provider failure and measured values. In particular, changing disk failures from zero-filled success responses to propagated errors would alter the behavior expected by callers. Similarly, replacing the mutex or changing refresh timing affects thread safety and snapshot freshness.
+
+The `uptime` field is explicitly marked as deprecated in the implementation. Removing it should be coordinated with every serializer or consumer that still expects the field. The source of truth for the current implementation is the linked `system.rs` file in the OpenFrame OSS Library.

@@ -1,0 +1,12 @@
+flowchart TD
+    Start["Start with installed programs"] --> Collect["Collect Winget identifiers"]
+    Collect --> HasIds{{"Any identifiers?"}}
+    HasIds -->|"No"| NoIds["Return no-package result for each program"]
+    HasIds -->|"Yes"| Query["Query Winget catalog entries"]
+    Query --> PerProgram["Evaluate each program"]
+    PerProgram --> Count{{"More than one identifier?"}}
+    Count -->|"Yes"| Ambiguous["Return ambiguous match"]
+    Count -->|"No"| Resolve["Resolve the single identifier"]
+    Resolve --> Found{{"Catalog entry found?"}}
+    Found -->|"Yes"| Matched["Return package match"]
+    Found -->|"No"| Missing["Return no-package match"]

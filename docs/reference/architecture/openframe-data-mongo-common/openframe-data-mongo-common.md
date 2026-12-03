@@ -1,137 +1,136 @@
 # Openframe Data Mongo Common
 
-Openframe Data Mongo Common is the shared MongoDB domain-model and repository-support artifact used by OpenFrame services. It is supplied by the **OpenFrame OSS Library** as Maven artifact `com.openframe.oss:openframe-data-mongo-common` at version `7.0.11`; this tenant repository consumes it rather than defining its source. The module establishes portable document fragments, stable workflow enums, a tenant identifier fallback, and custom package-catalog persistence behavior that other Mongo modules assemble into service-specific repositories.
+## Overview
 
-The source is maintained in the OpenFrame OSS Library. This document links to the verified source revision used by the artifact.
+Openframe Data Mongo Common is the shared MongoDB domain-model and persistence-support module used by OpenFrame services. It is published by OpenFrame OSS Library as `com.openframe.oss:openframe-data-mongo-common:7.0.11` and consumed by OpenFrame OSS Tenant at runtime.
+
+The module does not provide a complete MongoDB application by itself. Instead, it supplies reusable document value objects, enums, a tenant identifier provider, audit serialization, and the custom package-catalog repository contract and implementation. The synchronous and reactive MongoDB modules add database configuration and concrete repository families around these shared types.
+
+The source documented here comes from the pinned OpenFrame OSS Library revision [7a569d782b661df3a80986fb78063b66ec1c244b](https://github.com/flamingo-stack/openframe-oss-lib/tree/7a569d782b661df3a80986fb78063b66ec1c244b).
 
 ## Responsibilities
 
-- Define the tenant-scoped `Device` Mongo document and its embedded configuration, health, alert, and security structures.
-- Supply shared state vocabularies for client installation, connector failures, compliance, security, onboarding, tickets, and tool agents.
-- Model embedded organization contact information without creating independent Mongo collections.
-- Define notification-history retention as a 30-day Mongo TTL duration.
-- Provide bulk upsert and ranked, cursor-paginated name search for package catalog entries.
-- Supply a default `TenantIdProvider` that resolves `TENANT_ID`, falling back to `oss` when no application-specific provider exists.
+- Define MongoDB-compatible domain documents and embedded value objects for devices, organizations, onboarding, tickets, and tool agents.
+- Provide stable enum values used in persisted state and cross-service contracts.
+- Convert audit maps to relaxed, human-readable JSON while preserving dates, decimal values, and object identifiers as readable values.
+- Provide the package-catalog extension point and its MongoTemplate-backed bulk upsert and ranked cursor-pagination behavior.
+- Supply a default tenant identifier when an application has not registered a more specific `TenantIdProvider`.
+- Share retention policy constants with notification persistence code.
 
-## Architecture
-
-```mermaid
-flowchart TD
-    Services["OpenFrame Services"] --> Common["Openframe Data Mongo Common"]
-    Common --> Models["Shared Documents and Enums"]
-    Common --> Catalog["Package Catalog Repository Support"]
-    Common --> Tenant["Default Tenant Provider"]
-    Models --> Mongo["MongoDB Documents"]
-    Catalog --> MongoTemplate["Spring MongoTemplate"]
-    MongoTemplate --> Mongo["MongoDB Collections"]
-    Tenant --> TenantScoped["Tenant-Scoped Documents"]
-```
-
-The module intentionally separates reusable data vocabulary from operational persistence configuration. The neighboring **Openframe Data Mongo Sync** module contributes synchronous Mongo configuration and concrete domain repositories, while **Openframe Data Mongo Reactive** provides reactive repositories. This module is their shared model-level dependency.
-
-## Device Domain
-
-The central document is [`Device`](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/openframe-data-mongo-common/src/main/java/com/openframe/data/document/device/Device.java). It is stored in the `devices` collection, has a Mongo identifier, and implements the library's tenant-scoping contract. `tenantId` is indexed, enabling tenant-oriented retrieval. The document records a link to a machine, hardware and operating-system details, operational status and type, a last-check-in timestamp, plus embedded configuration and health snapshots.
+## Architecture Overview
 
 ```mermaid
 flowchart LR
-    Device["Device Document"] --> Identity["ID, Tenant ID, Machine ID"]
-    Device --> Inventory["Serial, Model, OS, Type, Status"]
-    Device --> Checkin["Last Check-In"]
-    Device --> Configuration["Device Configuration"]
-    Device --> Health["Device Health"]
-    Configuration --> SecuritySettings["Security Settings"]
-    Health --> Alerts["Alerts"]
+    App["OpenFrame Tenant Services"] --> Common["Openframe Data Mongo Common"]
+    Common --> Documents["Shared Documents and Value Objects"]
+    Common --> Conversion["Audit JSON Conversion"]
+    Common --> Catalog["Package Catalog Repository"]
+    Common --> Tenant["Default Tenant Provider"]
+    Sync["Openframe Data Mongo Sync"] --> Common
+    Reactive["Openframe Data Mongo Reactive"] --> Common
+    Sync --> Mongo["MongoDB"]
+    Reactive --> Mongo
 ```
 
-### Embedded device structures
+The module is deliberately split from database infrastructure. [Openframe Data Mongo Sync](https://github.com/flamingo-stack/openframe-oss-lib/tree/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync) supplies synchronous Mongo configuration, indexes, tenant isolation, and repositories. [Openframe Data Mongo Reactive](https://github.com/flamingo-stack/openframe-oss-lib/tree/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-reactive) supplies reactive configuration and repositories.
 
-| Type | Role |
-|---|---|
-| [`DeviceConfiguration`](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/openframe-data-mongo-common/src/main/java/com/openframe/data/document/device/DeviceConfiguration.java) | Captures generic settings, installed software, network configuration, and nested security settings. |
-| [`DeviceHealth`](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/openframe-data-mongo-common/src/main/java/com/openframe/data/document/device/DeviceHealth.java) | Holds CPU, memory, and disk usage, active processes, and operational alerts. |
-| [`Alert`](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/openframe-data-mongo-common/src/main/java/com/openframe/data/document/device/Alert.java) | Represents an operational alert with severity, message, timestamp, and resolution flag. |
-| [`SecuritySettings`](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/openframe-data-mongo-common/src/main/java/com/openframe/data/document/device/SecuritySettings.java) | Records firewall and antivirus state, encryption status, a security-scan value, and policy settings. |
-| [`SecurityAlert`](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/openframe-data-mongo-common/src/main/java/com/openframe/data/document/device/SecurityAlert.java) | Represents a security finding with detection and optional resolution timestamps and resolution detail. |
-| [`ComplianceRequirement`](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/openframe-data-mongo-common/src/main/java/com/openframe/data/document/device/ComplianceRequirement.java) | Tracks the standard, control, result, details, and most recent check for one compliance requirement. |
-| [`RequiredTools`](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/openframe-data-mongo-common/src/main/java/com/openframe/data/document/device/RequiredTools.java) | Defines Fleet MDM and MeshCentral as the tool connections required before a device counts as managed. |
+## Submodules
 
-`ComplianceState` supports `COMPLIANT`, `NON_COMPLIANT`, `IN_REMEDIATION`, and `UNKNOWN`. `SecurityState` uses `COMPLIANT`, `NON_COMPLIANT`, and `UNKNOWN`. These enums prevent ad hoc status values at persistence boundaries.
+| Submodule | Purpose |
+| --- | --- |
+| [Audit Conversion](audit-conversion.md) | Converts Mongo values and audit maps to relaxed JSON text. |
+| [Device Documents](device-documents.md) | Models device identity, health, configuration, compliance, and security state. |
+| [Organization and Onboarding](organization-onboarding.md) | Models embedded organization contact data and tenant or user onboarding steps. |
+| [Ticket and Tool Agent](ticket-toolagent.md) | Defines ticket ownership and activity values plus tool-agent installation and session metadata. |
+| [Package Search and Tenancy](package-search-tenancy.md) | Implements package-catalog writes and cursor-based search, and supplies the default tenant ID. |
 
-## Shared workflow vocabulary
+## Document Model
 
-The following types are shared persisted values and should be extended cautiously because consumers may rely on their exact serialized names.
-
-| Area | Types and values |
-|---|---|
-| Client installation | [`InstallationType`](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/openframe-data-mongo-common/src/main/java/com/openframe/data/document/clientconfiguration/InstallationType.java): `STANDARD`, `GUI_APP`, `SERVICE`. |
-| Connector failures | [`ConnectorAlertType`](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/openframe-data-mongo-common/src/main/java/com/openframe/data/document/connector/ConnectorAlertType.java): retry exhaustion or a non-recoverable error. |
-| Tenant onboarding | [`TenantOnboardingStep`](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/openframe-data-mongo-common/src/main/java/com/openframe/data/document/onboarding/TenantOnboardingStep.java): MSP setup, customer setup, device management, and meeting Mingo. |
-| User onboarding | [`UserOnboardingStep`](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/openframe-data-mongo-common/src/main/java/com/openframe/data/document/onboarding/UserOnboardingStep.java): Mingo, devices, tickets, scripting, monitoring, logging, incidents, and knowledge management. |
-| Ticket activity | [`TicketActivityState`](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/openframe-data-mongo-common/src/main/java/com/openframe/data/document/ticket/TicketActivityState.java): AI working, awaiting an external actor, or idle. |
-| Tool agent lifecycle | [`IntegratedToolInstallationTaskStatus`](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/openframe-data-mongo-common/src/main/java/com/openframe/data/document/toolagent/IntegratedToolInstallationTaskStatus.java): processing, processed, or failed. |
-| Tool-agent context | [`SessionType`](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/openframe-data-mongo-common/src/main/java/com/openframe/data/document/toolagent/SessionType.java) identifies service, console, or user execution. [`ToolAgentAssetSource`](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/openframe-data-mongo-common/src/main/java/com/openframe/data/document/toolagent/ToolAgentAssetSource.java) identifies Tool API or GitHub assets. |
-
-`LocalFilenameConfiguration` pairs a local asset filename with an operating-system value for platform-specific installation selection.
-
-## Organization Contacts and Notification Retention
-
-Organization address and contact data are deliberately embedded. [`Address`](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/openframe-data-mongo-common/src/main/java/com/openframe/data/document/organization/Address.java) provides street, locality, region, postal code, and country fields. [`ContactPerson`](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/openframe-data-mongo-common/src/main/java/com/openframe/data/document/organization/ContactPerson.java) stores name, title, phone, and email. [`ContactInformation`](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/openframe-data-mongo-common/src/main/java/com/openframe/data/document/organization/ContactInformation.java) combines a contact list with physical and mailing addresses; its contact list defaults to empty and its mailing-address flag defaults to false.
-
-[`NotificationRetention`](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/openframe-data-mongo-common/src/main/java/com/openframe/data/document/notification/NotificationRetention.java) defines `HISTORY_TTL_SECONDS` as `2_592_000`, or 30 days. Notification collections use this value as the `expireAfterSeconds` setting for a Mongo TTL index on `createdAt`, so history and read-state records expire automatically.
-
-## Package Catalog Persistence
-
-`PackageCatalogRepositoryCustom` defines two operations: bulk replacement upsert of catalog entries and name search constrained to a package manager. `PackageCatalogRepositoryImpl` implements those operations through `MongoTemplate`.
+The central persisted aggregate is `Device`. It is mapped to the MongoDB `devices` collection, has a string identifier, and is tenant-scoped through an indexed `tenantId`. Its nested configuration and health objects keep operational state close to the device record.
 
 ```mermaid
 flowchart TD
-    Writer["Catalog Synchronizer"] --> Upsert["upsertAll Entries"]
-    Upsert --> Bulk["Unordered Bulk Replace with Upsert"]
-    Bulk --> CatalogCollection["Package Catalog Collection"]
-    Query["Search Request"] --> MatchManager["Match Package Manager"]
-    MatchManager --> Score["Score Exact, Prefix, or Contains"]
-    Score --> Rank["Rank by Score and Requested Order"]
-    Rank --> Cursor["Apply Cursor and Limit Plus One"]
-    Cursor --> Page["Hits, Total, Has More, Cursor"]
+    Device["Device document"] --> Identity["id, tenantId, machineId"]
+    Device --> Inventory["serialNumber, model, osVersion, type"]
+    Device --> Status["status, lastCheckin"]
+    Device --> Configuration["DeviceConfiguration"]
+    Configuration --> Settings["settings and networkConfig"]
+    Configuration --> Software["installedSoftware"]
+    Configuration --> Security["SecuritySettings"]
+    Device --> Health["DeviceHealth"]
+    Health --> Usage["CPU, memory, and disk usage"]
+    Health --> Processes["activeProcesses"]
+    Health --> Alerts["Alert list"]
 ```
 
-### Write behavior
+`Device` uses Lombok builders and accessors, Spring Data MongoDB mapping annotations, and an index on `tenantId`. `DeviceConfiguration`, `DeviceHealth`, `SecuritySettings`, `Alert`, `SecurityAlert`, and `ComplianceRequirement` are embedded Java objects rather than independent collection mappings in the provided source.
 
-`upsertAll` builds an unordered bulk operation. Each entry is replaced by its Mongo `_id`, with upsert enabled. This supports efficient catalog refreshes while retaining entries not present in a particular batch unless the caller removes them separately.
+## Persistence And Tenant Isolation
 
-### Search and pagination behavior
+`DefaultTenantIdProvider` is a Spring service conditional on the absence of another `TenantIdProvider`. It reads `TENANT_ID`, defaulting to `oss`. This makes standalone or OSS deployments usable without a tenant-specific integration while allowing the surrounding application to replace the provider.
 
-`searchByName` first filters by package manager, then computes a case-insensitive score from the package name:
+Tenant-aware persistence is completed by the sync module, whose tenant-isolation configuration and repositories consume the common model. The common `Device` document itself marks `tenantId` as indexed, supporting tenant-filtered access patterns; application-level isolation must still be enforced by the configured repositories and services.
 
-| Match | Score |
-|---|---:|
-| Exact name | 3 |
-| Name prefix | 2 |
-| Name contains the query after the first character | 1 |
-| No match | 0 |
+## Serialization And Compatibility
 
-Only positive scores are returned. Searches use an English case-insensitive Mongo collation and lower-case comparison for the substring calculation. Results are ordered by score first, then either popularity descending or name ascending, followed by package identifier ascending as a deterministic tie-breaker.
+`AuditJsonTextConverter` implements Spring Data MongoDB's `MongoValueConverter<Map<String, ?>, String>`. On write, it delegates nested value conversion to the Mongo conversion context and serializes the resulting BSON document in relaxed JSON mode. Dates become ISO-8601 strings, decimal values become plain decimal numbers, and object IDs become hexadecimal strings. On read, it parses JSON text into a BSON `Document`, which is returned as a map-compatible value.
 
-The result cursor encodes score, package identifier, and the active secondary key. The aggregation retains the total count of all matches, while applying the cursor only to the hit branch. Fetching one item beyond the requested limit determines whether a subsequent page exists. Invalid or malformed cursors are logged and treated as a request for the first page rather than failing the query.
+`EmailTicketOwner` is persisted polymorphically through its class metadata. Its source explicitly warns that the class name is stored in `owner._class`; renaming or moving the class requires a data migration. The public enum values in this module should likewise be treated as persisted compatibility values.
 
-## Tenant Resolution
+## Package Catalog Search
 
-[`DefaultTenantIdProvider`](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/openframe-data-mongo-common/src/main/java/com/openframe/data/service/DefaultTenantIdProvider.java) is a Spring service enabled only when no other `TenantIdProvider` bean is supplied. It returns the `TENANT_ID` property and defaults to `oss`. Applications that establish tenant context dynamically should provide their own `TenantIdProvider`; the conditional default then remains inactive.
+The package-catalog extension uses two operations:
 
-## Integration Boundaries
+1. `upsertAll` performs unordered bulk replacement with upsert semantics, keyed by each catalog entry's identifier.
+2. `searchByName` builds a Mongo aggregation that filters by package manager, scores exact matches above prefixes and contains matches, applies either popularity or name ordering, and returns a cursor-based page with total count and `hasMore`.
 
-- **Openframe Data Mongo Sync** consumes this common artifact for synchronous Mongo repositories, tenant isolation, conversions, index configuration, and retry support.
-- **Openframe Data Mongo Reactive** consumes the shared document vocabulary alongside reactive repositories for tenants, users, onboarding progress, and OAuth clients.
-- **Openframe Management Service Core** has package catalog synchronization components, which are natural producers for the package-catalog repository's bulk upsert operation.
-- **Openframe Client Core Java** manages device telemetry and delivery state that service-side persistence can represent through shared device concepts.
+The search cursor encodes `score|packageId|secondary`. The secondary key is popularity for most-popular ordering and name for name ordering. Invalid cursors are logged and treated as a first-page request. The implementation requests one extra hit beyond the caller's limit so it can determine `hasMore` without an additional query.
 
-This module does not expose HTTP endpoints and does not configure a Mongo connection. Those concerns belong to service and Mongo integration modules that depend on it.
+```mermaid
+sequenceDiagram
+    participant Caller as "Catalog Service"
+    participant Repo as "PackageCatalogRepositoryImpl"
+    participant Mongo as "MongoDB"
+    Caller->>Repo: searchByName(manager, query, order, cursor, limit)
+    Repo->>Mongo: Match manager and compute score
+    Mongo-->>Repo: Ranked candidates
+    Repo->>Mongo: Apply cursor and fetch limit plus one
+    Repo->>Mongo: Count all matching entries
+    Mongo-->>Repo: Hits, total, and extra-row signal
+    Repo-->>Caller: PackageCatalogPage with cursor and hasMore
+```
 
-## Maintenance Notes
+## Retention Policy
 
-- Treat enum changes as persistence-contract changes. Existing Mongo documents may contain enum names that must remain readable.
-- Preserve the `Device` collection name and `tenantId` index unless a data migration and query review accompany the change.
-- Keep package-catalog cursor construction and parsing synchronized with sort ordering; a cursor omits no ordering key.
-- Use the notification retention constant when adding notification-history TTL indexes so retention remains consistent.
-- Supply a service-specific tenant provider where fixed fallback resolution is unsuitable.
+`NotificationRetention.HISTORY_TTL_SECONDS` is `2,592,000` seconds, or 30 days. It is intended for the `expireAfterSeconds` value of the notification history and read-state TTL index on `createdAt`. The constant is shared here so notification repository configuration can use one domain-level retention value.
+
+## Integration With OpenFrame OSS Tenant
+
+OpenFrame OSS Tenant publishes service applications such as the API, client, authorization server, management, stream, gateway, and external API services. Those applications consume the OpenFrame OSS Library artifacts, while MongoDB connectivity and repository behavior are supplied by the sync or reactive data modules. The common module sits below service APIs and above raw MongoDB representation concerns.
+
+A typical dependency path is:
+
+```mermaid
+flowchart TD
+    Service["OpenFrame service application"] --> ServiceCore["Service core library"]
+    ServiceCore --> Sync["Mongo sync infrastructure"]
+    ServiceCore --> Reactive["Mongo reactive infrastructure"]
+    Sync --> Common["Openframe Data Mongo Common"]
+    Reactive --> Common
+    Common --> Models["Documents, enums, converters, and repository extensions"]
+```
+
+## Operational Considerations
+
+- Keep `tenantId` populated for tenant-scoped documents and preserve the index when changing the `Device` mapping.
+- Treat enum names and polymorphic Mongo class metadata as persisted schema. Renames require compatibility handling or migration.
+- Preserve the three-part package cursor format when changing sort fields. A cursor must contain enough ordering state to avoid duplicate or skipped entries.
+- Use the common retention constant rather than duplicating notification TTL values in repository configuration.
+- Override `TenantIdProvider` when deployment identity cannot be represented by `TENANT_ID` or when tenant context is request-scoped.
+
+## Source References
+
+- [AuditJsonTextConverter](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-common/src/main/java/com/openframe/data/document/audit/AuditJsonTextConverter.java)
+- [Device](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-common/src/main/java/com/openframe/data/document/device/Device.java)
+- [PackageCatalogRepositoryImpl](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-common/src/main/java/com/openframe/data/repository/packagesearch/PackageCatalogRepositoryImpl.java)
+- [DefaultTenantIdProvider](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-common/src/main/java/com/openframe/data/service/DefaultTenantIdProvider.java)

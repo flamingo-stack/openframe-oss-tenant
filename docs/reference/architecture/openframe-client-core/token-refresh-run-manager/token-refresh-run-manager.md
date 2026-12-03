@@ -1,205 +1,259 @@
 # Token Refresh Run Manager
 
-The Token Refresh Run Manager is the OpenFrame Client background task that keeps an agent's access token valid before it expires. It runs in the Rust `openframe_agent_lib` supplied by the OpenFrame OSS Library and is assembled into this repository's OpenFrame Client service. Its source is [`token_refresh_run_manager.rs`](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/clients/openframe-client/src/services/token_refresh_run_manager.rs).
+The Token Refresh Run Manager is a background component of the Rust OpenFrame client. It proactively renews the agent access token before expiration, updates the shared encrypted token used by connected tools, and coordinates refresh behavior with the client deactivation state.
 
-The manager refreshes credentials proactively, persists the replacement token pair through the authentication service, and updates the encrypted token consumed by connected tools. It also cooperates with tenant deactivation handling: while the agent is suspended after a tenant-gone response, it performs the controlled authentication probes that can either preserve suspension or detect recovery.
+The implementation is provided by the `openframe_agent_lib` artifact in the OpenFrame OSS Library and is run by this repository's OpenFrame client. The source file is [`token_refresh_run_manager.rs`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/services/token_refresh_run_manager.rs).
 
-## Responsibilities
+## Purpose and Responsibilities
 
-- Start a detached Tokio task after client authentication has completed.
-- Refresh immediately on startup so the encrypted shared access token is established before tools connect.
-- Derive a future refresh deadline from token lifetime information rather than trusting the local wall clock for scheduling.
-- Refresh ahead of expiry, while enforcing a minimum interval to prevent a hot loop.
-- Bound each reauthentication request and retry failed attempts at a fixed interval.
-- Detect substantial device-to-server clock skew for diagnostics without using that skew to schedule refreshes.
-- Yield refresh control to the deactivation probe loop when the client is suspended.
+The Token Refresh Run Manager keeps authentication usable during a long-running client session without requiring a NATS reconnect. Its responsibilities are:
 
-## Runtime Position
+- Start an independent asynchronous refresh loop.
+- Refresh once immediately when the loop starts.
+- Derive the next refresh deadline from the server-issued token lifetime.
+- Prefer the shorter lifetime from `expires_in` and the JWT `exp - iat` claims.
+- Refresh before expiration using a normal margin or a short-token lead time.
+- Prevent hot loops with a minimum interval between refreshes.
+- Retry failed or timed-out refreshes at a controlled interval.
+- Pause normal scheduling while the client is suspended or deactivated.
+- Probe for recovery through the deactivation service while suspended.
+- Use a boot-duration clock so elapsed time continues across sleep and hibernation on supported platforms.
+- Warn when the device wall clock differs materially from the server-issued token clock.
 
-The OpenFrame Client starts deactivation supervision first, completes registration and initial authentication, then starts the Token Refresh Run Manager before connecting to NATS and starting the remaining long-running client services. This ordering means the initial refresh can populate `shared_token.enc` before tools establish connections.
+## Position in the Client
 
-```mermaid
-flowchart TD
-    ClientStart["OpenFrame Client start"] --> Deactivation["Start deactivation supervision"]
-    Deactivation --> Registration["Process registration"]
-    Registration --> InitialAuth["Process initial authentication"]
-    InitialAuth --> RefreshManager["Start Token Refresh Run Manager"]
-    RefreshManager --> Nats["Connect to NATS"]
-    Nats --> ClientServices["Start listeners and tool services"]
-```
-
-## Architecture and Dependencies
-
-`TokenRefreshRunManager` holds cloned handles to `AgentAuthService` and `DeactivationService`, plus an internal immutable timing policy. The manager does not directly issue HTTP calls or write credential files. Instead, it uses the authentication service, keeping transport and persistence decisions in their dedicated components.
+The manager is a service-level coordinator. It does not perform authentication itself and does not persist token data directly. Instead, it delegates renewal to `AgentAuthService`, which owns the reauthentication operation and the resulting token update. `DeactivationService` controls whether the client is currently suspended and supplies the next recovery-probe delay.
 
 ```mermaid
 flowchart LR
-    RefreshManager["Token Refresh Run Manager"] --> AuthService["Agent Auth Service"]
-    RefreshManager --> Deactivation["Deactivation Service"]
-    RefreshManager --> JwtUtility["JWT timing utility"]
-    AuthService --> AuthClient["Auth Client"]
-    AuthService --> ConfigService["Agent Configuration Service"]
-    AuthService --> SharedToken["Shared Token Service"]
-    AuthClient --> TokenEndpoint["Client token endpoint"]
-    ConfigService --> AgentConfig["Persisted agent configuration"]
-    SharedToken --> EncryptedToken["shared_token.enc"]
+    ClientRuntime["OpenFrame Client Runtime"] --> Manager["Token Refresh Run Manager"]
+    Manager --> Auth["Agent Auth Service"]
+    Auth --> Token["Agent Token Response"]
+    Auth --> Shared["shared_token.enc"]
+    Manager --> Deactivation["Deactivation Service"]
+    Deactivation --> Gateway["Gateway Availability and Suspension State"]
 ```
 
-### Component roles
+## Module API
 
-| Component | Role in the refresh path |
-|---|---|
-| `TokenRefreshRunManager` | Owns the asynchronous loop, deadline calculation, timeouts, retries, and suspension-aware control flow. |
-| `AgentAuthService` | Reauthenticates by attempting refresh-token authentication first and then falling back to client credentials when needed. |
-| `AuthClient` | Posts a form-encoded refresh grant to the client token endpoint and reports the HTTP status to deactivation handling. |
-| `AgentConfigurationService` | Serializes configuration updates and persists the new access and refresh tokens together. |
-| `SharedTokenService` | Encrypts the access token and atomically writes `shared_token.enc` in the secured directory. |
-| `DeactivationService` | Tracks suspension, increases the probe backoff, and reacts to gateway statuses such as HTTP 410 and successful responses. |
-| JWT timing utility | Parses a well-formed JWT payload to obtain `exp` and optional `iat`, allowing the manager to evaluate the claimed lifetime. |
+### `TokenRefreshRunManager`
 
-The authentication service is the integration boundary for token persistence. A successful authentication response contains access and refresh tokens and optional `expires_in`. The service stores the replacement pair in agent configuration and updates the encrypted shared access-token file used by tools.
+`TokenRefreshRunManager` is cloneable and stores three pieces of state:
 
-## Refresh Scheduling
+- An `AgentAuthService` used to reauthenticate.
+- An `Arc<DeactivationService>` used to observe suspension and obtain probe delays.
+- A private `RefreshTiming` value containing production scheduling and timeout parameters.
 
-### Deadline source
+### `new`
 
-The manager schedules from a platform boot clock rather than the device wall clock:
+```rust
+pub fn new(
+    auth_service: AgentAuthService,
+    deactivation: Arc<DeactivationService>,
+) -> Self
+```
 
-- On Linux it uses `CLOCK_BOOTTIME`.
-- On Apple platforms it uses `CLOCK_MONOTONIC`.
-- On other supported platforms it uses an elapsed `Instant`-based fallback.
+The constructor stores the authentication and deactivation dependencies and initializes the default refresh timing configuration.
 
-The selected clocks continue across sleep or hibernation on the intended platforms. The manager also sleeps in bounded slices and re-reads the boot clock after each slice. Therefore, a Tokio timer that does not advance while a device sleeps cannot postpone refresh by the entire sleep duration; lateness is limited by the configured slice length.
+### `start`
 
-### Lifetime calculation
+```rust
+pub fn start(&self)
+```
 
-After a successful response, the manager considers two possible lifetime values:
+`start` clones the required dependencies and launches the refresh loop with `tokio::spawn`. It returns immediately; lifecycle work continues in the spawned asynchronous task.
 
-1. The positive `expires_in` value returned by the server.
-2. The positive `exp - iat` lifetime decoded from the access token.
+The method does not expose a join handle or an explicit stop method. The task therefore follows the lifetime and shutdown behavior of the Tokio runtime that owns it.
 
-When both are available, it selects the shorter value. When only one is available, it uses that value. A selected lifetime is capped at 24 hours, preventing a malformed claim from producing an unsafe timer value. If neither source is available, the manager logs a warning and uses the fallback interval.
+## Refresh Timing Model
 
-The deadline is measured from the instant the request was sent, not the instant its response arrived. Network latency therefore reduces the remaining lead time instead of extending token use toward expiry.
+The manager uses the following default values:
+
+| Setting | Default | Role |
+| --- | ---: | --- |
+| Refresh margin | 5 minutes | Normal lead time before token expiration |
+| Minimum lead | 30 seconds | Lead time for tokens whose lifetime is at most the normal margin |
+| Fallback interval | 30 minutes | Used when no usable lifetime can be determined |
+| Maximum token lifetime | 24 hours | Caps a lifetime read from token claims |
+| Minimum refresh interval | 60 seconds | Prevents repeated refreshes in a hot loop |
+| Wait slice | 60 seconds | Rechecks the boot clock during long waits |
+| Retry interval | 60 seconds | Delay between failed refresh attempts |
+| Reauthentication timeout | 30 seconds | Maximum duration of one refresh call |
+
+The values are held in `RefreshTiming`. The code also contains test support that can shrink these intervals so the real loop can be exercised at millisecond scale.
+
+### Lifetime Selection
+
+After a successful refresh, the manager evaluates two possible lifetime sources:
+
+1. The positive `expires_in` value returned with the response.
+2. The JWT lifetime calculated from `exp - iat`.
+
+When both values are available, the shorter value wins. This prevents either claim from independently extending the refresh interval beyond the other claim's boundary. The selected lifetime is capped at 24 hours.
 
 ```mermaid
 flowchart TD
-    TokenResponse["Successful token response"] --> ExpiresIn{"Positive expires in?"}
-    TokenResponse --> JwtClaims{"Valid JWT lifetime?"}
-    ExpiresIn --> LifetimeChoice["Choose available lifetime"]
-    JwtClaims --> LifetimeChoice
-    LifetimeChoice --> BothAvailable{"Both values available?"}
-    BothAvailable -->|"yes"| ShorterLifetime["Use shorter lifetime"]
-    BothAvailable -->|"no"| SingleLifetime["Use available lifetime"]
-    ShorterLifetime --> CapLifetime["Cap lifetime at 24 hours"]
-    SingleLifetime --> CapLifetime
-    CapLifetime --> Lead["Subtract refresh lead"]
-    Lead --> IntervalFloor["Apply 60 second minimum interval"]
-    ExpiresIn -->|"no"| JwtClaims
-    JwtClaims -->|"no"| Fallback["Use 30 minute fallback interval"]
+    Response["Agent Token Response"] --> Declared["Read positive expires_in"]
+    Response --> Claims["Read JWT exp and iat"]
+    Declared --> Both{{"Both lifetimes available?"}}
+    Claims --> Both
+    Both -->|"Yes"| Shorter["Select shorter lifetime"]
+    Both -->|"No"| One["Select available lifetime"]
+    Shorter --> Cap["Cap at maximum TTL"]
+    One --> Cap
+    Cap --> Lead["Subtract refresh lead"]
+    Lead --> Floor["Apply minimum interval"]
+    Floor --> Deadline["Schedule next refresh"]
+    Response --> Unknown{{"Usable lifetime absent?"}}
+    Unknown -->|"Yes"| Fallback["Use fallback interval"]
+    Fallback --> Deadline
 ```
 
-### Default timing policy
+### Refresh Lead
 
-| Setting | Default | Effect |
-|---|---:|---|
-| Normal refresh margin | 5 minutes | Refreshes this long before expiry when the lifetime exceeds the margin. |
-| Short-token lead | 30 seconds | Used when lifetime is no greater than the normal margin. |
-| Minimum refresh interval | 60 seconds | Prevents repeated refresh attempts caused by short or malformed lifetimes. |
-| Fallback interval | 30 minutes | Used when token lifetime cannot be determined. |
-| Maximum accepted lifetime | 24 hours | Caps a declared or JWT-derived lifetime. |
-| Wait slice | 60 seconds | Bounds refresh lateness following sleep or hibernation. |
-| Retry interval | 60 seconds | Waits between failed refresh attempts. |
-| Reauthentication timeout | 30 seconds | Caps each call to `reauthenticate`. |
-| Clock-skew warning threshold | 5 minutes | Emits a warning when local wall time differs from token `iat` by at least this amount. |
+For tokens with a lifetime greater than five minutes, the manager refreshes five minutes before expiration. For shorter-lived tokens, it uses a 30-second lead instead of subtracting the full five-minute margin.
 
-For a lifetime longer than five minutes, the normal refresh delay is `lifetime - 5 minutes`, subject to the 60-second floor. For a lifetime of five minutes or less, the delay is `lifetime - 30 seconds`, also subject to that floor.
+The resulting delay is calculated as:
 
-## Normal Refresh Flow
+```text
+refresh delay = max(token lifetime - refresh lead, minimum refresh interval)
+```
 
-The manager begins with a deadline due immediately. It then waits until due, attempts reauthentication, and replaces the schedule only after success. Failures do not discard the current loop; they are retried until a successful response or suspension changes the control flow.
+If neither `expires_in` nor a usable JWT lifetime is available, the manager logs a warning and schedules the fallback interval.
+
+## Boot-Clock Scheduling
+
+The manager deliberately does not use a plain Tokio or Rust `Instant` as its sole deadline clock. On macOS and Linux, the relevant monotonic clock behavior can omit sleep or hibernation time. A deadline based only on that clock could therefore be delayed by the duration of a machine nap.
+
+The private `boot_clock::now` function provides a duration that continues across sleep on the supported platforms:
+
+- Linux uses `CLOCK_BOOTTIME`.
+- Apple platforms use `CLOCK_MONOTONIC`, which the implementation documents as continuing through sleep.
+- Other platforms use a process-relative `Instant` fallback. Windows is documented in the source as counting through standby and hibernation for its performance counter.
+
+`RefreshSchedule` stores the next deadline as a boot-clock duration. Its `wait` method sleeps in slices no longer than 60 seconds, then re-reads the boot clock. This allows the deadline to be corrected after a suspend or hibernation event and also lets the deactivation state interrupt the wait.
 
 ```mermaid
 sequenceDiagram
-    participant Client as OpenFrame Client
     participant Manager as Token Refresh Run Manager
-    participant Auth as Agent Auth Service
-    participant Endpoint as Client Token Endpoint
-    participant Storage as Token Storage
+    participant Clock as Boot Clock
+    participant Timer as Tokio Timer
+    participant State as Deactivation Service
 
-    Client->>Manager: start()
-    Manager->>Manager: Set immediate first refresh
-    Manager->>Auth: reauthenticate()
-    Auth->>Endpoint: Refresh token grant
-    Endpoint-->>Auth: Agent token response
-    Auth->>Storage: Persist token pair and shared token
-    Auth-->>Manager: Successful response
-    Manager->>Manager: Derive boot clock deadline
-    Manager->>Manager: Wait until deadline
+    Manager->>Clock: Read current boot duration
+    Manager->>State: Check suspension
+    State-->>Manager: Active or suspended
+    Manager->>Timer: Sleep for remaining time or wait slice
+    Timer-->>Manager: Wake
+    Manager->>Clock: Re-read boot duration
+    Manager->>State: Check suspension again
+    State-->>Manager: Continue or interrupt wait
 ```
 
-`reauthenticate()` first attempts the refresh-token grant. If that attempt fails, it falls back to client-credential authentication. The refresh-token request is form encoded, calls the client token endpoint, and reports its response status to the deactivation service before returning success or failure.
+## Normal Refresh Flow
 
-## Failure and Suspension Behavior
+When the client is active, `start` follows this sequence:
 
-### Failed refreshes
-
-A failed result and a timeout are handled separately in logs, but both wait for the retry interval before attempting authentication again. The manager remains in this retry loop until reauthentication succeeds. A timeout does not cancel the manager itself; it only bounds one authentication attempt.
+1. Create an immediate `RefreshSchedule` so the first refresh occurs without trusting the age of the stored token.
+2. Wait until the schedule is due, checking for suspension during the wait.
+3. Capture both the wall-clock send time and boot-clock send time.
+4. Call `AgentAuthService::reauthenticate` with a 30-second timeout.
+5. On success, derive the next schedule from the response and log that the access token was refreshed.
+6. On an authentication error or timeout, log the failure, wait 60 seconds, and retry.
+7. If suspension begins during retries, abandon the normal retry loop and return to the suspension-probe path.
 
 ```mermaid
 flowchart TD
-    Due["Refresh deadline reached"] --> Attempt["Run reauthenticate with timeout"]
-    Attempt --> Success{"Authentication succeeded?"}
-    Success -->|"yes"| Schedule["Calculate next deadline"]
-    Schedule --> Wait["Wait on boot clock"]
-    Wait --> Due
-    Success -->|"no"| Suspended{"Client suspended?"}
-    Suspended -->|"no"| Retry["Wait 60 seconds"]
-    Retry --> Attempt
-    Suspended -->|"yes"| Immediate["Set immediate schedule"]
-    Immediate --> ProbeLoop["Use suspension probe loop"]
+    Start["Start manager"] --> Immediate["Schedule immediate refresh"]
+    Immediate --> Wait["Wait until deadline or suspension"]
+    Wait --> Suspended{{"Suspended?"}}
+    Suspended -->|"Yes"| Probe["Use deactivation probe path"]
+    Suspended -->|"No"| Send["Record wall and boot send times"]
+    Send --> Reauth["Call reauthenticate with timeout"]
+    Reauth --> Success{{"Refresh succeeded?"}}
+    Success -->|"Yes"| Reschedule["Calculate next schedule"]
+    Reschedule --> Wait
+    Success -->|"No"| Retry["Wait retry interval"]
+    Retry --> SuspendedAgain{{"Suspended during retry?"}}
+    SuspendedAgain -->|"Yes"| Probe
+    SuspendedAgain -->|"No"| Reauth
+    Probe --> ProbeWait["Wait for next recovery probe"]
+    ProbeWait --> ProbeAuth["Attempt bounded reauthentication"]
+    ProbeAuth --> ProbeResult{{"Probe succeeded?"}}
+    ProbeResult -->|"Yes"| Reschedule
+    ProbeResult -->|"No"| ProbeWait
 ```
 
-### Tenant-gone suspension
+## Suspension and Recovery Behavior
 
-The authentication client passes HTTP statuses to the deactivation service. A gateway response indicating tenant removal can put the agent into suspension; successful responses allow the service to record recovery. While suspended, the Token Refresh Run Manager becomes the single periodic probe:
+`DeactivationService` is the control point for suspended operation. The manager treats suspension differently from an ordinary refresh failure:
 
-1. Read the next probe delay from `DeactivationService`.
-2. Sleep for that delay. The service doubles the backoff for the next probe, capped by its own policy.
-3. Attempt reauthentication with the normal 30-second timeout.
-4. On success, calculate and retain a new refresh schedule. The status-processing path determines whether suspension remains active or is cleared.
-5. If a refresh retry detects suspension partway through, abandon the retry cadence and return to the probe loop with an immediately due schedule.
+- While suspended, it does not use the normal token-expiration schedule.
+- It waits for `next_probe_delay()` from the deactivation service.
+- After the delay, it attempts a bounded reauthentication.
+- A successful probe produces a new schedule from the returned token.
+- A failed probe leaves the manager in the suspension-probe loop.
+- If suspension starts while the manager is waiting or retrying, the current schedule is reset to immediate and control moves to the probe path.
 
-This separation avoids rapid authentication retries while the tenant is unavailable and lets deactivation state govern recovery behavior.
+This design makes the refresh loop the single backoff probe while suspended, as described by the implementation comments. It avoids competing retry mechanisms for the same recovery condition.
 
-## Clock Skew and Time Safety
+## Clock-Skew Detection
 
-The manager deliberately separates scheduling time from diagnostic time:
+The manager compares the device wall-clock timestamp captured immediately before reauthentication with the token's `iat` claim. If the absolute difference is at least five minutes, it logs a warning that the device clock differs from the server clock.
 
-- **Scheduling:** uses token lifetime and the boot clock, so local wall-clock jumps do not move the deadline.
-- **Diagnostics:** compares the request wall-clock timestamp with the token `iat`. A difference of at least five minutes emits a warning stating that refresh timing remains based on token lifetime.
+The warning does not replace token-based scheduling. The next refresh deadline continues to use the token lifetime and the boot-clock send timestamp. This means a wall-clock adjustment can produce diagnostics without allowing an unreliable device clock to stretch the refresh interval.
 
-JWT parsing is intentionally limited to timing extraction. The utility requires exactly three dot-separated JWT parts, base64url-decodes the payload, and deserializes its timestamps. Failure to obtain a valid lifetime does not block authentication; it activates the fallback schedule.
+## Error Handling and Safety Guards
 
-## Lifecycle and Concurrency Notes
+The implementation contains several safeguards around refresh reliability:
 
-- `start()` is non-blocking: it clones dependencies and launches the long-running task with `tokio::spawn`.
-- The manager is cloneable, while the scheduled deadline and retry state live within the spawned task.
-- The timing policy is internal and uses production defaults; test builds can use reduced values to exercise the real loop at short timescales.
-- Token persistence is serialized by the agent configuration service's write lock, preventing concurrent read-modify-write operations from losing fields.
-- The shared token is encrypted and atomically written, reducing the chance that tools observe a partially written token file.
-- No NATS reconnection is required solely to distribute a refreshed access token because tools read the maintained shared token file.
+- **Bounded network call:** Each reauthentication call is wrapped in a 30-second timeout.
+- **Controlled retry:** Errors and timeouts retry after a fixed interval rather than spinning.
+- **Suspension handoff:** Retries stop when deactivation begins.
+- **Lifetime validation:** Non-positive `expires_in` values are ignored.
+- **Claim agreement:** When both lifetime sources exist, the shorter is used.
+- **Lifetime cap:** A token cannot schedule a timer beyond the configured maximum TTL.
+- **Minimum interval:** Even an unusually short lifetime cannot cause a refresh loop faster than the configured floor.
+- **Fallback scheduling:** Missing or unusable lifetime information uses a predictable fallback interval.
+- **Clock arithmetic protection:** Deadline calculations use saturating duration operations.
 
-## Operational Troubleshooting
+## Component Interactions
 
-| Symptom | Interpretation | Investigation focus |
-|---|---|---|
-| Repeated refresh-failure messages | Reauthentication returned an error and the manager is retrying. | Validate reachability and credentials for the client token endpoint; inspect the underlying authentication error. |
-| Timeout messages every retry interval | The token request exceeded 30 seconds. | Check network latency, proxy behavior, TLS connectivity, and authorization-server responsiveness. |
-| Unknown-lifetime warning | Neither usable `expires_in` nor usable JWT `exp` and `iat` lifetime was available. | Inspect the token response format and JWT claims; the manager will use the 30-minute fallback. |
-| Clock-difference warning | The device wall clock differs from token issuance time by at least five minutes. | Correct host time synchronization; refresh scheduling remains lifetime based. |
-| Tenant-gone suspension messages | The deactivation service is controlling probe cadence after a gateway status. | Inspect tenant availability and deactivation handling; avoid treating the expanding probe delay as a normal token-refresh failure. |
+| Component | Interaction with Token Refresh Run Manager | Responsibility boundary |
+| --- | --- | --- |
+| `AgentAuthService` | Provides `reauthenticate()` and returns `AgentTokenResponse` | Performs authentication and token persistence, including the shared token update described by the manager logs |
+| `DeactivationService` | Provides suspension state and recovery-probe delays | Determines whether the client is suspended and how recovery should be probed |
+| `AgentTokenResponse` | Supplies `access_token` and optional `expires_in` | Carries the newly issued token and declared lifetime |
+| JWT time helper | Extracts token timing claims | Supplies `iat`, `exp`, and derived token lifetime information |
+| Tokio runtime | Hosts the spawned task and timers | Provides asynchronous execution and sleeping |
+| Boot clock | Supplies sleep-aware elapsed time | Keeps refresh deadlines aligned with real elapsed machine time |
 
-## Source and Ownership
+## Startup and Lifecycle Considerations
 
-The implementation belongs to the OpenFrame OSS Library's Rust client code and is consumed by this repository through the `openframe_agent_lib` dependency. The OpenFrame Client service in this repository assembles and starts the component; the token refresh logic itself is maintained in the linked library source.
+The first schedule is intentionally immediate. The manager cannot safely infer how long the persisted token has already been valid without relying on the device wall clock, and the implementation requires `shared_token.enc` to be valid before tools connect.
+
+Because `start` spawns the loop and does not return a task handle, callers should start it as part of the client service initialization sequence and keep the Tokio runtime alive for the duration of the client process. Shutdown behavior is consequently governed by runtime shutdown rather than a manager-specific cancellation API.
+
+## Observability
+
+The manager uses tracing at several levels:
+
+- `info` when the manager starts.
+- `info` after a successful proactive refresh.
+- `debug` for the next scheduled delay and suspension probe delay.
+- `warn` when token lifetime is unknown or clock skew reaches the warning threshold.
+- `error` when reauthentication fails or times out.
+
+These messages make it possible to distinguish normal scheduling, suspended recovery, token-lifetime ambiguity, authentication errors, and clock configuration problems.
+
+## Testing Notes
+
+The source declares a separate test module in `token_refresh_run_manager_tests.rs`. The timing structure is designed so tests can reduce production intervals and exercise the actual scheduling loop at millisecond scale. The production manager itself still uses the default five-minute lead, one-minute retry floor, and thirty-second authentication timeout.
+
+## Source Reference
+
+The implementation and its adjacent tests are maintained in the OpenFrame OSS Library. This repository runs that client library artifact rather than defining a second local implementation:
+
+- [Token Refresh Run Manager source](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/services/token_refresh_run_manager.rs)
+
+The source belongs to the `openframe_agent_lib` client artifact and is consumed at the OpenFrame OSS Tenant's pinned library version. Configuration and deployment details should be read from the client runtime that constructs and starts this manager.

@@ -1,0 +1,20 @@
+flowchart LR
+    Agent["Client OS update report"] --> Message["MachineOsUpdatesMessage"]
+    Message --> PendingGate["ReportedPendingUpdatesParser"]
+    Message --> UpdateParser["OsUpdateParser"]
+    Message --> StateParser["DeviceOsStateParser"]
+    Message --> HistoryParser["DeviceOsUpdateHistoryParser"]
+    Context["ReportingDevice context"] --> PendingParser["DeviceOsPendingUpdateParser"]
+    Context --> UpdateParser
+    Context --> StateParser
+    Context --> HistoryParser
+    PendingGate --> PendingParser
+    PendingParser --> PendingDoc["DeviceOsPendingUpdate records"]
+    UpdateParser --> UpdateDoc["OsUpdate records"]
+    StateParser --> StateDoc["DeviceOsState record"]
+    HistoryParser --> HistoryDoc["DeviceOsUpdateHistoryEntry records"]
+    EnumParser["ReportedEnumParser"] --> PendingParser
+    EnumParser --> UpdateParser
+    EnumParser --> StateParser
+    EnumParser --> HistoryParser
+    EnumMetrics["Device OS report metrics"] --> EnumParser

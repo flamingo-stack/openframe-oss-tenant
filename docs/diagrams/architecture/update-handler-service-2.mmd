@@ -1,13 +1,17 @@
-flowchart TD
-    Handler["Update Handler Service"] --> StateService["Update State Service"]
-    Handler --> ClientInfo["OpenFrame Client Info Service"]
-    Handler --> Cleanup["Update Cleanup Service"]
-    Handler --> Lkg["Last-known-good Service"]
-    Handler --> InstalledPublisher["Installed-agent Message Publisher"]
-    Handler --> Config["Agent Configuration Service"]
-    Handler --> Results["Result Store"]
-    StateService --> StateFile["Update state file"]
-    Lkg --> Reserve["Reserve binary and anchor"]
-    Cleanup --> UpdateArtifacts["Staged update artifacts"]
-    Results --> DeliveryLedger["Delivery ledger"]
-    InstalledPublisher --> Nats["NATS notification"]
+stateDiagram-v2
+    [*] --> NoState
+    NoState --> Interrupted: Startup has no persisted state
+    NoState --> Evaluating: Persisted state found
+    Evaluating --> Success: Running version equals target
+    Evaluating --> AwaitingVerification: Phase is UpdaterLaunched or Verifying
+    Evaluating --> Failed: Other phase and versions differ
+    AwaitingVerification --> BootCounted: Boot attempt below threshold
+    AwaitingVerification --> CrashLoopFailure: Boot threshold reached
+    BootCounted --> AwaitingVerification: State saved for next boot
+    CrashLoopFailure --> RollbackLaunch: Windows or macOS
+    CrashLoopFailure --> Failed: Other platform
+    Success --> Finalized
+    Failed --> Finalized
+    Interrupted --> Finalized
+    Finalized --> [*]
+    RollbackLaunch --> Finalized

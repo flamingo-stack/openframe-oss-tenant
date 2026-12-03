@@ -1,0 +1,8 @@
+flowchart TD
+    Input["Candidate value"] --> StringCheck{"Value is a String?"}
+    StringCheck -->|"No"| False["Return false"]
+    StringCheck -->|"Yes"| Kind["Select ToolArgumentValueKind"]
+    Kind --> Text["HAS_TEXT or trim-based check"]
+    Kind --> Pattern["Compile or retrieve cached Pattern"]
+    Text --> Result["Return predicate result"]
+    Pattern --> Result

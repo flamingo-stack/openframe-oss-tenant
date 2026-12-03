@@ -1,7 +1,5 @@
 flowchart LR
-    ClientRuntime["OpenFrame Client Runtime"] --> UpdateWorkflow["Installer or Update Workflow"]
-    UpdateWorkflow --> FileAcl["Platform File Acl"]
-    UpdateWorkflow --> BinaryWriter["Binary Writer"]
-    FileAcl --> WindowsTools["Windows attrib, takeown, and icacls"]
-    BinaryWriter --> TargetBinary["Target Executable"]
-    WindowsTools --> TargetBinary
+    Lifecycle["Client installation or update"] --> Writable["ensure_writable"]
+    Writable --> Replace["Write or replace executable"]
+    Replace --> Harden["harden_executable"]
+    Harden --> Protected["Executable with controlled Windows ACLs"]

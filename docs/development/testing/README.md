@@ -1,188 +1,159 @@
 ## Testing
 
-OpenFrame OSS Tenant is a multi-module Maven project (Java 25, Spring Boot `4.1.1`, parent artifact `com.openframe:openframe-parent`) that assembles tenant-owned service entry points from OpenFrame OSS Library modules, plus a thin Rust client (`clients/openframe-client`). Testing spans three layers: Java unit/slice tests inside each service module, a dedicated end-to-end test service (`openframe-test`) that runs library-supplied integration and UI suites against a deployed tenant, and chart-level Helm unit tests for the Argo CD app-of-apps manifests. This document explains how those layers are organized, how to run them locally and in CI, how to add new tests, and what coverage expectations apply.
+OpenFrame OSS Tenant is a multi-module Spring Boot and Rust platform. Most domain logic lives in the pinned [OpenFrame OSS Library](https://github.com/flamingo-stack/openframe-oss-lib) (`com.openframe.oss:*`, version `7.0.11`), so this repository's own test surface is split between three things: the thin per-service Java unit tests that live alongside each application module, the `openframe-test` integration runner that assembles library-provided suites into an executable JUnit run against a deployed tenant, and the Helm chart unit tests under `manifests/`. This document covers all three, plus the CI rules that apply to any Java test code you add here.
 
-> This repository has no recorded downstream consumers (see `get_repo_ecosystem`, coverage `full`): changes here are the final word on the deployed tenant stack, so tests that validate a published artifact's contract matter more than they would in a library with many callers.
+> For how the services fit together (gateway routing, datasources, Kafka/NATS messaging), see [Architecture Overview](../architecture/README.md). For environment variables and local services needed before running tests, see [Environment Setup](../setup/environment.md) and [Local Development](../setup/local-development.md).
 
-### Test structure and organization
+### Test Structure and Organization
 
-#### Java services (`openframe/services/*`)
-
-The root [`pom.xml`](https://github.com/flamingo-stack/openframe-oss-tenant/blob/main/pom.xml) declares nine modules under `openframe/services`:
+The repository's Maven build (`pom.xml`) is a parent POM with nine service modules under `openframe/services/`:
 
 ```text
 openframe/services/
 ├── openframe-config/                 # Spring Cloud Config Server
-├── openframe-api/                    # Main API + GraphQL service
-├── openframe-client/                 # Managed-endpoint registration/delivery service
-├── openframe-stream/                 # Kafka event processing service
-├── openframe-management/             # Reconciliation / catalog sync service
-├── openframe-gateway/                # Reactive edge router
-├── openframe-external-api/           # API-key-protected REST API
-├── openframe-authorization-server/   # OAuth2 / OIDC authorization server
-└── openframe-test/                   # End-to-end test runner service
+├── openframe-api/                    # Tenant API service
+├── openframe-client/                 # Client/agent service
+├── openframe-stream/                 # Kafka event processing
+├── openframe-management/             # Management/maintenance operations
+├── openframe-gateway/                # North-south gateway
+├── openframe-external-api/           # External REST API (API-key auth)
+├── openframe-authorization-server/   # OAuth2/OIDC authorization server
+└── openframe-test/                   # Integration-test runner service
 ```
 
-Each service's own module `pom.xml` (for example [`openframe/services/openframe-api/pom.xml`](https://github.com/flamingo-stack/openframe-oss-tenant/blob/main/openframe/services/openframe-api/pom.xml)) inherits test dependencies declared once, centrally, in the parent POM:
+Each service module follows the standard Maven layout (`src/main/java`, `src/test/java`). The **unit tests that live directly in this repository** are found in `openframe-api`:
 
-- `spring-boot-starter-test`
-- `spring-security-test` (scope `test`)
-- `mockito-core` and `mockito-junit-jupiter` (scope `test`)
+- `openframe/services/openframe-api/src/test/java/com/openframe/api/TestConstants.java` — shared constants (test client ID/secret, test tokens, test authorization code) used across the module's test classes.
+- `openframe/services/openframe-api/src/test/java/com/openframe/api/TestUtils.java` — static helpers: `asJsonString` (Jackson serialization for MockMvc-style assertions), `setPrivateField` (reflection-based field injection), and factory methods (`createTestClient`, `createTestToken`, `createTestTokenResponse`, `createTestAuthResponse`) that build `OAuthClient`, `OAuthToken`, and DTO fixtures.
+- `openframe/services/openframe-api/src/test/java/com/openframe/api/config/TestConfig.java` — a `@TestConfiguration` that replaces infrastructure beans (`MongoTemplate`, `UserRepository`, `RedisTemplate`, `KafkaTemplate`, `CassandraTemplate`, Pinot `Connection`) with Mockito mocks via `@Primary`, plus a real `BCryptPasswordEncoder`.
+- `openframe/services/openframe-api/src/test/java/com/openframe/api/util/TestAuthenticationManager.java` — an `AuthenticationManager` stub that always throws `BadCredentialsException`, for exercising authentication-failure paths without a real identity provider.
 
-Because the parent POM owns these dependencies, an individual service module does not need to redeclare them — it only adds the library it composes (for example `openframe-api` adds `com.openframe.oss:openframe-api-service-core`) plus `spring-boot-starter` and, where needed, `openframe-data-redis` and `spring-cloud-starter-config`.
+The parent `pom.xml` declares the test dependencies available to every module: `spring-boot-starter-test`, `spring-security-test`, `mockito-core`, and `mockito-junit-jupiter`. Any new service module automatically inherits these.
 
-Tests observed directly in this repository sit under `src/test/java` of `openframe-api`:
+#### The `openframe-test` Integration Service
 
-```text
-openframe/services/openframe-api/src/test/java/com/openframe/api/
-├── TestConstants.java              # Shared constant fixtures (client id/secret, tokens)
-├── TestUtils.java                  # JSON helpers, reflection field setter, DTO/document factories
-├── config/TestConfig.java          # @TestConfiguration: mocks every infra bean
-└── util/TestAuthenticationManager.java  # Deterministic failing AuthenticationManager
-```
+`openframe-test` is not a unit-test module — it is a **deployable service** whose job is to run an end-to-end JUnit suite against a live OpenFrame tenant. Its application entry point is `openframe/services/openframe-test/src/main/java/com/openframe/test/TestApplication.java`, and it reports results through `openframe/services/openframe-test/src/main/java/com/openframe/test/SummaryLogger.java`.
 
-`TestConfig` is the pattern every service-level Spring test context in this repository follows: it replaces `MongoTemplate`, `UserRepository`, `RedisTemplate`, `KafkaTemplate`, `CassandraTemplate`, and the Pinot `Connection` with Mockito mocks marked `@Primary`, so a slice or unit test never needs live infrastructure. The only bean given a real implementation is `PasswordEncoder` (`BCryptPasswordEncoder`), because hashing logic itself is worth exercising for real. `TestUtils` centralizes JSON serialization (via Jackson's `JsonMapper`), reflection-based private-field injection for constructing test fixtures, and builders for OAuth client/token/response test objects so individual test classes don't duplicate that boilerplate.
+`TestApplication` discovers tests under the package `com.openframe.test.tests` and runs them in a strict sequence:
 
-Most of the actual domain logic under test (API controllers, GraphQL data fetchers, authorization flows, stream enrichment, gateway routing, etc.) lives in the upstream `OpenFrame OSS Library` (pinned at `7.0.11` across every module — see `openframe-api-service-core`, `openframe-authorization-service-core`, `openframe-gateway-service-core`, `openframe-stream-service-core`, and the rest listed in [`docs/reference/architecture/ecosystem.md`](../../reference/architecture/ecosystem.md)). This repository's own `src/test` trees therefore focus on how the tenant wires those library beans together — Spring context loading, bean overrides, and tenant-specific configuration — rather than re-testing library internals. When you need to understand a specific library behavior's test coverage (for example Fleet MDM device projection or AI assistant tool scoping), the corresponding component doc under `docs/reference/architecture/` documents it, such as [`openframe-data-device-aspect`](../../reference/architecture/openframe-data-device-aspect/openframe-data-device-aspect.md) or [`openframe-test-service-core`](../../reference/architecture/openframe-test-service-core/openframe-test-service-core.md).
+1. **Registration tests** — discovered by tag `"registration"` and run first. If any fail, the application logs an error and skips the remaining suites entirely (`testsPassed` gates the rest of the run).
+2. **OSS tests** — discovered by including tag `"oss"`, covering the bulk of the tenant's functional surface.
+3. **Reset tests** — discovered by including tag `"reset"`, run after the OSS suite to restore tenant state.
 
-#### The end-to-end test service (`openframe-test`)
+Each phase uses `TestRunner.discover(...)` to build a `TestPlan`, logs the planned tests via `SummaryLogger.logTestList`, executes them, and logs pass/fail counts via `SummaryLogger.logSummary`. `SummaryLogger` prints found/succeeded/failed counts and, for failures, the display name and exception message of each one.
 
-`openframe/services/openframe-test` is a distinct module: not a Spring Boot web service, but a JUnit Platform launcher packaged as its own artifact (`com.openframe:openframe-test`, published alongside the other services). Its own source is minimal:
+Three listeners are attached to every run:
 
-```text
-openframe/services/openframe-test/src/main/java/com/openframe/test/
-├── TestApplication.java   # main() — discovers and runs tagged JUnit suites
-└── SummaryLogger.java     # Logs JUnit discovery/execution summaries
-```
+- `AllureJunitPlatform` — produces Allure reporting artifacts.
+- `SummaryGeneratingListener` — the JUnit Platform listener whose summary `SummaryLogger` reads.
+- `SlackListener` (wrapping `SlackClient`) — posts results to a Slack channel using the `SLACK_OAUTH_TOKEN` environment variable, and calls `sendResults("oss", "localhost", "")` after all phases complete.
 
-`TestApplication.main()` builds a `TestRunnerConfig` pointed at the package `com.openframe.test.tests`, attaches an Allure JUnit Platform listener, a `SummaryGeneratingListener`, and a `SlackListener` (backed by `SlackClient`, reading `SLACK_OAUTH_TOKEN` from the environment and posting to a fixed Slack channel ID), then runs tests in two ordered passes:
+The process exits with status `0` only if every phase that ran reported zero failures; otherwise it exits `1`, which is what CI uses to fail the job.
 
-1. **Registration tests** (JUnit tag `registration`) — run first, unconditionally, by package discovery. Interrupts the whole run if any fail.
-2. **OSS tests** (JUnit tag `oss`), followed by **reset tests** (JUnit tag `reset`) — run only if registration passed.
+The actual test *content* run by `openframe-test` — the domain suites validating devices, policies, tickets, scripts, remote access, AI assistants (Mingo and Fae), the External API, and more — is supplied by the upstream `com.openframe.oss:openframe-test-service-core` artifact (pinned at `7.0.11`) rather than written in this repository. Its structure is documented in [Openframe Test Service Core](../../reference/architecture/openframe-test-service-core/openframe-test-service-core.md), with deeper coverage of specific suites in:
 
-Both passes log a discovered test list and a pass/fail summary through `SummaryLogger`, and the Slack listener reports the outcome at the end. The process exits `0` only if every tagged pass succeeded.
+- [Core Tests](../../reference/architecture/openframe-test-service-core/openframe-test-service-core.md) — the 13 functional areas (policy, device, auth, onboarding, AI/knowledge-base, frontend, logs/notifications, assignments/dialogs, packages/software, remote access, scripts, tickets, API/stats).
+- [External Api Tests](../../reference/architecture/openframe-test-service-core/openframe-test-service-core.md) — the `/external-api/**` and `/api/v1/**` contract suite, including authentication, pagination, and lifecycle tests for customers, devices, knowledge-base, logs, tickets, and tools.
+- [Ai Tests Fae](../../reference/architecture/openframe-test-service-core/openframe-test-service-core.md) and [Ai Tests Mingo](../../reference/architecture/openframe-test-service-core/openframe-test-service-core.md) — end-to-end suites for the client-facing (Fae) and administrative (Mingo) AI assistants, verifying tool execution against real machine state over SSH rather than trusting assistant text alone.
+- [Db Collections](../../reference/architecture/openframe-test-service-core/openframe-test-service-core.md), [Auth Flow](../../reference/architecture/openframe-test-service-core/openframe-test-service-core.md), and the various DTO modules (device, execution, assignment, AI) — the shared fixtures, OAuth login flows, and transport models these suites build on.
 
-The actual test classes, page objects, API DTOs, authentication flows, and database helpers that `com.openframe.test.tests` discovers are supplied by the upstream library artifact `com.openframe.oss:openframe-test-service-core` (version `7.0.11`), published in this repository as `com.openframe:openframe-test`. Its structure, as documented in [`openframe-test-service-core`](../../reference/architecture/openframe-test-service-core/openframe-test-service-core.md), separates concerns into:
+Because `openframe-test` is a thin composition layer, changes you make *in this repository* to that service are mostly about wiring (which phases run, how results are reported, how the application discovers and filters tests) rather than the test logic itself.
 
-| Package area | Responsibility |
-|---|---|
-| `api.auth` | `IAuthFlow`, `AuthFlowOSS`, `AuthFlowSAAS` — deployment-specific login redirect flows ([Auth Flow](../../reference/architecture/openframe-test-service-core/auth-flow/auth-flow.md)) |
-| `data.db.collections` | `OrganizationsCollection`, `TenantsCollection` — typed MongoDB fixture lookups ([Db Collections](../../reference/architecture/openframe-test-service-core/db-collections/db-collections.md)) |
-| `data.dto` | Tolerant Jackson DTOs for device, ticket, script, schedule, software, AI-dialog, and assignment API responses (for example [Device Dto](../../reference/architecture/openframe-test-service-core/device-dto/device-dto.md), [Ai Dto](../../reference/architecture/openframe-test-service-core/ai-dto/ai-dto.md), [Assignment Dto](../../reference/architecture/openframe-test-service-core/assignment-dto/assignment-dto.md)) |
-| `helpers` | `RateLimitRetryFilter`, `TransientGatewayRetryFilter` — bounded retry for `429`/`502`/`504` responses |
-| `listener` | `SlackListener`, `SlackClient` — JUnit outcome aggregation and reporting |
-| `pages` | Playwright page objects for devices, remote access, monitoring, scripts, and SSO login |
-| `runner` | `TestRunner`, `TestRunnerConfig`, `Test` — JUnit Platform discovery/execution/listing |
-| `tests` | The functional suites themselves: [Core Tests](../../reference/architecture/openframe-test-service-core/core-tests/core-tests.md) (tenant administration, devices, policies, scripts, tickets, knowledge base, onboarding), [Ai Tests](../../reference/architecture/openframe-test-service-core/ai-tests/ai-tests.md) (Fae client assistant, Mingo administrator assistant), External API tests, and [Admin Tests](../../reference/architecture/openframe-test-service-core/admin-tests/admin-tests.md) (the shared ADMIN fixture lifecycle) |
+#### Helm Chart Tests
 
-```mermaid
-flowchart TD
-    Main["TestApplication.main()"] --> Reg["Discover: registration tag"]
-    Reg --> RegRun["Run registration suite"]
-    RegRun --> Gate{"All registration tests passed?"}
-    Gate -->|"no"| Stop["Log failure, skip remaining passes, exit 1"]
-    Gate -->|"yes"| Oss["Discover: oss tag"]
-    Oss --> OssRun["Run OSS suite"]
-    OssRun --> ResetDiscover["Discover: reset tag"]
-    ResetDiscover --> ResetRun["Run reset suite"]
-    ResetRun --> Slack["SlackListener reports result"]
-    Slack --> Exit["Exit 0 or 1"]
-```
+`manifests/app-of-apps/tests/` contains [helm-unittest](https://github.com/helm-unittest/helm-unittest)-style YAML test suites validating the rendered Argo CD manifests:
 
-A representative suite is **Admin Tests**: `AdminFixtureTest` runs a tagged `admin-setup` case that invites and accepts one administrator before the functional phase, stores the identity in a shared `PipelineContext`, and a paired `admin-teardown` case that deletes it afterward — guarding against double deletion by checking `PipelineContext.hasFixtureAdmin()` first. This keeps a single, known ADMIN identity available to every functional test that needs one, distinct from the tenant's initial OWNER.
+- `manifests/app-of-apps/tests/argocd_apps_test.yaml` — asserts the generated `Application` resource's `apiVersion`, `kind`, metadata, finalizers, source repository URL/branch/path, destination, sync policy, and that custom `repository.*` values override the rendered source block.
+- `manifests/app-of-apps/tests/projects_test.yaml` — asserts that exactly three `AppProject` resources (`platform`, `datasources`, `tenant`) are generated with the correct metadata and permissions.
+- `manifests/app-of-apps/tests/edge_cases_test.yaml` — covers missing-configuration defaults and custom repository overrides across both templates at once.
 
-#### Chart tests (Helm unit tests)
+These tests render `templates/argocd-apps.yaml` and `templates/projects.yaml` from the `app-of-apps` chart and assert on the resulting Kubernetes objects.
 
-The `manifests/app-of-apps` chart ships `helm unittest` specs under `manifests/app-of-apps/tests/`:
+### Running Tests
 
-```text
-manifests/app-of-apps/tests/
-├── argocd_apps_test.yaml        # Application metadata, sources, destination, sync policy
-├── edge_cases_test.yaml         # Missing/overridden configuration handling
-├── projects_test.yaml           # The platform / datasources / tenant AppProject trio
-├── secrets_test.yaml            # Confirms no docker-secret/repo-secret templates for OSS
-├── validation_test.yaml         # End-to-end valid-deployment assertions
-└── values_propagation_test.yaml # Repository URL/branch/path value propagation
-```
+#### Java Service Tests (Maven)
 
-These specs assert against `templates/argocd-apps.yaml` and `templates/projects.yaml` rendered output — for example that `spec.sources[0].repoURL` resolves to `https://github.com/flamingo-stack/openframe-oss-tenant.git`, that `spec.syncPolicy.retry.limit` is `5`, and that exactly three `AppProject` documents (`platform`, `datasources`, `tenant`) are produced by `projects.yaml`.
-
-### Running tests
-
-#### Java modules
-
-Run the full reactor build with tests from the repository root:
+The parent `pom.xml` sits at the repository root. Running the full reactor build executes every module's unit tests through the Spring Boot Maven plugin and the test dependencies declared in the parent POM:
 
 ```bash
 mvn test
 ```
 
-Run tests for a single service module only (useful when iterating on one service):
+To run tests for a single service module (for example, `openframe-api`, where the `TestConfig`/`TestUtils`/`TestConstants` fixtures live):
 
 ```bash
 mvn test -pl openframe/services/openframe-api
 ```
 
-Package a module while skipping tests (CI build steps that only need the image build, not a second test pass, do this upstream — see the Docker build step in the release workflow):
+Because `openframe-api`, `openframe-client`, `openframe-authorization-server`, and the other services each declare a `<parent>` pointing at the root `pom.xml` (see each module's `pom.xml`, e.g. `openframe/services/openframe-api/pom.xml`), Maven resolves shared dependency versions — including the test scope — from the root. A module-scoped run still needs the reactor context, so running it from the repository root (not from inside the module directory) is the reliable form unless the parent has already been installed locally.
+
+The annotation processor configuration in the root `pom.xml` registers Lombok and the Spring Boot configuration processor explicitly under `maven-compiler-plugin`, which matters for test code too: JDK 23+ (this repository targets Java 25) no longer auto-discovers annotation processors on the classpath, so Lombok-annotated test fixtures depend on that root-level `annotationProcessorPaths` configuration being inherited.
+
+#### Rust Client Tests
+
+The `openframe-client` Rust binary at `clients/openframe-client/` (Cargo package `openframe_client`, see `clients/openframe-client/Cargo.toml`) is a thin entry point over the `openframe-agent-lib` crate pulled from the OpenFrame OSS Library's `v0.0.5` tag. Its own source, `clients/openframe-client/src/main.rs`, is a single `main()` that delegates to `openframe::run()`; there is no test logic to run inside this crate itself; agent behavior is tested upstream. Building it locally requires the version environment variable consumed by the library's build script:
 
 ```bash
-mvn package -DskipTests -pl openframe/services/openframe-api
+OPENFRAME_VERSION=0.0.0-dev cargo build --release
 ```
 
-Because `openframe-test` depends on `com.openframe.oss:openframe-test-service-core`, building it (`mvn package -pl openframe/services/openframe-test`) packages the end-to-end suite classes together with `TestApplication`, producing the artifact the deployed test runner executes against a live tenant.
+#### Running the `openframe-test` Integration Suite
 
-#### Running the end-to-end suite
+`openframe-test` is a standalone JAR with a `main` method (`com.openframe.test.TestApplication`). It is built as part of the Maven reactor (module `openframe/services/openframe-test`) and is also published as a container image tagged by the `release` workflow. Running it executes against whatever tenant endpoint and credentials its environment is configured for — it is not a local unit test, but a live integration run. Set `SLACK_OAUTH_TOKEN` if you want Slack reporting; `SlackClient` is constructed with that environment variable and posts to a fixed channel ID in `TestApplication.main`.
 
-The `openframe-test` module's `main()` entry point (`com.openframe.test.TestApplication`) is not meant to run against `localhost` defaults casually — it drives real registration, OSS, and reset passes against a deployed tenant and reports to Slack. The class reads `SLACK_OAUTH_TOKEN` from the environment to authenticate its summary post; without it, `SlackClient` still constructs but posting will fail or be skipped depending on the configured transport (the library describes a Slack bot, webhook, or log fallback — see [Slack Listener](../../reference/architecture/openframe-test-service-core/openframe-test-service-core.md)). Running it requires a target tenant to already be deployed and reachable, because every suite calls real product APIs, GraphQL endpoints, SSH-reachable managed devices (for Fae/Mingo AI tests and device tests), or Playwright-driven UI flows — there is no bundled mock tenant.
+Invoking the application with no arguments runs the **registration** phase first (tag `registration`), then, only if that passes, the **OSS** (tag `oss`) and **reset** (tag `reset`) phases in sequence. A non-zero process exit means at least one phase reported failures.
 
-To scope which suites run, use JUnit tags directly against the packaged test classes, mirroring what `TestApplication` already does internally (`registration`, `oss`, `reset`, plus finer-grained tags documented per suite such as `ai`, `fae`, `mingo`, `fleet`, `negative`, `compaction`, `stop`, `admin-setup`, `admin-teardown`).
+#### Helm Chart Tests
 
-#### CI execution
+The chart test suites under `manifests/app-of-apps/tests/` are `helm unittest` specs. They declare the templates under test (`templates/argocd-apps.yaml`, `templates/projects.yaml`) and assert against the rendered manifest using `equal`, `contains`, `matchRegex`, `hasDocuments`, and `isKind` matchers, with `set:` blocks overriding chart values (for example, `repository.URL`, `repository.branch`) to test custom-configuration paths. Run them with the `helm-unittest` plugin against the `app-of-apps` chart directory.
 
-CI change detection lives in [`.github/workflows/changes.yaml`](https://github.com/flamingo-stack/openframe-oss-tenant/blob/main/.github/workflows/changes.yaml), which defines an `openframe-test` path filter keyed to `./pom.xml` and `./openframe/services/openframe-test/**`: a change to either triggers downstream jobs scoped to that component. The release pipeline ([`.github/workflows/release.yml`](https://github.com/flamingo-stack/openframe-oss-tenant/blob/main/.github/workflows/release.yml)) builds and pushes container images for every service (including `openframe-test` is not in the release image matrix directly, but the `build_images` job's matrix — `openframe-api`, `openframe-authorization-server`, `openframe-external-api`, `openframe-client`, `openframe-config`, `openframe-gateway`, `openframe-management`, `openframe-stream` — depends on the same multi-module Maven build that compiles and runs `mvn test` across all modules, `openframe-test` included, during module resolution). The Rust client build (`build_clients` job) runs `make build` per target under `clients/openframe-client`.
+#### CI Execution
 
-Separately, the Flamingo Code Review workflow ([`.github/workflows/flamingo-code-review.yml`](https://github.com/flamingo-stack/openframe-oss-tenant/blob/main/.github/workflows/flamingo-code-review.yml)) reviews pull requests on demand (via the `flamingo-review` label, a `@flamingo-review` comment command, or the `flamingo-review-always` label) rather than on every push; it is a review gate, not a test runner, and a `tests` check only reports in the merge queue (`merge_group`) where it is otherwise skipped.
+`.github/workflows/changes.yaml` defines the change-detection matrix used by CI. It marks the `openframe-test` component as changed whenever `./pom.xml` or `./openframe/services/openframe-test/**` changes, which is the signal that gates whether the test-service image needs rebuilding in `.github/workflows/release.yml`. Release builds run on pushes to `main` touching `manifests/**`, `openframe/**`, `integrated-tools/**`, `pom.xml`, or `clients/**` (see the `on.push.paths` block in `.github/workflows/release.yml`), or via manual `workflow_dispatch`.
 
-> Rule `OPENFRAM-010-13` requires every `docker buildx build` invocation in this repository's workflows to target `--platform linux/amd64,linux/arm64` and, for release builds, to pass `--push --provenance=false --sbom=true`. If you add a new CI step that builds a test or service image, match this pattern.
+Code changes in this repository are additionally subject to the automated review pipeline described in `.github/workflows/flamingo-code-review.yml`, which evaluates pull requests against the rules catalog (see Writing New Tests below) rather than running the test suites itself.
 
-#### Helm chart tests
+### Writing New Tests
 
-Chart tests under `manifests/app-of-apps/tests/` are written for `helm unittest` (the `helm-unittest` plugin), following the `suite:` / `templates:` / `tests:` structure shown in each spec file. Run them with the `helm unittest` plugin against the `manifests/app-of-apps` chart, pointing at the templates each suite declares (`templates/argocd-apps.yaml`, `templates/projects.yaml`).
+#### Conventions for New Java Test Code
 
-### Writing new tests
+New unit tests added under any module's `src/test/java` inherit the active code-review rules for this repository. The following apply directly to test code and to the helper classes test code depends on (confirmed against the files in `openframe-api`'s test tree):
 
-#### Java unit and slice tests
+- **`IMPORT-001`** — any import a change adds must resolve to a local file, a declared Maven dependency, or a symbol another managed repository publishes. Before adding a new helper import, check it resolves rather than assuming an upstream artifact exports it.
+- **`OFJAVA-002`** (error severity) — never call a method inside another call's argument list; extract to a named local first. This applies to fixture-construction code such as `TestUtils.createTestToken()`'s builder chain.
+- **`OFJAVA-003`** (error severity) — consume `Optional` as a pipeline (`map`/`filter`/`ifPresent`/`orElseThrow`); never call `.get()`, and never use `Optional` as a parameter or field type.
+- **`OFJAVA-004`** — lambdas must fit on one line; extract multi-line lambda bodies to named methods or method references.
+- **`OFJAVA-005`** — no magic numbers or strings inline; name constants the way `TestConstants` does for `TEST_CLIENT_ID`, `TEST_ACCESS_TOKEN`, etc.
+- **`OFJAVA-006`** — keep test-support classes small and single-responsibility; if a fixture class is hard to mock or exercises unrelated concerns, split it (the way `TestConfig`, `TestUtils`, and `TestAuthenticationManager` are already separated by concern).
+- **`OFJAVA-007`** — extract compound boolean conditions (`&&`, `||`, ternaries, stream chains) into named private predicate methods.
+- **`OFJAVA-008`** (error severity) — no Javadoc blocks; code should be self-documenting through naming, with comments reserved for non-obvious "why".
+- **`OFJAVA-009`** — refactor immediately when a new test forces copy-paste from an existing fixture; do not defer extraction.
+- **`OFJAVA-010`** — order methods top-down: the public/high-level method first, private helpers below in call order.
+- **`OFJAVA-011`** (error severity) — `@Value` properties must declare no inline default; every property must be explicit per environment, including test configuration profiles.
+- **`OFJAVA-012`** — a switch statement repeated three or more times should become polymorphism (an interface with per-case implementations).
+- **`OFJAVA-013`** (error severity) — methods return a real object or throw; never return or pass `null`. Use `Optional` for genuinely absent values instead.
+- **`MONGO-001`** — for any recurring MongoDB queue/dispatcher polling code under test, avoid opening an unconditional transaction on the common no-work path; this applies if your tests touch job-claim or dispatcher logic under `src/main/java`.
 
-Follow the pattern already established in `openframe-api`:
+Run `get_code_rules` for a file before adding substantial new test infrastructure; the full catalog is larger than what is summarized here (48 active rules across Java and TypeScript at last count), and files under `**/src/test/**` are exempt from `MONGO-001` but not from the `OFJAVA-*` series.
 
-1. **Mock every infrastructure bean.** If your test needs a Spring context (for example a `@SpringBootTest` or `@WebMvcTest` slice), add a `@TestConfiguration` class modeled on [`TestConfig.java`](https://github.com/flamingo-stack/openframe-oss-tenant/blob/main/openframe/services/openframe-api/src/test/java/com/openframe/api/config/TestConfig.java): every infrastructure dependency (`MongoTemplate`, `RedisTemplate`, `KafkaTemplate`, `CassandraTemplate`, the Pinot `Connection`, repositories like `UserRepository`) must be a `Mockito.mock()` bean annotated `@Bean @Primary`, so it overrides the real auto-configured bean rather than competing with it ambiguously. `PasswordEncoder` is the one exception and should stay a real `BCryptPasswordEncoder`.
-2. **Centralize fixtures.** Put shared constants in a `TestConstants`-style holder (private constructor, `public static final` fields) and shared object-building/serialization helpers in a `TestUtils`-style holder, following the existing `openframe-api` test package layout (`com.openframe.api.TestConstants`, `com.openframe.api.TestUtils`).
-3. **Use `spring-security-test`, Mockito, and `spring-boot-starter-test`** directly — they are already on the test classpath for every module through the parent POM; no need to add them per module.
-4. **Keep classes small and single-responsibility.** The organization-wide rule `OFJAVA-006` applies here explicitly: design each class so it is easy to unit-test with mocks. If mocking a class under test becomes painful, that is a signal the class under test has too many responsibilities and should be split — the same applies to test helper classes themselves.
-5. **Scope any filter used in a mutating call to a tenant/organization.** Rule `OPENFRAM-005-11` (scoped to `openframe-test-service-core`, `openframe-api-service-core`, and `openframe-management-service-core` sources) requires that any filter object passed to a mutating service method (archive, delete, status update) have its `organizationIds` (or equivalent tenant-scoping field) set before the call — a tenant-wide filter is acceptable for read-only queries but not for mutations in a shared environment. If you write or extend a test that exercises such a mutating call, use the established `inOrganization`-style helper pattern rather than passing an unscoped filter.
+#### Where New Test Logic Belongs
 
-#### Extending the end-to-end suite
+- **Service-local unit tests** (mocking a single bean, verifying a controller or filter in isolation) belong in that service's own `src/test/java` tree, following the pattern in `openframe-api`: a `TestConstants` class for literals, a `TestUtils` class for fixture builders and serialization helpers, a `TestConfig` (`@TestConfiguration`) for replacing infrastructure beans with mocks, and narrowly scoped utility classes like `TestAuthenticationManager` for exercising one failure path.
+- **Cross-service, end-to-end, or tenant-level behavioral tests** do not belong in this repository's service modules — they belong in the upstream `openframe-test-service-core` artifact in the [OpenFrame OSS Library](https://github.com/flamingo-stack/openframe-oss-lib). This repository only wires up *which* tagged suites `TestApplication` discovers and runs, and in what order. If you need a new domain-level end-to-end test (a new device operation, a new ticket workflow, a new AI assistant capability), it is authored upstream and consumed here once the pinned `openframe.libs.version` (`7.0.11` in `pom.xml`) is bumped.
+- **Helm/manifest behavior** — add a new `it:` case to the relevant file under `manifests/app-of-apps/tests/` following the existing `asserts:`/`set:` structure, scoped to the template(s) you are validating.
 
-New functional end-to-end coverage belongs in the upstream `openframe-test-service-core` library (consumed here at `7.0.11`), not in this repository's own `openframe-test` module — `openframe-test` only contains the runner (`TestApplication`, `SummaryLogger`) that discovers and executes whatever test classes exist under `com.openframe.test.tests` on the classpath. When adding a new library-side suite (in the upstream `openframe-oss-lib` repository):
+#### Mocking Infrastructure in Tests
 
-- Follow the established tag convention: broad tags (`registration`, `oss`, `reset`) select which of `TestApplication`'s three ordered passes a test runs in; finer tags (`ai`, `fae`, `mingo`, `fleet`, `negative`, domain-specific tags) allow scoped execution.
-- Verify outcomes through an **independent channel** from the one that caused them — the existing AI test suites are explicit about this: Fae/Mingo device tests confirm file writes, deletions, and host facts over SSH rather than trusting the assistant's own generated reply; entity mutation tests read back through the relevant product API. Avoid writing a test that only inspects the acting system's own response.
-- Clean up fixtures defensively. Existing suites remove created tickets, scripts, policies, and tags, use run-specific identifiers to avoid collisions in shared tenant environments, and restore tenant-wide configuration (for example AI model selection) that a test temporarily changed.
-- Use `PipelineContext` (as `AdminFixtureTest` does) when a suite needs to publish state for other tests to consume later in the same pipeline run, rather than recreating the same fixture per test class.
+`TestConfig` in `openframe-api` demonstrates the expected pattern for isolating a service from live infrastructure during tests: every datastore client (`MongoTemplate`, `RedisTemplate`, `KafkaTemplate`, `CassandraTemplate`, the Pinot `Connection`) and the `UserRepository` are replaced with `Mockito.mock(...)` beans marked `@Primary`, while `PasswordEncoder` is left as a real `BCryptPasswordEncoder` since hashing behavior itself is usually part of what a test wants to exercise. New service modules that need similar isolation should follow the same shape — a dedicated `@TestConfiguration` class, one `@Bean` per infrastructure dependency, `@Primary` to override the production bean.
 
-#### Helm chart tests
+### Coverage Requirements
 
-When adding a new Argo CD application or project to `manifests/app-of-apps`, add or extend a spec under `manifests/app-of-apps/tests/` in the same `suite:`/`templates:`/`tests:` shape as the existing files — for example add assertions for a new application's `metadata.name`, `spec.sources[0].repoURL`, `spec.destination`, and `spec.syncPolicy` the way `argocd_apps_test.yaml` does, and extend `projects_test.yaml`'s document-count assertion if you add a new `AppProject`.
+The material available for this repository does not define a numeric coverage threshold (for example, a JaCoCo minimum-percentage gate) enforced in the root `pom.xml` or in `.github/workflows/release.yml`. What is enforced, and what should guide how much you test, is the following:
 
-### Coverage requirements
+- **The `openframe-test` phase gate is itself a coverage mechanism at the integration level**: `TestApplication` refuses to run the OSS and reset phases if the registration phase fails, and the process exit code (`0` only when every phase that ran has zero failures) is what CI treats as a release gate for the tenant's functional surface.
+- **The automated code-review pipeline** (`.github/workflows/flamingo-code-review.yml`) evaluates pull requests against the active rules catalog, including the Java rules enumerated above, as a quality gate distinct from a test-coverage percentage.
+- **New Maven modules inherit the parent `pom.xml` test dependencies** (`spring-boot-starter-test`, `spring-security-test`, `mockito-core`, `mockito-junit-jupiter`) automatically, so there is no per-module setup needed to start writing JUnit/Mockito tests — the expectation is that meaningful new behavior in a service module (`openframe-api`, `openframe-client`, `openframe-stream`, `openframe-management`, `openframe-gateway`, `openframe-external-api`, `openframe-authorization-server`, `openframe-config`) ships with unit tests in that module's own `src/test/java` tree, following the `TestConfig`/`TestUtils`/`TestConstants` pattern already established in `openframe-api`.
+- **Domain-level behavioral coverage** (devices, tickets, policies, AI assistants, External API contracts) is the responsibility of the upstream `openframe-test-service-core` artifact; this repository's obligation is to keep the pinned `openframe.libs.version` current and to make sure `TestApplication`'s phase wiring (`registration` → `oss` → `reset`) continues to discover and run whatever tagged suites that artifact ships.
+- When in doubt about whether a change needs a corresponding test, treat the `OFJAVA-006` design test literally: if the new or changed class is hard to unit-test with mocks, that is itself a signal the class has too many responsibilities and should be split before, not instead of, adding a test.
 
-This repository does not define a numeric line/branch coverage threshold in its build configuration — no JaCoCo or coverage-gate plugin is declared in the parent `pom.xml`. Coverage expectations here are enforced through code-review rules and through the layered test design itself rather than a percentage gate:
-
-- **`OFJAVA-006`** acts as a structural coverage proxy: a class that is hard to unit-test with mocks is treated as a design smell to fix, which keeps unit-testable surface area high by construction rather than by a coverage number.
-- **`OPENFRAM-008-4`** and **`OPENFRAM-009-11`** require every `@TestConfiguration` class under `openframe/services/*/src/test/java/**` to mock all infrastructure beans with `@Primary`, which is what makes module-level tests runnable without live Mongo/Redis/Kafka/Cassandra/Pinot — missing this breaks the whole test context, not just one assertion.
-- **`OPENFRAM-005-11`** is a correctness/safety rule rather than a coverage rule, but it directly affects what a mutating-path test must assert: a test exercising a mutating service method should verify the filter was organization-scoped, since an unscoped filter is destructive in a shared environment.
-- End-to-end functional breadth is tracked qualitatively by the suite catalog in `openframe-test-service-core` — Core Tests, Ai Tests, External Api Tests, and Admin Tests collectively enumerate the tenant surfaces considered "covered" (tenant administration, devices, policies, scripts, tickets, knowledge base, onboarding, AI assistants, External API). When adding a new tenant-facing capability, the expectation demonstrated by the existing suite is to add a corresponding functional test class tagged consistently with its domain, plus independent-channel verification, rather than relying on unit tests alone.
-
-Because no downstream repository consumes this repository's published artifacts, a regression here cannot be caught by another project's test suite — the Java unit tests, the `openframe-test` end-to-end suites, and the Helm chart tests described above are the full safety net for this stack.
-
-For local environment setup needed to run these suites against a real tenant, see [Local Development](../setup/local-development.md) and [Environment Setup](../setup/environment.md). For the broader service and module architecture referenced throughout this document, see [Architecture](../architecture/README.md) and [the ecosystem reference](../../reference/architecture/ecosystem.md).
+This repository does not use GitHub Issues or GitHub Discussions for tracking test failures or flaky-test reports; coordinate through the OpenMSP Slack community instead.

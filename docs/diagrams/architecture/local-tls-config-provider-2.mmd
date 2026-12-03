@@ -1,13 +1,11 @@
 flowchart TD
-    Start["NATS connection needs local TLS"] --> LocalMode{"Local mode enabled?"}
-    LocalMode -->|"no"| DefaultPath["Use NATS default connection options"]
-    LocalMode -->|"yes"| ReadPath["Read local CA path"]
-    ReadPath --> PathSet{"Path is non-empty?"}
-    PathSet -->|"no"| EmptyError["Return missing-path error"]
-    PathSet -->|"yes"| Exists{"File exists?"}
-    Exists -->|"no"| MissingError["Return missing-file error"]
-    Exists -->|"yes"| ReadFile["Read PEM file"]
+    Start["create_tls_config called"] --> ReadConfig["Read local_ca_cert_path"]
+    ReadConfig --> EmptyCheck{"Path is empty?"}
+    EmptyCheck -->|"Yes"| EmptyError["Return configuration error"]
+    EmptyCheck -->|"No"| ExistsCheck{"Path exists?"}
+    ExistsCheck -->|"No"| MissingError["Return missing-file error"]
+    ExistsCheck -->|"Yes"| ReadFile["Read certificate bytes"]
     ReadFile --> ParsePem["Parse PEM certificates"]
-    ParsePem --> AddRoots["Add certificates to empty root store"]
-    AddRoots --> BuildConfig["Build ClientConfig without client authentication"]
-    BuildConfig --> ApplyConfig["Apply configuration to NATS options"]
+    ParsePem --> AddRoots["Add certificates to RootCertStore"]
+    AddRoots --> BuildConfig["Build ClientConfig with no client auth"]
+    BuildConfig --> Success["Return ClientConfig"]

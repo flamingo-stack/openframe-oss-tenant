@@ -1,9 +1,8 @@
-flowchart TD
-    TestCase["End-to-end test case"] --> UiPages["Ui Pages"]
-    UiPages --> Playwright["Playwright Page and Locator APIs"]
-    UiPages --> Frontend["OpenFrame web interface"]
-    Frontend --> Auth["Authentication screens"]
-    Frontend --> Devices["Device and remote-access screens"]
-    Frontend --> Monitoring["Monitoring screens"]
-    Frontend --> Scripts["Script management screens"]
-    Devices --> Mesh["MeshCentral-backed remote sessions"]
+flowchart LR
+    TestRunner["UI Tests and Flows"] --> PageObjects["Ui Pages"]
+    PageObjects --> Playwright["Playwright Page and Locator APIs"]
+    Playwright --> Browser["OpenFrame Web Application"]
+    DeviceDetails["Device Details"] --> RemotePages["Remote Desktop, Shell, and Files"]
+    Devices["Devices"] --> DeviceDetails
+    Scripts["Scripts"] --> RunScript["Run Script"]
+    Auth["Authentication"] --> Devices

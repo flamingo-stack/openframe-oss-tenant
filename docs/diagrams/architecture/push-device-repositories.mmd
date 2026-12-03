@@ -1,9 +1,7 @@
 flowchart LR
-    Caller["Application service"] --> Repository["Push Device Repository"]
-    Repository --> DerivedQueries["Tenant-scoped derived queries"]
-    Repository --> CustomContract["Custom registration contract"]
-    CustomContract --> Implementation["Custom Push Device Repository Implementation"]
-    Implementation --> Template["Tenant-aware Mongo template"]
-    Template --> Collection[("Push device collection")]
-    Collection --> TokenIndex["Unique tenant and token index"]
-    Collection --> UserIndex["Tenant and user index"]
+    Service["Push Registration Service"] --> Repository["Push Device Repository"]
+    Repository --> Custom["Custom Push Device Repository"]
+    Custom --> Template["Tenant-Aware Mongo Template"]
+    Template --> Mongo["MongoDB Push Device Collection"]
+    Tenant["Tenant Context"] --> Template
+    Index["Unique Tenant and Token Index"] --> Mongo

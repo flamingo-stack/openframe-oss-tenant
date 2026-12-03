@@ -1,9 +1,8 @@
 flowchart LR
-    Management["Management initialization"] --> ControlPlane["Client control plane"]
-    ControlPlane --> Delivery["Feature flag delivery"]
-    Delivery --> Handler["Feature Flags Handler"]
-    Handler --> Service["Feature Flags Service"]
-    Service --> State["Feature Flags State file"]
-    Service --> Resolver["Feature Flags resolver"]
-    Resolver --> Runtime["Running client feature set"]
-    Runtime --> DeliveryPaths["Delivery and package paths"]
+    Server["Feature Flag Source"] --> Message["FeatureFlagsMessage"]
+    Message --> State["FeatureFlagsState"]
+    State --> Rules["BTreeMap of FeatureFlag Rules"]
+    Rules --> Resolve["FeatureFlags::resolve"]
+    Version["Running Client Version"] --> Resolve
+    Resolve --> Runtime["FeatureFlags Runtime View"]
+    Runtime --> Query["is_enabled Feature Query"]

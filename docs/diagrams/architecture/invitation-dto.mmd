@@ -1,7 +1,6 @@
 flowchart LR
-    TestCase["Invitation-focused test"] --> ApiClient["Test API client"]
-    ApiClient --> Endpoint["GET /invitations"]
-    Endpoint --> Response["Invitation page JSON"]
-    Response --> Dto["InvitationPageResponse"]
-    Dto --> Items["List of Invitation items"]
-    Dto --> Metadata["Pagination metadata"]
+    Api["Invitations API"] --> Mapper["Response Mapping"]
+    Mapper --> Response["InvitationPageResponse"]
+    Response --> Json["Jackson JSON"]
+    Json --> TestClient["OpenFrame Test Consumer"]
+    Response -.-> Invitation["Invitation records"]

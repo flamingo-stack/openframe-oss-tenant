@@ -1,89 +1,137 @@
 # External Device Dto
 
-External Device Dto is a small test-facing representation of device-tag data returned by the OpenFrame External API. It belongs to the `openframe-test-service-core` library from the OpenFrame OSS Library and is assembled at runtime by this repository's OpenFrame test service. The two DTOs mirror the External API OpenAPI contract version 1.1.0, allowing external device tests to deserialize tag payloads without coupling test code to production controller classes.
+## Overview
 
-## Purpose and Scope
+The External Device Dto module defines the Java transport objects used by the OpenFrame test-service integration layer when it reads device and tag data from the External API. It contains two Jackson-compatible data transfer objects:
 
-The module models two related but distinct views of tags:
+- `DeviceTagResponse`, which represents a tag definition assigned to a device.
+- `TagFilterItem`, which represents an available tag filter value and its matching-device count.
 
-- `DeviceTagResponse` represents a tag assigned to one device, including tag definition metadata, its assigned values, and assignment audit fields.
-- `TagFilterItem` represents one selectable tag key/value filter together with the count of matching devices.
+Both classes are generated from the OpenFrame External API OpenAPI contract exposed through `GET /api-docs`, contract version `1.1.0`. The source classes are supplied by the `com.openframe.oss:openframe-test-service-core` artifact from the OpenFrame OSS Library and are consumed by this repository's OpenFrame test service.
 
-Both types use Jackson's unknown-property tolerance. This makes tests forward-compatible with additive API response fields while retaining strongly typed access to the contract fields they assert.
+## Position in the System
 
-## Architecture Overview
+The module is a contract boundary rather than a business-service layer. It does not perform HTTP requests, persistence, filtering, or aggregation. Test clients and test cases deserialize External API payloads into these objects, then use their accessors in assertions and test flows.
 
 ```mermaid
 flowchart LR
-    ExternalApi["External API device endpoints"] -->|"JSON responses"| Jackson["Jackson deserialization"]
-    Jackson --> DeviceTag["DeviceTagResponse"]
-    Jackson --> TagFilter["TagFilterItem"]
-    DeviceTag --> Tests["External device tests"]
-    TagFilter --> Tests
+    Contract["External API OpenAPI contract"] -->|"defines JSON shape"| Dtos["External Device Dto"]
+    Dtos -->|"deserializes payloads"| TestService["OpenFrame test service"]
+    TestService -->|"supports assertions"| ExternalTests["External device tests"]
+    Dtos -->|"provided by"| Library["OpenFrame OSS Library"]
 ```
 
-The production External API owns the response schema. The test library supplies structurally compatible DTOs that are used when external device tests call the API. The DTO module itself contains no endpoint logic, persistence, validation, or filtering algorithm.
+### Artifact and Source Ownership
+
+| Item | Value |
+| --- | --- |
+| Source artifact | `com.openframe.oss:openframe-test-service-core` |
+| Source library | OpenFrame OSS Library |
+| Java package | `com.openframe.test.data.dto.external.device` |
+| Contract source | OpenFrame External API OpenAPI contract |
+| Contract discovery endpoint | `GET /api-docs` |
+| Contract version documented by the classes | `1.1.0` |
+| Serialization framework | Jackson |
+| Model generation style | Lombok data classes with builders |
+
+Source files are maintained in the OpenFrame OSS Library:
+
+- [`DeviceTagResponse.java`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-test-service-core/src/main/java/com/openframe/test/data/dto/external/device/DeviceTagResponse.java)
+- [`TagFilterItem.java`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-test-service-core/src/main/java/com/openframe/test/data/dto/external/device/TagFilterItem.java)
 
 ## Components
 
 ### DeviceTagResponse
 
-Source: [DeviceTagResponse.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/openframe-test-service-core/src/main/java/com/openframe/test/data/dto/external/device/DeviceTagResponse.java).
+`DeviceTagResponse` models a device tag with identity, presentation, value, and audit information.
 
-`DeviceTagResponse` is a mutable Lombok data object with a builder and no-argument and all-argument constructors. It describes a tag assignment in device-oriented API payloads.
+| Field | Java type | Meaning |
+| --- | --- | --- |
+| `tagId` | `String` | Identifier of the tag. |
+| `key` | `String` | Tag key or tag name. |
+| `description` | `String` | Human-readable description of the tag. |
+| `color` | `String` | Presentation color associated with the tag. |
+| `values` | `List<String>` | Values associated with the tag. |
+| `createdAt` | `Instant` | Timestamp at which the tag was created. |
+| `createdBy` | `String` | Creator identity recorded by the API. |
 
-| Field | Meaning |
-|---|---|
-| `tagId` | Identifier of the tag definition. |
-| `key` | Tag key identifier, such as a classification name. |
-| `description` | Human-readable description of the tag. |
-| `color` | Display color supplied by the API. |
-| `values` | Values assigned to the tag for the device. |
-| `createdAt` | Assignment timestamp as an `Instant`. |
-| `createdBy` | Identifier of the user that assigned the tag. |
-
-The `values` collection is important: a single tag definition can carry multiple values on a device. Consumers should preserve it as a collection rather than assume a scalar tag value.
+The class is annotated with Lombok `@Data`, `@Builder`, `@NoArgsConstructor`, and `@AllArgsConstructor`. These annotations provide the standard accessor, equality, string, constructor, and builder APIs expected by test code and Jackson. `@JsonIgnoreProperties(ignoreUnknown = true)` makes deserialization forward-compatible with additional response properties not yet represented by the test DTO.
 
 ### TagFilterItem
 
-Source: [TagFilterItem.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/openframe-test-service-core/src/main/java/com/openframe/test/data/dto/external/device/TagFilterItem.java).
+`TagFilterItem` models one tag filter option and the number of records associated with it.
 
-`TagFilterItem` is a mutable Lombok data object with builder support. It carries the exact tag key/value pair that can be applied as a device filter and the API-provided number of devices matching that pair.
+| Field | Java type | Meaning |
+| --- | --- | --- |
+| `key` | `String` | Tag key used by the filter. |
+| `value` | `String` | Tag value represented by the filter item. |
+| `count` | `Integer` | Number of matching records reported by the API. |
 
-| Field | Meaning |
-|---|---|
-| `key` | Tag key used to identify the filter dimension. |
-| `value` | Value within that tag key. |
-| `count` | Number of devices represented by the filter item. |
+Like `DeviceTagResponse`, the class uses Lombok-generated accessors, constructors, equality methods, a string representation, and a builder. It also ignores unknown JSON properties during deserialization.
 
-`count` is an `Integer`, so consumers should tolerate an absent value when processing incomplete or evolving responses. A non-negative count represents an advertised filter option; it does not independently establish that a subsequent device query will return a stable result in a changing tenant.
+## Data Flow
 
-## Contract Relationship
+The module participates in two related read paths: a detailed tag response path and an aggregated filter-option path.
 
 ```mermaid
-sequenceDiagram
-    participant Test as "External device test"
-    participant Api as "External API"
-    participant FilterDto as "TagFilterItem"
-    participant TagDto as "DeviceTagResponse"
-    Test->>Api: Request devices or filters
-    Api->>FilterDto: Deserialize tag filter entries
-    Api->>TagDto: Deserialize included device tags
-    FilterDto-->>Test: Key, value, and matching count
-    TagDto-->>Test: Assigned tag metadata and values
+flowchart TD
+    Api["External API response"] --> Jackson["Jackson deserialization"]
+    Jackson --> TagResponse["DeviceTagResponse"]
+    Jackson --> FilterItem["TagFilterItem"]
+    TagResponse --> TagAssertions["Tag identity and metadata assertions"]
+    FilterItem --> FilterAssertions["Filter value and count assertions"]
+    TagResponse --> Values["Tag values"]
+    TagResponse --> Audit["Creation metadata"]
 ```
 
-The production counterparts are defined in the OpenFrame External API service core. Their field sets align with the test models: the production `DeviceTagResponse` declares the tag definition, values, and audit fields, while the production `TagFilterItem` is a record containing `key`, `value`, and `count`.
+The DTOs are passive representations. Any request construction, response retrieval, pagination, filtering behavior, or assertion policy belongs to the surrounding test-service and external API test components, not to these classes.
 
-## Test Usage
+## Serialization and Compatibility
 
-External device integration tests validate device listing, optional tag inclusion, filter discovery, device lookup, and device filtering. In particular, the device-list test path treats tag inclusion as opt-in: requesting tags materializes a tags collection, which may legitimately be empty. Filter tests treat the count as useful selection data and use a positive count when choosing a filter value.
+### Jackson Behavior
 
-Because these models are generated from the API contract, update them when the OpenAPI device-tag schema changes. Preserve the Jackson compatibility annotation unless the test suite intentionally needs strict rejection of unknown response fields.
+Jackson can instantiate either DTO through the generated no-argument constructor and populate fields through the generated setters. The generated all-argument constructor and builder are also available for fixture construction in Java test code.
 
-## Maintenance Notes
+`DeviceTagResponse.createdAt` uses `java.time.Instant`, so the surrounding Jackson configuration must provide the project's normal Java time handling. The DTO itself does not define custom serializers, date formats, validation annotations, or field aliases.
 
-- Keep field names and types synchronized with the External API contract.
-- Retain `Instant` for `createdAt` so Jackson can represent an absolute assignment time.
-- Preserve builder and constructor support when test fixtures need to create expected values.
-- Avoid adding business rules to these DTOs; endpoint behavior is tested by the external-device test suite and implemented by the External API service.
+### Unknown Properties
+
+Both DTOs use `@JsonIgnoreProperties(ignoreUnknown = true)`. As a result, a response containing fields added by a newer External API contract can still be read by these classes, provided the existing fields retain compatible names and types. This behavior prevents unrelated response additions from breaking existing test deserialization.
+
+### Nullability and Defaults
+
+The classes do not declare validation constraints or explicit defaults. Unless the payload or fixture supplies a value, reference fields may be `null`; `values` may also be `null` because no collection initializer is declared. `count` is an `Integer`, allowing the absent state to remain distinguishable from a count of zero.
+
+## Usage Responsibilities
+
+The module has a narrow responsibility boundary:
+
+1. Represent the External API's device-tag response shapes.
+2. Provide Java-friendly construction and access for tests.
+3. Tolerate additive response fields during deserialization.
+4. Preserve timestamp and count types used by the API contract.
+
+It does not:
+
+- Call the External API.
+- Validate whether a tag exists on a device.
+- Calculate filter counts.
+- Normalize tag keys or values.
+- Persist device tags.
+- Enforce authorization or tenant scope.
+
+## Maintenance Guidance
+
+When the External API contract changes, compare the generated response schema with both DTOs before updating them. Pay particular attention to:
+
+- Renamed JSON properties, because no `@JsonProperty` aliases are defined.
+- Changes to the timestamp representation used by `createdAt`.
+- Changes from nullable to required fields or from scalar to collection values.
+- Count semantics for `TagFilterItem.count`.
+- Additive fields, which are already tolerated by `@JsonIgnoreProperties`.
+
+Keep these classes aligned with the OpenAPI-generated contract style. If custom mapping or normalization is required, place it in the surrounding test-service client or assertion layer rather than adding behavior to the DTOs.
+
+## Summary
+
+External Device Dto provides the typed contract objects required by OpenFrame test integrations for device-tag data. `DeviceTagResponse` carries tag metadata and audit information, while `TagFilterItem` carries a filter key, value, and associated count. Both are intentionally lightweight, builder-friendly, Jackson-compatible, and resilient to additive API fields.

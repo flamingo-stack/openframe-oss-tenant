@@ -1,23 +1,21 @@
-flowchart TD
-    Start["Load installed tools"] --> HasTools{"Any installed tools?"}
-    HasTools -->|"no"| Complete["Complete successfully"]
-    HasTools -->|"yes"| NextTool["Select next tool"]
-    NextTool --> Stop["Stop recorded tool process"]
-    Stop --> Fleet{"Fleet tool identifier?"}
-    Fleet -->|"yes"| StopOsquery["Stop osqueryd asset"]
-    Fleet -->|"no"| HasCommand{"Uninstall command present?"}
-    StopOsquery --> HasCommand
-    HasCommand -->|"no"| GuiCleanup["Clean GUI artifacts if applicable"]
-    HasCommand -->|"yes"| Resolve["Resolve command arguments"]
-    Resolve --> Exists{"Executable exists?"}
-    Exists -->|"no"| GuiCleanup
-    Exists -->|"yes"| Execute["Run uninstall command"]
-    Execute --> Success{"Exited successfully within 90 seconds?"}
-    Success -->|"yes"| ProcessCleanup["Stop remaining executable processes"]
-    ProcessCleanup --> GuiCleanup
-    Success -->|"no"| ToolFailure["Log tool failure"]
-    GuiCleanup --> ServiceCleanup["Remove residual service if applicable"]
-    ToolFailure --> ServiceCleanup
-    ServiceCleanup --> More{"More tools?"}
-    More -->|"yes"| NextTool
-    More -->|"no"| Complete
+sequenceDiagram
+    participant S as Tool Uninstall Service
+    participant K as Tool Kill Service
+    participant R as Parameter Resolver
+    participant A as Tool Agent
+    participant L as Logger
+
+    S->>K: Stop installed tool
+    K-->>S: Process stopped
+    S->>R: Resolve uninstall arguments
+    R-->>S: Processed arguments
+    S->>A: Spawn executable with arguments
+    A-->>L: Stream stdout and stderr
+    S->>A: Wait up to 90 seconds
+    alt command succeeds
+        A-->>S: Zero exit status
+        S->>K: Clean up remaining processes
+    else command fails or times out
+        A-->>S: Non-zero status or timeout
+        S-->>S: Return error with recent output
+    end

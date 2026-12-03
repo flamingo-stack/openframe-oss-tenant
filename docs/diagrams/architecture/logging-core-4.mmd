@@ -1,0 +1,6 @@
+flowchart TD
+    Event["Tracing Event"] --> Filter["Environment Filter"]
+    Filter --> Output["Text or JSON Output Layer"]
+    Filter --> MetricLayer["Metrics Layer"]
+    MetricLayer --> Store["Shared MetricsStore"]
+    Store --> Accessor["get_metrics_store"]

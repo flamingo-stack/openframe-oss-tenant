@@ -1,0 +1,7 @@
+flowchart TD
+    DeliveryEvent["DeliveryDoneEvent"] --> TypeCheck{{"Tool Uninstall?"}}
+    TypeCheck -->|"No"| Ignore["Ignore Event"]
+    TypeCheck -->|"Yes"| ReadIds["Read Machine And Tool IDs"]
+    ReadIds --> Reconcile["Call completeUninstall"]
+    Reconcile --> Complete["Log Completion"]
+    Reconcile -.-> ReconcileFailure["Log Reconciliation Error"]

@@ -1,0 +1,5 @@
+flowchart LR
+    DeviceStates["All Device States"] --> Reducer["Package Update Device State Reducer"]
+    Reducer -->|"No result or unchanged"| NoWrite["No Request Write"]
+    Reducer -->|"Changed status"| Update["Set Status and updatedAt"]
+    Update --> Save["Save Package Update Request"]

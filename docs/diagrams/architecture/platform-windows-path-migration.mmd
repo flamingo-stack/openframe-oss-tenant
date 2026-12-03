@@ -1,6 +1,9 @@
 flowchart LR
-    ClientHost["OpenFrame Client Agent"] --> Migration["Platform Windows Path Migration"]
-    Migration --> RegistryApi["Windows Registry API"]
-    RegistryApi --> MachinePath["Machine Path Registry Value"]
-    Migration --> Tracing["Tracing Logs"]
-    Tracing --> Operator["Agent Diagnostics"]
+    Caller["OpenFrame Client Startup"] --> Runner["windows_path_migration::run"]
+    Runner --> Registry["HKLM Environment Registry Key"]
+    Registry --> RawPath["Raw Path Value"]
+    RawPath --> Decision{{"REG_SZ with percent variable?"}}
+    Decision -->|"No"| NoOp["No Change"]
+    Decision -->|"Yes"| Rewrite["Write REG_EXPAND_SZ"]
+    Rewrite --> Registry
+    Runner --> Logs["Tracing Info or Warning"]

@@ -1,15 +1,12 @@
 flowchart LR
-    Dispatcher["Delivery dispatcher"] -->|"creates or updates"| DeliveryRepo["Machine Delivery Repository"]
-    DeliveryRepo --> CustomRepo["Custom delivery implementation"]
-    CustomRepo --> TenantTemplate["Tenant-aware Mongo template"]
-    TenantTemplate --> DeliveryStore[("Machine deliveries")]
-
-    Dispatcher -->|"stores or reads body"| PayloadRepo["Payload repository"]
-    PayloadRepo --> PayloadStore[("Delivery payloads")]
-
-    RolloutWorker["Rollout worker"] --> RolloutRepo["Rollout repository"]
-    RolloutRepo --> RolloutStore[("Delivery rollouts")]
-    RolloutWorker --> SequenceRepo["Sequence repository"]
-    SequenceRepo --> SequenceStore[("Tenant sequences")]
-
-    AgentResult["Agent acknowledgement or result"] --> CustomRepo
+    Producer["Delivery producer"] --> DeliveryRepo["Machine delivery repository"]
+    Producer --> RolloutRepo["Machine delivery rollout repository"]
+    DeliveryRepo --> CustomImpl["Custom delivery operations"]
+    CustomImpl --> DeliveryState[("MachineDelivery documents")]
+    PayloadRepo["Payload repository"] --> PayloadState[("MachineDeliveryPayload documents")]
+    SequenceRepo["Sequence repository"] --> SequenceState[("Tenant sequence document")]
+    RolloutRepo --> RolloutState[("MachineDeliveryRollout documents")]
+    TenantSupport["Tenant-aware Mongo support"] -.-> DeliveryState
+    TenantSupport -.-> PayloadState
+    TenantSupport -.-> SequenceState
+    TenantSupport -.-> RolloutState

@@ -1,17 +1,45 @@
 # Model Tool Connection
 
-Model Tool Connection defines the compact, persistent record that associates an installed local tool with the server-side tool-agent identity used by OpenFrame. It is implemented by the Rust `openframe_client` library from OpenFrame OSS Library and runs as part of this repository's OpenFrame client deployment.
+The Model Tool Connection module defines the persisted association between an OpenFrame client and one of its tool agents. It is a small Rust data model supplied by the OpenFrame OSS Library and consumed at runtime by the OpenFrame client. The model records the identifiers needed to correlate a tool agent with the client-side tool installation and whether that connection has been published.
 
-The model is deliberately a data contract: it has no methods or validation logic of its own. Its value is in retaining the identity mapping that lets the agent publish a tool-connection event and lets the platform associate that installed tool with the correct managed device.
+The implementation is provided by the `openframe_agent_lib` artifact from the OpenFrame OSS Library at version `v0.0.5`. The source of truth is [`tool_connection.rs`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/models/tool_connection.rs).
 
-## Scope and Ownership
+## Purpose And Scope
 
-The Rust definition is [`ToolConnection`](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/clients/openframe-client/src/models/tool_connection.rs). It derives `Debug`, `Clone`, `Serialize`, `Deserialize`, `PartialEq`, `Eq`, and `Default`.
+Model Tool Connection is a transport and persistence model, not a service. It does not establish a network connection, perform registration, publish messages, or manage the lifecycle of a tool. Those responsibilities belong to the surrounding OpenFrame client services.
 
-The module is part of the `openframe_client` Cargo artifact, version `0.1.0`, which this repository consumes through OpenFrame OSS Library version `7.0.11`. The record is serialized for local persistence, so its field names form part of the client-side stored-data contract.
+The model provides a stable, serializable representation for:
+
+- Identifying the remote tool agent with `tool_agent_id`.
+- Identifying the locally known tool with `agent_tool_id`.
+- Tracking whether the association has been published with `published`.
+
+The module contains one public type:
+
+| Type | Role |
+| --- | --- |
+| `ToolConnection` | Represents the relationship between a tool agent and a client-side tool, together with its publication state. |
+
+## Architectural Position
+
+The model sits in the OpenFrame client’s model layer. It is used by client-side connection processing and publication components represented in the module tree by the Tool Connection Processing Manager, Tool Connection Message Publisher, and Tool Connection Service. The available component listing establishes these neighboring responsibilities, while the model itself remains deliberately passive.
+
+```mermaid
+flowchart LR
+    ClientRuntime["OpenFrame Client Runtime"] --> Processing["Tool Connection Processing Manager"]
+    Processing --> Model["Tool Connection"]
+    Model --> Persistence["Tool Connection Service"]
+    Model --> Publisher["Tool Connection Message Publisher"]
+    Publisher --> Transport["Client Messaging Transport"]
+```
+
+The model is supplied by a library rather than implemented directly in this tenant repository. At runtime, the client assembles the library model with service implementations and messaging infrastructure.
+
+## Data Structure
+
+The complete structure is:
 
 ```rust
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
 pub struct ToolConnection {
     pub tool_agent_id: String,
     pub agent_tool_id: String,
@@ -19,139 +47,192 @@ pub struct ToolConnection {
 }
 ```
 
-## Data Contract
+### `tool_agent_id`
 
-| Field | Type | Meaning | Lifecycle owner |
-|---|---|---|---|
-| `tool_agent_id` | `String` | Identifies the locally installed tool-agent record. The client-side connection store uses this value as its replacement and deletion key. | Tool installation and update workflow |
-| `agent_tool_id` | `String` | Identifies the corresponding platform-side agent-tool association. It is the identifier sent with a connection publication. | Tool-connection processing workflow |
-| `published` | `bool` | Records whether the connection has been published successfully. The field supports durable progress tracking across client restarts. | Tool-connection processing workflow |
+`tool_agent_id` is a public string identifier for the tool agent associated with the connection. The type does not impose a format, validation rule, or optionality constraint. An empty value is therefore representable at the type level, although validation of identifiers, if required, must occur in a consuming service.
 
-`Default` creates an empty record with empty string identifiers and `published` set to `false`. Empty identifiers are therefore structurally possible; validation must be supplied by the workflow that creates or publishes a record. In particular, the processing manager rejects installed tools with an empty tool type before it tries to publish a connection.
+### `agent_tool_id`
 
-## Architecture
+`agent_tool_id` is a public string identifier for the corresponding tool known by the OpenFrame client. Like `tool_agent_id`, it is an opaque string at this layer. The model does not resolve the identifier or inspect the associated installation.
 
-The model sits between installed-tool metadata, a client-local JSON-backed connection store, and the NATS event path consumed by the Java client service. It is not itself a transport message: the Rust publisher builds a separate `ToolConnectionMessage` containing `tool_type` and `agent_tool_id`.
+### `published`
 
-```mermaid
-flowchart LR
-    InstalledTool["Installed tool metadata"] --> Processor["Tool connection processing manager"]
-    Processor --> Record["ToolConnection record"]
-    Record --> Store["Client-local connection store"]
-    Processor --> Publisher["Tool connection message publisher"]
-    Publisher --> Nats["NATS subject machine ID tool connection"]
-    Nats --> Listener["Java tool connection listener"]
-    Listener --> PlatformService["Platform tool connection service"]
-    PlatformService --> PlatformStore["Platform connection data"]
-    PlatformStore --> ApiLoader["GraphQL tool connection data loader"]
+`published` records whether the connection has been published to the surrounding system. It is a boolean state marker rather than an operation. Changing the value does not itself emit a message or update external state; a consuming service must perform those actions.
+
+## Serialization Contract
+
+`ToolConnection` derives `Serialize` and `Deserialize` from Serde. Consequently, the model can be encoded into and decoded from the serialization formats configured by the consuming client components. The field names exposed by the Rust structure are:
+
+```json
+{
+  "tool_agent_id": "agent-example",
+  "agent_tool_id": "tool-example",
+  "published": false
+}
 ```
 
-### Component Responsibilities
+The example illustrates the field shape only. The source does not define a custom serialization format, aliases, default field names, or validation behavior.
 
-| Component | Responsibility | Relationship to Model Tool Connection |
-|---|---|---|
-| `ToolConnectionProcessingManager` | Scans installed tools at startup and processes newly installed tools. It avoids concurrent processing for the same tool and can wake an existing loop for immediate republishing. | Creates, updates, and uses connection state while coordinating publication. |
-| `ToolConnectionService` in the Rust client | Reads and persists the local connection collection. Saves replace an existing entry with the same `tool_agent_id`; deletions use that same key. | Stores `ToolConnection` records durably. |
-| `ToolConnectionMessagePublisher` | Builds a per-machine NATS topic and publishes a message containing `agent_tool_id` and `tool_type`. | Sends the platform-facing projection of a connection. |
-| `ToolConnectionListener` in the Java client service | Consumes `machine.*.tool-connection` from the `TOOL_CONNECTIONS` stream, extracts the machine identifier from the subject, and delegates to the platform service. | Receives the published representation rather than the full Rust record. |
-| Platform `ToolConnectionService` | Validates and stores the platform-side relationship after the listener delivers it. | Materializes the device-visible relationship. |
-| `ToolConnectionDataLoader` | Batch-loads connections for machine identifiers for GraphQL resolution. | Exposes persisted platform connections to API execution. |
-
-## Local Persistence Semantics
-
-The Rust client-side service treats `tool_agent_id` as the record identity. A save operation serializes access with an asynchronous mutex, loads the existing collection, replaces a matching entry or appends a new entry, then persists the complete collection. Deletion performs the same serialized read-modify-write sequence and reports whether it removed anything.
-
-```mermaid
-flowchart TD
-    SaveRequest["Save ToolConnection"] --> Lock["Acquire async writer lock"]
-    Lock --> Load["Read persisted connection list"]
-    Load --> Match{"Matching tool-agent ID?"}
-    Match -->|"yes"| Replace["Replace existing record"]
-    Match -->|"no"| Append["Append new record"]
-    Replace --> Persist["Persist complete list"]
-    Append --> Persist
-    Persist --> Release["Release writer lock"]
-```
-
-The reader uses a JSON read-or-quarantine helper and returns an empty list when no parsed data is available. This allows the client to recover to an empty in-memory connection list when the persistence layer does not provide a parsed collection, while surfacing read failures through the service result.
-
-## Publication and Platform Processing Flow
-
-At client startup, the processing manager loads installed tools. If there are no installed tools, it exits successfully without publishing. For each tool, it requires a non-empty tool type, prevents duplicate concurrent processing for that tool, and processes the connection. The manager deliberately re-resolves and republishes during every start because the server-side agent identifier can change independently, such as after a tool re-key or a database reset.
+Serialization is important at the boundaries where the client persists connection state or exchanges connection messages. The model itself does not choose the storage medium or message subject.
 
 ```mermaid
 sequenceDiagram
-    participant Manager as Tool connection manager
-    participant Installed as Installed tools service
-    participant Store as Connection store
-    participant Publisher as NATS publisher
-    participant Listener as Java connection listener
-    participant Platform as Platform connection service
+    participant Processor as Tool Connection Processor
+    participant Model as Tool Connection
+    participant Store as Connection Store
+    participant Publisher as Connection Publisher
 
-    Manager->>Installed: Load installed tools
-    Installed-->>Manager: Installed tool list
-    loop Each eligible installed tool
-        Manager->>Store: Load or save connection state
-        Manager->>Publisher: Publish machine ID, agent-tool ID, tool type
-        Publisher-->>Listener: Deliver NATS message
-        Listener->>Platform: Add machine tool connection
-        Platform-->>Listener: Processed connection
-        Listener-->>Publisher: Acknowledge delivery
-    end
+    Processor->>Model: Construct or update association
+    Processor->>Store: Save serialized model
+    Store-->>Processor: Persisted state
+    Processor->>Publisher: Provide connection state
+    Publisher->>Model: Serialize for publication
 ```
 
-On the platform side, the listener only acknowledges the NATS message after `addToolConnection` completes. If parsing, machine-ID extraction, or service processing throws an exception, it leaves the message unacknowledged so the messaging system can redeliver it. The listener determines whether the current delivery is the last attempt and passes that fact to the platform service.
+## Trait Behavior
 
-## New Tool and Concurrent Processing Behavior
+The type derives the following traits:
 
-A new installation invokes `run_new_tool`. The manager first checks that the tool has a type. It then attempts to mark the tool as running:
+| Trait | Implication |
+| --- | --- |
+| `Debug` | Supports diagnostic formatting. |
+| `Clone` | Allows an independent copy of a connection value. |
+| `Serialize` | Supports Serde serialization. |
+| `Deserialize` | Supports Serde deserialization. |
+| `PartialEq` | Supports equality comparisons. |
+| `Eq` | Confirms equality is an equivalence relation for this type. |
+| `Default` | Provides a default value for all fields. |
 
-- If no worker currently owns the tool, the manager starts a new processing loop.
-- If a worker already owns the tool and a wake signal is registered, the manager notifies that worker so it republishes without waiting for its normal cycle.
-- If a worker owns the tool but no wake signal is available, it skips duplicate processing.
+Because all fields are public, callers can construct and update the model directly. The derived `Default` implementation uses the Rust defaults for its fields:
+
+```rust
+let connection = ToolConnection::default();
+```
+
+The resulting value has empty strings for both identifiers and `false` for `published`. This is a type-level convenience and should not be interpreted as a valid, publishable connection without any additional consumer-side checks.
+
+## Connection Lifecycle
+
+The model can represent the state transitions used by surrounding client services, but it does not enforce those transitions. A typical lifecycle is:
+
+```mermaid
+stateDiagram-v2
+    [*] --> Discovered
+    Discovered --> Stored: Associate identifiers
+    Stored --> PendingPublication: Not published
+    PendingPublication --> Published: Publisher succeeds
+    Published --> Stored: Persist updated state
+    Stored --> Removed: Connection deleted
+    Removed --> [*]
+```
+
+The states in this diagram describe how consumers may use the `published` flag and the two identifiers. They are not Rust enum variants and are not enforced by `ToolConnection`.
+
+## Component Interaction
+
+The module tree identifies three directly related client responsibilities:
+
+1. **Tool Connection Processing Manager** receives or coordinates connection work and can create a `ToolConnection` value.
+2. **Tool Connection Service** provides collection and persistence operations around connection records, including saving records and deleting records by tool-agent identifier.
+3. **Tool Connection Message Publisher** publishes connection information to the wider OpenFrame system.
+
+Their conceptual interaction is:
 
 ```mermaid
 flowchart TD
-    NewTool["Newly installed tool"] --> TypeCheck{"Tool type present?"}
-    TypeCheck -->|"no"| Skip["Log warning and skip publication"]
-    TypeCheck -->|"yes"| LockCheck{"Processing loop already running?"}
-    LockCheck -->|"no"| StartLoop["Start tool connection processing"]
-    LockCheck -->|"yes"| WakeCheck{"Wake signal available?"}
-    WakeCheck -->|"yes"| Notify["Notify existing loop for immediate republish"]
-    WakeCheck -->|"no"| Ignore["Avoid duplicate processing"]
+    Input["Tool Connection Event"] --> Manager["Tool Connection Processing Manager"]
+    Manager --> Build["Build Tool Connection"]
+    Build --> Record["Tool Connection"]
+    Record --> Service["Tool Connection Service"]
+    Service --> Saved["Saved Connection State"]
+    Record --> Publish["Tool Connection Message Publisher"]
+    Publish --> Message["Published Connection Message"]
 ```
 
-## Integration Boundaries
+The model is the shared data shape between these responsibilities. It does not define the event source, persistence implementation, retry policy, message subject, or delivery guarantees.
 
-### Rust Client Boundary
+## Data Flow
 
-Model Tool Connection is implemented in the OpenFrame OSS Library, not in this repository's Java services. The tenant repository packages and deploys the surrounding OpenFrame client service, while the agent library supplies the local record, local connection store, processing manager, and NATS publisher.
+A connection-related flow can be understood as three stages:
 
-The client configuration provides the machine identity used to construct the NATS subject. The published payload intentionally contains the platform-relevant `agent_tool_id` and the installed tool type. It does not expose the local `tool_agent_id` or `published` flag as part of that payload.
+1. A client component identifies a tool agent and its associated tool.
+2. The identifiers are represented by `ToolConnection` and optionally persisted.
+3. A publisher serializes the value when the connection must be reported externally, using the publication marker to support surrounding state management.
 
-### Platform Boundary
+```mermaid
+flowchart LR
+    AgentEvent["Agent Or Tool Event"] --> Identifiers["tool_agent_id + agent_tool_id"]
+    Identifiers --> Connection["ToolConnection"]
+    Connection --> Store["Tool Connection Service"]
+    Connection --> Outbound["Serialized Connection Payload"]
+    Outbound --> System["OpenFrame Client Messaging Path"]
+```
 
-The tenant deployment includes the Java OpenFrame client service, which runs the NATS listener. The listener subscribes to the `TOOL_CONNECTIONS` stream using the subject pattern `machine.*.tool-connection`, with the `tool-connection-processor-v2` consumer and the `tool-connection` delivery group. It extracts the machine ID from the message subject, deserializes the payload, records the connection through the platform service, and acknowledges only after successful processing.
+The source file does not specify whether persistence is synchronous or asynchronous, nor does it define how publication failures affect the `published` field. Those behaviors belong to the consuming services.
 
-The API service's GraphQL `ToolConnectionDataLoader` subsequently asks the platform API `ToolConnectionService` for connections for a batch of machine IDs. This separates asynchronous device reporting from API query resolution.
+## Usage Considerations
 
-## Reliability and Maintenance Notes
+### Identifier Integrity
 
-- **Preserve identifier meaning.** Changing either identifier or changing `tool_agent_id` matching semantics can orphan local records, duplicate persisted entries, or break cleanup during tool removal.
-- **Maintain serialization compatibility.** `ToolConnection` is persisted through Serde. Renaming fields or changing their types requires a migration strategy for existing local data.
-- **Keep publication and persistence distinct.** The model contains local progress state, while the wire message contains the identifiers the platform needs. Do not assume the wire payload can reconstruct the complete local record.
-- **Expect repeated publication.** Startup republishing is intentional to reconcile platform mappings after remote identity changes. Consumers must treat connection updates as safe to process repeatedly.
-- **Preserve acknowledgement ordering.** The listener's success-only acknowledgement is the retry boundary. Acknowledge before durable platform processing would lose a connection on failure.
-- **Use tool-level concurrency protection.** The processing manager's running-tool and wake-signal coordination prevents overlapping connection workflows for the same tool while allowing a reinstall to request an immediate retry.
+The model stores identifiers as unrestricted strings. Consumers should validate that both identifiers are present and correspond to the intended tool and agent before persisting or publishing a record.
 
-## Testing Focus
+### Publication State
 
-The provided source declares no tests specifically for the Rust data model. Maintain coverage at the workflow boundaries:
+The `published` flag is a snapshot of publication state. Consumers should update it only as part of their own successful state-management workflow. Constructing a value with `published: true` does not prove that a message was delivered.
 
-1. Serialize and deserialize a populated record, including `published` values of both `true` and `false`.
-2. Verify save replacement uses `tool_agent_id`, rather than `agent_tool_id`, as the identity key.
-3. Verify deletion returns `true` only when it removed a matching local record.
-4. Verify an empty tool type is not published.
-5. Verify a restart republishes eligible installed tools after the platform mapping changes.
-6. Verify listener failures leave a NATS message unacknowledged and successful processing acknowledges it.
-7. Verify batched API reads return the connections belonging to each requested machine.
+### Equality And Deduplication
+
+Because `ToolConnection` implements `PartialEq` and `Eq`, consumers can compare complete records. Equality includes both identifiers and the publication flag. Two records with identical identifiers but different publication states are not equal.
+
+### Defaults
+
+`ToolConnection::default()` is useful when a caller needs an initialized value, but its empty identifiers are not meaningful connection identities. Code that accepts default values should apply domain validation before treating them as usable records.
+
+### Ownership And Mutation
+
+The fields are owned `String` values, so a connection owns its identifier data and does not borrow from the caller. The fields are public, allowing direct mutation; callers that require invariants must enforce them at their service boundary.
+
+## Error And Validation Boundaries
+
+The source file defines no custom errors and performs no validation. It cannot report:
+
+- Missing or malformed identifiers.
+- Duplicate connections.
+- Unknown tools or agents.
+- Serialization failures.
+- Persistence failures.
+- Publication or delivery failures.
+
+These concerns should be handled by the related processing, persistence, and publishing components. Keeping them outside the model allows the same data type to be used across storage and messaging boundaries without coupling it to a particular transport or database.
+
+## Dependencies And Runtime Context
+
+The implementation depends directly on Serde’s `Serialize` and `Deserialize` traits. It is part of the OpenFrame OSS Library’s OpenFrame client artifact and is consumed by the client runtime assembled in this repository’s ecosystem.
+
+At the repository level, the tenant publishes the `openframe-client` Maven service artifact at version `1.0.0-SNAPSHOT` and consumes the OpenFrame OSS Library’s `openframe-client-core` functionality at version `7.0.11` for the client-side library integration. The Rust model source is identified in the supplied component metadata as part of the `openframe_agent_lib` artifact at version `v0.0.5`.
+
+```mermaid
+flowchart TD
+    Serde["Serde Serialization Traits"] --> Library["OpenFrame OSS Library"]
+    Library --> AgentLib["openframe_agent_lib"]
+    AgentLib --> Model["Tool Connection"]
+    Model --> Client["OpenFrame Client Runtime"]
+    Client --> Tenant["OpenFrame OSS Tenant Deployment"]
+```
+
+## Testing And Verification Guidance
+
+Tests for consumers of Model Tool Connection should focus on the boundaries around this passive data type:
+
+- Confirm that valid identifiers round-trip through the configured serializer.
+- Confirm that the default value contains empty identifiers and an unset publication flag.
+- Confirm equality behavior when either identifier or the publication flag changes.
+- Confirm that connection-processing logic persists the expected identifiers.
+- Confirm that publication logic does not mark a connection as published before its own success criteria are met.
+- Confirm that deletion by tool-agent identifier removes the intended records without affecting unrelated connections.
+
+The supplied source does not include module-specific test functions, so these behaviors should be verified in the consuming client services and integration tests.
+
+## Summary
+
+Model Tool Connection is the canonical three-field value object for associating a tool agent with a client-side tool and recording publication state. Its responsibilities are intentionally limited to data representation, Serde compatibility, comparison, cloning, debugging, and default construction. Processing, persistence, validation, messaging, retries, and lifecycle decisions remain with the surrounding OpenFrame client components.

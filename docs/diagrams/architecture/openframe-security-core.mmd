@@ -1,11 +1,10 @@
 flowchart LR
-    Config["JWT configuration"] --> JwtConfig["JwtConfig key loader"]
-    JwtConfig --> PrivateKey["RSA private key"]
-    JwtConfig --> PublicKey["RSA public key"]
-    PrivateKey --> Encoder["Nimbus JWT encoder"]
-    PublicKey --> Decoder["Nimbus JWT decoder"]
-    Encoder --> TokenIssuer["Token issuing service"]
-    TokenIssuer --> Token["Signed JWT"]
-    Token --> Decoder
-    Decoder --> ProtectedService["Protected service"]
-    KeyConfig["KeyConfig PEM parser"] --> PublicKey
+    App["OpenFrame Service Application"] --> Spring["Spring Application Context"]
+    Spring --> JwtConfig["JwtConfig Key Provider"]
+    JwtConfig --> PublicKey["RSA Public Key"]
+    JwtConfig --> PrivateKey["RSA Private Key"]
+    PublicKey --> Decoder["Nimbus JwtDecoder"]
+    PublicKey --> Jwk["RSA JWK"]
+    PrivateKey --> Jwk
+    Jwk --> Encoder["Nimbus JwtEncoder"]
+    Spring --> Observer["AccessDeniedObserver Implementations"]

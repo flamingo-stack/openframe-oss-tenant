@@ -1,13 +1,11 @@
 sequenceDiagram
-    participant Test as Package search test
-    participant Client as Test GraphQL client
-    participant API as Package search API
-    Test->>Client: Search with first and no after cursor
-    Client->>API: searchPackages request
-    API-->>Client: Connection with edges and page information
-    Client-->>Test: PackageSearchEdge list
-    Test->>Test: Read final edge cursor
-    Test->>Client: Search with first and after cursor
-    Client->>API: Next page request
-    API-->>Client: Next connection page
-    Client-->>Test: Next PackageSearchEdge list
+    participant Test as Test Service
+    participant Jackson as Jackson Mapper
+    participant Edge as PackageSearchEdge
+    participant Item as PackageSearchItem
+
+    Test->>Jackson: Read package-search edge JSON
+    Jackson->>Edge: Create edge with no-argument constructor
+    Jackson->>Item: Deserialize the node payload
+    Jackson->>Edge: Set node and cursor
+    Edge-->>Test: Return populated DTO

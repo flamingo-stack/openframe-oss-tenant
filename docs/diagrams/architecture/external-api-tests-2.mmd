@@ -1,17 +1,23 @@
 sequenceDiagram
     participant Runner as "Test Runner"
-    participant Config as "External API Configuration"
-    participant Gateway as "Gateway"
-    participant Api as "External API"
-    participant Tenant as "QA Tenant"
+    participant Config as "External API Config"
+    participant Admin as "Admin API"
+    participant Gateway as "OpenFrame Gateway"
+    participant API as "External API"
+    participant Cleanup as "Cleanup Extension"
 
-    Runner->>Config: Obtain supplied or temporary API key
-    Config->>Gateway: Request or use API key
-    Runner->>Gateway: Send External API request
-    Gateway->>Gateway: Validate API key and inject identity
-    Gateway->>Api: Forward authorized request
-    Api->>Tenant: Read or mutate resource
-    Tenant-->>Api: Resource result
-    Api-->>Gateway: HTTP response
-    Gateway-->>Runner: Response and rate-limit headers
-    Runner->>Tenant: Archive or restore test-owned state
+    Runner->>Config: Request API key
+    alt Explicit key configured
+        Config-->>Runner: Use supplied key
+    else No explicit key
+        Config->>Admin: Create temporary API key
+        Admin-->>Config: Return key and ownership
+        Config-->>Runner: Use temporary key
+    end
+    Runner->>Gateway: Send X-API-Key request
+    Gateway->>Gateway: Validate key and derive identity
+    Gateway->>API: Forward authenticated request
+    API-->>Gateway: Return resource response
+    Gateway-->>Runner: Return HTTP response
+    Runner->>Cleanup: End test run
+    Cleanup->>Admin: Delete temporary key when owned

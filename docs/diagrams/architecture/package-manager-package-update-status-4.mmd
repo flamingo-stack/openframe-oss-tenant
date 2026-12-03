@@ -1,0 +1,11 @@
+flowchart TD
+    Incoming["Incoming Package Update"] --> Accepted{{"Accepted for execution?"}}
+    Accepted -->|"No"| Rejected["Build failed status from request"]
+    Accepted -->|"Yes"| Pending["Pending order"]
+    Pending --> Newer{{"Newer request replaces it?"}}
+    Newer -->|"Yes"| Superseded["Build Superseded failure"]
+    Newer -->|"No"| Processing["Continue package update processing"]
+    Rejected --> Report["Report through Status Reporter"]
+    Superseded --> Report
+    Processing --> Report
+    Report --> Delivery["Status Outbox and NATS"]

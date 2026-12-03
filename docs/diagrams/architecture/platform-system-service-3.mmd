@@ -1,19 +1,20 @@
 flowchart TD
-    Request["Stop requested"] --> StopCall["Request SCM stop"]
-    StopCall --> Stopped{"Stopped or absent?"}
-    Stopped -->|"yes"| Complete["Return success"]
-    Stopped -->|"no"| Force["Force-stop recovery"]
-    Force --> Pid{"SCM exposes process ID?"}
-    Pid -->|"yes"| Taskkill["Run taskkill for process tree"]
-    Pid -->|"no"| Image["Read service image path"]
-    Image --> Match["Find processes with exact executable path"]
-    Match --> Kill["Terminate matching process trees"]
-    Taskkill --> Recheck["Recheck SCM state"]
-    Kill --> Recheck
-    Recheck --> Cleared{"Stopped or absent?"}
-    Cleared -->|"yes"| Complete
-    Cleared -->|"no"| DeleteAllowed{"Deletion allowed?"}
-    DeleteAllowed -->|"no"| StopError["Return recovery error"]
-    DeleteAllowed -->|"yes"| Delete["Delete service through SCM"]
-    Delete --> Confirm["Poll until service is absent"]
-    Confirm --> Complete
+    Stop["stop_service"] --> Suspend["Optionally suspend restart actions"]
+    Suspend --> StopCall["Issue bounded SCM stop call"]
+    StopCall --> StopAccepted{{"Stop accepted?"}}
+    StopAccepted -->|"Yes"| PollStop["Poll until STOPPED"]
+    StopAccepted -->|"Already absent or inactive"| Success["Return success"]
+    StopAccepted -->|"No or SCM timeout"| ForceStop["Begin force-stop recovery"]
+    PollStop --> Stopped{{"STOPPED confirmed?"}}
+    Stopped -->|"Yes"| Success
+    Stopped -->|"No"| ForceStop
+    ForceStop --> FindPid["Use SCM PID when available"]
+    FindPid --> KillTree["Terminate process tree"]
+    KillTree --> Recheck["Recheck service state"]
+    Recheck --> Clear{{"Stopped or missing?"}}
+    Clear -->|"Yes"| Success
+    Clear -->|"No"| DeleteGate{{"allow_delete?"}}
+    DeleteGate -->|"No"| Failure["Return failure without deleting"]
+    DeleteGate -->|"Yes"| Delete["Mark service for deletion"]
+    Delete --> WaitDelete["Wait until service disappears"]
+    WaitDelete --> Success

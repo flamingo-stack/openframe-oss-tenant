@@ -1,0 +1,12 @@
+flowchart TD
+    Input["Program List"] --> Filter["Exclude System Components"]
+    Filter --> Product["Product Codes"]
+    Filter --> Upgrade["Upgrade Codes"]
+    Filter --> Family["Package Family Names"]
+    Filter --> Names["Name Keys"]
+    Product --> Any{{"Any keys?"}}
+    Upgrade --> Any
+    Family --> Any
+    Names --> Any
+    Any -->|"No"| Empty["Empty lookup"]
+    Any -->|"Yes"| Repository["Query catalog once"]

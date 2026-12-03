@@ -1,0 +1,20 @@
+sequenceDiagram
+    participant Test as Script history test
+    participant Device as Device API
+    participant Script as Script API
+    participant Agent as Online Windows agent
+    participant Wait as Fleet wait helper
+
+    Test->>Device: Find online Windows machines
+    Device-->>Test: Candidate machine list
+    Test->>Script: Create owned script
+    Script-->>Test: Script identifier
+    Test->>Script: Dispatch script with ADMIN privilege
+    Script-->>Test: Dispatch accepted
+    loop Until history appears or timeout
+        Wait->>Script: Read execution connection
+        Script-->>Wait: Connection and filtered count
+    end
+    Wait-->>Test: Execution history available
+    Test->>Script: Read execution facets
+    Script-->>Test: Facets and counts

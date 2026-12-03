@@ -1,0 +1,8 @@
+flowchart TD
+    Start["Application Startup"] --> Enabled{"External Check Enabled?"}
+    Enabled -->|"true or missing"| Kickbox["Create Kickbox Checker"]
+    Enabled -->|"false"| Noop["Create Noop Checker"]
+    Kickbox --> HttpConfig["Create HTTP Client Configuration"]
+    Noop --> BuiltInOnly["Use Built-In Domains Only"]
+    HttpConfig --> Ready["Checker Available"]
+    BuiltInOnly --> Ready

@@ -1,14 +1,21 @@
-flowchart LR
-    Command["Tool Update Command"] --> Handler["Tool Agent Update Service"]
-    Handler --> Runner["Updater Runner"]
-    Runner --> Prepare["Prepare Service Update"]
-    Prepare --> Stop["Stop Service and Tool Processes"]
-    Stop --> Backup["Create Binary Backup When Eligible"]
-    Backup --> Apply["Apply Download Configuration"]
-    Apply --> Binary["Write Replacement Binary"]
-    Apply --> Bundle["Extract macOS Application Bundle"]
-    Binary --> Finalize["Finalize Service Update"]
-    Bundle --> Finalize
-    Finalize --> Start["Start Operating System Service"]
-    Start --> Cleanup["Remove Backup"]
-    Apply -->|"apply failure"| Rollback["Restore Backup and Restart Service"]
+sequenceDiagram
+    participant U as Update orchestrator
+    participant S as ServiceToolUpdater
+    participant D as Download service
+    participant K as Tool kill service
+    participant F as File and directory helpers
+    participant SCM as System service
+    U->>S: fetch(tool, config)
+    S->>D: download artifact or archive
+    D-->>S: fetched bytes
+    U->>S: prepare(tool)
+    S->>K: stop installed service
+    S->>K: kill remaining managed processes
+    S->>F: clear aside binary and create backup
+    S-->>U: UpdateContext
+    U->>S: apply(tool, config, fetched)
+    S->>F: write executable or extract application bundle
+    U->>S: finalize(tool, context)
+    S->>SCM: start updated service
+    S->>F: remove backup
+    S-->>U: success

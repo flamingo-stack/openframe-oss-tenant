@@ -1,0 +1,15 @@
+sequenceDiagram
+    participant Server as Feature Flag Sender
+    participant Handler as Client Command Handler
+    participant Service as Feature Flags Service
+    participant Disk as State File
+    participant Runtime as Client Runtime
+    Server->>Handler: Feature flags message
+    Handler->>Service: apply machine, delivery, sequence, flags
+    Service->>Service: Validate and resolve candidate flags
+    Service->>Disk: Atomic state write
+    Disk-->>Service: Persisted
+    Service-->>Handler: Unchanged or RestartRequired
+    Handler->>Runtime: Continue or schedule restart
+    Runtime->>Service: restart_reported
+    Service->>Disk: Clear pending delivery atomically

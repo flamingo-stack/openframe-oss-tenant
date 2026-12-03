@@ -1,0 +1,13 @@
+flowchart TD
+    ConnectedMessage["Connected JSON message"] --> ConnectedDecode["Deserialize ClientConnectionEvent"]
+    ConnectedDecode --> ConnectedId["Read client name and event timestamp"]
+    ConnectedId --> Online["MachineStatusService.updateToOnline"]
+    Online --> OnlineState["Machine marked online"]
+    DisconnectedMessage["Disconnected JSON message"] --> DisconnectedDecode["Deserialize ClientConnectionEvent"]
+    DisconnectedDecode --> DisconnectedId["Read client name and event timestamp"]
+    DisconnectedId --> Offline["MachineStatusService.updateToOffline"]
+    Offline --> OfflineState["Machine marked offline"]
+    HeartbeatMessage["machine.*.heartbeat"] --> HeartbeatSubject["Extract machine identifier"]
+    HeartbeatSubject --> HeartbeatTime["Create service-side timestamp"]
+    HeartbeatTime --> HeartbeatProcess["MachineStatusService.processHeartbeat"]
+    HeartbeatProcess --> HeartbeatState["Machine presence refreshed"]

@@ -1,0 +1,28 @@
+sequenceDiagram
+    participant Test as ScriptScheduleTest
+    participant Gen as Generators
+    participant Script as ScriptApi
+    participant Schedule as ScriptScheduleApi
+    participant API as GraphQL API
+    participant Tenant as Tenant Data
+
+    Test->>Gen: Generate script request
+    Test->>Script: Create script
+    Script->>API: Submit script mutation
+    API->>Tenant: Persist script
+    API-->>Script: Return script
+    Test->>Gen: Calculate next 30-minute slot
+    Test->>Gen: Build DATE_TIME schedule input
+    Test->>Schedule: Create schedule
+    Schedule->>API: Submit schedule mutation
+    API->>Tenant: Persist schedule
+    API-->>Schedule: Return schedule
+    Test->>Schedule: Fetch, list, update, archive, restore
+    Schedule->>API: Submit queries and mutations
+    API->>Tenant: Read or update schedule
+    Test->>Schedule: Delete schedule
+    Schedule->>API: Submit delete mutation
+    API->>Tenant: Remove schedule
+    Test->>Script: Delete script
+    Script->>API: Submit delete mutation
+    API->>Tenant: Remove script

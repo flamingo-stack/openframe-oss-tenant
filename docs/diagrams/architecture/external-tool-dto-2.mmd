@@ -1,4 +1,9 @@
 classDiagram
+    class ToolUrlResponse {
+        String url
+        String port
+        String type
+    }
     class ToolCredentialsResponse {
         String username
         String password
@@ -9,9 +14,4 @@ classDiagram
         String type
         String keyName
     }
-    class ToolUrlResponse {
-        String url
-        String port
-        String type
-    }
-    ToolCredentialsResponse --> ToolApiKeyResponse : contains
+    ToolCredentialsResponse *-- ToolApiKeyResponse : contains

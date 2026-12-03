@@ -1,217 +1,247 @@
 # Model Package Update Status
 
-Model Package Update Status is the wire contract used by the OpenFrame endpoint client to report the lifecycle of one package-update request for one machine. It is implemented by the `openframe_agent_lib` dependency from the OpenFrame OSS Library and is run in this repository by the OpenFrame client. The model is published on NATS, consumed by the server-side client core, and converted into per-device and request-level software-update state.
+## Introduction
 
-The implementation is in the [OpenFrame OSS Library source](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/clients/openframe-client/src/models/package_update_status.rs). This repository consumes `openframe_agent_lib` version `v0.0.5`.
+The Model Package Update Status module defines the event contract used by the OpenFrame client to report the lifecycle of a package update request. It is implemented in the `openframe_agent_lib` Rust artifact from the OpenFrame OSS Library and is consumed at runtime by the OpenFrame client.
 
-## Responsibilities
+The module is a transport model rather than an update executor. It describes the package, request, machine, timing, source, current lifecycle state, waiting context, completion result, or failure details. A status event is published on a machine-scoped NATS subject so services can observe progress without depending on the client’s internal package-manager implementation.
 
-The module defines:
+Source implementation: [package_update_status.rs](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/models/package_update_status.rs).
 
-- A stable, machine-scoped NATS subject for package-update status events.
-- `PackageUpdateStatusMessage`, the event envelope that correlates an update request, machine, package, source, versions, event time, and lifecycle state.
-- A three-state lifecycle: `WAITING`, `DONE`, and `FAILED`.
-- State-specific payloads that describe blockers, successful completion, and failures without mixing unrelated fields.
-- Enumerations for wait causes and phases, completion results, and failure categories.
+## Module Role
 
-It does not execute an update, select a package manager, persist device state, or decide retry policy. Those responsibilities belong to the package-update runner and server-side status-processing components.
+The module provides four related responsibilities:
 
-## Position in the Update Architecture
+- It identifies the status stream with `PACKAGE_UPDATE_STATUS_KIND` and `package_update_status_subject`.
+- It defines the envelope shared by every lifecycle event through `PackageUpdateStatusMessage`.
+- It models the three top-level states: `WAITING`, `DONE`, and `FAILED`.
+- It supplies state-specific payloads and failure classification, including the `retryable` and `name` helpers on `FailReason`.
+
+The package update status model sits between package-update command handling and downstream status consumers. The package-update runner produces lifecycle outcomes, while the message model serializes those outcomes for publication and later processing by server-side or client-side listeners.
+
+## Architecture Overview
 
 ```mermaid
 flowchart LR
-    UpdateOrder["Package update order"] --> AgentRunner["Endpoint package update runner"]
-    AgentRunner --> StatusModel["Model Package Update Status"]
-    StatusModel --> NatsSubject["Machine scoped NATS subject"]
-    NatsSubject --> StatusListener["Server status listener"]
-    StatusListener --> StatusProcessor["Server status processor"]
-    StatusProcessor --> DeviceState["Per device update state"]
-    StatusProcessor --> RequestState["Request roll up state"]
-    StatusProcessor --> ExecutionHistory["Execution history"]
+    Request["Package Update Request"] --> Runner["Package Update Runner"]
+    Runner --> Model["Package Update Status Message"]
+    Model --> Subject["Machine Status Subject"]
+    Subject --> Consumers["Status Consumers"]
+    Model --> Package["Package Reference"]
+    Model --> Source["Update Source"]
 ```
 
-The endpoint-side model carries `PackageRef` and `UpdateSource` values from the package-update request model. The server listener resolves the machine identity from the subject, deserializes the payload, validates required identifiers and state, then applies the event to the matching tenant, request, and device state.
+The model depends on two shared types from the same client model family:
 
-## NATS Routing Contract
+- `PackageRef` identifies the target package.
+- `UpdateSource` records where or how the update request originated.
 
-`PACKAGE_UPDATE_STATUS_KIND` is `package-update.status`. The `package_update_status_subject` function constructs the target subject as follows:
+The package update status module does not select packages, execute package-manager commands, close applications, or perform retries. Those behaviors belong to the surrounding package-management and listener services. This module records their externally observable result.
 
-```text
-machine.<machine ID>.package-update.status
-```
+## Status Event Envelope
 
-The machine identifier is embedded in the subject as well as in the message body. The server listener extracts the identifier from the subject and uses it to locate the machine. It also requires non-empty `eventId`, `requestId`, and `machineId` fields plus a non-null state before processing. Malformed or incomplete messages are acknowledged and rejected rather than retried; unexpected processing failures are left unacknowledged for the messaging system to redeliver.
+`PackageUpdateStatusMessage` is serialized with camel-case field names. Its required fields are:
 
-## Message Envelope
+| Field | Type | Purpose |
+| --- | --- | --- |
+| `eventId` | `String` | Identifies this individual lifecycle event. |
+| `requestId` | `String` | Correlates all events for one update request. |
+| `machineId` | `String` | Identifies the machine reporting the event. |
+| `at` | `String` | Records the event timestamp in the format selected by the surrounding protocol. |
+| `source` | `UpdateSource` | Identifies the origin or mode of the update request. |
+| `package` | `PackageRef` | Identifies the package being evaluated or updated. |
+| `state` | `UpdateStatus` | Selects the active state payload. |
 
-`PackageUpdateStatusMessage` is serialized using camel-case property names. It contains both correlation data and one lifecycle-specific detail object.
+The optional fields are state-specific:
 
-| Field | Required | Purpose |
-|---|---:|---|
-| `eventId` | Yes | Unique event identifier used for duplicate detection. |
-| `requestId` | Yes | Correlates every lifecycle event with one package-update request. |
-| `machineId` | Yes | Identifies the endpoint that emitted the event. |
-| `at` | Yes | Event timestamp, used by the server to discard stale events. |
-| `source` | Yes | Identifies where the requested update originated. |
-| `package` | Yes | Identifies the target package through the shared package reference model. |
-| `installedVersion` | No | Version observed as installed by the endpoint. |
-| `availableVersion` | No | Version the package manager reported as available. |
-| `state` | Yes | One of `WAITING`, `DONE`, or `FAILED`. |
-| `waiting` | No | Detail for a `WAITING` event. |
-| `done` | No | Detail for a `DONE` event. |
-| `failed` | No | Detail for a `FAILED` event. |
+- `installedVersion` reports the version currently installed when available.
+- `availableVersion` reports the version available to install when available.
+- `waiting` is populated for a waiting event.
+- `done` is populated for a successful or no-op completion.
+- `failed` is populated for a failed update.
 
-Optional fields are omitted from serialized output when absent. Consumers should interpret the `state` field first and then read only its matching detail object. The model itself does not enforce that the matching object is present, so producers must emit internally consistent messages and consumers must tolerate absent optional detail.
+Optional fields use omission semantics: when a value is absent, serialization skips the field instead of emitting a null value. The `holders` collection in a waiting payload defaults to an empty list when omitted.
 
-### Package and Source Context
-
-The status model reuses the request’s `PackageRef` and `UpdateSource` values. A package reference can identify a Windows Package Manager package, a Homebrew package with its brew kind and name, or a Chocolatey package. Repeating the package and source on every event makes each lifecycle update independently interpretable without requiring the original update order.
-
-## Lifecycle Model
+## Lifecycle States
 
 ```mermaid
 stateDiagram-v2
-    [*] --> Waiting
-    Waiting --> Waiting: blocker or phase changes
-    Waiting --> Done: update completes
-    Waiting --> Failed: update cannot complete
-    [*] --> Done
-    [*] --> Failed
+    [*] --> WAITING
+    WAITING --> WAITING: "Prompt or countdown continues"
+    WAITING --> DONE: "Update proceeds"
+    WAITING --> FAILED: "Gate or operation fails"
+    DONE --> [*]
+    FAILED --> [*]
 ```
 
-A request can first report a terminal result when no wait is needed. `WAITING` is therefore an observable interim state, not a mandatory phase. `DONE` and `FAILED` are terminal outcomes for the endpoint’s update attempt.
+`UpdateStatus` contains the following wire values:
 
-### Waiting
+| Rust variant | Wire value | Meaning |
+| --- | --- | --- |
+| `Waiting` | `WAITING` | The update cannot proceed immediately and is waiting on a gate or condition. |
+| `Done` | `DONE` | The request reached a terminal completion state. |
+| `Failed` | `FAILED` | The request reached a terminal failure state. |
 
-A `Waiting` payload communicates why the update cannot proceed yet:
+The state enum is intentionally small. Detailed information is carried by the matching `Waiting`, `Done`, or `Failed` object rather than by adding more top-level states.
 
-| Property | Meaning |
-|---|---|
-| `reason` | `APP_RUNNING`, `MANAGER_BUSY`, or `NO_USER_SESSION`. |
-| `phase` | `PROMPT` while the user is being asked to close an application, or `COUNTDOWN` while waiting toward closure or enforcement. |
-| `holders` | Zero or more application and optional user pairs that identify running blockers. |
-| `closesAt` | Optional time at which the wait window is expected to end. |
+## Waiting State
 
-`HolderInfo` describes a blocking application through its `app` name and, when known, the associated `user`. An empty holder list is valid because a wait reason may not be attributable to a specific process.
+The `Waiting` payload explains why an update is paused and how the pause is being presented:
 
-### Done
+| Field | Type | Purpose |
+| --- | --- | --- |
+| `reason` | `WaitReason` | The condition preventing immediate progress. |
+| `phase` | `WaitPhase` | Whether the client is prompting or counting down. |
+| `holders` | `HolderInfo[]` | Applications or users currently holding the update gate. |
+| `closesAt` | `String?` | Optional time at which the waiting window is expected to close. |
 
-A `Done` payload describes a completed endpoint attempt:
+`WaitReason` supports these conditions:
 
-| Property | Meaning |
-|---|---|
-| `result` | `UPGRADED` when an update was applied, or `ALREADY_LATEST` when no newer version was needed. |
-| `rebootRequired` | Whether the resulting installation needs a machine reboot. |
-| `relaunched` | Whether the updated application was relaunched. |
+- `APP_RUNNING`: an application that must be closed is running.
+- `MANAGER_BUSY`: the package manager is occupied by another operation.
+- `NO_USER_SESSION`: the update requires a user session that is not currently available.
 
-Both completion results are successful terminal outcomes. They differ operationally: `ALREADY_LATEST` records that the order was processed but did not change the installed package.
+`WaitPhase` distinguishes `PROMPT` from `COUNTDOWN`. A prompt indicates that the client is asking for or awaiting a decision. A countdown indicates that the update is progressing toward an automatic transition.
 
-### Failed
+Each `HolderInfo` identifies an application with `app` and may identify the associated `user`. This makes the waiting event useful for both machine automation and user-facing status displays.
 
-A `Failed` payload conveys the failure category and optional diagnostic data:
+## Completion State
 
-| Reason | Interpretation |
-|---|---|
-| `MANAGER_ERROR` | The selected package manager returned an error. |
-| `MANAGER_MISSING` | The required package manager is unavailable. |
-| `CLOSE_FAILED` | A required application close operation failed. |
-| `TIMEOUT` | The update operation exceeded its allowed time. |
-| `NOT_SUPPORTED` | This package-update operation is unsupported on the endpoint. |
-| `SUPERSEDED` | A newer request replaced this request for the same package. |
-| `NOT_INSTALLED` | The target package is not installed. |
-| `NOT_UPGRADABLE` | The package manager reports that the package cannot be upgraded. |
+The `Done` payload describes a terminal event that completed without an update error:
 
-`exitCode` and `message` are optional. The endpoint status reporter uses `SUPERSEDED` with a message indicating that a newer request replaced the prior order. It uses other failure reasons when rejecting an update order before it can execute.
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `result` | `DoneResult` | Whether a newer package was installed or the package was already current. |
+| `rebootRequired` | `bool` | Whether the operation requires a reboot. |
+| `relaunched` | `bool` | Whether a closed application or process was relaunched. |
 
-## Event Processing and State Reduction
+`DoneResult` has two values:
+
+- `UPGRADED`: the package changed to a newer version.
+- `ALREADY_LATEST`: no installation was required because the installed version was current.
+
+This distinction prevents consumers from treating a successful no-op as an upgrade while still representing both outcomes with the terminal `DONE` state.
+
+## Failure State
+
+The `Failed` payload contains a structured reason and optional diagnostic details:
+
+| Field | Type | Purpose |
+| --- | --- | --- |
+| `reason` | `FailReason` | Stable classification of the failure. |
+| `exitCode` | `i64?` | Optional process exit code from the package manager or related operation. |
+| `message` | `String?` | Optional human-readable diagnostic text. |
+
+The supported failure reasons are:
+
+| Reason | Meaning | Retryable |
+| --- | --- | --- |
+| `MANAGER_ERROR` | The package manager reported an operational error. | Yes |
+| `MANAGER_MISSING` | The required package manager is unavailable. | No |
+| `CLOSE_FAILED` | A required application or process could not be closed. | Yes |
+| `TIMEOUT` | The operation or waiting period exceeded its allowed time. | Yes |
+| `NOT_SUPPORTED` | The package or operation is unsupported on the current platform. | No |
+| `SUPERSEDED` | A newer or replacement request took precedence. | No |
+| `NOT_INSTALLED` | The expected installed package was not present. | No |
+| `NOT_UPGRADABLE` | The package cannot be upgraded through the selected path. | No |
+
+`FailReason::retryable` returns `true` only for `MANAGER_ERROR`, `TIMEOUT`, and `CLOSE_FAILED`. This is a policy classification for consumers and orchestration code; it does not itself schedule a retry.
+
+`FailReason::name` returns the stable uppercase wire name for each reason. Keeping this mapping explicit avoids coupling serialized names to Rust enum formatting and gives status-stream consumers a consistent value.
+
+## Subject Routing
+
+The constant `PACKAGE_UPDATE_STATUS_KIND` is `package-update.status`. The `package_update_status_subject` function creates a machine-scoped subject using the following pattern:
+
+```text
+machine.<machine-id>.package-update.status
+```
+
+For example, a machine identifier of `machine-123` produces the subject `machine.machine-123.package-update.status`.
 
 ```mermaid
 sequenceDiagram
-    participant Runner as Endpoint runner
-    participant Nats as NATS
-    participant Listener as Status listener
-    participant Processor as Status processor
-    participant Store as Device state store
-    participant History as Execution history
-    Runner->>Nats: Publish status event
-    Nats->>Listener: Deliver machine status event
-    Listener->>Listener: Validate identifiers and state
-    Listener->>Processor: Process machine and event
-    Processor->>Store: Load device request state
-    Processor->>Processor: Ignore duplicate or stale event
-    Processor->>Store: Apply current state and save
-    Processor->>History: Record execution outcome
-    Processor->>Store: Recompute request roll up
-    Listener->>Nats: Acknowledge processed event
+    participant Runner as Package Update Runner
+    participant Model as Status Model
+    participant Nats as NATS Subject
+    participant Consumer as Status Consumer
+    Runner->>Model: Create lifecycle event
+    Model->>Nats: Publish to machine-scoped subject
+    Nats-->>Consumer: Deliver status event
+    Consumer->>Consumer: Correlate by requestId
 ```
 
-The server processor makes status delivery resilient to at-least-once messaging:
+The subject includes the machine identifier so consumers can subscribe to one machine’s lifecycle stream. The `requestId` and `eventId` inside the payload provide correlation and event identity independent of transport delivery.
 
-1. It looks up the machine using the subject-derived identifier. Events for unknown machines are ignored.
-2. It loads or creates state keyed by tenant, request, and machine.
-3. An event whose `eventId` matches the stored last event is treated as a duplicate. The processor does not reapply it, but rechecks the request roll-up.
-4. An event whose `at` value is earlier than the stored last event time is treated as stale and skipped.
-5. For a new event, the reducer replaces prior state-specific detail, records the versions and event identity, maps the lifecycle state to device status, and saves the result.
-6. The processor updates execution history and recomputes the request-level result from all target devices.
+## Serialization Contract
 
-The request is `COMPLETED` only when every device is terminal and none failed. It is `FAILED` when every device is terminal and at least one failed. Otherwise, it is `WAITING` when any device is waiting, `IN_PROGRESS` when any device is in progress, or `SCHEDULED` when neither condition applies.
+The Rust types derive `Serialize` and `Deserialize`, making the model suitable for JSON message payloads and compatible with the surrounding NATS messaging layer.
 
-## Deadline Interaction
+Serialization conventions are:
 
-The server recognizes a timed waiting workflow for requests configured in wait mode with a deadline. When it receives the first `WAITING` event whose reason is `APP_RUNNING`, it derives a device deadline from the event time plus the configured deadline duration and schedules a forced delivery. If the update finishes before that deadline, the pending force is cancelled. If completion is reported after the deadline, the ordinary wait delivery is withdrawn because the force delivery owns the final result.
+- Struct fields use camel-case names such as `eventId`, `requestId`, `installedVersion`, and `rebootRequired`.
+- Enum values use uppercase names with underscores, such as `ALREADY_LATEST` and `MANAGER_MISSING`.
+- Absent optional values are omitted.
+- An absent `holders` field deserializes to an empty list.
+- `PackageUpdateStatusMessage` retains the state-specific object separately from the top-level state discriminator.
 
-This behavior makes the waiting payload operational: `reason`, `phase`, and `closesAt` communicate progress to clients, while the first application-running wait can start server-side enforcement.
+Consumers should treat `state` as the discriminator and read only the corresponding detail object. Producers should avoid emitting contradictory combinations, such as a `DONE` state with only a `failed` payload.
 
-## JSON Example
+## Event Processing Flow
 
-The following is a representative waiting event. Values are illustrative and the package and source shapes follow their shared model definitions.
-
-```json
-{
-  "eventId": "event-7d4d",
-  "requestId": "request-238a",
-  "machineId": "machine-19",
-  "at": "2026-11-14T21:25:22Z",
-  "source": {
-    "kind": "MANUAL"
-  },
-  "package": {
-    "winget": {
-      "id": "Contoso.App"
-    }
-  },
-  "installedVersion": "4.1.0",
-  "availableVersion": "4.2.0",
-  "state": "WAITING",
-  "waiting": {
-    "reason": "APP_RUNNING",
-    "phase": "COUNTDOWN",
-    "holders": [
-      {
-        "app": "Contoso App",
-        "user": "alex"
-      }
-    ],
-    "closesAt": "2026-11-14T21:30:22Z"
-  }
-}
+```mermaid
+flowchart TD
+    Start["Update Request Received"] --> Gate{"Can Update Now?"}
+    Gate -->|"No"| Wait["Build Waiting Payload"]
+    Wait --> PublishWait["Publish WAITING Event"]
+    PublishWait --> Gate
+    Gate -->|"Yes"| Execute["Run Package Operation"]
+    Execute --> Result{"Operation Result"}
+    Result -->|"Success"| Done["Build DONE Payload"]
+    Result -->|"Failure"| Failed["Build FAILED Payload"]
+    Done --> PublishDone["Publish Terminal Event"]
+    Failed --> PublishFailed["Publish Terminal Event"]
 ```
 
-The exact serialized representation of `source` and `package` is governed by their shared Rust enums. Integrators should use the endpoint client’s serializers rather than hand-constructing those polymorphic values.
+The module supports repeated waiting events because a request can remain blocked while its phase, holders, or closing time changes. `DONE` and `FAILED` represent terminal observations for that request, while the request-level correlation identifier allows consumers to reconstruct the complete sequence.
 
-## Implementation Guidance
+## Relationships With Surrounding Components
 
-- Generate a new `eventId` for each emitted lifecycle event, even when the request and package are unchanged.
-- Preserve the same `requestId`, machine identity, source, and package across every event for one update attempt.
-- Use an event timestamp that progresses monotonically for a given request and machine; earlier events can be discarded as stale.
-- Emit only the detail object that corresponds to `state`, and omit irrelevant optional fields.
-- Include installed and available versions whenever the package manager can determine them, because the server persists these values for the device state.
-- Treat `DONE` as terminal whether the result is `UPGRADED` or `ALREADY_LATEST`.
-- Include an actionable `message` and package-manager `exitCode` for failures when available.
-- Do not infer a retry from this contract. Retry scheduling and package-removal checks are server-side policy decisions.
+The module tree places this model alongside the following related areas:
 
-## Maintenance Notes
+- The package-update command model supplies the incoming update request and its source information.
+- The package reference model identifies the package and provides package matching information.
+- The package-update command handler receives update commands and initiates processing.
+- The package-update run manager coordinates package-manager execution and restart signals.
+- The package-update order store tracks submitted, installing, changed, and finished operations.
+- The package-update status reporter publishes rejected or superseded outcomes.
+- The package manager report publisher forwards package-management information to downstream services.
+- The result store and delivery models provide broader delivery durability and acknowledgement behavior.
 
-Changing enum spellings, JSON field names, subject construction, or the meaning of terminal states is a protocol change. The endpoint Rust client and the Java listener must remain compatible because the listener deserializes events from the machine-scoped NATS subject and maps the state-specific payloads into persisted software-action state and execution history.
+These components are described here by role because their documentation files were not generated or verified in this run. The source implementation linked above is the verified implementation reference for this module.
 
-When adding a lifecycle state or detail field, update the endpoint producer, server listener validation, state reducer, execution recorder, persistence schema, and user-facing software-action projections together. Ensure duplicate and stale-event behavior remains deterministic for the new state.
+## Operational Considerations
+
+### Correlation
+
+Use `requestId` to group all status events for one requested update. Use `eventId` to identify an individual event and prevent duplicate processing where the consumer requires idempotency.
+
+### Retry Decisions
+
+Use `FailReason::retryable` or the corresponding wire classification for a first-level retry policy. Do not retry automatically for permanent conditions such as an absent manager, unsupported package, superseded request, or a package that cannot be upgraded.
+
+### Version Reporting
+
+Treat `installedVersion` and `availableVersion` as optional observations. They may be unavailable during early waiting events or when the package manager cannot provide version data. The completion result remains authoritative for distinguishing an upgrade from an already-current package.
+
+### Waiting Details
+
+A waiting event can contain zero or more holders. An empty holder list does not mean that the update is ready; the `reason` and `phase` fields remain authoritative. `closesAt` is optional and should be treated as an estimate or protocol-defined deadline rather than as proof that an application has closed.
+
+### Forward Compatibility
+
+Consumers should preserve unknown fields when acting as pass-through components and should avoid assuming that every future state-specific field is present. The current model uses explicit enums, so protocol evolution should be coordinated with all status publishers and consumers.
+
+## Summary
+
+Model Package Update Status is the shared wire model for package-update lifecycle reporting in the OpenFrame client. It combines machine and request correlation, package and source identity, state-specific payloads, machine-scoped subject routing, and retry-aware failure classification. Its narrow responsibility keeps package-manager execution separate from status transport while giving downstream systems enough information to display progress, determine terminal outcomes, and make safe retry decisions.

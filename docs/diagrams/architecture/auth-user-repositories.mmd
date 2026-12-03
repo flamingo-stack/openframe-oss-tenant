@@ -1,0 +1,5 @@
+flowchart LR
+    Caller["Authentication or User Service"] -->|"CustomAuthUserRepository"| Contract["CustomAuthUserRepository"]
+    Contract -->|"implemented by"| Impl["CustomAuthUserRepositoryImpl"]
+    Impl -->|"MongoTemplate updateFirst"| Mongo["MongoDB AuthUser Document"]
+    Impl -->|"targets"| AuthUser["AuthUser Entity"]

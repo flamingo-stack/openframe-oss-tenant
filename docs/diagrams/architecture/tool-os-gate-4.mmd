@@ -1,0 +1,16 @@
+sequenceDiagram
+    participant Operation as Tool Operation
+    participant Gate as Tool Os Gate
+    participant Config as Download Configuration
+    participant Version as Current OS Version
+
+    Operation->>Gate: Provide configs and current version
+    Gate->>Config: Check applicable OS configuration
+    Gate->>Version: Compare current version with minimum
+    alt Version is sufficient
+        Gate-->>Operation: No shortfall
+        Operation->>Operation: Continue tool change
+    else Version is too old
+        Gate-->>Operation: Shortfall explanation
+        Operation->>Operation: Reject or report unsupported change
+    end

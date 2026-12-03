@@ -1,0 +1,8 @@
+flowchart LR
+    FleetMdm["Fleet MDM JSON"] --> Jackson["Jackson Deserialization"]
+    Jackson --> Host["AssignedHost"]
+    Jackson --> Table["OsqueryTableSchema"]
+    Table --> Column["OsqueryColumnSchema"]
+    Host --> Consumers["OpenFrame Consuming Services"]
+    Table --> Consumers
+    Column --> Consumers

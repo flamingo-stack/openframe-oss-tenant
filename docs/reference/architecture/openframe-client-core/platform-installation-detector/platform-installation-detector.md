@@ -1,14 +1,41 @@
 # Platform Installation Detector
 
-Platform Installation Detector determines whether a requested integrated tool is already installed as a **service** on the current endpoint. It is a small, synchronous, platform-specific adapter in the Rust OpenFrame client runtime. Its single public function, `detect_actual_installation`, returns installation metadata only when the operating-system service registration can be positively identified; it does not install, start, stop, or modify software.
+The Platform Installation Detector identifies whether a managed tool is already installed as a platform service. It is a small, platform-aware component in the OpenFrame client runtime. The detector receives a tool identifier, its download and installation configuration, and a `DirectoryManager`, then returns an `Installation` model when the configured service can be found.
 
-The implementation is supplied by the `openframe_agent_lib` Cargo dependency from the OpenFrame OSS Library, pinned by this repository at version `v0.0.5`. The OpenFrame client assembles and runs that library code. The implementation source is [installation_detector.rs](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/clients/openframe-client/src/platform/installation_detector.rs).
+The implementation is provided by the OpenFrame OSS Library's `openframe_agent_lib` artifact and is run by the OpenFrame client in this repository. The source is [installation_detector.rs](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/platform/installation_detector.rs).
 
-## Purpose and Contract
+## Purpose And Scope
 
-The module exposes this conceptual operation:
+The Platform Installation Detector answers a narrow operational question:
 
-```rust
+> Does the configured service installation already exist on this machine?
+
+It does not install, start, stop, repair, or remove a service. It also does not inspect the executable on disk directly. When a service is found, it constructs an `Installation::Service` value and derives the expected executable path through the supplied `DirectoryManager`.
+
+The detector currently supports service detection on macOS and Windows. Non-service installation types and non-macOS Unix targets return no detection result in the provided implementation.
+
+## Module Context
+
+The detector belongs to the OpenFrame client platform layer. Its inputs come from the tool installation model and platform directory abstraction, while its result is consumed by higher-level tool installation and reconciliation code.
+
+```mermaid
+flowchart LR
+    Config["Download Configuration"] --> Detector["Platform Installation Detector"]
+    Directories["Directory Manager"] --> Detector
+    Detector --> Installation["Installation Model"]
+    Installation --> Reconciliation["Tool Installation Reconciliation"]
+    Platform["Operating System"] --> Detector
+```
+
+The implementation is part of the upstream `openframe_agent_lib` client library at version `v0.0.5`, which this repository consumes for client runtime behavior. The detector's source file is therefore maintained outside this repository, while the resulting behavior is part of the client deployed by this repository.
+
+## Core API
+
+### `detect_actual_installation`
+
+`detect_actual_installation` is the public entry point:
+
+```text
 fn detect_actual_installation(
     tool_id: &str,
     config: &DownloadConfiguration,
@@ -16,120 +43,208 @@ fn detect_actual_installation(
 ) -> Option<Installation>
 ```
 
-Its inputs have distinct responsibilities:
+Its parameters have these roles:
 
-| Input | Role in detection |
-|---|---|
-| `tool_id` | Identifies the tool for structured diagnostic logging and for resolving its managed executable path. |
-| `DownloadConfiguration` | Supplies the installation classification, optional service name, and target file name. |
-| `DirectoryManager` | Resolves the expected executable location in the client-managed tool directory. |
+| Parameter | Role |
+| --- | --- |
+| `tool_id` | Identifies the managed tool for diagnostic logging and executable-path resolution. |
+| `config` | Supplies the installation type, optional service name, and target executable filename. |
+| `directory_manager` | Resolves the expected tool executable path when a service is detected. |
 
-A successful result is `Some(Installation::Service { service_name, executable_path })`. Every unsupported installation type, absent service name, unsupported platform, or failed registration check results in `None`.
+The return value is optional:
 
-The detector recognizes only the `Service` installation variant. `Standard` and `GuiApp` are deliberate no-result paths, rather than generic filesystem scans. This keeps the function narrowly focused on validating service registration.
+- `Some(Installation::Service { ... })` means the configured service was found.
+- `None` means the installation type is unsupported by this detector, the service name is missing, or the platform-specific service lookup did not find a match.
 
-## Architectural Position
+## Detection Algorithm
 
-Platform Installation Detector sits between tool download metadata and host-specific service inspection. It reuses the platform directory abstraction to report a predictable executable path but does not alter the service manager or the filesystem.
-
-```mermaid
-flowchart LR
-    ToolWorkflow["Tool workflow"] --> Detector["Platform Installation Detector"]
-    DownloadConfig["DownloadConfiguration"] --> Detector
-    DirectoryManager["DirectoryManager"] --> Detector
-    Detector --> InstallType{"Service installation type?"}
-    InstallType -->|"no"| NoResult["None"]
-    InstallType -->|"yes"| ServiceName{"Service name present?"}
-    ServiceName -->|"no"| NoResult
-    ServiceName -->|"yes"| PlatformCheck["Platform-specific registration check"]
-    PlatformCheck -->|"detected"| ServiceResult["Installation Service metadata"]
-    PlatformCheck -->|"not detected"| NoResult
-```
-
-### Collaborating Types
-
-- **DownloadConfiguration** carries `installation_type`, `service_name`, and `target_file_name`, alongside download metadata such as the source file and target operating system. Platform Installation Detector uses the first three fields; it does not evaluate the configuration's operating-system field.
-- **InstallationType** distinguishes `Standard`, `GuiApp`, and `Service`. Only `Service` is eligible for detection.
-- **Installation** is the return model. The service variant preserves a service name and supports an optional executable path.
-- **DirectoryManager** computes the expected per-tool executable path using the tool identifier and configured target filename.
-- **System Service** supplies the Windows `service_exists` check. That helper treats a successful Windows service-status query as evidence that the named service exists.
+The public function dispatches on `config.installation_type`.
 
 ```mermaid
 flowchart TD
-    Detector["Platform Installation Detector"] --> ConfigModel["DownloadConfiguration"]
-    Detector --> InstallModel["Installation"]
-    Detector --> DirectoryApi["DirectoryManager"]
-    Detector --> MacRegistration["LaunchDaemon plist check"]
-    Detector --> WindowsService["Windows service existence check"]
-    DirectoryApi --> ExecutablePath["Expected tool executable path"]
-    MacRegistration --> InstallModel
-    WindowsService --> InstallModel
-    ExecutablePath --> InstallModel
+    Start["Start Detection"] --> Type{"Installation Type?"}
+    Type -->|"Service"| Service["Detect Service"]
+    Type -->|"GUI App"| NoGui["Return None"]
+    Type -->|"Standard"| NoStandard["Return None"]
+    Service --> Name{"Service Name Present?"}
+    Name -->|"No"| NoName["Return None"]
+    Name -->|"Yes"| Platform{"Target Platform"}
+    Platform -->|"macOS"| Plist["Check LaunchDaemon Plist"]
+    Platform -->|"Windows"| WindowsService["Check Windows Service"]
+    Platform -->|"Other Unix"| OtherUnix["No Service Lookup"]
+    Plist --> Found{"Service Found?"}
+    WindowsService --> Found
+    OtherUnix --> NoMatch["Return None"]
+    Found -->|"No"| NoMatch
+    Found -->|"Yes"| Path["Resolve Tool Executable Path"]
+    Path --> Result["Return Installation::Service"]
 ```
 
-## Detection Rules by Platform
+### Installation Type Dispatch
 
-| Build target | Service-registration evidence | Result when evidence exists | Result otherwise |
-|---|---|---|---|
-| macOS | A plist exists at `/Library/LaunchDaemons/{service name}.plist` | Service installation with the configured service name and computed executable path | `None` |
-| Windows | The system-service helper can query the configured service successfully | Service installation with the configured service name and computed executable path | `None` |
-| Unix other than macOS | No probe is implemented | `None` | `None` |
-| Any platform for `Standard` or `GuiApp` | Not applicable | `None` | `None` |
+The detector handles the three installation types represented by the provided model:
 
-The macOS implementation emits an informational tracing event that includes the tool identifier and plist path. Windows emits an analogous event with the service name. These logs record positive detection only.
+| Installation Type | Behavior |
+| --- | --- |
+| `Service` | Delegates to the platform-specific service detector. |
+| `GuiApp` | Returns `None`; GUI application detection is not implemented here. |
+| `Standard` | Returns `None`; standard file-based detection is not implemented here. |
 
-## Detection Process
+This dispatch is intentionally conservative. A missing result does not necessarily prove that a tool is absent; it means that this component did not recognize an installation using its supported checks.
 
-The decision sequence is intentionally short and has no side effects:
+## Platform-Specific Behavior
+
+### macOS
+
+For a service installation, the detector builds the LaunchDaemon path:
+
+```text
+/Library/LaunchDaemons/{service_name}.plist
+```
+
+It checks whether that path exists. If it exists, the detector logs the tool identifier and plist path, resolves the expected executable path through `DirectoryManager::get_tool_executable_path`, and returns an `Installation::Service` containing:
+
+- The configured service name.
+- The resolved executable path as a string.
+
+The macOS check identifies the service by the presence of its LaunchDaemon plist. It does not validate plist contents, process state, launch status, or executable existence in this function.
+
+### Windows
+
+On Windows, the detector delegates service existence checking to `crate::platform::system_service::service_exists(service_name)`. If the service exists, it logs the tool identifier and service name, resolves the expected executable path through the directory manager, and returns an `Installation::Service` with the same two fields as the macOS path.
+
+The Windows branch checks service registration rather than whether the service is currently running. Service lifecycle operations remain the responsibility of the platform system-service layer.
+
+### Other Unix Targets
+
+On Unix targets other than macOS, the service branch deliberately performs no lookup. It references the arguments only to avoid unused-variable warnings and returns `None`.
+
+This means Linux and other non-macOS Unix systems require a future platform-specific implementation if service installation detection is needed there.
+
+## Result Construction
+
+The successful result has the following conceptual shape:
+
+```text
+Installation::Service {
+    service_name: configured_service_name,
+    executable_path: resolved_tool_executable_path,
+}
+```
+
+The executable path is resolved only after the platform-specific service check succeeds. This avoids producing a service installation record for a service that was not found and keeps path construction centralized in `DirectoryManager`.
 
 ```mermaid
 sequenceDiagram
     participant Caller
-    participant Detector as "Platform Installation Detector"
-    participant Directories as "DirectoryManager"
-    participant Host as "Operating system"
-    Caller->>Detector: detect_actual_installation(tool ID, config, directories)
+    participant Detector
+    participant OS
+    participant Dirs
+    Caller->>Detector: detect_actual_installation(tool_id, config, directories)
     Detector->>Detector: Inspect installation type
-    alt Service configuration
-        Detector->>Detector: Read service name
-        alt Service name missing
-            Detector-->>Caller: None
-        else Service name available
-            Detector->>Host: Check platform service registration
-            alt Registration found
-                Detector->>Directories: Resolve tool executable path
-                Directories-->>Detector: Expected executable path
-                Detector-->>Caller: Service installation metadata
-            else Registration absent or unsupported platform
-                Detector-->>Caller: None
-            end
-        end
-    else Standard or GUI application configuration
+    Detector->>OS: Check service registration or LaunchDaemon plist
+    OS-->>Detector: Exists or does not exist
+    alt Service exists
+        Detector->>Dirs: Resolve tool executable path
+        Dirs-->>Detector: Executable path
+        Detector-->>Caller: Installation::Service
+    else Service is absent
         Detector-->>Caller: None
     end
 ```
 
-## Result Semantics and Limitations
+## Dependencies And Collaborators
 
-A positive result establishes that a matching **service registration artifact** was found. It does not independently prove that the executable returned by `DirectoryManager` exists, is runnable, or is the binary registered with the service. The path is derived from client-managed directory conventions and `target_file_name` after registration is detected.
+The detector relies on a small set of models and platform services:
 
-Likewise, a `None` result means only that this module did not establish a recognized service installation. It must not be treated as universal proof that the tool is absent, because:
+| Collaborator | Contribution |
+| --- | --- |
+| `DownloadConfiguration` | Provides `installation_type`, `service_name`, and `target_file_name`. |
+| `Installation` | Represents the detected installation, specifically the `Service` variant. |
+| `InstallationType` | Selects service, GUI application, or standard detection behavior. |
+| `DirectoryManager` | Computes the expected executable path for the managed tool. |
+| `system_service::service_exists` | Checks Windows service registration. |
+| `tracing::info` | Records successful detection events. |
+| `std::path::Path` | Checks the macOS LaunchDaemon plist path. |
 
-- standard and GUI application installation types are intentionally not detected;
-- non-macOS Unix builds intentionally have no service probe;
-- macOS checks only the expected LaunchDaemon plist location; and
-- Windows delegates to the service-status query through the system-service helper.
+The detector does not make network requests, persist state, invoke shell commands, or modify the filesystem. Its observable side effects are limited to informational logging and any path-resolution behavior encapsulated by `DirectoryManager`.
 
-Callers that need process liveness, executable integrity, service state, or discovery of non-service applications should use the appropriate platform, process, directory, or tool-management capabilities rather than widening this detector's contract.
+## Process States And Outcomes
+
+The following table describes the meaningful outcomes from the caller's perspective:
+
+| Condition | Outcome | Interpretation |
+| --- | --- | --- |
+| Installation type is `GuiApp` | `None` | This detector does not identify GUI app installations. |
+| Installation type is `Standard` | `None` | This detector does not identify standard installations. |
+| Installation type is `Service` but `service_name` is absent | `None` | There is no service identity to query. |
+| macOS plist is absent | `None` | The expected LaunchDaemon registration was not found. |
+| Windows service is absent | `None` | The named Windows service was not found. |
+| Non-macOS Unix target | `None` | No service lookup is implemented for that target. |
+| Supported service exists | `Some(Installation::Service)` | A service installation record can be used by higher-level reconciliation. |
+
+A `None` result should therefore be treated as “not detected by this strategy,” not as a universal assertion that no installation exists.
+
+## Integration With Tool Installation
+
+The detector is most useful during tool installation reconciliation. A higher-level caller can use the result to distinguish a previously registered service from a missing service before deciding whether to install or update a tool.
+
+```mermaid
+flowchart TD
+    Request["Tool Installation Request"] --> Config["Read Download Configuration"]
+    Config --> Detect["Detect Actual Installation"]
+    Detect --> Existing{"Existing Service Detected?"}
+    Existing -->|"Yes"| Reconcile["Reconcile Existing Installation"]
+    Existing -->|"No"| Install["Use Installation Workflow"]
+    Reconcile --> Verify["Continue With Tool State Handling"]
+    Install --> Verify
+```
+
+The detector itself does not define the subsequent action. This separation keeps platform discovery independent from installation, update, and service lifecycle policies.
+
+## Logging And Observability
+
+Successful service detections emit an informational tracing event containing the `tool_id`:
+
+- On macOS, the event includes the detected LaunchDaemon plist path.
+- On Windows, the event includes the detected service name.
+
+No success log is emitted by this function when detection returns `None`. Callers that need to explain an unsuccessful detection must add context at a higher layer, because the detector intentionally collapses several causes into the same optional result.
+
+## Platform And Build Considerations
+
+The implementation uses conditional compilation:
+
+- The macOS code is compiled only for `target_os = "macos"`.
+- The Windows code is compiled only for `windows`.
+- The fallback Unix block is compiled for Unix targets other than macOS.
+
+This design prevents platform-specific APIs from being compiled into incompatible targets. It also means platform behavior must be evaluated with a build artifact targeting the platform under investigation; inspecting behavior on one operating system does not validate the other branches.
+
+## Limitations And Extension Points
+
+The current implementation has several deliberate boundaries:
+
+1. GUI application detection always returns `None`.
+2. Standard installation detection always returns `None`.
+3. Non-macOS Unix service detection is not implemented.
+4. macOS detection checks plist presence, but not service health or plist validity.
+5. Windows detection checks service registration, but not running state or executable validity.
+6. The executable path is derived from configuration and directory rules rather than read from the service registration itself.
+7. Missing service names are handled as an ordinary negative result rather than an error.
+
+Potential extensions should preserve the existing optional-result contract unless callers are deliberately migrated. A new platform detector should also keep discovery separate from lifecycle operations and should use `DirectoryManager` for path conventions rather than duplicating directory logic.
 
 ## Maintenance Guidance
 
-When extending Platform Installation Detector, preserve the separation between **evidence collection** and **installation lifecycle management**:
+When changing this module, verify the following behaviors on the relevant target platform:
 
-1. Add an installation-type branch only when the returned `Installation` model can accurately describe its evidence.
-2. Make each platform probe conditional at compile time so unsupported hosts retain a safe `None` result.
-3. Require the minimum configuration needed by the probe before querying host state. For service detection, that is `service_name`.
-4. Keep executable-path resolution delegated to `DirectoryManager`; avoid duplicating platform directory conventions in this module.
-5. Document whether any new probe verifies a registration record, a file, a running process, or another distinct kind of evidence.
+- Service configurations with and without a service name.
+- Existing and missing macOS LaunchDaemon plists.
+- Existing and missing Windows services.
+- Service configurations whose executable filename differs from the default.
+- `GuiApp` and `Standard` configurations.
+- Non-macOS Unix compilation and runtime behavior.
+- Informational logs for successful detection.
 
-This approach lets higher-level tool installation and update workflows distinguish an observed service registration from an assumed or requested installation without performing destructive checks.
+The authoritative implementation is maintained in the OpenFrame OSS Library source linked above. Changes to this behavior may require updating the pinned upstream library consumed by the OpenFrame client runtime.

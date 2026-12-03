@@ -1,201 +1,316 @@
 # Update Handler Service
 
-The Update Handler Service finalizes an OpenFrame client self-update after the client process starts again. It is implemented by `UpdateHandlerService` in the OpenFrame OSS Library's Rust client and is assembled into this repository's OpenFrame client runtime through the `openframe_agent_lib` dependency. Its responsibility is recovery-oriented: it reads persisted update state, decides whether the running binary proves success, preserves rollback protection, records failures, settles deferred delivery results, and publishes the version now running on the device.
+The Update Handler Service is the OpenFrame Client component responsible for reconciling an on-disk client-update state with the binary that is currently running. It runs during client startup and coordinates update verification, crash-loop protection, rollback launching, delivery-result settlement, version publication, and cleanup.
 
-The implementation is in the [Update Handler Service source](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/clients/openframe-client/src/services/update_handler_service.rs).
+The implementation is supplied by the `openframe_agent_lib` Rust artifact from OpenFrame OSS Library and is used by this repository's OpenFrame Client. The documented source is [update_handler_service.rs](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/services/update_handler_service.rs).
 
-## Responsibilities
+## Purpose And Responsibilities
 
-- Construct an `UpdateHandlerService` from persistence, cleanup, version-reporting, identity, last-known-good, and result-store collaborators.
-- Count restarts while an update remains in `UpdaterLaunched` or `Verifying`, enforcing the configured crash-loop limit.
-- Determine success by comparing the compiled-in `OPENFRAME_VERSION` with the persisted target version.
-- Promote a verified binary to the last-known-good reserve and retain only the configured number of updater transcripts.
-- Mark client update bookkeeping as `Updated` or `Failed` without letting bookkeeping failures prevent recovery.
-- Settle client-update deliveries that were intentionally held while the client restarted, then record their applied sequence when the result is successful.
-- On Windows and macOS, attempt a reserve-binary rollback when the crash-loop guard declares an unresolved update failed.
-- Publish the running `openframe-client` version through the installed-agent publisher, retrying publication up to five times.
+Update Handler Service has five closely related responsibilities:
 
-## Position in the Client Update Lifecycle
+- **Startup reconciliation:** Loads persisted update state and determines whether the running binary represents a successful update, an incomplete update, or a failed update.
+- **Boot-attempt accounting:** Counts unresolved boots while an updater is launched or verification is in progress. Once the configured crash-loop threshold is reached, it marks the update failed and can launch a reserve rollback on supported platforms.
+- **Outcome reporting:** Settles pending `CLIENT_UPDATE` deliveries through the result store, including the error reason for failed updates and applied sequence recording for successful updates.
+- **Post-update finalization:** Promotes the updated binary to the last-known-good anchor, removes pre-swap files, updates client bookkeeping, prunes updater transcripts, and clears state.
+- **Installed-version publication:** Publishes the compiled OpenFrame Client version to the installed-agent message channel, retrying transient publication failures.
 
-An update command is processed by the client update path before this service runs. The client update service reserves exclusive update work, rejects invalid versions, avoids an already-running version, applies downgrade protection using the last-known-good anchor, writes update state immediately before updater launch, and changes the client status to `Updating`. The Update Handler Service runs after process startup to reconcile that durable state with the executable that actually started.
+The service does not download or install the update itself. Those operations are performed by the updater and update-launching components. Update Handler Service evaluates the result after a restart and performs the durable bookkeeping that makes the result observable and recoverable.
+
+## Architectural Position
+
+Update Handler Service sits at the boundary between startup lifecycle management, persistent update state, platform-specific updater launching, and backend-facing result publication.
 
 ```mermaid
 flowchart LR
-    CommandListener["Command listener"] --> ClientUpdateHandler["Client update handler"]
-    ClientUpdateHandler --> UpdateService["Client update service"]
-    UpdateService --> StateFile["Persisted update state"]
-    UpdateService --> Updater["Platform updater"]
-    Updater --> RestartedClient["Restarted OpenFrame client"]
-    RestartedClient --> Handler["Update Handler Service"]
-    Handler --> ClientInfo["Client version and update status"]
-    Handler --> Lkg["Last-known-good reserve"]
-    Handler --> ResultStore["Deferred delivery result store"]
-    Handler --> Publisher["Installed-agent version publisher"]
-```
-
-The Update Handler Service is not the component that downloads or swaps the executable. That work belongs to the client update service and platform updater. It is the post-restart authority that converts persisted update state into an observed outcome.
-
-## Architecture and Collaborators
-
-The service is constructed with seven collaborators. They separate durable state, cleanup, rollback safety, messaging, machine identity, and delivery completion from the decision logic.
-
-```mermaid
-flowchart TD
-    Handler["Update Handler Service"] --> StateService["Update State Service"]
-    Handler --> ClientInfo["OpenFrame Client Info Service"]
+    Startup["Client Startup"] --> Handler["Update Handler Service"]
+    Handler --> State["Update State Service"]
+    Handler --> Info["OpenFrame Client Info Service"]
     Handler --> Cleanup["Update Cleanup Service"]
-    Handler --> Lkg["Last-known-good Service"]
-    Handler --> InstalledPublisher["Installed-agent Message Publisher"]
+    Handler --> Lkg["Last-Known-Good Service"]
+    Handler --> Result["Result Store"]
+    Handler --> Publisher["Installed Agent Message Publisher"]
     Handler --> Config["Agent Configuration Service"]
-    Handler --> Results["Result Store"]
-    StateService --> StateFile["Update state file"]
-    Lkg --> Reserve["Reserve binary and anchor"]
-    Cleanup --> UpdateArtifacts["Staged update artifacts"]
-    Results --> DeliveryLedger["Delivery ledger"]
-    InstalledPublisher --> Nats["NATS notification"]
+    Handler --> Launcher["Platform Updater Launcher"]
+    Result --> Backend["Backend Delivery Tracking"]
+    Publisher --> Messaging["Installed-Agent Message Channel"]
+    Launcher --> Restart["Client Restart"]
+    Restart --> Startup
 ```
 
-| Collaborator | Role in Update Handler Service |
+### Runtime Dependency
+
+The service is part of the OpenFrame Client implementation in the OpenFrame OSS Library. In this repository's ecosystem, the client consumes the `openframe_agent_lib` Cargo artifact at version `v0.0.5`. The service therefore executes inside the client process rather than as an independent tenant service.
+
+## Core Collaborators
+
+| Collaborator | Role In Update Handling |
 | --- | --- |
-| `UpdateStateService` | Loads, saves, clears, and locates the durable `UpdateState`. Its save operation serializes state as JSON and writes it atomically. |
-| `OpenFrameClientInfoService` | Records the target version and the `Updated` or `Failed` update status for client bookkeeping. Failures are logged and do not abort handling. |
-| `UpdateCleanupService` | Removes the pre-swap copy on success and performs broader artifact cleanup after either terminal result. |
-| `LastKnownGoodService` | Promotes a verified running binary to the reserve, supplies paths for updater rollback, and prunes updater transcripts. Promotion copies the running executable into the reserve before writing the version anchor. |
-| `InstalledAgentMessagePublisher` | Publishes the running OpenFrame client version after startup. |
-| `AgentConfigurationService` | Provides the device machine identifier required for version publication and successful delivery-sequence recording. |
-| `ResultStore` | Settles client-update deliveries in `AwaitingRestart`; successful settlements record their applied delivery sequence. |
+| `UpdateStateService` | Loads, saves, reads, and clears the persisted `UpdateState`, including the target version, phase, boot attempts, and last error. |
+| `OpenFrameClientInfoService` | Records the client version and exposes `Updated` or `Failed` update status. |
+| `UpdateCleanupService` | Removes pre-swap files and cleans temporary update artifacts after either success or failure. |
+| `LastKnownGoodService` | Promotes a verified binary, provides rollback paths and boot-marker paths, and prunes updater transcripts. |
+| `InstalledAgentMessagePublisher` | Publishes the running `openframe-client` version after startup. |
+| `AgentConfigurationService` | Resolves the machine identifier used for delivery-sequence recording and installed-version publication. |
+| `ResultStore` | Settles deliveries waiting for a restart and records successful applied sequences. |
+| Platform updater launcher | Starts a reserve rollback on Windows and macOS when the crash-loop guard determines that an update cannot become healthy. |
 
-## Durable Update State
+## Lifecycle And State Model
 
-`UpdateState` includes the requested target version, the updater phase, a boot-attempt counter, an optional start timestamp, and an optional error written by the updater. The handler only makes a success decision from the target version and the compiled-in running version; this prevents a state file alone from being treated as proof that a binary replacement succeeded.
+The service consumes update states rather than creating the update transaction. The relevant phases are interpreted as follows:
 
-The states relevant to post-start processing are:
+- `UpdaterLaunched` and `Verifying` mean that an update is still expected to become the running version after a restart.
+- Any other phase is treated as failed when the running version does not equal the target version.
+- A target version equal to the compile-time `OPENFRAME_VERSION` is considered already resolved for crash-loop accounting.
 
 ```mermaid
 stateDiagram-v2
     [*] --> NoState
-    NoState --> AwaitingLaunch: "Update request persists state"
-    AwaitingLaunch --> UpdaterLaunched: "Updater starts"
-    UpdaterLaunched --> Verifying: "Replacement requires verification"
-    UpdaterLaunched --> Success: "Running version equals target"
-    Verifying --> Success: "Running version equals target"
-    AwaitingLaunch --> Failure: "Client restarts before updater launch"
-    UpdaterLaunched --> Failure: "Crash-loop limit reached"
-    Verifying --> Failure: "Crash-loop limit reached"
-    Success --> Cleaned
-    Failure --> Cleaned
-    Cleaned --> [*]
+    NoState --> Interrupted: Startup has no persisted state
+    NoState --> Evaluating: Persisted state found
+    Evaluating --> Success: Running version equals target
+    Evaluating --> AwaitingVerification: Phase is UpdaterLaunched or Verifying
+    Evaluating --> Failed: Other phase and versions differ
+    AwaitingVerification --> BootCounted: Boot attempt below threshold
+    AwaitingVerification --> CrashLoopFailure: Boot threshold reached
+    BootCounted --> AwaitingVerification: State saved for next boot
+    CrashLoopFailure --> RollbackLaunch: Windows or macOS
+    CrashLoopFailure --> Failed: Other platform
+    Success --> Finalized
+    Failed --> Finalized
+    Interrupted --> Finalized
+    Finalized --> [*]
+    RollbackLaunch --> Finalized
 ```
 
-`handle_pending_update` implements the reconciliation policy:
+## Startup Reconciliation
 
-1. Load persisted update state.
-2. If no state is present, settle any client-update delivery waiting for this restart as failed with the error `interrupted by agent restart before the updater started`.
-3. If the running version equals the target version, execute the success path.
-4. If the version differs but the phase is `UpdaterLaunched` or `Verifying`, retain the state for a later boot instead of prematurely declaring failure.
-5. For any other phase with a version mismatch, execute the failure path.
+### `handle_pending_update`
 
-## Boot Attempt and Crash-Loop Protection
+`handle_pending_update` is the primary startup reconciliation entry point.
 
-`record_boot_attempt` is intended for startup processing before pending-update reconciliation. It loads state and only accounts for unresolved updates in `UpdaterLaunched` or `Verifying`.
+1. It loads the persisted update state.
+2. If no state exists, it settles a pending client-update delivery as failed with the message `interrupted by agent restart before the updater started`. This handles an update request that was interrupted before the updater could persist usable state.
+3. If state exists, it logs the target version, phase, and boot-attempt count.
+4. It compares the target version with the compile-time `OPENFRAME_VERSION`.
+5. If the versions match, it invokes the success path.
+6. If they differ and the phase is `UpdaterLaunched` or `Verifying`, it preserves the state for a later boot.
+7. If they differ and the phase is anything else, it invokes the failure path.
 
-- State in other phases is ignored.
-- If the state already targets the version that is currently running, the method does not increment the counter. This avoids classifying a successful update as a crash loop merely because its state has not yet been cleared.
-- Otherwise, it increments `boot_attempts`, atomically persists the state, and logs the attempt against `CRASH_LOOP_MAX_BOOT_ATTEMPTS`.
-- When the count has reached the configured maximum, the service invokes the failure path and attempts reserve rollback.
+The service intentionally does not declare an update successful merely because the updater launched. Success requires the running executable to report the target version.
 
-```mermaid
-flowchart TD
-    Start["Client startup"] --> Load["Load update state"]
-    Load --> Exists{"State exists?"}
-    Exists -->|"No"| Done["No boot accounting"]
-    Exists -->|"Yes"| Relevant{"Phase is unresolved?"}
-    Relevant -->|"No"| Done
-    Relevant -->|"Yes"| TargetMatches{"Target equals running version?"}
-    TargetMatches -->|"Yes"| Done
-    TargetMatches -->|"No"| Limit{"Boot limit reached?"}
-    Limit -->|"No"| Increment["Increment and save boot attempts"]
-    Increment --> Done
-    Limit -->|"Yes"| Failed["Handle update failure"]
-    Failed --> Rollback["Launch reserve rollback on Windows or macOS"]
-    Rollback --> Done
-```
+## Boot Attempts And Crash-Loop Protection
 
-Reserve rollback is currently attempted only on Windows and macOS. The handler resolves the current executable and launches the platform updater in rollback-only mode with the state-file path, service name, target version, boot-marker path, reserve path, and a new rollback transcript path. Errors launching rollback are logged; they do not undo failure recording.
+### `record_boot_attempt`
 
-## Successful Update Processing
+`record_boot_attempt` protects the client from repeatedly booting an unverified update:
 
-The success path is entered only when `OPENFRAME_VERSION` equals the persisted target version. Its ordering favors recovery and cleanup while making external bookkeeping best-effort.
+- With no persisted state, it returns successfully without changing anything.
+- With a phase other than `UpdaterLaunched` or `Verifying`, it does not count the boot.
+- If the target equals `OPENFRAME_VERSION`, it skips crash-loop accounting because the target is already running.
+- If `boot_attempts` has reached `CRASH_LOOP_MAX_BOOT_ATTEMPTS`, it marks the update failed and attempts a reserve rollback.
+- Otherwise, it increments `boot_attempts`, saves the state, and leaves the update pending for the next startup.
+
+The threshold comparison occurs before incrementing the counter. Consequently, the configured constant defines the maximum number of unresolved attempts tolerated by the guard as represented in persisted state.
+
+### Reserve Rollback
+
+`launch_reserve_rollback` is private and is invoked only by the crash-loop path. Reserve rollback is currently attempted on Windows and macOS. It constructs `UpdaterParams` with:
+
+- an empty `binary_path`, because the operation is rollback-only;
+- the current executable as `target_exe`;
+- the full service name;
+- the update-state path;
+- the failed target version;
+- the last-known-good boot-marker path;
+- the reserved last-known-good executable path;
+- a new rollback transcript path; and
+- `rollback_only` set to `true`.
+
+On other platforms, the service logs that reserve rollback is not implemented and does not attempt to launch it. Failure to resolve the current executable or failure to launch the updater is logged without replacing the original update error.
+
+## Successful Update Flow
+
+An update succeeds when the persisted target version equals the running `OPENFRAME_VERSION`. The success path performs best-effort external bookkeeping while preserving critical state-service errors for the caller.
 
 ```mermaid
 sequenceDiagram
-    participant Client as "Restarted client"
-    participant Handler as "Update Handler Service"
-    participant Lkg as "Last-known-good Service"
-    participant Info as "Client Info Service"
-    participant Result as "Result Store"
-    participant Cleanup as "Cleanup Service"
-    Client->>Handler: "handle pending update"
-    Handler->>Lkg: "promote target version"
-    Handler->>Cleanup: "remove pre-swap copy"
-    Handler->>Info: "record version and Updated status"
-    Handler->>Result: "settle waiting delivery as Done"
-    Handler->>Result: "record applied delivery sequence"
-    Handler->>Cleanup: "clean update artifacts"
-    Handler->>Lkg: "prune old updater transcripts"
-    Handler->>Handler: "clear update state"
+    participant Boot as Client Startup
+    participant Handler as Update Handler Service
+    participant State as Update State Service
+    participant Lkg as Last-Known-Good Service
+    participant Info as Client Info Service
+    participant Result as Result Store
+    participant Cleanup as Update Cleanup Service
+
+    Boot->>Handler: handle_pending_update()
+    Handler->>State: load()
+    State-->>Handler: target matches running version
+    Handler->>Lkg: promote(target version)
+    Handler->>Cleanup: remove pre-swap copy
+    Handler->>Info: update version and mark Updated
+    Handler->>Result: settle awaiting restart as Done
+    Handler->>Result: record applied sequences
+    Handler->>Cleanup: cleanup all update artifacts
+    Handler->>Lkg: prune updater transcripts
+    Handler->>State: clear()
+    Handler-->>Boot: success
 ```
 
-Specifically, `handle_success`:
+The success sequence is:
 
-1. Attempts to promote the running binary and target version as last-known-good. A promotion failure is logged, preserving any prior anchor rather than blocking completion.
-2. Removes the pre-swap binary copy.
-3. Updates the stored client version and marks the update `Updated`; either operation is best-effort.
-4. Settles deferred client-update delivery results as `Done`.
-5. Cleans all update leftovers, prunes updater transcripts to `UPDATER_TRANSCRIPTS_KEPT`, and clears state. Failure to clear state is returned to the caller because stale state would affect later startup processing.
+1. Promote the target version as the last-known-good anchor. If promotion fails, the previous anchor is retained and processing continues.
+2. Remove the pre-swap copy.
+3. Update the stored client version.
+4. Set client update status to `Updated` for the target version.
+5. Settle waiting client-update deliveries as `Done`.
+6. For each settled delivery with a sequence, record that sequence as applied for the machine.
+7. Run general update cleanup.
+8. Retain only `UPDATER_TRANSCRIPTS_KEPT` updater transcripts.
+9. Clear the persisted update state.
 
-## Failure Processing
+Failures in client-info updates, delivery reporting, cleanup, or transcript pruning are logged as warnings. Failure to clear the update state is returned from the success handler, because leaving completed state behind could cause repeated reconciliation.
 
-`handle_failure` takes the persisted state as evidence of a terminal update failure. It logs the target, phase, and updater-stamped error when available. If the updater did not provide an error, the log directs operators to the updater transcript in the logs directory.
+## Failed Update Flow
 
-The handler then:
+`handle_failure` is used for an explicitly failed state and for a state whose phase is not valid for continued verification.
 
-1. Marks client update status `Failed` with the target version, on a best-effort basis.
-2. Builds a delivery failure reason from `last_error`, or falls back to a phase-specific message.
-3. Settles deferred client-update deliveries as `Failed`.
-4. Cleans update artifacts, prunes retained transcripts, and clears persisted state.
+```mermaid
+flowchart TD
+    Start["Failed or invalid update state"] --> Log["Log target, phase, and last error"]
+    Log --> Status["Set client status to Failed"]
+    Status --> Delivery["Settle awaiting client-update delivery as Failed"]
+    Delivery --> Cleanup["Clean update artifacts"]
+    Cleanup --> Transcripts["Prune updater transcripts"]
+    Transcripts --> Clear["Clear persisted update state"]
+    Clear --> Done["Failure handling complete"]
+```
 
-This makes failure terminal from the client's perspective while retaining the updater transcript as the diagnostic source.
+The failure reason is taken from `UpdateState.last_error` when available. Otherwise, the service constructs a reason from the target version and phase. It then:
 
-## Deferred Delivery Completion
+- marks client update status as `Failed`;
+- settles the waiting delivery as failed with the selected reason;
+- cleans update artifacts;
+- prunes updater transcripts; and
+- clears persisted update state.
 
-A client-update command may be acknowledged as waiting for a restart before the old process exits. The handler uses `delivery_settle_awaiting_restart` with the client-update delivery type to settle only matching ledger records in the `AwaitingRestart` state.
+As with success handling, client-info and delivery-reporting errors are logged rather than replacing the primary failure. Clearing the state remains a returned error.
 
-On a successful result, it retrieves the machine identifier and records each settled delivery's sequence where one is present. The result store only replaces an existing applied sequence when the new sequence is newer for the same machine. This maintains monotonic applied-sequence bookkeeping and helps prevent duplicate update application after message redelivery.
+## Delivery Result Settlement
 
-Delivery settlement is deliberately non-fatal. If the local result store cannot queue a result, the handler logs that the backend will close the delivery on timeout and continues startup recovery.
+`report_delivery` settles only deliveries waiting for the client restart associated with this update. Legacy updates without a matching delivery are harmless because the result store returns an empty set.
+
+The settlement behavior is:
+
+- `Done` is used for a successful version match.
+- `Failed` is used for an interrupted, invalid, or failed update.
+- A failed result carries the state error or a generated fallback reason.
+- If settlement cannot be queued, the service logs that the backend will close the delivery on timeout.
+- Successful settlements with no sequence require no further action.
+- Successful settlements with a sequence are recorded through `record_applied_sequence` using the configured machine identifier.
+- Failed results are not recorded as applied sequences.
+
+This makes delivery reporting durable across the restart that completes the update while avoiding false-positive application records.
 
 ## Running-Version Publication
 
-`publish_running_version` sends an installed-agent message containing:
+### `publish_running_version`
 
-- the configured machine identifier;
-- the agent name `openframe-client`; and
-- the compiled-in `OPENFRAME_VERSION`.
+After startup, `publish_running_version` publishes the compile-time `OPENFRAME_VERSION` as an installed asset named `openframe-client`.
 
-It retries a failed publication once per second for a maximum of five attempts. A missing machine identifier or a final publication failure is logged. Neither condition changes update state, because running-version publication is observational rather than proof of update success.
+The method first resolves the machine identifier. If that succeeds, it attempts publication up to five times. Failed attempts before the final attempt wait one second before retrying. A missing machine identifier or five consecutive publication failures are logged and do not cause the method to return an error because the method has no result value.
 
-## Operational Invariants
+```mermaid
+flowchart LR
+    Start["Startup"] --> Machine["Resolve machine identifier"]
+    Machine -->|"Unavailable"| Log["Log warning and stop"]
+    Machine -->|"Available"| Attempt["Publish running version"]
+    Attempt -->|"Success"| Complete["Log success"]
+    Attempt -->|"Failure and attempts remain"| Wait["Wait one second"]
+    Wait --> Attempt
+    Attempt -->|"Failure after five attempts"| Exhausted["Log final warning"]
+```
 
-- **A version match is the success proof.** The handler does not trust an updater phase alone.
-- **Unresolved verification is retained.** A version mismatch in `UpdaterLaunched` or `Verifying` stays durable across boots until it succeeds or hits the crash-loop guard.
-- **Terminal outcomes clear state.** Both success and failure remove persisted state after cleanup, preventing repeated completion of the same update.
-- **Rollback protection is advanced only after verification.** The last-known-good reserve is promoted during successful reconciliation, not merely when an update is requested.
-- **Bookkeeping does not block recovery.** Client information updates, rollback launch, transcript pruning, and delivery work log failures where appropriate rather than preventing cleanup.
-- **Platform rollback is constrained.** Reserve rollback is not implemented by this service on platforms other than Windows and macOS.
+## Error Handling And Durability
 
-## Maintenance Considerations
+Update Handler Service distinguishes between errors that should stop state reconciliation and errors that should be logged while reconciliation continues.
 
-When changing this module, preserve the relationship between persisted update phases and startup behavior. In particular, avoid clearing state for an update still in `UpdaterLaunched` or `Verifying` when the running version does not match the target, because that would bypass crash-loop detection and defer no diagnostic evidence to the next boot.
+### Returned Errors
 
-Changes to the target-version comparison, boot counter, or result-settlement behavior should be evaluated together with the client update service, update state service, last-known-good service, platform updater launcher, and command listener handler. These components together define request admission, durable handoff to the updater, restart verification, rollback protection, and delivery completion.
+The following operations can cause a handler method to return an error:
+
+- loading update state;
+- saving an incremented boot-attempt count;
+- clearing update state; and
+- errors propagated by the surrounding asynchronous service operations where the method uses `?`.
+
+### Logged And Continued Errors
+
+The service logs and continues when it cannot:
+
+- promote the last-known-good anchor;
+- update client version bookkeeping;
+- set client update status;
+- settle or queue a delivery result;
+- resolve the machine identifier for applied-sequence recording;
+- record an applied sequence;
+- clean update artifacts;
+- prune transcripts; or
+- publish the running version after retries.
+
+This policy favors recovery on the next startup and prevents secondary reporting failures from hiding the primary update outcome.
+
+## Configuration And Persistent Data
+
+The service relies on compile-time and persisted values rather than a separate runtime configuration surface.
+
+| Value | Source | Use |
+| --- | --- | --- |
+| `OPENFRAME_VERSION` | Compile-time environment value | Determines whether the running binary matches the requested target. |
+| `CRASH_LOOP_MAX_BOOT_ATTEMPTS` | Update configuration | Limits unresolved boots before failure handling and reserve rollback. |
+| `UPDATER_TRANSCRIPTS_KEPT` | Update configuration | Controls how many updater transcripts remain after reconciliation. |
+| `UpdateState.target_version` | Persisted update state | Identifies the version being verified. |
+| `UpdateState.phase` | Persisted update state | Determines whether verification may continue. |
+| `UpdateState.boot_attempts` | Persisted update state | Tracks unresolved startup attempts. |
+| `UpdateState.last_error` | Persisted update state | Supplies the failure reason when available. |
+| Machine identifier | Agent configuration | Associates delivery sequences and installed-version messages with a device. |
+
+## Operational Observability
+
+The service emits structured and human-readable tracing messages for the major transitions:
+
+- state discovery and phase inspection;
+- version matches and successful completion;
+- unresolved boot attempts;
+- crash-loop detection;
+- rollback launch or launch failure;
+- update status and delivery-reporting failures;
+- cleanup and transcript-retention problems; and
+- installed-version publication retries.
+
+For an update that does not complete, the updater transcript in the client logs directory is the primary diagnostic artifact when `last_error` is absent or insufficient. The service retains only the configured number of transcripts after reconciliation.
+
+## Platform Behavior
+
+The core reconciliation logic is cross-platform, while reserve rollback is platform-gated:
+
+- **Windows:** Reserve rollback can be launched through the platform updater launcher.
+- **macOS:** Reserve rollback can be launched through the platform updater launcher.
+- **Other platforms:** The crash-loop guard still marks the update failed and cleans state, but logs that reserve rollback is not implemented.
+
+The handler delegates platform-specific executable replacement and restart mechanics to the updater launcher rather than embedding those operations in the service.
+
+## Integration Considerations
+
+When changing Update Handler Service, maintain these invariants:
+
+1. Do not treat `UpdaterLaunched` as success; verify that the running version equals the target.
+2. Preserve update state until the outcome is known or failure handling has completed.
+3. Do not record failed delivery sequences as applied.
+4. Keep last-known-good promotion separate from status reporting so a promotion error does not falsely report a successful anchor.
+5. Retain enough updater transcripts to diagnose failures, subject to `UPDATER_TRANSCRIPTS_KEPT`.
+6. Keep rollback-only launcher parameters distinct from normal update parameters.
+7. Treat delivery and notification failures as secondary errors unless the durable state transition itself cannot be completed.
+
+## Summary
+
+Update Handler Service is the post-restart control point for OpenFrame Client updates. It compares persisted intent with the running binary, guards against crash loops, launches reserve rollback where supported, settles update deliveries, publishes the installed version, and finalizes or clears update artifacts. Its design combines durable state transitions with best-effort observability so that a failed notification or cleanup operation does not obscure the actual update result.

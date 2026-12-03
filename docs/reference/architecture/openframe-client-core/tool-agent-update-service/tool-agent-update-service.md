@@ -1,215 +1,297 @@
 # Tool Agent Update Service
 
-The Tool Agent Update Service applies versioned updates to an OpenFrame Client's installed tools and their associated assets. It is implemented by the `openframe_agent_lib` crate from the OpenFrame OSS Library and runs locally within the repository's OpenFrame Client deployment. Its primary responsibilities are to prevent unsafe concurrent updates, select operating-system-compatible artifacts, replace or migrate installations, maintain the local installed-tool registry, and report installed versions back to the platform.
+The Tool Agent Update Service manages in-place updates and repairs for installed OpenFrame tool agents and their auxiliary assets. It runs inside the Rust OpenFrame client supplied by the `openframe_agent_lib` artifact from OpenFrame OSS Library, which this repository consumes at version `7.0.11`.
 
-The implementation is in the [OpenFrame OSS Library source](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/clients/openframe-client/src/services/tool_agent_update_service.rs).
+The service accepts a `ToolAgentUpdateMessage`, evaluates operating-system and version constraints, downloads the required binaries or assets, safely stops and restarts tools when necessary, persists the resulting installation state, and publishes installed-version notifications. It also repairs interrupted installations and missing binaries without treating a stale update message as permission to downgrade a newer installation.
 
-## Scope and Responsibilities
+The implementation is maintained in the [OpenFrame OSS Library source file](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/services/tool_agent_update_service.rs).
 
-`ToolAgentUpdateService` receives a `ToolAgentUpdateMessage` containing a tool agent identifier, target tool version, platform-specific download configurations, and optional asset updates. It coordinates the following work:
+## Responsibilities
 
-- Finds the local `InstalledTool` record by tool agent identifier.
-- Repairs a tool whose record remains in the `Installing` state or whose expected binary is absent.
-- Rejects version downgrades when the client configuration disallows them.
-- Updates only assets that have a version and at least one download configuration, skipping unchanged assets.
-- Stops a tool before replacing its executable or before an asset-only update batch.
-- Chooses an updater appropriate for a standard executable, operating-system service, or graphical application; it can also migrate between installation types.
-- Persists the resulting tool and asset versions and publishes them using the installed-agent message publisher.
+The Tool Agent Update Service has five primary responsibilities:
 
-The service does not create an installation from an unknown update request. If no local tool record exists, it treats the message as an orphaned update and waits for a separate installation workflow to establish the record.
+- Validate that the requested tool release supports the current operating system.
+- Compare target versions with the installed tool and asset records.
+- Download and stage tool assets before changing a running tool.
+- Apply same-type updates or installation-type migrations, including standard-to-GUI transitions.
+- Persist installation state and publish the installed tool and asset versions.
 
-## System Context
+The service is deliberately conservative around failures. A normal asset-download failure leaves the running tool untouched. A repair may complete the tool repair while deferring failed asset updates. A failed service restart or incomplete repair keeps the registry record in `Installing` so a later update can retry it.
 
-The service is part of the Rust OpenFrame Client supplied by the OpenFrame OSS Library. The surrounding tenant deployment provides the platform services, including the NATS data source used by OpenFrame Client workloads. The update service itself runs on the managed endpoint and changes local files, processes, services, and platform-specific startup configuration.
+## Position In The Client
+
+The service is one part of the client-side tool lifecycle. The command or message listener supplies an update message and coordinates operation locking. The update service coordinates the download, persistence, process-control, platform-update, and notification layers.
 
 ```mermaid
 flowchart LR
-    ControlPlane["OpenFrame platform"] -->|"update message"| CommandHandler["Tool update command handler"]
-    CommandHandler -->|"serialized update"| UpdateService["Tool Agent Update Service"]
-    UpdateService --> Registry["Installed tools registry"]
-    UpdateService --> Downloader["GitHub download service"]
-    Downloader --> ReleaseAsset["Tool release asset"]
-    UpdateService --> Updater["Platform tool updater"]
-    Updater --> Endpoint["Tool files and operating system service"]
-    UpdateService --> Publisher["Installed agent message publisher"]
-    Publisher -->|"installed versions"| NATS["NATS"]
-    NATS --> ControlPlane
+    UpdateMessage["Tool Agent Update Message"] --> UpdateService["Tool Agent Update Service"]
+    UpdateService --> VersionGate["OS And Version Gates"]
+    UpdateService --> Download["GitHub Download Service"]
+    UpdateService --> Registry["Installed Tools Service"]
+    UpdateService --> ProcessControl["Tool Kill Service And Tool Run Manager"]
+    UpdateService --> PlatformUpdate["Platform Tool Updater"]
+    UpdateService --> Files["Directory Manager And Binary Writer"]
+    UpdateService --> Publisher["Installed Agent Message Publisher"]
+    Registry --> Records["Installed Tool Records"]
+    Publisher --> Nats["Client Messaging Transport"]
 ```
+
+The service does not independently discover an update policy or select a release. Those decisions are represented by the incoming `ToolAgentUpdateMessage`, while local state and platform capabilities determine whether and how that request can be applied.
 
 ## Core Components
 
-| Component | Role |
-|---|---|
-| `ToolAgentUpdateService` | Coordinates validation, update execution, registry persistence, and version publication. |
-| `new` | Stores dependencies and immediately ensures managed directories exist. Construction fails fast if the secured directory cannot be prepared. |
-| `process_update_locked` | Main asynchronous entry point. It expects a `ToolOpGuard`, so the caller has already obtained a per-tool operation lock. |
-| `publish_installed_versions` | Publishes versions for every registry record currently marked `Installed`, including each recorded asset. |
+### ToolAgentUpdateService
 
-### Update Message and Local State
+`ToolAgentUpdateService` is a clonable service object containing the collaborators required for the complete update transaction:
 
-The request model provides these fields:
+- `GithubDownloadService` selects the current-OS download configuration and retrieves or extracts bytes.
+- `InstalledToolsService` reads, saves, and changes the state of installed tool records.
+- `ToolKillService` stops tools and assets and starts service-based tools again.
+- `ToolRunManager` relaunches GUI applications on platforms where the run manager owns that lifecycle.
+- `DirectoryManager` resolves executable, asset, and secured-directory paths and checks artifact presence.
+- `AgentConfigurationService` supplies the machine identifier used for notifications.
+- `InstalledAgentMessagePublisher` reports installed tool and asset versions.
+- `ToolCommandParamsResolver` resolves command arguments and identifies missing command assets.
 
-| Field | Purpose |
-|---|---|
-| `tool_agent_id` | Stable identifier used for lookup, locking, filesystem paths, and reporting. |
-| `version` | Desired tool version. |
-| `download_configurations` | Candidate tool artifacts from which the downloader selects one compatible with the current operating system. |
-| `assets` | Optional collection of independently versioned files associated with the tool. |
+### new
 
-The local `InstalledTool` record contains the identifier, installed version, installation form, launch arguments, list of installed assets, and record state. The service uses this record as the source of truth for an in-place update; it intentionally does not synthesize missing metadata.
+`new` assembles the service and ensures the secured directory structure exists before returning. Directory initialization is treated as a construction invariant: failure is surfaced immediately through the existing error context and the constructor cannot return an unusable service.
 
-## Dependencies and Boundaries
+### process_update_locked
+
+`process_update_locked` is the public update entry point. It receives a `ToolAgentUpdateMessage` and a `ToolOpGuard`, which represents the caller's tool-operation lock.
+
+Its first action is an operating-system gate. The requested download configurations are compared with the current OS version. If the current system is below the required version, the method logs the shortfall and returns `ToolChange::NotSupported` without touching the installed record or running process. Otherwise it delegates to the update workflow and returns `ToolChange::Done` when processing completes.
+
+The lock guard is intentionally held for the duration of the operation so concurrent installation, update, uninstall, or repair work cannot modify the same tool simultaneously.
+
+### publish_installed_versions
+
+`publish_installed_versions` reads all installed tool records and publishes the tool version and every recorded asset version for records in the `Installed` state. It skips records in transitional states and logs a warning if the registry cannot be read.
+
+This method is useful during startup or reconciliation. It restores the server-side view of installed versions without downloading or rewriting any artifact.
+
+### process_update_locked Internal Workflow
+
+The main processing path is implemented by private helpers used by `process_update_locked`:
+
+- `process_update` loads the installed record, detects repairs, applies version policy, and decides whether a tool or asset update is required.
+- `do_updates` orders asset downloads, tool replacement, asset writes, and restart handling.
+- `do_tool_update` selects the current-OS configuration and runs either a migration or a same-type update.
+- `fetch_asset` downloads and extracts an asset into an in-memory staged representation.
+- `apply_asset` writes an executable or data asset, updates the installed record, and publishes its version.
+- `set_record_state` performs best-effort state persistence for recovery decisions.
+
+## Update Decision Model
+
+The service distinguishes between a normal version update and a repair. A repair is required when either of these conditions is true:
+
+- The installed record is already in `Installing`, indicating an interrupted installation or update.
+- The registry record exists but the expected executable is missing from disk.
+
+An update message for a tool with no installed registry record is not treated as an implicit installation request. The service logs that the record is orphaned and waits for a full tool-installation operation.
+
+For version comparisons:
+
+- Equal versions do not trigger a tool update.
+- A newer target triggers an update.
+- A target older than the installed version is rejected when `ALLOW_DOWNGRADE` is disabled.
+- Non-semver versions fall back to string inequality and are applied without the semver downgrade ordering check.
+- Repairs proceed even when the requested version would otherwise be considered a downgrade, because restoring a missing or interrupted installation takes precedence.
+
+Assets are evaluated independently. An asset must include a version and non-empty download configurations to be eligible. Existing assets use the same downgrade policy as the parent tool; an unknown asset is treated as requiring installation.
 
 ```mermaid
 flowchart TD
-    UpdateService["Tool Agent Update Service"] --> Lock["Tool operation guard"]
-    UpdateService --> Registry["Installed tools service"]
-    UpdateService --> Downloader["GitHub download service"]
-    UpdateService --> Killer["Tool kill service"]
-    UpdateService --> Directories["Directory manager"]
-    UpdateService --> Updater["Tool updater and migrator"]
-    UpdateService --> Params["Tool command parameters resolver"]
-    UpdateService --> Config["Agent configuration service"]
-    UpdateService --> Publisher["Installed agent message publisher"]
-    Registry --> LocalState["Persistent installed-tool state"]
-    Directories --> LocalFiles["Tool and asset paths"]
-    Config --> MachineId["Machine identifier"]
-    Publisher --> NATS["NATS version messages"]
+    Start["Receive Update Message"] --> OSCheck{"OS Supports Target?"}
+    OSCheck -->|"No"| NotSupported["Return Not Supported"]
+    OSCheck -->|"Yes"| RecordCheck{"Installed Record Exists?"}
+    RecordCheck -->|"No"| Orphaned["Log And Await Installation"]
+    RecordCheck -->|"Yes"| RepairCheck{"Installing State Or Missing Binary?"}
+    RepairCheck -->|"Yes"| Repair["Force Repair Path"]
+    RepairCheck -->|"No"| VersionCheck["Compare Tool And Asset Versions"]
+    Repair --> VersionCheck
+    VersionCheck --> WorkCheck{"Tool Or Asset Work Required?"}
+    WorkCheck -->|"No"| Publish["Publish Existing Versions"]
+    WorkCheck -->|"Yes"| Download["Download Required Assets"]
+    Download --> Apply["Update Tool And Write Assets"]
+    Apply --> Persist["Persist State And Publish Versions"]
 ```
 
-### Dependency Roles
+## Update Transaction
 
-- **Tool operation guard:** serializes work for one tool agent. The lock is acquired upstream, and this service accepts the guard for the duration of `process_update_locked`.
-- **Installed tools service:** reads and saves the registry. Its save operation serializes writers, replaces a matching tool agent record, and persists the complete collection.
-- **GitHub download service:** selects a download configuration for the current operating system and downloads or extracts the requested payload. For archive downloads, it validates minimum sizes before and after extraction.
-- **Tool updater and migrator:** encapsulate installation-form-specific preparation, application, finalization, rollback, and migration behavior. The general updater rolls back when applying an update fails.
-- **Tool kill service:** stops installed tools, and on macOS can stop executable assets before replacement.
-- **Directory manager and binary writer:** locate managed paths, detect missing artifacts, and safely replace executable files.
-- **Agent configuration and installed-agent publisher:** obtain the local machine identifier and publish tool or asset identifiers with their installed versions through NATS. Reporting failures are logged rather than made fatal to a completed local update.
-- **Command parameters resolver:** expands launch parameters when a Windows graphical application is registered for autorun or relaunched.
+### Asset Staging
 
-## Update Decision Flow
+Asset downloads occur before a running tool is stopped. Each eligible asset is resolved for the current OS, downloaded, extracted, and stored as a `FetchedAsset` containing:
 
-The service first determines whether it must repair or update the tool, then independently selects assets that require replacement. Repair is mandatory when the record was interrupted during installation or when the expected binary is missing.
+- Asset identifier.
+- Target version.
+- Executable flag.
+- Destination path.
+- Downloaded bytes.
 
-```mermaid
-flowchart TD
-    Start["Receive locked update message"] --> Lookup["Load installed tool record"]
-    Lookup --> Found{"Record found?"}
-    Found -->|"no"| SkipOrphan["Log orphaned request and wait for installation"]
-    Found -->|"yes"| Inspect["Inspect record state and expected artifact"]
-    Inspect --> Repair{"Repair required?"}
-    Repair -->|"yes"| MarkInstalling["Use installing state for repair"]
-    Repair -->|"no"| Compare["Compare tool versions"]
-    MarkInstalling --> Compare
-    Compare --> SelectAssets["Select eligible changed assets"]
-    SelectAssets --> Needed{"Tool or asset work needed?"}
-    Needed -->|"no"| PublishCurrent["Publish recorded tool and asset versions"]
-    Needed -->|"yes"| Execute["Run tool update and asset updates"]
-    Execute --> Finalize["Persist state and publish updated versions"]
-```
+For a normal update, any asset-download failure aborts the operation before the tool is touched. For a repair, the service records the asset error, continues with the tool repair, and leaves the failed asset for a later retry.
 
-### Version Policy
+### Tool Replacement
 
-The service compares the installed and requested versions with the shared version comparator. If versions are valid semantic versions and the requested update is a downgrade, it rejects the request unless `ALLOW_DOWNGRADE` is enabled. The same policy applies independently to each asset.
+When the tool version must change, `do_tool_update` selects a current-OS `DownloadConfiguration` and creates `ToolUpdaterDeps` for the platform updater. It then checks whether the target installation type differs from the recorded installation type.
 
-If either side cannot be parsed as a semantic version, a difference is still applied but a warning is emitted because downgrade ordering cannot be enforced. Equal versions do not cause an update. A repair bypasses the usual version-change requirement because the artifact must be restored even when the registry already records the requested version.
+If a migration is required, the service first attempts to detect whether the target installation already exists despite stale metadata. If it does, the record is corrected. Otherwise, the migration is executed, the new installation metadata is saved, Windows GUI autorun is registered where applicable, and the installed version is published.
 
-An asset is eligible for processing only when it includes a version and non-empty download configurations. New asset identifiers are eligible; existing ones are eligible only when their version differs and they are not rejected as forbidden downgrades.
+For a same-type update, the platform updater replaces the tool. The service then clears any aside binary left by a previous update. If a prior process still holds the executable, the recorded version is deliberately left unchanged even if a new binary exists on disk. This prevents the registry from claiming that a version is running when it has not successfully become active.
 
-## Tool Update Processing
+### Asset Replacement
 
-When the tool itself requires work, the service selects a current-operating-system download configuration and constructs `ToolUpdaterDeps` from the downloader, process control, directory manager, and parameter resolver.
+When staged assets are available, the service:
+
+1. Stops the installed tool.
+2. Replaces executable assets through the platform binary writer.
+3. Writes non-executable assets directly to their resolved paths.
+4. Updates or appends the corresponding `InstalledAsset` record.
+5. Saves the complete installed tool record after each successful asset.
+6. Restarts service installations or relaunches supported GUI applications.
+
+On macOS, executable assets are stopped individually before replacement. On service installations, a failed restart leaves the record in `Installing`. When a repair has restored the required command asset but another asset failed, the record may return to `Installed` so the repaired tool can run while the remaining asset is retried later.
 
 ```mermaid
 sequenceDiagram
-    participant Handler as Tool Update Handler
+    participant Listener as Update Listener
     participant Service as Tool Agent Update Service
     participant Registry as Installed Tools Service
-    participant Updater as Tool Updater
-    participant Disk as Managed Files
-    participant NATS as NATS Publisher
-    Handler->>Service: process_update_locked(message, guard)
-    Service->>Registry: Load installed tool
-    Service->>Service: Validate state, artifact, versions, and assets
-    Service->>Updater: Prepare update
-    Updater->>Disk: Stop tool and apply replacement
-    Updater->>Updater: Finalize update
-    Service->>Disk: Verify prior executable is no longer held aside
-    Service->>Registry: Save installation and version
-    Service->>NATS: Publish installed tool version
+    participant Download as GitHub Download Service
+    participant Process as Tool Kill Service
+    participant Updater as Platform Tool Updater
+    participant Publisher as Installed Agent Publisher
+
+    Listener->>Service: process_update_locked(message, lock)
+    Service->>Registry: Load installed tool record
+    Service->>Download: Fetch target assets
+    Download-->>Service: Staged asset bytes
+    Service->>Updater: Apply tool update or migration
+    Updater-->>Service: New installation metadata
+    Service->>Registry: Save tool version and installation
+    Service->>Process: Stop tool for asset writes
+    Service->>Registry: Save each updated asset
+    Service->>Process: Restart service or relaunch GUI app
+    Service->>Publisher: Publish tool and asset versions
+    Service-->>Listener: ToolChange Done or Not Supported
 ```
 
-### Installation Type Migration
+## Installation State And Recovery
 
-Before a same-type update, the service compares the local installation form to the requested installation type.
+The installed-tool record is the service's recovery contract. The important states are:
 
-1. It first calls installation detection. If the endpoint already has the target form, it corrects stale metadata and saves the record.
-2. Otherwise, it runs the platform migrator. The migrator exposes preparation, migration, finalization, and optional rollback operations.
-3. After successful migration, the service records the target version and installation metadata, configures Windows graphical-app autorun when applicable, and publishes the installed version.
+| State | Meaning During Update Processing |
+| --- | --- |
+| `Installed` | The tool and its recorded installation are considered usable. |
+| `Installing` | An installation, repair, asset write, or restart is incomplete and should be eligible for repair. |
 
-For a same-type update, the platform updater performs explicit prepare, apply, and finalize phases. If application fails, the updater attempts rollback and returns the update failure. After a successful replacement, the service verifies that a pre-update executable is not still held aside. If it remains locked, it preserves the old recorded version even though newer bytes may exist on disk, avoiding a false report that the new version is running.
+The service sets `Installing` before repairing a missing binary and when a service cannot be restarted. It promotes the record back to `Installed` after a successful repair. State persistence is best effort in the error paths: failures are logged because the original update error should remain visible to the caller.
 
-## Asset Update Processing
-
-Asset updates are processed after the tool update. If only assets need updating, the service stops the tool once before processing the complete batch. It restarts a service installation after the batch; on macOS it asks the run manager to launch a graphical application again. Processing stops at the first asset failure, so later assets are not attempted in that invocation.
+The state flow is therefore intentionally retry-friendly:
 
 ```mermaid
-flowchart TD
-    AssetStart["Select next eligible asset"] --> ChooseConfig["Choose current operating system configuration"]
-    ChooseConfig --> Download["Download and extract payload"]
-    Download --> Executable{"Executable asset?"}
-    Executable -->|"yes"| StopAsset["Stop asset on macOS"]
-    StopAsset --> Replace["Replace executable"]
-    Executable -->|"no"| Write["Write asset file"]
-    Replace --> Record["Update asset version in registry"]
-    Write --> Record
-    Record --> Publish["Publish installed asset version"]
-    Publish --> More{"More selected assets?"}
-    More -->|"yes"| AssetStart
-    More -->|"no"| Complete["Complete update batch"]
+stateDiagram-v2
+    [*] --> Installed
+    Installed --> Installing: Missing binary or interrupted record
+    Installing --> Installed: Repair and required restart succeed
+    Installed --> Installing: Service restart fails
+    Installing --> Installing: Asset or migration remains incomplete
+    Installing --> Installed: Repaired tool is usable and retryable asset remains
 ```
-
-For executable assets, the service uses the executable flag from an existing local asset record when present, preserving first-install metadata; otherwise it uses the incoming message flag. Executables are written with the binary replacement path, while non-executable assets are written directly. The updated asset version is saved to the enclosing `InstalledTool` record before the version event is published.
 
 ## Platform-Specific Behavior
 
-| Platform or installation type | Behavior |
-|---|---|
-| Service installation | The service is stopped by updater behavior or by the asset-only preparation path and is started again after an asset-only batch. A failed restart is logged and leaves the tool down until later recovery. |
-| macOS graphical application | A graphical application is launched through the run manager after an asset-only update. Migration can self-relaunch, so post-update relaunch is limited to applications that were already graphical. |
-| Windows graphical application | The service registers autorun and persists resolved launch arguments after successful tool update or migration. It then makes one fire-and-forget launch attempt in the user session; future logons are owned by autorun. The chat tool receives an additional background argument. |
-| Standard installation | The updater selected for the installation form performs its normal replacement lifecycle. |
+### Installation Types
 
-## Persistence, Reporting, and Recovery
+The service supports the installation variants represented by the installed tool model, including service and GUI-app installations. The selected download configuration determines the target installation type.
 
-The service advances persistent state only after the corresponding local operation succeeds:
+A type change is handled as a migration rather than as a direct binary replacement. This protects platform-specific layout, service registration, and application-bundle requirements. The migration path also updates persisted installation metadata before reporting the new version.
 
-- A repair sets the record to `Installing` while recovery runs and tries to finalize it as `Installed` after success.
-- A tool version is persisted after update or migration succeeds and after the held-aside executable check permits it.
-- An asset version is persisted immediately after its file is written.
-- Every successful tool or asset update attempts to publish an installed-agent message with the local machine identifier, the tool or asset identifier, and its version.
+### Windows GUI Applications
 
-`publish_installed_versions` supports reconciliation at startup or another lifecycle boundary. It loads all tools, filters to records in the `Installed` state, and publishes both each tool version and every associated asset version. Registry read errors and message-publishing errors do not crash this reconciliation loop; they are reported through warning logs.
+Windows GUI applications are not supervised by the tool run manager in the same way as other tools. After a successful update, or after a failed update when the application is no longer running, the service attempts a one-time relaunch in the user session.
 
-## Operational Guarantees and Failure Handling
+The service also registers autorun for Windows GUI applications after an update or migration. It resolves command arguments, adds a background flag for the OpenFrame chat tool, and persists the application configuration. Autorun registration failures are warnings and do not erase the successfully updated installation.
 
-| Condition | Service behavior |
-|---|---|
-| Missing local tool record | Skips the update and waits for a tool installation message. |
-| Interrupted installation or missing binary | Forces a repair even without a target version change. |
-| Disallowed downgrade | Skips the tool or asset that would downgrade. |
-| No matching operating-system artifact | Returns an error before tool or asset replacement. |
-| Updater apply failure | The updater attempts rollback, then returns failure. |
-| Pre-update executable still locked | Keeps the old recorded version and does not falsely announce the new version as active. |
-| One asset fails | Stops the asset loop; previously successful assets remain persisted and reported. |
-| Version publication failure | Logs a warning; a later reconciliation can republish versions. |
-| Windows graphical-app relaunch failure | Logs a warning; autorun will attempt launch at the next user logon. |
+### macOS GUI Applications
 
-## Maintenance Notes
+When macOS GUI assets are replaced, the service can use the tool run manager to start the new application after asset writes. Executable assets are stopped individually before replacement to avoid file-lock failures.
 
-- Preserve the per-tool locking contract. Callers should acquire the tool operation lock before invoking `process_update_locked`; bypassing it risks update, installation, and process-control races.
-- Keep tool registry transitions aligned with on-disk state. In particular, do not record a target version until replacement and executable-unlock checks satisfy the service's invariants.
-- Add support for a new installation form in the platform updater factory and, when needed, in the migration factory rather than branching update mechanics in this coordinator.
-- Treat installed-version publication as eventually consistent. Local mutation is authoritative for the endpoint, while NATS notification can be retried through `publish_installed_versions`.
-- Test both tool and asset paths, including missing records, absent binaries, interrupted installation state, semantic and non-semantic versions, downgrade policy, platform-specific restarts, and failure between asset updates.
+### Service Installations
+
+Service tools are stopped before asset writes and started afterward. A start failure is treated as a meaningful update failure because the new asset set is not operational. The record remains in `Installing` so a later repair can retry the restart.
+
+## Version And Publication Semantics
+
+The service publishes versions through `InstalledAgentMessagePublisher` using the machine identifier from `AgentConfigurationService`.
+
+It publishes in three situations:
+
+- After a successful tool update or installation-type migration.
+- After each successful asset write.
+- During `publish_installed_versions` for every installed record and its assets.
+
+Publishing is best effort. Missing machine identity or message-publication failures are logged and do not roll back a completed filesystem or registry update. The publication identifier is the tool agent identifier for tools and the asset identifier for assets.
+
+## Error Handling And Safety Properties
+
+The implementation provides several safeguards for maintainers and operators:
+
+- Unsupported operating systems are rejected before any local mutation.
+- Unknown installed records are not self-healed from an incomplete update message.
+- Staged assets prevent ordinary download failures from stopping a running tool.
+- Downgrade protection rejects stale messages unless repair is needed or `ALLOW_DOWNGRADE` permits the change.
+- A held `ToolOpGuard` serializes conflicting tool operations.
+- Executable replacement uses platform-aware binary-writing logic.
+- A binary held open by an old process does not cause the registry to report the new version prematurely.
+- Failed service restarts preserve the `Installing` state for recovery.
+- Notification failures do not invalidate a successful local update.
+
+## Operational Observability
+
+The service emits structured informational and warning logs for the major lifecycle points, including:
+
+- OS-version shortfalls.
+- Missing or orphaned registry records.
+- Interrupted installations and missing binaries.
+- Refused downgrades.
+- Asset downloads and writes.
+- Tool migrations and same-type updates.
+- Stop and restart failures.
+- Version-publication failures.
+- Windows GUI autorun and relaunch failures.
+
+The tool identifier, asset identifier, target version, filesystem path, service name, and process identifier are included where relevant. These logs allow operators to distinguish a rejected update, a deferred asset, a failed restart, and a notification-only failure.
+
+## Dependencies And Integration Boundaries
+
+The Tool Agent Update Service is implemented in the OpenFrame OSS Library and executed by this repository's OpenFrame client. Its principal runtime boundaries are:
+
+| Boundary | Role |
+| --- | --- |
+| Update message model | Carries the tool identifier, target version, asset updates, and OS-specific download configurations. |
+| Installed tool model | Stores installation type, executable path, tool version, asset versions, and record state. |
+| GitHub download service | Resolves and retrieves release artifacts for the current OS. |
+| Platform updater | Performs same-type replacement and installation-type migration. |
+| Directory manager | Resolves secured, executable, and asset locations and checks artifact presence. |
+| Process and service controls | Stop, start, and relaunch tools around file replacement. |
+| Command parameter resolver | Resolves runtime arguments and identifies required command assets. |
+| Installed-agent publisher | Reports versions back to the client messaging system. |
+
+The published artifact relationship is external to this documentation file: OpenFrame OSS Tenant consumes `openframe_agent_lib` from OpenFrame OSS Library at the pinned version recorded in the repository ecosystem metadata. The source implementation linked above is therefore the authoritative reference for exact Rust signatures and platform-conditional compilation.
+
+## Maintenance Guidance
+
+Changes to this service should preserve the ordering between download, process interruption, file replacement, persistence, restart, and publication. In particular:
+
+1. Do not stop a normally running tool before all ordinary asset downloads succeed.
+2. Do not advance the recorded tool version until the new executable is no longer blocked by a prior process.
+3. Keep incomplete service updates represented by `Installing`.
+4. Preserve repair behavior even when the requested version is older than the recorded version.
+5. Treat version publication as observable side effect, not as the source of truth for local installation state.
+6. When adding a new installation type, update migration detection, platform update behavior, executable-path resolution, restart behavior, and state recovery together.
+
+## Summary
+
+The Tool Agent Update Service is the client-side transaction coordinator for tool-agent updates. It combines OS gating, version policy, repair detection, artifact staging, platform-aware replacement, process lifecycle control, durable registry updates, and version publication. Its design favors safe retries and truthful installed state: stale updates are rejected, interrupted installations remain visible, and a version is only recorded after the corresponding installation work can be considered complete.

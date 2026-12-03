@@ -1,12 +1,9 @@
-flowchart TD
-    PageRequest["Query, cursor, limit, and sort"] --> CursorPresent{"Cursor supplied?"}
-    CursorPresent -->|"no"| ApplySort["Apply primary sort and ID tie-breaker"]
-    CursorPresent -->|"yes"| ParseCursor{"Valid ObjectId?"}
-    ParseCursor -->|"no"| ApplySort
-    ParseCursor -->|"yes"| SortById{"Sort by ID?"}
-    SortById -->|"yes"| IdBound["Add ID cursor bound"]
-    SortById -->|"no"| LoadCursor["Load cursor ticket"]
-    LoadCursor --> BuildBound["Add sort-value and ID cursor bound"]
-    IdBound --> ApplySort
-    BuildBound --> ApplySort
-    ApplySort --> Limit["Apply limit and fetch tickets"]
+sequenceDiagram
+    participant Client as Client
+    participant Repository as Ticket Repository
+    participant Mongo as MongoDB
+    Client->>Repository: Request page with cursor, sort, and direction
+    Repository->>Repository: Validate cursor and derive keyset anchor
+    Repository->>Mongo: Query after anchor with stable _id tie-breaker
+    Mongo-->>Repository: Return limited ticket page
+    Repository-->>Client: Tickets and cursor for next page

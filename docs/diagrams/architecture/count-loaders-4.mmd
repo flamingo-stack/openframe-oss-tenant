@@ -1,0 +1,26 @@
+classDiagram
+    class OsUpdateDeviceCountsDataLoader {
+        -OsUpdateService osUpdateService
+        +load(List~OsUpdateDeviceCountsKey~) CompletionStage
+    }
+    class ScriptScheduleDeviceCountDataLoader {
+        -ScheduleScriptDeviceService scheduleScriptDeviceService
+        +load(List~String~) CompletionStage
+    }
+    class OsUpdateService {
+        +countDevices(List~String~, OsUpdateDeviceScope) Map
+    }
+    class ScheduleScriptDeviceService {
+        +getMachineCountsByScheduleIds(List~String~) Map
+    }
+    class OsUpdateDeviceCountsKey {
+        +String osUpdateId
+        +OsUpdateDeviceScope osUpdateDeviceScope
+    }
+    class OsUpdateDeviceCounts {
+        +NONE
+    }
+    OsUpdateDeviceCountsDataLoader --> OsUpdateService : delegates counting
+    OsUpdateDeviceCountsDataLoader --> OsUpdateDeviceCountsKey : accepts
+    OsUpdateDeviceCountsDataLoader --> OsUpdateDeviceCounts : returns
+    ScriptScheduleDeviceCountDataLoader --> ScheduleScriptDeviceService : delegates counting

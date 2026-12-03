@@ -1,0 +1,8 @@
+flowchart TD
+    Candidate["Candidate Bundle Path"] --> InspectId["Read Bundle ID"]
+    Candidate --> InspectVersion["Read Short Version"]
+    Candidate --> InspectOwner["Read Owner UID"]
+    InspectId --> Decision["Higher-Level Platform Decision"]
+    InspectVersion --> Decision
+    InspectOwner --> Decision
+    Decision --> Update["Update, Validate, or Report"]

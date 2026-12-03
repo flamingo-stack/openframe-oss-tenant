@@ -1,0 +1,13 @@
+flowchart LR
+    Request["Sequence Request"] --> Name["Sequence Name"]
+    Name --> Query["Mongo Query by name"]
+    Query --> Scope{{"Persistence Scope"}}
+    Scope -->|"Global"| Global["MongoTemplate query"]
+    Scope -->|"Tenant"| Scoped["TenantAwareMongoTemplate query"]
+    Global --> Modify["findAndModify increment value"]
+    Scoped --> Modify
+    Modify --> Upsert{{"Counter Exists?"}}
+    Upsert -->|"yes"| Existing["Increment Existing Document"]
+    Upsert -->|"no"| Created["Upsert Counter Document"]
+    Existing --> Result["Return New Value"]
+    Created --> Result

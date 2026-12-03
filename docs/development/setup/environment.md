@@ -1,233 +1,269 @@
+
 # Development Environment Setup
 
-OpenFrame OSS Tenant (`flamingo-stack/openframe-oss-tenant`) is a polyglot service repository: Spring Boot/Java services under `openframe/services`, a Rust endpoint-agent client under `clients/openframe-client`, Kubernetes/Helm manifests under `manifests`, and shared runtime configuration under `configs/base`. This guide covers the local tooling, IDE configuration, and environment variables needed to build and debug these components. For a system-wide view of how the services and datastores fit together, see the [architecture overview](../architecture/README.md); for first-run instructions, see [local development](./local-development.md).
+This guide walks through setting up a local development environment for **OpenFrame OSS Tenant** (`flamingo-stack/openframe-oss-tenant`). The repository is a multi-service platform combining Spring Boot Java services, a Rust client agent, Kubernetes/Helm manifests, and release automation. Most domain behavior is supplied by the pinned `openframe-oss-lib` modules at version `7.0.11`; this repository assembles those modules into deployable services.
 
-> This repository does not commit a Compose file or a bootstrap CLI: the checked-in automation is the `.vscode/` workspace configuration, the Maven reactor (`pom.xml`), and the Rust client crate (`clients/openframe-client/Cargo.toml`). Everything below is grounded in those files.
+> For an architectural overview before you start coding, read [OpenFrame OSS Tenant Architecture](../../reference/architecture/README.md) and the [ecosystem reference](../../reference/architecture/ecosystem.md). For the first run-through of the stack, see [Quick Start](../../getting-started/quick-start.md) and [Prerequisites](../../getting-started/prerequisites.md).
 
-## 1. Required development tools
+## Repository Composition
 
-| Tool | Why it is needed | Where it is used |
-|---|---|---|
-| **JDK 25** | The parent POM pins `<java.version>25</java.version>` and inherits from `spring-boot-starter-parent` 4.1.1. All nine Maven modules compile against this JDK. | `pom.xml` |
-| **Apache Maven** | The repository is a multi-module Maven reactor rooted at `pom.xml`, with modules under `openframe/services/*`. | `pom.xml`, `openframe/services/*/pom.xml` |
-| **Rust toolchain (cargo, rustc)** | The OpenFrame client agent (`openframe-client` binary) is a Cargo package that depends on `openframe-agent-lib` (git dependency, tag `v0.0.5`) from `flamingo-stack/openframe-oss-lib`. | `clients/openframe-client/Cargo.toml`, `clients/openframe-client/src/main.rs` |
-| **rust-analyzer** (via `rustup component`) | The workspace settings enable `rust-analyzer` with Clippy-on-save and all-features checking. | `.vscode/settings.json` |
-| **lldb** (or an LLDB-compatible debugger, e.g. CodeLLDB) | The VS Code launch configurations use the `lldb` debugger type for every Rust target. | `.vscode/launch.json` |
-| **Node.js and npm** | A launch configuration starts the OpenFrame frontend with `npm run dev`, and a workspace task starts a Vue dev server with `npm run dev` on port `5177`. | `.vscode/launch.json`, `.vscode/tasks.json` |
-| **kubectl / Helm / Argo CD CLI** | The platform deploys through Helm charts and an Argo CD app-of-apps structure under `manifests/`. Required only when working against a live or local cluster rather than a single service in isolation. | `manifests/apps/values.yaml`, `manifests/tenant`, `manifests/platform`, `manifests/datasources` |
-| **Telepresence** | `manifests/platform/dev-tools` packages the `telepresence-oss` Helm chart (`~2.30.1`) for intercepting cluster traffic during local development. | `manifests/platform/dev-tools/Chart.yaml` |
-| **lsof / fuser (macOS/Linux) or netstat (Windows)** | The `kill-port-4000` VS Code task uses these to free port `4000` before relaunching the frontend. | `.vscode/tasks.json` |
+| Area | Technology | Build Tool |
+| --- | --- | --- |
+| `openframe/services/*` | Java 25, Spring Boot 4.1.1 | Maven (root `pom.xml`) |
+| `clients/openframe-client` | Rust (edition 2021) | Cargo |
+| `manifests/*` | Helm charts, Argo CD applications | Helm / kubectl |
+| `configs/base/*` | Shared and per-service Spring configuration (YAML) | n/a |
 
-> The repository has no `docker-compose.yml` and no CLI bootstrap script checked in; the Kubernetes manifests under `manifests/datasources` and `manifests/platform` are the authoritative description of the datastores (MongoDB, Redis Cluster, Cassandra, Kafka, NATS, Pinot, MySQL for Fleet MDM, ZooKeeper) and platform services a full environment needs. Refer to your environment configuration for how your team provisions a cluster.
+The Java services are modules of the root `pom.xml`: `openframe-config`, `openframe-api`, `openframe-client`, `openframe-stream`, `openframe-management`, `openframe-gateway`, `openframe-external-api`, `openframe-authorization-server`, and `openframe-test`. Each module has its own `pom.xml` under `openframe/services/<name>/pom.xml` and inherits from the parent at `../../../pom.xml`.
 
-### Java and Spring Boot specifics
+The Rust agent lives at `clients/openframe-client`, with its manifest at `clients/openframe-client/Cargo.toml`. Its `main.rs` is a thin entry point that calls into the `openframe-agent-lib` crate pulled from the `openframe-oss-lib` repository at tag `v0.0.5`.
 
-Every service module (`openframe-api`, `openframe-authorization-server`, `openframe-client`, `openframe-config`, `openframe-external-api`, `openframe-gateway`, `openframe-management`, `openframe-stream`, `openframe-test`) inherits from the root `pom.xml`. Key properties declared there that affect your local build:
+## Required Development Tools
 
-- `spring-boot.version` = `4.1.1`, `spring-cloud.version` = `2025.1.3`
-- `openframe.libs.version` = `7.0.11` — this is the version of every `com.openframe.oss:*` artifact resolved from the [OpenFrame OSS Library](https://github.com/flamingo-stack/openframe-oss-lib) (e.g. `openframe-api-service-core`, `openframe-client-core`, `openframe-config-core`, `openframe-security-core`, `fleetmdm`)
-- Lombok (`lombok.version` 1.18.48) and the Spring Boot configuration-processor are wired as annotation processor paths in `maven-compiler-plugin`, because JDK 23+ no longer auto-discovers annotation processors on the classpath
+Install the following before opening the project:
 
-Each service module's own `pom.xml` (for example `openframe/services/openframe-api/pom.xml`, `openframe/services/openframe-client/pom.xml`, `openframe/services/openframe-config/pom.xml`) declares a `<parent>` pointing back at the root with `<relativePath>../../../pom.xml</relativePath>` — always build from the repository root so that relative path resolves.
+| Tool | Why You Need It | Notes |
+| --- | --- | --- |
+| **JDK 25** | Compiles and runs all Java services | The parent `pom.xml` sets `java.version` to `25`; Spring Boot parent is `4.1.1` |
+| **Apache Maven** | Builds and runs the Java modules | The repository builds from the root `pom.xml`; Maven resolves `com.openframe.oss:*` artifacts at version `7.0.11` from the OpenFrame OSS Library |
+| **Rust toolchain (`cargo`, `rustc`)** | Builds the `openframe-client` agent | Edition 2021, per `clients/openframe-client/Cargo.toml` |
+| **Lombok-aware IDE/compiler support** | Required for annotation processing | JDK 23+ no longer auto-discovers annotation processors; Lombok (`1.18.48`) and `spring-boot-configuration-processor` must be explicitly listed, which the parent POM already does under `maven-compiler-plugin` |
+| **Node.js / npm** | Runs the OpenFrame frontend dev server referenced from VS Code tasks | Used by the `start-vue` and frontend-related `.vscode` launch configurations (`openframe-frontend`, `openframe-ui`) |
+| **kubectl** and **Helm** | Work with the manifests under `manifests/` (datasources, platform, tenant charts) | Needed for any local or remote Kubernetes-based run |
+| **Git** | Source control | Standard |
+| **lldb** (or a debugger VS Code can drive through the `lldb` launch type) | Debugging the Rust client binary | Referenced by `.vscode/launch.json` configurations such as "OpenFrame Client Debug" |
 
-> **Local shared-library development:** if you are also changing `openframe-oss-lib`, the organization's handshake is to build and `mvn install` it locally as `999-SNAPSHOT` and point this repository's `openframe.libs.version` at that value temporarily, rather than publishing a new snapshot release or rewriting dependency coordinates. Revert the version bump before opening a pull request.
+> The [OpenFrame CLI](https://github.com/flamingo-stack/openframe-cli) is a separate, externally maintained tool. If your workflow uses it, install and configure it from its own repository — see [openframe-cli installation](https://github.com/flamingo-stack/openframe-cli#installation) and [its docs](https://github.com/flamingo-stack/openframe-cli/tree/main/docs). It is not part of this repository.
 
-### Rust client specifics
+### Verifying Your Toolchain
 
-`clients/openframe-client/Cargo.toml` declares the `openframe-client` binary (`src/main.rs`) as a thin wrapper that calls `openframe::run()` — essentially all logic lives in the `openframe-agent-lib` crate, pulled as a git dependency at tag `v0.0.5` from `flamingo-stack/openframe-oss-lib`. The `main.rs` comment notes the build requires `OPENFRAME_VERSION` at build time, consumed by the library's build script:
+```bash
+java -version
+mvn -version
+cargo --version
+kubectl version --client
+helm version
+```
+
+## Cloning The Repository
+
+```bash
+git clone https://github.com/flamingo-stack/openframe-oss-tenant.git
+cd openframe-oss-tenant
+```
+
+## Building The Java Services
+
+All Java services share the root `pom.xml`, which declares the Spring Cloud BOM (`2025.1.3`), pins security-sensitive dependency versions (Jackson, Tomcat, BouncyCastle, Kafka's `lz4-java` fork, and others), and manages every `com.openframe.oss:*` artifact at `7.0.11`.
+
+Build everything from the repository root:
+
+```bash
+mvn clean install
+```
+
+Build and run a single service, for example the API service:
+
+```bash
+cd openframe/services/openframe-api
+mvn spring-boot:run
+```
+
+Each service's `pom.xml` depends on a corresponding `*-service-core` or `*-core` artifact from the OpenFrame OSS Library (for example `openframe-api` depends on `com.openframe.oss:openframe-api-service-core` and `com.openframe.oss:openframe-data-redis`; `openframe-client` depends on `com.openframe.oss:openframe-client-core`). These are resolved from Maven, not built locally — see [OpenFrame API Applications](../../reference/architecture/openframe-api-applications/openframe-api-applications.md) and the per-module architecture pages under `docs/reference/architecture/` for what each one provides.
+
+Every service's `application.yml` (for example `openframe/services/openframe-api/src/main/resources/application.yml`) imports configuration from a Spring Cloud Config Server at:
+
+```yaml
+spring:
+  config:
+    import: "optional:configserver:${SPRING_CONFIG_URL:http://openframe-config.microservices.svc.cluster.local:8888}"
+```
+
+The `optional:` prefix means a service still starts if the config server is unreachable, falling back to local defaults and the shared config under `configs/base/`.
+
+## Building The Rust Client
+
+```bash
+cd clients/openframe-client
+cargo build
+```
+
+The crate depends on `openframe-agent-lib`, fetched directly from the `flamingo-stack/openframe-oss-lib` Git repository at tag `v0.0.5` (see `clients/openframe-client/Cargo.toml`). A release build requires the `OPENFRAME_VERSION` build-time variable, consumed by the library's build script:
 
 ```bash
 OPENFRAME_VERSION=0.0.0-dev cargo build --release
 ```
 
-Run this from inside the `clients/openframe-client` directory (the VS Code tasks below do this for you via `cwd`).
+Run the unit tests:
 
-## 2. IDE recommendations and setup
+```bash
+cargo test
+```
 
-The repository ships a `.vscode/` folder, which is the clearest signal of the supported editor: **Visual Studio Code**. It is pre-configured for three languages at once — Java, Rust, and Node/TypeScript (frontend) — through `.vscode/settings.json`, `.vscode/launch.json`, and `.vscode/tasks.json`.
+Run Clippy for linting:
 
-### Opening the workspace
+```bash
+cargo clippy
+```
 
-Open the repository root in VS Code so the `.vscode/` folder is picked up automatically. The workspace settings in `.vscode/settings.json` apply these conventions:
+## IDE Recommendations And Setup
 
-- `files.eol: "\n"` — always use Unix line endings
-- `editor.tabSize: 2` and `editor.insertSpaces: true` as the general default
-- Rust files override this to `editor.tabSize: 4` with `editor.formatOnSave: true` and `rust-lang.rust-analyzer` as the default formatter
+This repository ships a `.vscode` folder with launch configurations, tasks, and editor settings, which strongly implies **Visual Studio Code** as the primary supported editor. The configuration simultaneously supports Java, Rust, and Node.js debugging in one workspace.
 
-### Java support
+### Visual Studio Code
 
-The settings enable:
+Open the repository root in VS Code. The committed configuration at `.vscode/settings.json` sets:
 
-- `java.debug.settings.hotCodeReplace: "auto"` — hot code replace during debugging
-- `java.configuration.updateBuildConfiguration: "automatic"` and `java.autobuild.enabled: true` — the Java language server keeps the Maven project model in sync as you edit POMs
-- `java.debug.settings.showLogicalStructure` and `showStaticVariables` — richer debugger variable views
-- `java.compile.nullAnalysis.mode: "automatic"` — null-analysis diagnostics
+- `files.eol: "\n"` and 2-space indentation defaults.
+- `rust-analyzer.checkOnSave.command: "clippy"` — on-save checks run Clippy instead of plain `cargo check`.
+- `rust-analyzer.cargo.allFeatures: true` and `rust-analyzer.cargo.features: "all"` — rust-analyzer builds with all Cargo features enabled.
+- Format-on-save for Rust files with 4-space indentation, using `rust-lang.rust-analyzer` as the default formatter.
+- Java settings: `java.debug.settings.hotCodeReplace: "auto"`, `java.configuration.updateBuildConfiguration: "automatic"`, `java.autobuild.enabled: true`, and `java.compile.nullAnalysis.mode: "automatic"`.
+- A YAML schema mapping for `**/*.yml` files to the Argo Workflows JSON schema, useful when editing manifests under `manifests/`.
 
-Install the **Extension Pack for Java** (Red Hat / Microsoft) to get the language server, debugger, and Maven integration these settings target.
+### Recommended Extensions
 
-### Rust support
-
-`rust-analyzer` is configured with:
-
-- `rust-analyzer.checkOnSave.command: "clippy"` — Clippy runs instead of plain `cargo check` on save
-- `rust-analyzer.cargo.features: "all"` and `rust-analyzer.cargo.allFeatures: true` — all Cargo features are analyzed
-- `rust-analyzer.procMacro.enable: true`, `rust-analyzer.inlayHints.enable: true`, `rust-analyzer.lens.enable: true` — proc-macro expansion, inline type hints, and code lenses (run/debug above functions) are on
-
-Install the **rust-analyzer** extension. For debugging, install **CodeLLDB** (the `vadimcn.vscode-lldb` extension), since `.vscode/launch.json` uses `"type": "lldb"` for every Rust configuration.
-
-### YAML schema validation
-
-`.vscode/settings.json` maps YAML schemas for editing in this repository:
-
-- Argo Workflows JSON schema applied to every `**/*.yml` file
-- A local `toc.schema.json` applied to any `toc.yml` file
-- The `yamllint` schema as a catch-all
-
-Install the **YAML** extension (Red Hat) to get inline validation and completion against these schemas while editing files under `manifests/` and `configs/base`.
-
-### Recommended extensions summary
+Based on the languages and tooling this workspace exercises, install:
 
 | Extension | Purpose |
-|---|---|
-| Extension Pack for Java | Java language server, Maven integration, debugging |
-| rust-analyzer | Rust language server, Clippy-on-save, inlay hints |
-| CodeLLDB (`vadimcn.vscode-lldb`) | Required debugger backend for the `lldb` launch configurations |
-| YAML (Red Hat) | Schema-validated editing for Argo Workflows / Helm `*.yml` and `toc.yml` files |
+| --- | --- |
+| Extension Pack for Java (includes Language Support for Java by Red Hat, Debugger for Java, Maven for Java) | Backs the `java.*` settings and the `java` launch configurations in `.vscode/launch.json` |
+| rust-analyzer | Backs every `rust-analyzer.*` setting; provides inline hints, Clippy-on-save, and code lenses |
+| CodeLLDB | Provides the `lldb` debug adapter type used by every Rust launch configuration in `.vscode/launch.json` |
+| YAML (Red Hat) | Consumes the `yaml.schemas` mapping in `.vscode/settings.json` for Argo/Helm/CI YAML |
+| An npm/JavaScript/TypeScript extension bundle | Supports the Node-based frontend launch configurations in `.vscode/launch.json` |
 
-## 3. Running and debugging services
+### Debug Configurations
 
-### Java services via `.vscode/launch.json`
+`.vscode/launch.json` defines ready-to-use debug targets:
 
-Six launch configurations target the Spring Boot service `mainClass` entries directly, each setting `cwd` to that service's module directory and activating the `k8s` Spring profile:
+- **OpenFrame Client Debug / Debug (Service Mode) / Release** — launch the compiled Rust binary at `${workspaceFolder}/client/target/debug/openframe` (or `release/openframe`), running `run-as-service` or `run`, with environment variables `RUST_LOG`, `RUST_BACKTRACE`, `OPENFRAME_DEV_MODE`, and `OPENFRAME_LOG_DIR` pre-set.
+- **OpenFrame Client Tests** — runs the compiled test binary `${workspaceFolder}/client/target/debug/openframe-test` after the `rust-test` task.
+- **Management / API / Client / Config Server / Stream / Gateway Application** — Java launch configurations that set `mainClass` (e.g. `com.openframe.management.ManagementApplication`, `com.openframe.api.ApiApplication`) and `SPRING_PROFILES_ACTIVE=k8s`, each scoped to its service's working directory under `openframe/services/<service>`.
+- **OpenFrame Frontend with Local K8s Cluster / Dev / Stage / Prod Configuration** — Node launch configurations that run `npm run dev` in `${workspaceFolder}/openframe/services/openframe-frontend`, each setting a different combination of `NEXT_PUBLIC_*` variables.
 
-| Launch configuration | `mainClass` | `cwd` |
-|---|---|---|
-| Management Application | `com.openframe.management.ManagementApplication` | `openframe/services/openframe-management` |
-| API Application | `com.openframe.api.ApiApplication` | `openframe/services/openframe-api` |
-| Client Application | `com.openframe.client.ClientApplication` | `openframe/services/openframe-client` |
-| Config Server Application | `com.openframe.config.ConfigServerApplication` | `openframe/services/openframe-config` |
-| Stream Application | `com.openframe.stream.StreamApplication` | `openframe/services/openframe-stream` |
-| Gateway Application | `com.openframe.gateway.GatewayApplication` | `openframe/services/openframe-gateway` |
+> Note: the launch configurations reference a `client/` directory (e.g. `${workspaceFolder}/client/target/debug/openframe`) distinct from this repository's `clients/openframe-client` source path. Confirm your local working-copy layout matches the configuration before debugging, and adjust `cwd`/`program` paths if they differ.
 
-Each passes `SPRING_PROFILES_ACTIVE=k8s` both as an environment variable and as a `-Dspring.profiles.active=k8s` VM argument. Every service's `application.yml` (for example `openframe/services/openframe-api/src/main/resources/application.yml`) imports configuration from `optional:configserver:${SPRING_CONFIG_URL:http://openframe-config.microservices.svc.cluster.local:8888}` — so a running `openframe-config` instance (or an equivalent `SPRING_CONFIG_URL` override) is expected for these services to fully initialize outside of tests.
+### Tasks
 
-### Rust client via `.vscode/launch.json`
+`.vscode/tasks.json` defines the supporting build/test tasks used by the debug configurations above:
 
-Four Rust-side configurations drive the client binary with `cwd: ${workspaceFolder}/client` (note: this is the VS Code launch `cwd`; the Cargo package itself lives at `clients/openframe-client`, so confirm your checkout layout matches before relying on these verbatim):
+- `rust-build` / `rust-build-release` — `cargo build` / `cargo build --release` in the `client` working directory (the default build task).
+- `rust-test` — `cargo test` (the default test task).
+- `rust-watch` — `cargo watch -x run`, with a background problem matcher that parses `rustc` warnings and errors.
+- `rust-check` — `cargo check`.
+- `rust-clippy` — `cargo clippy`.
+- `start-vue` — runs `npm run dev` for `openframe/services/openframe-ui` with a block of `VITE_*` environment variables (API, gateway, client credentials, Grafana URL).
+- `deploy-client` — runs `./deploy.sh` from `${workspaceFolder}/client/scripts`.
+- `kill-port-4000` / `frontend-with-port-cleanup` — cross-platform port cleanup chained before starting the frontend dev server, so a stale process on port 4000 does not block the next run.
 
-- **OpenFrame Client Debug** — runs `preLaunchTask: "rust-build"`, then launches `target/debug/openframe` with args `["run-as-service"]`
-- **OpenFrame Client Debug (Service Mode)** — identical debug launch, explicitly labeled for service mode
-- **OpenFrame Client Release** — runs `preLaunchTask: "rust-build-release"`, then launches `target/release/openframe` with args `["run"]`
-- **OpenFrame Client Tests** — runs `preLaunchTask: "rust-test"`, then launches `target/debug/openframe-test`
+Use the VS Code command palette ("Tasks: Run Task" / "Run and Debug") to invoke these rather than retyping the underlying commands.
 
-### Supporting Cargo tasks (`.vscode/tasks.json`)
+## Environment Variables For Development
 
-| Task label | Command | Notes |
-|---|---|---|
-| `rust-build` | `cargo build` | Default build task |
-| `rust-build-release` | `cargo build --release` | Release build |
-| `rust-test` | `cargo test` | Default test task |
-| `rust-watch` | `cargo watch -x run` | Background task; requires `cargo-watch` installed (`cargo install cargo-watch`) |
-| `rust-check` | `cargo check` | Fast type-check without codegen |
-| `rust-clippy` | `cargo clippy` | Lint pass matching the `rust-analyzer.checkOnSave.command` setting |
-| `deploy-client` | `./deploy.sh` run from `client/scripts` | Invokes a deployment script relative to the client directory |
+Development environment variables fall into three groups: Rust client runtime variables, frontend/Next.js variables used by the debug launch configurations, and shared Spring configuration properties resolved from `configs/base/application.yml` and service-specific YAML files.
 
-### Frontend via `.vscode/launch.json` and tasks
+### Rust Client Variables
 
-Three Node launch configurations start the OpenFrame frontend with `npm run dev` from `cwd: ${workspaceFolder}/openframe/services/openframe-frontend`, each via the `frontend-with-port-cleanup` compound task (which first runs `kill-port-4000` to free port `4000`, then proceeds). They differ only in the environment block supplied:
+Set by the `.vscode/launch.json` debug configurations for the OpenFrame client:
 
-- **OpenFrame Frontend with Local K8s Cluster** — points at `https://localhost/api` and related local endpoints
-- **OpenFrame Frontend with Dev Configuration** — points at `https://michael.openframe.build` / `https://openframe.build`
-- **OpenFrame Frontend with Stage Configuration** — points at `https://test.openframe.miami` / `https://openframe.miami`
-- (A fourth, Prod Configuration, points at `https://test.openframe.ai` / `https://openframe.ai`)
+| Variable | Example Value | Purpose |
+| --- | --- | --- |
+| `RUST_LOG` | `debug` (debug configs), `info` (release config) | Controls Rust log verbosity |
+| `RUST_BACKTRACE` | `1` | Enables backtraces on panic |
+| `OPENFRAME_DEV_MODE` | `true` | Flags the client as running in local development |
+| `OPENFRAME_LOG_DIR` | `${workspaceFolder}/client/logs` | Directory the client writes logs to |
 
-A separate workspace task, `start-vue`, runs `npm run dev` from `openframe/services/openframe-ui` with its own environment block (see the environment-variable tables below).
+### Frontend (Next.js) Variables
 
-## 4. Environment variables for development
+Set by the frontend debug launch configurations for `openframe/services/openframe-frontend`:
 
-The tables below are drawn directly from `.vscode/launch.json`, `.vscode/tasks.json`, and the Spring configuration files under `configs/base`. Treat secret-looking values (client secrets, encryption keys) shown here as placeholders for local development only — refer to your environment configuration for anything used outside a local checkout.
+| Variable | Purpose |
+| --- | --- |
+| `NODE_ENV` | Standard Node environment flag (`development` in the local K8s configuration) |
+| `PORT` | Port the dev server listens on (`4000`) |
+| `NEXT_PUBLIC_API_URL` | Base API URL the frontend calls |
+| `NEXT_PUBLIC_GRAPHQL_ENDPOINT` | GraphQL endpoint URL |
+| `NEXT_PUBLIC_WS_ENDPOINT` | WebSocket endpoint URL |
+| `NEXT_PUBLIC_APP_TYPE` | Application type flag (`openframe`) |
+| `NEXT_PUBLIC_CLIENT_ID` / `NEXT_PUBLIC_CLIENT_SECRET` | OAuth client credentials used by the frontend against the gateway |
+| `NEXT_PUBLIC_ENABLE_DEV_TICKET_OBSERVER` | Enables a development-only ticket observer feature |
+| `NEXT_PUBLIC_AUTH_CHECK_INTERVAL` | Milliseconds between auth checks |
+| `NEXT_PUBLIC_APP_MODE` | Deployment mode flag (`saas-tenant`) |
+| `NEXT_PUBLIC_TENANT_HOST_URL` / `NEXT_PUBLIC_SHARED_HOST_URL` | Tenant-specific and shared host URLs, varying per dev/stage/prod launch configuration |
+| `NEXT_PUBLIC_FEATURE_ORG_IMAGES` | Feature flag for organization images |
 
-### Rust client agent (debug/release launches)
+The Vite-based `openframe-ui` task (`start-vue` in `.vscode/tasks.json`) uses a parallel but distinct set: `PORT`, `VITE_API_URL`, `VITE_GATEWAY_URL`, `VITE_CLIENT_ID`, `VITE_CLIENT_SECRET`, and `VITE_GRAFANA_URL`.
 
-| Variable | Example value | Purpose |
-|---|---|---|
-| `RUST_LOG` | `debug` (debug launches), `info` (release launch) | Controls the `tracing`/`log` verbosity of the client agent |
-| `RUST_BACKTRACE` | `1` | Enables full backtraces on panic (debug and test launches) |
-| `OPENFRAME_DEV_MODE` | `true` | Flags the agent as running in a development context |
-| `OPENFRAME_LOG_DIR` | `${workspaceFolder}/client/logs` | Directory the agent writes its logs to |
+### Shared Spring Configuration Properties
 
-### OpenFrame frontend (Next.js — "Local K8s Cluster" launch)
+`configs/base/application.yml` is the common configuration imported across Java services. Key properties resolved as environment-overridable Spring placeholders include:
 
-| Variable | Example value | Purpose |
-|---|---|---|
-| `NODE_ENV` | `development` | Standard Node environment flag |
-| `PORT` | `4000` | Dev-server port (matches the `kill-port-4000` task) |
-| `NEXT_PUBLIC_API_URL` | `https://localhost/api` | REST API base URL |
-| `NEXT_PUBLIC_GRAPHQL_ENDPOINT` | `https://localhost/api/graphql` | GraphQL endpoint used by the frontend |
-| `NEXT_PUBLIC_WS_ENDPOINT` | `wss://localhost/api/ws` | WebSocket endpoint |
-| `NEXT_PUBLIC_APP_TYPE` | `openframe` | Application mode flag |
-| `NEXT_PUBLIC_CLIENT_ID` | `openframe_web_dashboard` | OAuth client ID used by the dashboard |
-| `NEXT_PUBLIC_CLIENT_SECRET` | `prod_secret` | OAuth client secret paired with the above client ID for local testing |
+| Property | Default / Example | Purpose |
+| --- | --- | --- |
+| `REDIS_CLUSTER_NODES` | `redis-cluster-0.redis-cluster-headless.datasources.svc.cluster.local:6379,...` | Redis cluster node list |
+| `ENCRYPTION_PASSWORD` / `ENCRYPTION_SALT` | Set in `configs/base/application.yml` | Used for `security.encryption` settings — override per environment rather than relying on the committed default |
+| `SPRING_CONFIG_URL` | `http://openframe-config.platform.svc.cluster.local:8888` (and `http://openframe-config.microservices.svc.cluster.local:8888` in per-service `application.yml` files) | Points services at the Config Server for logging and shared configuration |
+| `RELEASE_VERSION` | Used in `management.endpoints.web.base-path: /management/${RELEASE_VERSION:v1}` | Versions the management/actuator base path |
+| `OPENFRAME_CLUSTER_ID` | `cluster-id` | Distinguishes tenant clusters sharing infrastructure |
 
-### OpenFrame frontend (Dev/Stage/Prod configuration launches)
+Per-service configuration files under `configs/base/` (`openframe-api.yml`, `openframe-client.yml`, `openframe-external-api.yml`, `openframe-management.yml`, `openframe-stream.yml`, `openframe-gateway.yml`) add service-specific Kafka and NATS bootstrap properties such as `spring.oss-tenant.kafka.bootstrap-servers` and `nats.spring.server`.
 
-| Variable | Dev value | Stage value | Prod value |
-|---|---|---|---|
-| `NEXT_PUBLIC_ENABLE_DEV_TICKET_OBSERVER` | `true` | `true` | `true` |
-| `NEXT_PUBLIC_AUTH_CHECK_INTERVAL` | `60000` | `60000` | `60000` |
-| `NEXT_PUBLIC_APP_MODE` | `saas-tenant` | `saas-tenant` | `saas-tenant` |
-| `NEXT_PUBLIC_TENANT_HOST_URL` | `https://michael.openframe.build` | `https://test.openframe.miami` | `https://test.openframe.ai` |
-| `NEXT_PUBLIC_SHARED_HOST_URL` | `https://openframe.build` | `https://openframe.miami` | `https://openframe.ai` |
-| `NEXT_PUBLIC_FEATURE_ORG_IMAGES` | `true` | `true` | `true` |
+> Do not commit real secrets for `ENCRYPTION_PASSWORD`, `ENCRYPTION_SALT`, OAuth client secrets, or datastore credentials. Refer to your environment configuration (local `.env` files, Kubernetes secrets, or your team's secret manager) for real values — none are reproduced here beyond what is already present in the repository's own base configuration.
 
-### Vue dashboard (`start-vue` task, `openframe-ui`)
+### Test Profile Variables
 
-| Variable | Value | Purpose |
-|---|---|---|
-| `PORT` | `5177` | Vite dev-server port |
-| `VITE_API_URL` | `http://openframe-api.microservices:8090` | In-cluster API service address |
-| `VITE_GATEWAY_URL` | `http://openframe-gateway.microservices:8100` | In-cluster gateway service address |
-| `VITE_CLIENT_ID` | `openframe_web_dashboard` | OAuth client ID |
-| `VITE_CLIENT_SECRET` | `prod_secret` | OAuth client secret for local testing |
-| `VITE_GRAFANA_URL` | `https://localhost:3000` | Grafana dashboard URL |
+The API service's test resources (`openframe/services/openframe-api/src/test/resources/application-test.yml`) disable several auto-configurations and infrastructure dependencies for fast, isolated tests:
 
-### Shared Spring Boot configuration (`configs/base/application.yml`)
+```yaml
+spring:
+  cloud:
+    config:
+      enabled: false
+  data:
+    redis:
+      enabled: false
+    cassandra:
+      enabled: false
+  kafka:
+    enabled: false
+pinot:
+  enabled: false
+jwt:
+  secret: test-secret-key
+  expiration: 3600000
+```
 
-These are not VS Code launch variables but the properties every Java service resolves at startup, with override points you will use locally:
+This profile is activated automatically by the test harness (see `openframe/services/openframe-api/src/test/java/com/openframe/api/config/TestConfig.java`, which mocks `MongoTemplate`, `UserRepository`, `RedisTemplate`, `KafkaTemplate`, `CassandraTemplate`, and the Pinot `Connection` bean). You generally do not need to set these variables yourself when running `mvn test`.
 
-| Property / variable | Default | Purpose |
-|---|---|---|
-| `spring.mongodb.uri` (YAML anchor `&mongo-uri`) | `mongodb://openframe:password123456789@mongodb-0.mongodb.datasources.svc.cluster.local:27017/openframe?...` | MongoDB connection string shared via YAML anchor across Spring Boot 3 and 4 key names |
-| `REDIS_CLUSTER_NODES` | `redis-cluster-0.redis-cluster-headless.datasources.svc.cluster.local:6379,...` (3 nodes) | Overridable Redis Cluster node list |
-| `spring.data.cassandra.contact-points` | `cassandra.datasources.svc.cluster.local` | Cassandra contact point |
-| `SPRING_CONFIG_URL` | `http://openframe-config.platform.svc.cluster.local:8888` | Base URL the shared logging config and service `application.yml` files resolve against |
-| `RELEASE_VERSION` | `v1` | Suffix for the Actuator management base path (`/management/${RELEASE_VERSION:v1}`) |
-| `OPENFRAME_CLUSTER_ID` | `cluster-id` | Logical cluster identifier used in delivery and presence features |
-| `ENCRYPTION_PASSWORD` / `ENCRYPTION_SALT` | development defaults shown in `configs/base/application.yml` | Used by `security.encryption` for OAuth2-related encryption; override for any non-local environment |
+## Running Supporting Infrastructure
 
-Pinot (`pinot.controller.url`, `pinot.broker.url`), the Debezium connector endpoint (`debezium.connector.create`), and the Loki push endpoint (`loki.url`) are also defined in `configs/base/application.yml` and point at in-cluster service DNS names (`pinot-controller.datasources.svc.cluster.local`, `debezium-connect.datasources:8083/connectors`, `loki.platform.svc.cluster.local:3100`) — override these when testing against a differently-named environment.
+The services expect MongoDB, Redis Cluster, Cassandra, Kafka, NATS, and Pinot to be reachable, as declared in `configs/base/application.yml` and the per-service config files. These are provisioned through the Helm charts under `manifests/datasources/` (`cassandra`, `debezium-connect`, `kafka`, `mongodb`, `mongodb-meshcentral`, `mysql-fleetmdm`, `nats`, `pinot`, `redis-cluster`, `zookeeper`) and the Argo CD application definitions in `manifests/apps/values.yaml`.
 
-> `openframe.tenant-isolation.enabled: true` is required in this single-tenant OSS deployment. The comment in `configs/base/application.yml` explains that OpenFrame OSS Library `7.0.11`+ registers tenant-aware repositories that are only wired in when this flag is on; disabling it causes services to crash-loop at startup with unsatisfiable bean dependencies.
+The `manifests/platform/dev-tools` chart specifically targets local development: it packages `kafka-ui` (for inspecting Kafka topics) and `telepresence-oss` (for intercepting cluster traffic from your local machine). Use `kafbat/kafka-ui` through this chart rather than running a separate Kafka UI tool.
 
-### Test-only configuration
+For the full infrastructure bring-up sequence and deployment-oriented workflow, see [Local Development](./local-development.md).
 
-`openframe/services/openframe-api/src/test/resources/application-test.yml` disables MongoDB, Redis, Cassandra, Kafka, and Pinot auto-configuration for unit tests, and defines a fixed `jwt.secret: test-secret-key` with a 3600000ms expiration — this file is what runs when you execute the module's test suite locally, so no live datastore is required for those tests.
+## IDE-Independent Verification
 
-## 5. Working across the Maven reactor and the Rust crate together
+Whichever editor you use, confirm your setup with these checks before writing code:
 
-Because this repository mixes a Maven reactor and an independent Cargo package, keep these points in mind:
+```bash
+# Java: compile every module
+mvn -q -DskipTests clean install
 
-- Build the Java reactor from the repository root (`pom.xml`) so every service's `<relativePath>../../../pom.xml</relativePath>` resolves correctly.
-- Build or test the Rust client from inside `clients/openframe-client`, supplying `OPENFRAME_VERSION` as shown above; the VS Code Cargo tasks set this through their `cwd` and task definitions.
-- Java modules resolve their business logic from `com.openframe.oss:*` artifacts (version `7.0.11`) published by [OpenFrame OSS Library](https://github.com/flamingo-stack/openframe-oss-lib); the Rust client resolves its logic from the `openframe-agent-lib` crate (tag `v0.0.5`) in the same upstream repository. Both pins live in this repository (`pom.xml` and `clients/openframe-client/Cargo.toml` respectively) and should be bumped together when upgrading to a new library release.
-- The `com.openframe.oss:*` Maven coordinates must always resolve through the `${openframe.libs.version}` property defined once in the root `pom.xml` — never hardcode a version for these artifacts in a module POM.
+# Rust: compile and lint the client
+cd clients/openframe-client
+cargo check
+cargo clippy
+cd ../..
 
-## 6. CLI tooling
+# Helm: lint manifests you plan to touch
+helm lint manifests/datasources/kafka
+```
 
-Command-line interaction with a running OpenFrame deployment (tenant provisioning, operational commands) is provided by the external [OpenFrame CLI](https://github.com/flamingo-stack/openframe-cli) project, maintained separately from this repository. See its [installation guide](https://github.com/flamingo-stack/openframe-cli#installation) and [documentation](https://github.com/flamingo-stack/openframe-cli/tree/main/docs) rather than looking for a bundled CLI here.
+## Next Topics
 
-## Next steps
-
-Continue with the [local development](./local-development.md) guide for first-run startup steps, or review the [architecture overview](../architecture/README.md) to understand how the gateway, authorization server, API, client, stream, and management services relate to the datastores configured above. For contribution conventions, see the [contribution guidelines](../contributing/guidelines.md). For questions or help outside of this documentation, reach the team through the [OpenMSP Slack community](https://www.openmsp.ai/).
+Once your tooling is in place, continue with environment bring-up and the day-to-day workflow in [Local Development](./local-development.md), review the system design in [Architecture](../architecture/README.md), check [Security](../security/README.md) practices before touching authentication or secrets code, and read [Testing](../testing/README.md) and [Contributing Guidelines](../contributing/guidelines.md) before opening a pull request. For questions or help, the project coordinates through the OpenMSP Slack community rather than GitHub Issues or Discussions.
 
 [![Getting Started with OpenFrame - Organization Setup Basics](https://img.youtube.com/vi/-_56_qYvMWk/maxresdefault.jpg)](https://www.youtube.com/watch?v=-_56_qYvMWk)

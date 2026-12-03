@@ -1,0 +1,10 @@
+flowchart TD
+    Start["Reserve Tool"] --> Pending1{{"Client update pending?"}}
+    Pending1 -->|"Yes"| RejectUpdate["Reject: client update pending"]
+    Pending1 -->|"No"| Lock["Try per-tool lock"]
+    Lock --> Locked{{"Lock acquired?"}}
+    Locked -->|"No"| RejectBusy["Reject: tool busy"]
+    Locked -->|"Yes"| Mark["Mark tool operation busy"]
+    Mark --> Pending2{{"Client update pending now?"}}
+    Pending2 -->|"Yes"| RejectRace["Reject and release guard"]
+    Pending2 -->|"No"| Accept["Accept ToolOpGuard"]

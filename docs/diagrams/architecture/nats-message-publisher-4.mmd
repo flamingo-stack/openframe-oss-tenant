@@ -1,13 +1,9 @@
-sequenceDiagram
-    participant Caller
-    participant Publisher as Nats Message Publisher
-    participant Manager as NATS Connection Manager
-    participant JetStream
-    Caller->>Publisher: publish acknowledged subject and bytes
-    Publisher->>Manager: get client
-    Manager-->>Publisher: Active client
-    Publisher->>JetStream: Publish bytes to subject
-    JetStream-->>Publisher: Publish acknowledgement future
-    Publisher->>JetStream: Await acknowledgement
-    JetStream-->>Publisher: Acknowledged or error
-    Publisher-->>Caller: Success or contextual error
+flowchart LR
+    Result["Result Store"] --> Encode["Encode Result"]
+    Encode --> Contract["ResultPublisher Trait"]
+    Contract --> Raw["publish_raw"]
+    Contract --> Acked["publish_acked"]
+    Contract --> Limit["max_payload"]
+    Raw --> Core["Core NATS"]
+    Acked --> Stream["NATS JetStream"]
+    Limit --> ServerInfo["Server Information"]

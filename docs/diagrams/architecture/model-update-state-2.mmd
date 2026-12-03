@@ -1,10 +1,16 @@
-flowchart LR
-    Create["Create UpdateState"] --> Validating["validating"]
-    Validating --> Downloading["downloading"]
-    Downloading --> Extracting["extracting"]
-    Extracting --> Preparing["preparing_updater"]
-    Preparing --> Launched["updater_launched"]
-    Launched --> Verifying["verifying"]
-    Verifying --> Completed["completed"]
-    Verifying --> Failed["failed"]
-    Failed --> RolledBack["rolled_back"]
+stateDiagram-v2
+    [*] --> Validating
+    Validating --> Downloading
+    Downloading --> Extracting
+    Extracting --> PreparingUpdater
+    PreparingUpdater --> UpdaterLaunched
+    UpdaterLaunched --> Verifying
+    Verifying --> Completed
+    Verifying --> RolledBack
+    Verifying --> Failed
+    Downloading --> Failed
+    Extracting --> Failed
+    PreparingUpdater --> Failed
+    Failed --> RolledBack
+    Completed --> [*]
+    RolledBack --> [*]

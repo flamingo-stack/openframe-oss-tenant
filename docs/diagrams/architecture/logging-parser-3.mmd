@@ -1,0 +1,6 @@
+flowchart TD
+    Entry["LogEntry"] --> Level{{"Level is TOOL?"}}
+    Level -->|"yes"| Tool["Treat as tool entry"]
+    Level -->|"no"| Prefix{{"Message starts with openframe or async_nats?"}}
+    Prefix -->|"yes"| Client["Treat as client entry"]
+    Prefix -->|"no"| Tool

@@ -1,190 +1,274 @@
 # Github Download Service
 
-Github Download Service is the OpenFrame client agent component that retrieves packaged agent or integrated-tool artifacts, validates their minimum size, extracts the payload appropriate to the host operating system, and places an executable at its destination. The implementation is supplied by the `openframe_agent_lib` Cargo artifact from [OpenFrame OSS Library](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/clients/openframe-client/src/services/github_download_service.rs) and is run by this repository's OpenFrame client.
+The **Github Download Service** is the OpenFrame client’s platform-aware archive download and extraction service. It retrieves an agent or tool artifact from a configured URL, applies bounded retry behavior, selects the archive handling strategy for the target operating system, validates the result, and either returns executable bytes or materializes an extracted tool directory.
 
-Despite its name, Github Download Service downloads the URL supplied in a download configuration; it does not construct GitHub API requests or release URLs itself. This separation allows the control plane to choose the artifact location while the device agent applies consistent download, validation, extraction, and file-permission behavior.
+The implementation is supplied by the `openframe_agent_lib` artifact in the OpenFrame OSS Library and is run by this repository’s OpenFrame client. The source of truth for the implementation is [`github_download_service.rs`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/services/github_download_service.rs).
 
-## Responsibilities
+## Purpose And Scope
 
-Github Download Service provides the following operations:
+Github Download Service centralizes artifact acquisition for client-side installation and update workflows. Its responsibilities are:
 
-- Select the first `DownloadConfiguration` that matches the current operating system.
-- Download artifact bytes using the injected `reqwest` HTTP client.
-- Retry transient request failures until the configured retry-time budget expires.
-- Reject downloads and extracted single binaries smaller than the configured minimum binary size.
-- Extract a requested binary from a platform-supported ZIP or tar-gzip archive.
-- Extract every archive entry for macOS folder-style installations, including DMG-based extraction.
-- Persist a single executable through the platform binary writer, or return the configured executable name for a folder extraction.
+- Select a `DownloadConfiguration` matching the current operating system.
+- Download an archive through an injected `reqwest::Client`.
+- Retry transient download failures within a fixed time budget.
+- Reject responses and extracted binaries that are too small to be credible tool artifacts.
+- Extract the configured target binary from ZIP or `tar.gz` archives according to platform.
+- Extract complete macOS `tar.gz` or DMG contents when a folder installation is required.
+- Write a single executable through the platform binary-writer abstraction, or prepare an extracted folder and apply executable permissions.
+- Report failures with contextual errors and operational logging.
 
-## Placement in the Client
+The service does not decide which release URL to use, persist installation state, or manage the lifecycle of the installed tool. Those concerns belong to the caller and the surrounding OpenFrame client services.
 
-The service is one building block of the Rust OpenFrame client (`openframe_client` version `0.1.0` in this repository). It consumes a configuration describing an artifact and delegates final persistence to platform services. Tool installation and update orchestration remain outside this module; Github Download Service only performs artifact acquisition and preparation.
+## Architectural Position
+
+Github Download Service sits between client installation or update orchestration and platform-specific artifact handling. The caller supplies a download configuration and destination paths. The service owns transport, archive format selection, extraction, validation, and the final handoff to the binary writer.
 
 ```mermaid
 flowchart LR
-    ControlPlane["Control plane"] -->|"supplies download configuration"| ClientRuntime["OpenFrame client runtime"]
-    ClientRuntime -->|"invokes"| DownloadService["Github Download Service"]
-    DownloadService -->|"HTTP GET"| ArtifactHost["Configured artifact host"]
-    DownloadService -->|"extracts payload"| ArchiveSupport["ZIP, tar-gzip, or DMG support"]
-    DownloadService -->|"writes executable"| BinaryWriter["Platform binary writer"]
-    BinaryWriter -->|"persists"| DeviceStorage["Device tool or agent storage"]
+    Caller["Client Installation Or Update Workflow"] --> Service["Github Download Service"]
+    Config["Download Configuration"] --> Service
+    Service --> Http["Injected HTTP Client"]
+    Http --> Archive["Downloaded Archive Bytes"]
+    Service --> Extract["Platform Archive Extraction"]
+    Extract --> Validate["Size And Target Validation"]
+    Validate --> Writer["Platform Binary Writer"]
+    Validate --> Folder["Extracted Tool Folder"]
+    Service --> Dmg["macOS DMG Extractor"]
 ```
 
-## Core Types and Operations
+The service is implemented in the OpenFrame OSS Library and consumed here through the client artifact. The repository’s pinned ecosystem data identifies the library dependency as `openframe_agent_lib` version `v0.0.5`.
+
+## Core Components
 
 ### `GithubDownloadService`
 
-`GithubDownloadService` owns two injected dependencies:
+`GithubDownloadService` is a cloneable service object containing two injected collaborators:
 
-| Dependency | Purpose |
-| --- | --- |
-| `reqwest::Client` | Issues artifact download requests. Client construction, including transport policy, is outside this service. |
-| `DmgExtractor` | Used only by the macOS full-archive extraction path to mount, copy from, and clean up a DMG. |
+- A `reqwest::Client` used for HTTP GET requests.
+- A platform `DmgExtractor`, used by macOS folder extraction for DMG archives.
 
-The constructor, `new`, stores these dependencies and returns a cloneable service instance. The service holds no artifact cache, persistent state, credentials, or release metadata.
+Its constructor, `new`, does not perform I/O. It stores these collaborators for later download and extraction operations.
 
-### `DownloadConfiguration`
+### `find_config_for_current_os`
 
-The input configuration includes the target operating system, archive filename, expected payload name, source link, installation type, and optional bundle or service metadata. Github Download Service uses these fields as follows:
+`find_config_for_current_os` scans a slice of `DownloadConfiguration` values and returns the first configuration whose `matches_current_os` predicate succeeds. If no configuration matches, it returns an error stating that no download configuration exists for the current operating system.
 
-| Field | Role in Github Download Service |
-| --- | --- |
-| `os` | Considered by `matches_current_os` during configuration selection. |
-| `link` | Download URL passed directly to the HTTP client. |
-| `file_name` | Determines archive format from its filename suffix. |
-| `target_file_name` | Identifies the expected extracted binary and, for folder extraction, the executable relative name returned to the caller. |
-| `installation_type` | Determines whether the configuration requires folder extraction. |
+This keeps operating-system selection separate from transport and extraction. The configuration remains the source of the archive URL, archive filename, target filename, and installation mode.
 
-`find_config_for_current_os` returns the first configuration whose platform predicate matches the running OS. It fails explicitly when no configuration matches, rather than selecting a fallback artifact.
+### `download_archive`
 
-### Public Download Paths
+`download_archive` downloads the configured link using the retrying transport path and applies a minimum-size check to the returned archive. It adds URL-specific context to failures, logs the byte count, and rejects an archive smaller than `MIN_BINARY_SIZE_BYTES`.
 
-| Method | Use case | Result |
-| --- | --- | --- |
-| `download_and_extract` | A single binary is packaged inside an archive. | The extracted binary bytes. |
-| `download_and_save` | A caller needs the artifact installed to its target location. | `None` after a single-binary write, or `Some` containing the configured executable name after folder extraction. |
-| `download_and_extract_all` | macOS folder-style artifact installation. | Extracts the full archive into the supplied directory. |
-| `find_config_for_current_os` | Multiple per-platform artifact definitions are available. | A matching configuration reference. |
+### `download_and_extract`
 
-## Download and Retry Behavior
+`download_and_extract` is the single-binary path:
 
-The internal download operation performs an HTTP GET, requires a successful response status, then reads the response body as bytes. `download_with_retry` wraps this operation in a deadline-based retry loop:
+1. Download and validate the archive.
+2. Inspect `config.file_name` to select ZIP or `tar.gz` extraction.
+3. Locate `config.target_file_name` inside the archive.
+4. Read the target into `bytes::Bytes`.
+5. Reject an extracted result smaller than `MIN_BINARY_SIZE_BYTES`.
+6. Return the validated binary bytes to the caller.
 
-1. The overall deadline is calculated from `DOWNLOAD_RETRY_BUDGET_SECS`.
-2. The service attempts the request with a timeout capped by that deadline.
-3. It returns immediately after a successful response.
-4. It retries network errors and HTTP server errors, plus HTTP `403`, `408`, and `429`.
-5. Other HTTP client errors fail immediately.
-6. Before a retry, it waits using a doubling delay, capped by `DOWNLOAD_RETRY_MAX_DELAY_SECS`.
-7. It stops when the next delay would meet or exceed the deadline, reporting the failed attempt count.
+ZIP extraction is compiled for Windows. `tar.gz` extraction is compiled for non-Windows platforms. Unsupported format and platform combinations fail explicitly rather than silently attempting a different extractor.
+
+### `download_and_save`
+
+`download_and_save` is the installation-oriented entry point. It branches on `DownloadConfiguration::is_folder_extraction`:
+
+- **Folder extraction:** downloads all archive contents to `tool_folder_path`, applies executable permissions to the configured target file, and returns the target filename.
+- **Single binary:** downloads and extracts only the target binary, writes it to `default_agent_path` through `binary_writer::write_executable`, and returns `None`.
+
+The return value therefore indicates whether the caller should use a file inside an extracted folder. A `Some` value identifies the configured target filename; `None` indicates that the default executable path was written directly.
+
+### `download_and_extract_all`
+
+`download_and_extract_all` supports the macOS folder-installation path. It downloads the archive and delegates extraction to `extract_archive`. On non-macOS platforms, the method returns an explicit error because complete archive extraction is not enabled there.
+
+### `extract_archive`
+
+On macOS, `extract_archive` supports:
+
+- `tar.gz` and `tgz`, using complete tar extraction.
+- `dmg`, using the injected `DmgExtractor`.
+
+For DMG extraction, the service derives an optional source path from the first component of `config.target_file_name` and passes it to the DMG extractor. Other formats return an error that identifies the unsupported filename and the expected formats.
+
+### `download_archive` And `extract_archive` Helpers
+
+The private extraction helpers implement format-specific work:
+
+- `extract_from_zip` searches archive entries case-insensitively and matches entries whose names end with the configured target filename.
+- `extract_from_tar_gz` searches by case-insensitive basename and excludes AppleDouble metadata entries beginning with `._`.
+- `extract_all_from_tar_gz` recreates directories, writes files, and attempts to preserve Unix permission modes on macOS.
+- `safe_join` rejects absolute, parent-directory, and other non-normal archive path components before joining them to the target directory.
+
+## Download And Retry Flow
+
+The retry loop is time-bounded rather than attempt-count-bounded. It establishes a deadline using `DOWNLOAD_RETRY_BUDGET_SECS`, starts at `DOWNLOAD_RETRY_INITIAL_DELAY_SECS`, and doubles the delay after each retry up to `DOWNLOAD_RETRY_MAX_DELAY_SECS`.
 
 ```mermaid
 flowchart TD
-    Begin["Begin download"] --> SetDeadline["Set retry deadline and initial delay"]
-    SetDeadline --> Attempt["Send HTTP GET within deadline"]
-    Attempt --> RequestOk{"Request succeeded?"}
-    RequestOk -->|"yes"| ReturnBytes["Return response bytes"]
-    RequestOk -->|"no"| Retryable{"Retryable failure?"}
-    Retryable -->|"no"| FailNow["Return error"]
-    Retryable -->|"yes"| TimeLeft{"Delay fits before deadline?"}
-    TimeLeft -->|"no"| FailBudget["Return error with attempt count"]
-    TimeLeft -->|"yes"| Wait["Wait, then double delay up to cap"]
+    Start["Start Download"] --> Attempt["Send HTTP GET"]
+    Attempt --> Success{{"Request Succeeds?"}}
+    Success -->|"Yes"| Read["Read Response Bytes"]
+    Read --> Return["Return Bytes"]
+    Success -->|"No"| Status["Inspect Error And Status"]
+    Status --> Retryable{{"No Status, 5xx, 403, 408, Or 429?"}}
+    Retryable -->|"No"| Fail["Fail Immediately"]
+    Retryable -->|"Yes"| Budget{{"Retry Budget Remains?"}}
+    Budget -->|"No"| FailBudget["Fail With Attempt Context"]
+    Budget -->|"Yes"| Wait["Sleep With Exponential Backoff"]
     Wait --> Attempt
 ```
 
-The retry classification is deliberately narrow. In particular, a client-side HTTP status other than `403`, `408`, or `429` is not retried. The configured retry constants define timing; this module does not expose them as runtime configuration.
+The service retries errors when the response has no status, represents a server error, or has status 403, 408, or 429. Other HTTP statuses fail immediately. A timeout at the deadline is converted into an error that reports the configured retry budget.
 
-## Extraction and Installation Flows
+## Archive Processing
 
-### Single-Binary Flow
-
-`download_and_extract` validates the downloaded archive before extracting it, selects an extractor from `file_name`, then validates the extracted payload. The two size checks use `MIN_BINARY_SIZE_BYTES`; they detect unexpectedly small responses or payloads before the binary writer is invoked.
-
-```mermaid
-sequenceDiagram
-    participant Caller
-    participant Service as Github Download Service
-    participant Host as Artifact Host
-    participant Extractor
-    participant Writer as Platform Binary Writer
-    Caller->>Service: download_and_save(config, paths)
-    Service->>Service: Check installation type
-    alt Single binary
-        Service->>Host: HTTP GET configured link
-        Host-->>Service: Archive bytes
-        Service->>Service: Validate archive size
-        Service->>Extractor: Extract target filename
-        Extractor-->>Service: Binary bytes
-        Service->>Service: Validate binary size
-        Service->>Writer: Write binary and set permissions
-        Writer-->>Service: Write complete
-        Service-->>Caller: None
-    else Folder extraction
-        Service->>Host: HTTP GET configured link
-        Host-->>Service: Archive bytes
-        Service->>Extractor: Extract all to tool directory
-        Service->>Writer: Set executable permissions
-        Service-->>Caller: Executable name
-    end
-```
-
-### Platform Format Matrix
-
-| Running platform | Single-binary extraction | Full archive extraction |
-| --- | --- | --- |
-| Windows | ZIP is supported. Tar-gzip returns an error. | Not supported by Github Download Service. |
-| Linux and other non-Windows, non-macOS platforms | Tar-gzip is supported. ZIP returns an error. | Not supported by Github Download Service. |
-| macOS | Tar-gzip is supported. ZIP returns an error. | Tar-gzip and DMG are supported. |
-
-For a ZIP single-binary archive on Windows, the service iterates entries and accepts an entry whose path ends with the target filename, case-insensitively. For a tar-gzip single-binary archive, it compares the basename case-insensitively and rejects Apple metadata entries whose basename starts with `._`.
-
-For macOS folder extraction, a tar-gzip archive is unpacked entry-by-entry. Destination paths must contain only normal or current-directory components; absolute paths, parent-directory traversal, and other unsafe components are rejected before joining them to the target directory. Directories are created as needed, files are copied, and archive file modes are applied when available. An empty archive fails.
-
-A macOS DMG is delegated to `DmgExtractor`. The configured target filename supplies the first path component used as the mounted source path. The extractor writes the DMG to a temporary location, mounts it, copies the selected source or mount content into the target directory, then attempts unmount and temporary-file cleanup.
-
-## Component Interaction
+The single-binary path uses the archive filename as the format discriminator. It does not infer the format from response headers or inspect arbitrary content types.
 
 ```mermaid
 flowchart TD
-    Configs["Download configuration list"] --> Selector["Find configuration for current OS"]
-    Selector --> Selected["Selected download configuration"]
-    Selected --> Download["Download with retry"]
-    HttpClient["Injected HTTP client"] --> Download
-    Download --> SizeCheck["Validate minimum archive size"]
-    SizeCheck --> Format{"Archive format and installation mode?"}
-    Format -->|"single ZIP on Windows"| ZipExtract["Find matching ZIP entry"]
-    Format -->|"single tar-gzip off Windows"| TarExtract["Find matching tar entry"]
-    Format -->|"macOS folder tar-gzip"| TarAll["Safely extract all entries"]
-    Format -->|"macOS folder DMG"| DmgExtract["Mount and copy DMG content"]
-    ZipExtract --> BinaryCheck["Validate minimum binary size"]
-    TarExtract --> BinaryCheck
-    BinaryCheck --> WriteBinary["Write executable"]
-    TarAll --> SetPermissions["Set executable permissions"]
-    DmgExtract --> SetPermissions
-    WriteBinary --> BinaryWriter["Platform binary writer"]
-    SetPermissions --> BinaryWriter
+    Configured["Download Configuration"] --> Download["Download Archive"]
+    Download --> Name{{"Archive Filename"}}
+    Name -->|".zip"| Zip["Search ZIP Entries"]
+    Name -->|".tar.gz Or .tgz"| Tar["Search Tar Basenames"]
+    Name -->|"Other"| Unsupported["Unsupported Format Error"]
+    Zip --> Target["Match Target Filename"]
+    Tar --> Target
+    Target --> Found{{"Target Found?"}}
+    Found -->|"No"| Missing["Target Not Found Error"]
+    Found -->|"Yes"| Size["Validate Binary Size"]
+    Size --> Valid{{"At Least Minimum Size?"}}
+    Valid -->|"No"| TooSmall["Reject Artifact"]
+    Valid -->|"Yes"| Bytes["Return Binary Bytes"]
 ```
 
-## Filesystem Effects
+### Windows ZIP Handling
 
-For a standard single-binary installation, `download_and_save` calls the platform binary writer with the default agent path. The writer creates missing parent directories, attempts recovery if creation initially fails, writes and flushes the bytes, performs a bounded disk-sync attempt, closes the file handle, and sets executable permissions on Unix-family systems.
+On Windows, `extract_from_zip` opens the archive with `zip::ZipArchive`, iterates over entries, and compares each entry name case-insensitively against the configured target filename. It reads the matching entry into memory and returns it as `Bytes`.
 
-For a folder extraction, Github Download Service extracts into the supplied tool directory, sets executable permissions on the configured target file, and returns the target filename. If that expected executable is absent after extraction, the service logs a warning but still returns the filename. Callers that require the binary to exist should validate that condition after receiving the result.
+On non-Windows platforms, ZIP extraction is deliberately unavailable and returns an error that directs the caller toward `tar.gz`.
 
-## Failure Handling and Operational Notes
+### Non-Windows Tarball Handling
 
-The service returns contextual errors for download, extraction, archive traversal, target lookup, filesystem, and permission failures. It logs the configured download URL, attempt number, delays, archive size, selected format, matching archive entry, and extracted output size. These messages can aid support investigations, but artifact URLs may be sensitive in some deployments and should be handled accordingly in log collection policies.
+On non-Windows platforms, `extract_from_tar_gz` wraps the downloaded bytes in a gzip decoder and iterates over tar entries. It compares the entry basename with the configured target filename without regard to case and ignores metadata names beginning with `._`.
 
-Important boundaries:
+The method reads only the matching entry. It does not extract unrelated files for the single-binary path.
 
-- No checksum, signature, publisher identity, or content-type validation is implemented here.
-- Archive format selection relies on `file_name` suffixes, not HTTP headers or body sniffing.
-- The minimum size threshold is a coarse integrity check, not authenticity verification.
-- Full archive extraction is restricted to macOS in this component.
-- This service does not start, register, stop, or update a tool after it has been written; the caller owns those lifecycle steps.
+### macOS Folder Extraction
 
-## Maintainer Guidance
+The macOS complete-extraction path processes every tar entry. Directory entries are created as needed. File parents are created before writing, and Unix permission bits are applied when available. The operation fails if the archive contains no entries.
 
-When changing Github Download Service, preserve the relationship between configuration platform matching, archive format support, and installation type. A new package format needs both an explicit selection path and platform-specific behavior; silently treating it as an existing format could install the wrong payload. Changes to retry policy should retain the single overall deadline so a device cannot retry indefinitely.
+Before writing any entry, `safe_join` validates its path components. Absolute paths, parent-directory components, prefixes, and root components are refused. This prevents an archive entry from escaping the requested destination directory through path traversal or absolute-path replacement.
 
-For macOS archive work, keep the path validation before output paths are constructed. For single-binary installation changes, preserve both size checks and use the platform binary writer rather than writing directly, so the existing directory, lock-recovery, flush, and permission behavior remains consistent.
+## Installation Paths
+
+```mermaid
+sequenceDiagram
+    participant Caller as Client Workflow
+    participant Service as Github Download Service
+    participant HTTP as HTTP Client
+    participant Writer as Binary Writer
+    participant Folder as Tool Folder
+
+    Caller->>Service: download_and_save(config, paths)
+    Service->>Service: Check folder extraction mode
+    Service->>HTTP: Download with bounded retry
+    HTTP-->>Service: Archive bytes
+    alt Single binary
+        Service->>Service: Extract configured target
+        Service->>Writer: Write executable bytes
+        Writer-->>Service: Write result
+        Service-->>Caller: None
+    else Folder extraction
+        Service->>Service: Extract complete archive
+        Service->>Folder: Create files and directories
+        Service->>Folder: Set target executable permissions
+        Service-->>Caller: Target filename
+    end
+```
+
+### Single-Binary Installation
+
+For a single-binary configuration, `download_and_save` obtains validated bytes from `download_and_extract` and passes them to `binary_writer::write_executable`. The service does not directly manipulate the final executable path beyond supplying it to the writer abstraction.
+
+### Folder Installation
+
+For a folder configuration, the service extracts the complete archive into the supplied tool directory. It then calls `binary_writer::set_executable_permissions` for the configured target path. If the expected executable is not present afterward, it logs a warning but does not convert that condition into a separate validation error at this layer.
+
+## Configuration Contract
+
+The service consumes `DownloadConfiguration`, whose observed responsibilities include:
+
+- `link`: remote archive URL.
+- `file_name`: archive filename used for format selection.
+- `target_file_name`: target executable or archive path component.
+- `matches_current_os()`: operating-system compatibility predicate.
+- `is_folder_extraction()`: installation-mode predicate.
+
+The service also relies on update-download constants imported from the client configuration:
+
+- `DOWNLOAD_RETRY_BUDGET_SECS` controls the overall retry deadline.
+- `DOWNLOAD_RETRY_INITIAL_DELAY_SECS` controls the first backoff interval.
+- `DOWNLOAD_RETRY_MAX_DELAY_SECS` caps exponential backoff.
+- `MIN_BINARY_SIZE_BYTES` protects against empty, truncated, or obviously invalid artifacts.
+
+Exact constant values are intentionally not duplicated here because they are defined by the library’s update configuration rather than by Github Download Service itself.
+
+## Error Handling And Observability
+
+Errors use `anyhow::Result` and are enriched at operation boundaries. Typical failure categories include:
+
+- No configuration matches the current operating system.
+- HTTP request construction, transport, status, timeout, or response-body failures.
+- Retry budget exhaustion.
+- Archive format not supported on the current platform.
+- Archive cannot be read or contains an invalid entry.
+- Configured target file is absent.
+- Extracted or downloaded content is smaller than the minimum threshold.
+- Destination directory or executable writing fails.
+- An archive entry contains an unsafe path.
+
+Structured logging uses `tracing`. Informational messages record attempts, URLs, archive formats, matched entries, byte counts, and extraction destinations. Warnings record retry delays and a missing executable after folder extraction.
+
+## Platform Behavior Matrix
+
+| Operation | Windows | Other Non-macOS Platforms | macOS |
+|---|---|---|---|
+| Single-binary ZIP extraction | Supported | Explicitly rejected | Explicitly rejected |
+| Single-binary `tar.gz` extraction | Explicitly rejected | Supported | Supported |
+| Complete archive extraction | Explicitly rejected | Explicitly rejected | Supported for `tar.gz`, `tgz`, and DMG |
+| DMG extraction | Not available | Not available | Supported through injected DMG extractor |
+| Executable writing | Delegated to platform binary writer | Delegated to platform binary writer | Delegated to platform binary writer |
+
+## Security And Reliability Properties
+
+- **Bounded retries:** A failing download cannot retry indefinitely because all attempts share one deadline.
+- **Selective retry policy:** Permanent-looking HTTP statuses are not retried, while transient and rate-limit-related conditions receive backoff.
+- **Minimum-size validation:** Both downloaded archives and extracted binaries are checked against the same minimum-size threshold.
+- **Target restriction:** Single-binary extraction returns only the configured target entry rather than exposing all archive contents.
+- **Path traversal defense:** macOS complete tar extraction validates entry paths before writing them.
+- **Platform-specific formats:** Unsupported combinations fail explicitly instead of being treated as valid artifacts.
+- **Atomicity delegation:** Final executable placement is delegated to the binary-writer abstraction, keeping replacement mechanics outside this service.
+
+## Operational Sequence
+
+A typical caller interaction follows this sequence:
+
+1. Obtain candidate download configurations from the client’s update or installation workflow.
+2. Call `find_config_for_current_os` to select the matching artifact.
+3. Call `download_and_save` with the selected configuration and destination paths.
+4. Allow the service to download, retry, validate, and extract the artifact.
+5. Use the returned optional filename to distinguish folder installations from directly written binaries.
+6. Let the surrounding installation or update service register, start, or otherwise manage the resulting tool.
+
+Github Download Service is therefore a focused I/O boundary: it guarantees that the caller receives validated bytes or a populated extraction directory, while lifecycle policy remains outside the module.
+
+## Source And Ownership
+
+- **Implementation module:** `openframe-oss-lib/clients/openframe-client/src/services/github_download_service.rs`
+- **Owning artifact:** `openframe_agent_lib`
+- **Runtime consumer:** OpenFrame client in this repository
+- **Implementation source:** [`Github Download Service source`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/services/github_download_service.rs)

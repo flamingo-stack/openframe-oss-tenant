@@ -1,0 +1,9 @@
+flowchart LR
+    Core["Platform Tool Updater Core"] --> Gui["Platform Tool Updater Gui App"]
+    Gui --> Download["GitHub Download Service"]
+    Gui --> Kill["Tool Kill Service"]
+    Gui --> Directory["Directory Manager"]
+    Gui --> Resolver["Tool Command Params Resolver"]
+    Gui --> Preferences["Preferences Writer"]
+    Gui --> Session["User Session"]
+    Gui --> Files["macOS Application Bundle"]

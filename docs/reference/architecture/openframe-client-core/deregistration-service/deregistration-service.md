@@ -1,178 +1,190 @@
 # Deregistration Service
 
-The Deregistration Service is the OpenFrame Client agent's uninstall-reporting boundary. Before local uninstall removes the agent's files, it makes a bounded, best-effort authenticated request to tell the platform that the machine has been removed. A reporting failure never prevents the local uninstall from completing.
+The Deregistration Service reports an uninstalling OpenFrame client to the platform before local client data is removed. It is implemented in the OpenFrame OSS Library and run by the `openframe-client` service consumed by OpenFrame OSS Tenant. The service is deliberately best effort: registration failures are logged and do not prevent the local uninstall from continuing.
 
-The implementation is supplied by the `openframe_agent_lib` artifact from the OpenFrame OSS Library and runs with this repository's OpenFrame Client deployment. Its source is [`deregistration_service.rs`](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/clients/openframe-client/src/services/deregistration_service.rs).
+Source implementation: [Deregistration Service Source](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/services/deregistration_service.rs).
 
-## Responsibilities
+## Purpose And Scope
 
-- Construct an isolated HTTP client and registration API client from locally stored configuration.
-- Load machine credentials before cleanup so a final retry still has the machine identity after local files are removed.
-- Report removal through the registration API using the machine identifier and client secret.
-- Retry transient failures within a strict time budget, then continue uninstalling regardless of the result.
-- Treat an accepted deletion and a platform response indicating the machine is already absent as successfully reported.
-- Avoid platform deregistration during a reinstall, preventing an in-place replacement from deleting the machine record.
+The Deregistration Service:
 
-The service does **not** delete files, stop the operating-system service, or uninstall integrated tools. Those operations belong to the platform uninstaller and are deliberately sequenced around deregistration.
+1. Builds a registration client from the configured platform server.
+2. Loads registration credentials before the uninstall can remove them.
+3. Submits an uninstall report with bounded retries.
+4. Performs a last-chance retry before process exit when no successful report has been recorded.
 
-## Position in the Uninstall Architecture
+It does not own local deletion, service shutdown, or tool cleanup. Those operations belong to the surrounding client lifecycle. Deregistration is the coordination step that allows the backend to remove or forget the machine record.
 
-The service is created by the client service-management path after administrative privileges have been checked. The platform-specific macOS and Windows uninstall flows stop and remove the agent service first, call the Deregistration Service, remove tools and local state, then make a final report attempt when needed.
+## Runtime Context
+
+The service is part of the Rust `openframe-client` implementation supplied by the `openframe_agent_lib` artifact. In the tenant deployment, that client is assembled from the OpenFrame OSS Library at version `7.0.11`.
+
+The service depends on:
+
+- `RegistrationClient` for HTTP transport and response classification.
+- `AgentConfigurationService` for the primary registration credential lookup.
+- `InitialConfigurationService` for the platform server address and local-mode TLS behavior.
+- `DirectoryManager` to initialize configuration services.
+- `PersistedMachineInfo` and the machine-info persistence store as a fallback credential source.
+- `reqwest`, `tokio`, `tracing`, and `anyhow` for transport, timing, logging, and error context.
 
 ```mermaid
 flowchart LR
-    ServiceManagement["Client service management"] -->|"creates unless reinstall"| DeregistrationService["Deregistration Service"]
-    MacUninstaller["macOS uninstaller"] -->|"initial and final calls"| DeregistrationService
-    WindowsUninstaller["Windows uninstaller"] -->|"initial and final calls"| DeregistrationService
-    DeregistrationService -->|"reads configuration"| InitialConfig["Initial Configuration Service"]
-    DeregistrationService -->|"reads credentials"| AgentConfig["Agent Configuration Service"]
-    DeregistrationService -->|"fallback read"| PersistedInfo["Persisted machine-info store"]
-    DeregistrationService -->|"authenticated HTTPS request"| RegistrationClient["Registration Client"]
-    RegistrationClient -->|"POST uninstall endpoint"| ClientApi["OpenFrame Client API"]
+    Uninstall["Client Uninstall"] --> Service["Deregistration Service"]
+    Service --> Config["Configuration Services"]
+    Service --> Credentials["Persisted Machine Credentials"]
+    Service --> Client["Registration Client"]
+    Client --> Endpoint["Platform Uninstall Endpoint"]
+    Endpoint --> Backend["Platform Machine Record"]
 ```
 
-### Uninstall Sequencing
+## Service Structure
 
-Stopping the service precedes deregistration. This prevents the stopped agent from emitting a heartbeat that could make a just-deleted machine appear active again. Both operating-system flows preserve this ordering.
+`DeregistrationService` contains three pieces of state:
+
+- `registration_client`: a `RegistrationClient` configured with the platform base URL and a dedicated HTTP client.
+- `credentials`: an optional `PersistedMachineInfo` loaded during construction.
+- `reported`: an `AtomicBool` that records whether the platform has accepted the deregistration or has already forgotten the machine.
+
+Loading credentials in `new` is important. The final retry may occur after the on-disk configuration has been wiped, so the service retains the required machine ID and client secret in memory.
+
+### Construction
+
+`DeregistrationService::new` performs these steps:
+
+1. Clones the supplied `DirectoryManager` into `InitialConfigurationService` and `AgentConfigurationService`.
+2. Reads whether the client is running in local mode.
+3. Creates a `reqwest` client with a 15-second request timeout.
+4. Enables invalid-certificate acceptance only when local mode requires it.
+5. Disables proxy use with `no_proxy()`.
+6. Prevents reuse of idle connections across hosts by setting the idle pool size to zero.
+7. Builds a base URL in the form `https://` followed by the configured server address.
+8. Creates the `RegistrationClient`.
+9. Loads registration credentials from configuration, then falls back to persisted machine information.
+
+Any failure while initializing configuration, the HTTP client, or the registration client is returned with contextual error information. Credential-read failures are logged and treated as missing credentials instead.
+
+## Credential Resolution
+
+The private `load_credentials` function checks sources in a deliberate order:
+
+1. `AgentConfigurationService::get_registration_credentials`.
+2. `machine_info_persistence::read`.
+
+The configuration result is accepted only when both the machine ID and client secret are non-empty after trimming. When accepted, the values are wrapped in `PersistedMachineInfo`; optional user and local-machine identifiers are not needed for deregistration and are left unset.
+
+If configuration credentials are unavailable, malformed, or empty, the fallback persistence store is read. Failure to read either source is logged, but does not make construction fail. This preserves the best-effort behavior of the uninstall path.
 
 ```mermaid
 flowchart TD
-    Start["Uninstall requested"] --> Privileges{"Administrator privileges?"}
-    Privileges -->|"no"| Reject["Return uninstall error"]
-    Privileges -->|"yes"| Reinstall{"Reinstall in progress?"}
-    Reinstall -->|"yes"| Skip["Skip platform deregistration"]
-    Reinstall -->|"no"| Build["Create Deregistration Service"]
-    Build --> StopService["Stop and remove agent service"]
-    Skip --> StopService
-    StopService --> FirstReport["Run best-effort deregistration"]
-    FirstReport --> Cleanup["Uninstall tools and remove local state"]
-    Cleanup --> FinalReport["Retry only when unreported"]
-    FinalReport --> Complete["Finish local uninstall"]
+    Start["Load Credentials"] --> Config["Read Agent Configuration"]
+    Config --> Valid{{"Machine ID and Secret Valid?"}}
+    Valid -->|"Yes"| Memory["Keep Credentials In Memory"]
+    Valid -->|"No"| Persisted["Read Persisted Machine Info"]
+    Config -->|"Read Error"| Persisted
+    Persisted --> Found{{"Machine Info Available?"}}
+    Found -->|"Yes"| Memory
+    Found -->|"No"| Missing["Continue Without Credentials"]
 ```
 
-A construction failure is logged and causes the caller to proceed without a Deregistration Service. Likewise, missing credentials cause the service to skip reporting rather than interrupt the uninstall.
+## Deregistration Request
 
-## Construction and Dependency Boundaries
-
-`DeregistrationService::new` takes a `DirectoryManager` and derives every runtime dependency from it:
-
-| Dependency | Purpose in deregistration |
-|---|---|
-| Initial Configuration Service | Reads the configured server host and whether the client runs in local mode. |
-| Agent Configuration Service | Retrieves the registered machine identifier and client secret from agent configuration. |
-| Persisted machine-info store | Fallback credential source that can survive a partial local wipe. |
-| HTTP client | Applies a 15-second request timeout, disables proxy use, disables idle connection pooling, and accepts invalid certificates only in local mode. |
-| Registration Client | Owns the API-specific request construction and response classification. |
-
-The service formats the configured server host as an HTTPS base URL. The HTTP client uses `no_proxy`, so deregistration is attempted directly rather than through environment-configured proxies. Disabling per-host idle pooling avoids relying on a reusable connection during a process that is shutting down.
-
-### Credential Snapshot
-
-Credential loading happens during construction, not at the moment of the last request. The primary source is the agent configuration's `(machine_id, client_secret)` pair. Both values must be non-empty after trimming. If that source is unavailable, empty, or unreadable, the service reads `PersistedMachineInfo` from the machine-info store. Read errors from either source are logged and result in no report when no usable fallback exists.
-
-```mermaid
-flowchart TD
-    Construct["Construct Deregistration Service"] --> ReadConfig["Read agent configuration credentials"]
-    ReadConfig --> Valid{"Both values present?"}
-    Valid -->|"yes"| Snapshot["Store machine ID and client secret in memory"]
-    Valid -->|"no"| ReadFallback["Read persisted machine info"]
-    ReadConfig -->|"read error"| ReadFallback
-    ReadFallback --> Available{"Persisted credentials available?"}
-    Available -->|"yes"| Snapshot
-    Available -->|"no"| NoCredentials["Service skips deregistration"]
-```
-
-The in-memory snapshot is intentionally retained after cleanup begins. It provides the credentials required by `retry_if_unreported` even if the corresponding on-disk records have been deleted.
-
-## Platform Request Contract
-
-The Registration Client sends an HTTPS `POST` request to the following path relative to the configured server:
+The registration client sends a `POST` request to:
 
 ```text
-/clients/api/agents/uninstall
+https://<configured-server>/clients/api/agents/uninstall
 ```
 
-The request supplies these authentication headers:
+The request includes these headers:
 
-| Header | Value source |
-|---|---|
-| `X-Machine-Id` | Persisted machine identifier |
-| `X-Client-Secret` | Persisted client secret |
+- `X-Machine-Id`: the persisted machine identifier.
+- `X-Client-Secret`: the persisted client secret.
 
-It also includes a JSON body with a `deletedAt` timestamp in UTC, formatted with microsecond precision. The body is included because the client implementation documents that an upstream load balancer rejects body-less POST requests; the backend uninstall contract itself does not require this data.
+The request also includes a JSON body containing `deletedAt`, an RFC 3339 UTC timestamp with microsecond precision. The body is required by the load balancer even though the backend contract does not require a body semantically.
 
-The client-side Registration Client classifies outcomes into `Deregistered` for successful HTTP statuses and `AlreadyGone` for status codes that mean the platform no longer knows the machine or does not expose the uninstall endpoint. Both outcomes mark the report as complete. Other non-success responses include the response body in an error, while transport errors are surfaced to the retry loop.
+A successful HTTP response becomes `DeregistrationOutcome::Deregistered`. Responses classified by `RegistrationClient` as already gone become `DeregistrationOutcome::AlreadyGone`. Other responses are converted into errors that include the HTTP status and response body when available.
 
-## Attempt and Retry Behavior
+## Best-Effort Execution
 
-`deregister_best_effort` is the normal entry point. It returns without an error to its caller in all outcomes: no credentials, success, an already-absent platform record, transient failure, and exhausted retries. Errors are retained in logs for operational diagnosis.
+`deregister_best_effort` is the normal entry point during uninstall:
 
-Each invocation uses up to three attempts. Between failed non-final attempts it waits five seconds. Each HTTP request is limited to 15 seconds, so reporting is bounded and cannot indefinitely block removal of the local agent.
+- If no credentials were loaded, it logs that deregistration is being skipped and returns.
+- If credentials exist, it logs the start of reporting and invokes the bounded attempt loop.
+- It never propagates a deregistration failure to the uninstall caller.
+
+The attempt loop allows up to three requests. Failed attempts before the last one are separated by a five-second asynchronous delay. Each failure is logged with its attempt number. After the final failure, the service logs the error and allows uninstall to continue.
 
 ```mermaid
 flowchart TD
-    Invoke["deregister_best_effort"] --> Credentials{"Credentials available?"}
-    Credentials -->|"no"| SkipReport["Log and continue uninstall"]
-    Credentials -->|"yes"| Request["Send authenticated uninstall request"]
-    Request --> Outcome{"Response outcome"}
-    Outcome -->|"success"| MarkReported["Set reported flag"]
-    Outcome -->|"already absent"| MarkReported
-    Outcome -->|"error and attempts remain"| Wait["Wait five seconds"]
-    Wait --> Request
-    Outcome -->|"final error"| LogFailure["Log warning and continue uninstall"]
+    Begin["Begin Best-Effort Report"] --> Credentials{{"Credentials Loaded?"}}
+    Credentials -->|"No"| Skip["Log Skip and Return"]
+    Credentials -->|"Yes"| Attempt["Send Deregistration Request"]
+    Attempt --> Outcome{{"Request Outcome"}}
+    Outcome -->|"Deregistered"| Accepted["Mark Reported"]
+    Outcome -->|"Already Gone"| Accepted
+    Outcome -->|"Error and Attempts Remain"| Wait["Wait Five Seconds"]
+    Wait --> Attempt
+    Outcome -->|"Final Error"| Continue["Log Failure and Continue Uninstall"]
 ```
 
-The service maintains an atomic `reported` flag. A successful or already-gone response sets the flag with release ordering. `retry_if_unreported` reads it with acquire ordering:
+## Last-Chance Retry
 
-- If a prior call reported successfully, the final retry returns immediately.
-- If credentials are absent, the final retry returns immediately.
-- Otherwise, it runs the same bounded three-attempt routine once more.
+`retry_if_unreported` is intended to run after the local wipe or near process exit. It first reads `reported` with acquire ordering:
 
-This means the final retry is a recovery opportunity rather than an unconditional duplicate request. It is invoked after most cleanup on macOS and before Windows schedules its process-exit cleanup script.
+- If the flag is already set, it returns without another request.
+- If credentials were never available, it also returns.
+- Otherwise, it logs that the report is still unreported and invokes the same three-attempt loop.
 
-## Component Interaction
+The retry method is therefore idempotent at the service level: a successful or already-gone result prevents later retry work, while an unsuccessful result remains non-fatal.
 
-```mermaid
-sequenceDiagram
-    participant Service as Client Service
-    participant Uninstaller as Platform Uninstaller
-    participant Dereg as Deregistration Service
-    participant Config as Local Configuration
-    participant Api as Registration API
-    Service->>Dereg: Create with directory manager
-    Dereg->>Config: Read server mode and credentials
-    Dereg->>Dereg: Snapshot usable credentials
-    Service->>Uninstaller: Start operating-system uninstall
-    Uninstaller->>Uninstaller: Stop and remove agent service
-    Uninstaller->>Dereg: deregister_best_effort()
-    Dereg->>Api: POST authenticated uninstall request
-    alt Accepted or already absent
-        Api-->>Dereg: Deregistered or AlreadyGone
-        Dereg->>Dereg: Set reported flag
-    else Request fails
-        Dereg->>Dereg: Retry within bounded attempt limit
-    end
-    Uninstaller->>Uninstaller: Remove tools and local files
-    Uninstaller->>Dereg: retry_if_unreported()
-```
+## Outcome And State Semantics
 
-## Operational Considerations
+The service treats two remote outcomes as terminal success:
 
-- **Best effort by design:** The client prioritizes local removal over server reachability. An unreachable server, invalid response, or exhausted attempts produces warnings but does not roll back cleanup.
-- **Idempotent completion:** A platform response that the machine is already gone is considered a completed report. This handles repeated removals and backend state that was removed before the client request.
-- **Reinstall protection:** The service-management entry point bypasses service creation when the reinstall environment marker is set. A reinstall must preserve the platform machine record.
-- **Credential handling:** Machine credentials are carried only as long as the Deregistration Service exists in memory and are used solely to authenticate the uninstall request. Avoid logging their values.
-- **Local development:** Invalid TLS certificates are accepted only when initial configuration marks the client as local mode. Production-mode certificate validation remains enabled.
-- **Diagnostics:** Inspect agent uninstall logs for initialization failures, absent credentials, per-attempt request failures, and the terminal report outcome. The relevant messages distinguish skipped reporting, retries, success, already-absent acceptance, and exhausted attempts.
+| Outcome | Meaning | Local state change |
+|---|---|---|
+| `Deregistered` | The platform accepted the uninstall report. | `reported` becomes `true`. |
+| `AlreadyGone` | The platform no longer has the machine, or the endpoint reports an equivalent already-removed condition. | `reported` becomes `true`. |
+| Error | The request could not be completed or returned an unrecognized failure status. | `reported` remains unchanged. |
 
-## Maintainer Checklist
+The atomic flag uses release ordering when written and acquire ordering when read. This makes the accepted result visible to a later `retry_if_unreported` call without requiring a mutex.
 
-When changing this module, preserve these behavioral invariants:
+## Timing And Failure Boundaries
 
-1. Do not make platform deregistration a prerequisite for local uninstall completion.
-2. Keep credential acquisition before destructive cleanup, including the persisted-store fallback.
-3. Keep service shutdown ahead of the first deregistration attempt.
-4. Preserve the reinstall bypass.
-5. Ensure every request remains bounded by a timeout and every retry strategy has a finite limit.
-6. Treat a server-confirmed absence as completion, not a retry condition.
-7. Keep the final retry conditional on the atomic reported state so a successful report is not repeated.
+The configured limits are intentionally small because deregistration must not hold up the local wipe:
+
+| Setting | Value | Effect |
+|---|---:|---|
+| HTTP timeout | 15 seconds | Bounds an individual HTTP request. |
+| Attempts per run | 3 | Limits the request loop for both public methods. |
+| Retry delay | 5 seconds | Separates failed attempts before the final attempt. |
+
+A worst-case run can therefore include three request timeouts and two five-second delays, subject to transport behavior. The code does not introduce an unbounded retry loop or a persistent background retry worker.
+
+## Operational Observability
+
+The service uses structured tracing messages for the main branches:
+
+- Missing credentials are reported as an informational skip.
+- A report begins with an informational message.
+- Successful deregistration and already-gone responses are informational.
+- Intermediate failures include the current attempt, total attempts, error, and retry delay.
+- Final failure includes the total attempt count and explicitly states that uninstall continues.
+- Credential persistence read failures are warnings.
+
+Operators should distinguish a final deregistration warning from an uninstall failure. The warning means the platform may retain the machine record until another cleanup mechanism removes it; it does not mean that the local uninstall was aborted.
+
+## Design Invariants
+
+The implementation preserves several important invariants:
+
+- **Uninstall is not blocked indefinitely.** Both transport and retry counts are bounded.
+- **Credentials survive partial wipes.** They are captured during service construction and may also be recovered from the persisted machine-info store.
+- **Already-removed machines are not retried.** The registration client maps that condition to a terminal outcome.
+- **Deregistration failure is non-fatal.** The service logs the failure and returns control to uninstall.
+- **Local-mode TLS behavior is scoped.** Acceptance of invalid certificates is enabled only when the initial configuration reports local mode.
+- **No proxy is used for this security-sensitive cleanup request.** The dedicated HTTP client calls `no_proxy()`.
+
+## Maintenance Notes
+
+Changes to this module should preserve the ordering of the uninstall lifecycle: construct the service and load credentials before wiping configuration, call `deregister_best_effort` during uninstall, and call `retry_if_unreported` before the process exits. Changes to the endpoint, headers, body, or `DeregistrationOutcome` classification must remain compatible with the `RegistrationClient` implementation and the platform uninstall contract.

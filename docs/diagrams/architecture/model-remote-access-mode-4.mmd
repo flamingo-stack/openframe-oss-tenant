@@ -1,17 +1,12 @@
-sequenceDiagram
-    participant Config as Initial Configuration
-    participant Service as Mode Service
-    participant Model as Mode Model
-    participant Api as Remote Access Client
-    participant Backend as Backend
-    Config->>Service: Return optional persisted name
-    Service->>Model: Parse wire name
-    alt recognized mode
-        Service->>Api: Set device mode
-        Api->>Api: Load access token
-        Api->>Backend: Send authenticated mode request
-        Backend-->>Api: Return HTTP response
-        Api-->>Service: Return classified outcome or error
-    else unknown mode
-        Service->>Config: Clear remote access mode
-    end
+flowchart TD
+    Start["Installation or Configuration Input"] --> Cli["CLI Value Parsing"]
+    Cli --> Typed["Typed RemoteAccessMode"]
+    Typed --> Persist["Persist Canonical Wire Name"]
+    Persist --> Startup["Client Startup or Reconfiguration"]
+    Startup --> Read["Read Stored Name"]
+    Read --> Convert["from_wire_name"]
+    Convert --> Valid{"Conversion Succeeded?"}
+    Valid -->|"Yes"| Apply["Pass Mode to Remote-Access Logic"]
+    Valid -->|"No"| Handle["Handle Unknown Configuration"]
+    Apply --> End["Mode Available to Runtime"]
+    Handle --> End

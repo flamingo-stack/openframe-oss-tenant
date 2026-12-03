@@ -1,0 +1,8 @@
+flowchart TD
+    Page["Software Action Page"] --> EdgeA["SoftwareActionRunEdge A"]
+    Page --> EdgeB["SoftwareActionRunEdge B"]
+    EdgeA --> NodeA["Run Node A"]
+    EdgeA --> CursorA["Cursor A"]
+    EdgeB --> NodeB["Run Node B"]
+    EdgeB --> CursorB["Cursor B"]
+    CursorB --> Next["Next Page Position"]

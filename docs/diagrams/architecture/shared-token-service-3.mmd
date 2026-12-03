@@ -1,11 +1,15 @@
-flowchart TD
-    ClientStart["Client startup"] --> InitialAuth["Initial authentication"]
-    InitialAuth --> RefreshStart["Start token refresh manager"]
-    RefreshStart --> ImmediateRefresh["Refresh at startup"]
-    ImmediateRefresh --> Reauthenticate["Try refresh token"]
-    Reauthenticate -->|"refresh unavailable"| Credentials["Use client credentials"]
-    Reauthenticate -->|"refresh succeeds"| NewToken["Receive token response"]
-    Credentials --> NewToken
-    NewToken --> PersistConfig["Persist agent token pair"]
-    NewToken --> UpdateShared["Update shared token artifact"]
-    UpdateShared --> ToolsConnect["Tools connect with current token"]
+sequenceDiagram
+    participant Caller as Client Token Flow
+    participant Service as Shared Token Service
+    participant Dirs as Directory Manager
+    participant Crypto as Shared Token Crypto
+    participant FS as Atomic File Writer
+
+    Caller->>Service: update(token)
+    Service->>Dirs: secured_dir()
+    Dirs-->>Service: secured directory path
+    Service->>Crypto: encrypt(KEY, token)
+    Crypto-->>Service: encrypted token bytes
+    Service->>FS: atomic_write(path, encrypted bytes)
+    FS-->>Service: write result
+    Service-->>Caller: Ok or error

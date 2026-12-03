@@ -1,0 +1,10 @@
+flowchart TD
+    Config["Read configured target hostname"] --> HasName{{"Hostname configured?"}}
+    HasName -->|"No"| Skip["Skip test"]
+    HasName -->|"Yes"| Find["List devices and match hostname"]
+    Find --> Select["Select non-online rows"]
+    Select --> Retire["Transition each row to DELETED"]
+    Retire --> Verify["Reload matching rows"]
+    Verify --> Live{{"All remaining rows online?"}}
+    Live -->|"Yes"| Pass["Pass"]
+    Live -->|"No"| Fail["Fail"]

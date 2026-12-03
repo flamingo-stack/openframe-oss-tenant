@@ -1,165 +1,232 @@
 # Initial Authentication Processor
 
-The Initial Authentication Processor establishes the OpenFrame Client's first usable access token before token-dependent runtime services start. It is implemented by `InitialAuthenticationProcessor` in the `openframe_agent_lib` Cargo dependency, supplied by OpenFrame OSS Library version `v0.0.5` to this repository. The implementation source is [initial authentication processor.rs](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/clients/openframe-client/src/services/initial_authentication_processor.rs).
+The Initial Authentication Processor is a startup authentication coordinator in the OpenFrame client. It determines whether the client already has an access token and, when it does not, repeatedly delegates initial authentication to the Agent Authentication Service until authentication succeeds.
 
-Its responsibility is deliberately narrow: inspect persisted agent credentials, avoid an unnecessary bootstrap request when an access token already exists, and otherwise retry initial client-credentials authentication until it succeeds. This makes successful authentication a startup gate for the OpenFrame Client's messaging, listeners, and other token-reliant work.
+The module is implemented in the OpenFrame OSS Library and runs as part of this repository's OpenFrame client. Its source is [initial_authentication_processor.rs](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/services/initial_authentication_processor.rs). The client consumes the library's `openframe_agent_lib` artifact at version `v0.0.5`.
 
-## Responsibilities
+## Purpose And Responsibilities
 
-- Construct an authentication processor from an `AgentAuthService` and an `AgentConfigurationService`.
-- Read the persisted access token before performing network work.
-- Treat a nonempty token as already authenticated and complete without requesting a new token.
-- Delegate first-time authentication to `AgentAuthService`.
-- Keep retrying a failed bootstrap attempt after a fixed 60-second delay.
-- Add contextual error information when configuration access or delegated authentication fails.
+The Initial Authentication Processor has a deliberately narrow responsibility:
 
-The processor does not itself create registration credentials, compose HTTP requests, parse token responses, encrypt tokens, or run token refresh. Those concerns remain in its collaborators.
+- Read the persisted access token through the Agent Configuration Service.
+- Skip the initial authentication flow when a non-empty access token already exists.
+- Start initial authentication through the Agent Authentication Service when the token is absent.
+- Keep retrying failed authentication attempts every 60 seconds.
+- Add contextual error information for failures while reading configuration or initializing authentication.
+- Return successfully only after an existing token is found or an authentication attempt succeeds.
 
-## Position in Client Startup
+It does not implement token issuance, token persistence, network transport, credential parsing, or retry backoff itself. Those concerns belong to the injected services and the broader client runtime.
 
-The OpenFrame Client calls registration processing first and then invokes `auth_processor.process()` during its startup sequence. The client does not initialize the log-key service, token refresh manager, remote-access mode service, NATS connection, or command listeners until this call returns successfully. Consequently, a bootstrap failure delays normal client operation rather than allowing components to run without authentication.
+## Position In The Client
 
-```mermaid
-flowchart TD
-    ClientStart["OpenFrame Client startup"] --> Registration["Registration Processor"]
-    Registration --> AuthProcessor["Initial Authentication Processor"]
-    AuthProcessor --> AuthReady{"Authentication complete?"}
-    AuthReady -->|"yes"| TokenServices["Start token-dependent services"]
-    TokenServices --> Nats["Connect to NATS"]
-    Nats --> Listeners["Start message listeners"]
-    AuthReady -->|"no"| Retry["Wait 60 seconds and retry"]
-    Retry --> AuthProcessor
-```
-
-The startup ordering also starts the deactivation supervisor before the authentication gate. The auth client's gateway-status handling can therefore inform deactivation behavior even while initial authentication is retrying.
-
-## Component Architecture
-
-The module has one public type and two public entry points:
-
-| Component | Role |
-| --- | --- |
-| `InitialAuthenticationProcessor` | Holds the authentication and configuration services. It is cloneable so the same service dependencies can be shared by the client runtime. |
-| `new` | Creates a processor from already constructed services; it performs no I/O. |
-| `process` | Executes the persisted-token check and, where needed, the retrying initial-authentication loop. |
+The processor sits between startup orchestration and two service-level collaborators. The client supplies both collaborators when constructing `InitialAuthenticationProcessor` through `new`.
 
 ```mermaid
 flowchart LR
-    Processor["Initial Authentication Processor"] --> ConfigService["Agent Configuration Service"]
-    Processor --> AuthService["Agent Auth Service"]
-    ConfigService --> ConfigFile["Persisted agent configuration"]
-    AuthService --> Credentials["Client ID and client secret"]
-    AuthService --> AuthClient["Auth Client"]
-    AuthClient --> TokenEndpoint["Client token endpoint"]
-    AuthService --> TokenPersistence["Persist access and refresh tokens"]
-    AuthService --> SharedToken["Update encrypted shared token"]
+    Startup["OpenFrame Client Startup"] --> Processor["Initial Authentication Processor"]
+    Processor --> Config["Agent Configuration Service"]
+    Processor --> Auth["Agent Authentication Service"]
+    Config --> Stored["Persisted Client Configuration"]
+    Auth --> Credentials["Authentication Mechanism"]
 ```
 
-### Collaborator Boundaries
+The implementation is part of the upstream OpenFrame client library rather than a tenant-specific Java service. In this repository, it is therefore encountered through the client runtime and its published client artifact or image.
 
-**Agent Configuration Service** provides `get_access_token()`, which reads the persisted configuration and returns the current access-token string. Its configuration writes are serialized by an internal asynchronous mutex so concurrent read-modify-write operations do not lose fields. The Initial Authentication Processor uses only the read operation directly.
+## Component Structure
 
-**Agent Auth Service** implements `authenticate_initial()`. It reads the stored client ID and client secret from the configuration service, authenticates through the auth client, then persists the resulting tokens. It is also responsible for updating the encrypted shared-token artifact used elsewhere by the client.
+### InitialAuthenticationProcessor
 
-**Auth Client** performs the concrete HTTP exchange. The initial path uses a form-encoded request to `/clients/oauth/token` with the OAuth `client_credentials` grant, client ID, and client secret. It reports the received gateway status to the deactivation service, rejects non-success statuses, and deserializes a successful response as `AgentTokenResponse`.
+`InitialAuthenticationProcessor` is a cloneable Rust service object containing two collaborators:
 
-## Processing Flow
+- `auth_service: AgentAuthService`
+- `config_service: AgentConfigurationService`
 
-`process()` is the operational entry point. It first requests the stored access token and turns a configuration read failure into an error with the context `Failed to read existing access token`. A nonempty value means the client has already passed initial authentication, so the method logs the decision and returns successfully.
+The processor owns the control flow but delegates all authentication and configuration operations. Its state is intentionally small, which makes it suitable for sharing across asynchronous startup components.
 
-When the token is empty, the processor enters an unbounded loop. Each iteration calls its private authentication attempt, which delegates to `authenticate_initial()` and adds error context if the delegation fails. A successful attempt ends the loop immediately. A failed attempt is logged at warning level and followed by a 60-second asynchronous Tokio sleep before the next attempt.
+### Constructor
+
+```rust
+pub fn new(
+    auth_service: AgentAuthService,
+    config_service: AgentConfigurationService,
+) -> Self
+```
+
+`new` stores the supplied services without performing I/O. Authentication begins only when the caller invokes `process`.
+
+### Processing Entry Point
+
+```rust
+pub async fn process(&self) -> Result<()>
+```
+
+`process` is asynchronous because both configuration access and authentication are asynchronous operations. It has no success payload. A successful return means the client is already authenticated or initial authentication has completed successfully.
+
+### Authentication Attempt
+
+The private `attempt_authentication` helper calls `AgentAuthService::authenticate_initial` and adds the context `Authentication service init returned an error` when that call fails. It returns `Ok(())` after the delegated operation completes successfully.
+
+## Authentication Decision Flow
+
+The first operation is a read of the current access token. An empty token starts the retry loop, while any non-empty token short-circuits the process.
 
 ```mermaid
 flowchart TD
-    Start["Process initial authentication"] --> ReadToken["Read persisted access token"]
-    ReadToken --> ReadOk{"Read succeeded?"}
-    ReadOk -->|"no"| ReturnReadError["Return contextual configuration error"]
-    ReadOk -->|"yes"| HasToken{"Token is nonempty?"}
-    HasToken -->|"yes"| Skip["Log skip and return success"]
-    HasToken -->|"no"| Attempt["Authenticate with stored client credentials"]
-    Attempt --> AttemptOk{"Authentication succeeded?"}
-    AttemptOk -->|"yes"| Persist["Persist tokens through auth service"]
-    Persist --> Success["Log success and return"]
-    AttemptOk -->|"no"| Warn["Log warning with failure"]
-    Warn --> Delay["Asynchronously wait 60 seconds"]
-    Delay --> Attempt
+    Start["process called"] --> ReadToken["Read access token"]
+    ReadToken --> ReadError{{"Token read failed?"}}
+    ReadError -->|"Yes"| ReturnReadError["Return contextual error"]
+    ReadError -->|"No"| HasToken{{"Access token is non-empty?"}}
+    HasToken -->|"Yes"| Skip["Log skip message and return success"]
+    HasToken -->|"No"| Attempt["Call authenticate_initial"]
+    Attempt --> AuthResult{{"Authentication succeeded?"}}
+    AuthResult -->|"Yes"| Success["Log success and return"]
+    AuthResult -->|"No"| Wait["Log warning and wait 60 seconds"]
+    Wait --> Attempt
 ```
 
-## Initial Token Exchange
+## Detailed Processing Behavior
 
-The following interaction describes the responsibilities across the processor and its dependencies. Token persistence is performed by the authentication service after the auth client successfully returns an `AgentTokenResponse`; the processor only observes whether the delegated operation succeeded.
+### Existing Access Token
+
+`process` calls `AgentConfigurationService::get_access_token`. If the returned string is not empty, the processor logs that an existing access token was detected and returns `Ok(())` immediately.
+
+This makes the operation idempotent for an already authenticated client. The processor does not reauthenticate, refresh, replace, or validate the token in this branch. Token refresh and longer-lived session maintenance are separate responsibilities in the client service layer.
+
+### Missing Access Token
+
+When the returned string is empty, the processor logs that initial authentication is starting and enters an unbounded loop. Each iteration calls `attempt_authentication`, which delegates to `AgentAuthService::authenticate_initial`.
+
+A successful delegated call ends the loop and returns `Ok(())`. The processor assumes the authentication service has completed any required credential exchange and configuration update before returning success.
+
+### Failed Authentication
+
+When an authentication attempt fails, the processor:
+
+1. Logs the error.
+2. Logs that it will retry in 60 seconds.
+3. Sleeps asynchronously for 60 seconds.
+4. Starts another authentication attempt.
+
+The retry delay is fixed. The source contains a TODO to add exponential backoff, so the current implementation does not progressively increase the delay, cap retries, or stop after a maximum number of failures.
+
+### Configuration Read Failure
+
+A failure from `get_access_token` is handled differently from an authentication failure. The error is wrapped with `Failed to read existing access token` and returned immediately. The processor does not enter the authentication loop because it cannot reliably determine whether initial authentication is required.
+
+## Runtime Interaction
+
+The following sequence shows the two normal outcomes and the retry path. The processor itself does not directly contact an authentication endpoint; the Agent Authentication Service owns that operation.
 
 ```mermaid
 sequenceDiagram
-    participant Client as OpenFrame Client
+    participant Runtime as OpenFrame Client Runtime
     participant Processor as Initial Authentication Processor
     participant Config as Agent Configuration Service
-    participant Auth as Agent Auth Service
-    participant Http as Auth Client
-    participant Gateway as Client Token Endpoint
-    Client->>Processor: process()
+    participant Auth as Agent Authentication Service
+
+    Runtime->>Processor: process()
     Processor->>Config: get_access_token()
-    alt token already present
-        Config-->>Processor: nonempty access token
-        Processor-->>Client: success without request
-    else token missing
-        Config-->>Processor: empty access token
-        Processor->>Auth: authenticate_initial()
-        Auth->>Config: get_client_credentials()
-        Config-->>Auth: client ID and client secret
-        Auth->>Http: authenticate_with_secret()
-        Http->>Gateway: form request with client credentials
-        alt successful response
-            Gateway-->>Http: token response
-            Http-->>Auth: AgentTokenResponse
-            Auth->>Config: persist access and refresh tokens
-            Auth-->>Processor: success
-            Processor-->>Client: startup may continue
-        else failed response or transport error
-            Gateway-->>Http: failure or no response
-            Http-->>Auth: error
-            Auth-->>Processor: contextual error
-            Note over Processor: logs warning and waits 60 seconds
+    Config-->>Processor: access token or error
+    alt access token exists
+        Processor-->>Runtime: Ok()
+    else access token is empty
+        loop until authentication succeeds
+            Processor->>Auth: authenticate_initial()
+            alt authentication succeeds
+                Auth-->>Processor: success
+                Processor-->>Runtime: Ok()
+            else authentication fails
+                Auth-->>Processor: error
+                Processor-->>Processor: wait 60 seconds
+            end
         end
+    else configuration read fails
+        Processor-->>Runtime: contextual error
     end
 ```
 
-## State and Persistence
+## Error And Retry Semantics
 
-The effective state is the persisted access-token field managed by the Agent Configuration Service:
+| Operation | Failure behavior | Retry behavior |
+| --- | --- | --- |
+| Read the existing access token | Return an error with `Failed to read existing access token` context | No retry in this module |
+| Initial authentication | Add `Authentication service init returned an error` context to the failed attempt | Log the failure, wait 60 seconds, and retry indefinitely |
+| Successful authentication | Return `Ok(())` | No further attempt |
+| Existing non-empty token | Return `Ok(())` without authentication | No attempt |
 
-| State | Detection | Processor behavior | Result |
-| --- | --- | --- | --- |
-| Previously authenticated | Access token is nonempty | Skip delegated initial authentication | Startup proceeds immediately from this gate. |
-| Bootstrap required | Access token is empty | Invoke initial authentication | Success persists fresh access and refresh tokens. |
-| Configuration unavailable | Access-token read returns an error | Return immediately with added context | Startup fails at the authentication gate. |
-| Authentication unavailable or rejected | Delegated authentication returns an error | Warn, wait 60 seconds, then retry | Startup remains blocked until success. |
+The retry loop is asynchronous and uses Tokio's timer. The sleep does not block the executor thread, but the processor's `process` future remains pending while the delay elapses.
 
-The nonempty-token check is intentionally a presence check, not token validation or expiration analysis. Continuing credential maintenance is handled later by the token refresh manager, which starts only after initial authentication processing completes.
+## Collaborator Contracts
 
-## Failure Handling and Operational Characteristics
+### Agent Configuration Service
 
-### Retry behavior
+The processor depends on the following behavior from the Agent Configuration Service:
 
-- Retry timing is fixed at 60 seconds.
-- The wait uses `tokio::time::sleep`, so it does not block the async runtime thread.
-- Retries continue indefinitely; there is no retry limit or terminal failure condition for an authentication request error.
-- The implementation contains an explicit TODO for exponential backoff. Any retry-policy change should preserve the startup-gate semantics and make its delay behavior observable in logs or metrics.
+- `get_access_token()` returns the currently persisted access token as a string.
+- An empty string represents the absence of an access token.
+- A non-empty string is sufficient for this processor to skip initial authentication.
+- Errors indicate that the client could not inspect its authentication state and should be surfaced to the caller.
 
-### Error context and logging
+The processor does not access configuration files or storage directly. This preserves the configuration service as the single boundary for persisted authentication state.
 
-The processor distinguishes configuration-read and delegated-authentication failures through error context. It logs informational messages for an existing token, bootstrap-loop start, and successful authentication. Failed attempts are logged at warning level together with the underlying error and the stated retry delay.
+### Agent Authentication Service
 
-Do not log client secrets, access tokens, refresh tokens, or complete token endpoint responses when extending this path. The auth client includes an HTTP failure body in its error construction, so callers should also take care not to surface sensitive upstream content in broad diagnostic channels.
+The processor depends on `authenticate_initial()` to perform the initial authentication operation. The method is expected to complete the necessary initial exchange and leave the client ready for subsequent authenticated work when it returns successfully.
 
-## Maintenance Guidance
+The processor does not inspect the resulting token, interpret authentication response fields, or persist credentials itself. Those operations remain encapsulated by the authentication service and its configuration collaborators.
 
-1. **Preserve idempotence for a stored token.** Repeated calls with a nonempty access token must remain free of outbound authentication requests.
-2. **Keep persistence below the processor.** The processor should coordinate startup, while credential acquisition and token storage remain inside `AgentAuthService` and `AgentConfigurationService`.
-3. **Assess startup dependencies before changing failure behavior.** Returning on a transient authentication failure would allow later initialization to be reconsidered; today, the explicit design is to wait until authentication succeeds.
-4. **Test both control paths.** Cover an existing token, a successful empty-token bootstrap, an authentication failure followed by retry, and a configuration read error. Use a controllable delay or clock abstraction in unit tests rather than waiting for the production interval.
-5. **Treat the registration and authentication sequence as coupled.** Registration precedes this processor because it establishes the client credentials consumed by initial authentication.
+## Lifecycle And Integration
 
-## Source and Ownership
+The processor is intended for the initial client lifecycle, before operations that require an authenticated agent identity. A typical high-level lifecycle is:
 
-This module runs in the OpenFrame Client assembled by this repository, but its implementation belongs to the OpenFrame OSS Library artifact. Use the verified library source when inspecting or changing its behavior: [initial authentication processor.rs](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/clients/openframe-client/src/services/initial_authentication_processor.rs).
+```mermaid
+flowchart TD
+    Construct["Construct client services"] --> BuildProcessor["Construct Initial Authentication Processor"]
+    BuildProcessor --> Authenticate["Run process"]
+    Authenticate --> Authenticated["Authenticated client lifecycle"]
+    Authenticated --> Refresh["Token refresh and ongoing services"]
+    Authenticated --> Registration["Registration and agent operations"]
+```
+
+The diagram describes the processor's role, not a claimed exact call order for every client startup path. The provided implementation establishes the processor's input services and outcomes, while broader startup sequencing is owned by the OpenFrame client runtime.
+
+## Operational Considerations
+
+### Startup Availability
+
+When no access token exists, a temporary authentication or connectivity problem keeps the processor waiting and retrying. This favors eventual startup over immediate process termination, but it also means a permanently invalid configuration can leave the client in an indefinite authentication state.
+
+### Observability
+
+The processor emits informational logs for:
+
+- Detecting an existing access token.
+- Starting the authentication loop.
+- Completing initial authentication successfully.
+
+It emits a warning for every failed attempt before the 60-second delay. The underlying error is included in that warning, and contextual errors identify whether the failure occurred while reading configuration or initializing authentication.
+
+### Backoff Limitation
+
+The fixed delay can produce repeated attempts at a steady rate during an outage. The source explicitly identifies exponential backoff as future work. Any change to retry behavior should preserve asynchronous waiting and should consider maximum delay, jitter, cancellation, and shutdown semantics.
+
+### Cancellation And Shutdown
+
+The processor has no explicit cancellation argument or shutdown callback. Cancellation therefore depends on the caller dropping or cancelling the `process` future. During the timer wait, Tokio cancellation can stop the future, but the module itself does not record a cancellation outcome.
+
+## Testing Guidance
+
+Tests for this module should focus on observable control flow and collaborator boundaries:
+
+- A non-empty access token returns successfully without calling initial authentication.
+- An empty access token causes initial authentication to be attempted.
+- A successful initial authentication returns successfully.
+- A failed authentication attempt is followed by another attempt after the retry delay.
+- A configuration read error is returned with the expected context and does not invoke authentication.
+- Authentication errors are logged and contextualized before retrying.
+
+Because the production retry interval is 60 seconds, tests should inject or abstract time when possible rather than waiting for the real timer. If the surrounding service APIs do not support time injection, the retry loop should be tested through a focused collaborator or a controlled runtime configuration.
+
+## Source And Ownership
+
+The implementation documented here belongs to the OpenFrame OSS Library's OpenFrame client source tree. This repository consumes that client functionality through the `openframe_agent_lib` dependency. The authoritative implementation is [initial_authentication_processor.rs](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/services/initial_authentication_processor.rs).

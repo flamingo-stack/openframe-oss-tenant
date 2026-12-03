@@ -1,16 +1,13 @@
-flowchart TD
-    Begin["Upgrade finishes and supplies image path"] --> Target{"Target platform?"}
-    Target -->|"macOS"| ConsoleUser{"Console user available?"}
-    ConsoleUser -->|"No"| MacNoUser["Log warning and return false"]
-    ConsoleUser -->|"Yes"| MacLaunch["Launch as console user"]
-    MacLaunch --> MacStarted{"Launcher started?"}
-    MacStarted -->|"No"| MacLaunchFail["Log warning and return false"]
-    MacStarted -->|"Yes"| MacWait["Wait up to 10 seconds for launcher"]
-    MacWait --> MacStatus{"Launcher reports nonzero exit?"}
-    MacStatus -->|"Yes"| MacExitFail["Log warning and return false"]
-    MacStatus -->|"No"| MacSuccess["Log relaunch and return true"]
-    Target -->|"Windows"| WinLaunch["Launch in supplied user session"]
-    WinLaunch --> WinResult{"Launcher returned process ID?"}
-    WinResult -->|"Yes"| WinSuccess["Log process ID and return true"]
-    WinResult -->|"No"| WinFailure["Log warning and return false"]
-    Target -->|"Other"| Unsupported["Log unsupported relaunch and return false"]
+sequenceDiagram
+    participant Caller as Client Workflow
+    participant Close as ask_to_close
+    participant Exec as Shared Executor
+    participant PowerShell as PowerShell
+    participant App as Target Application
+    Caller->>Close: Provide process IDs
+    Close->>Exec: Execute user-level script with 30-second timeout
+    Exec->>PowerShell: Pass process IDs as arguments
+    PowerShell->>App: Request CloseMainWindow
+    PowerShell-->>Exec: Return code and diagnostics
+    Exec-->>Close: Execution result
+    Close-->>Caller: Complete with warning logging on failure

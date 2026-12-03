@@ -1,7 +1,6 @@
-flowchart LR
-    ArtifactConfig["Artifact configuration"] --> Selection["Operating system selection"]
-    Selection --> Download["Artifact download"]
-    Download --> Extractor["Platform Dmg Extractor"]
-    Extractor --> Files["Extracted application or tool files"]
-    Files --> Install["Installation and update workflow"]
-    Install --> Tracking["Installed tool tracking and lifecycle management"]
+flowchart TD
+    Build["Build OpenFrame Client"] --> Platform{"Target macOS?"}
+    Platform -->|"Yes"| Mac["Compile hdiutil, cp, and Tokio Filesystem Path"]
+    Platform -->|"No"| Other["Compile Unsupported-Platform Path"]
+    Mac --> Extract["Perform DMG Extraction"]
+    Other --> Error["Return Explicit Platform Error"]

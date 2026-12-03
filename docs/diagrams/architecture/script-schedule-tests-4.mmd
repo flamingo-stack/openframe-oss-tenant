@@ -1,0 +1,14 @@
+flowchart TD
+    Start["Start Test Class"] --> Create["Create Script And Schedule"]
+    Create --> CreatedValid{{"Creation Successful?"}}
+    CreatedValid -->|"No"| Skip["Skip Dependent Tests"]
+    CreatedValid -->|"Yes"| Read["Fetch, List, And Filter"]
+    Read --> Edit["Replace Name And Clear Recurrence"]
+    Edit --> Archive["Archive Schedule"]
+    Archive --> Status["Verify Status-Based Listings"]
+    Status --> Restore["Unarchive Schedule"]
+    Restore --> Negative["Attempt Invalid Creates"]
+    Negative --> Count["Verify No Invalid Records Persist"]
+    Count --> Cleanup["Delete Schedule And Script"]
+    Skip --> Cleanup
+    Cleanup --> Finish["Finish Test Class"]

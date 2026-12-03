@@ -1,12 +1,12 @@
-sequenceDiagram
-    participant Update as Update Lifecycle
-    participant Lkg as Last Known Good Service
-    participant Binary as Current Executable
-    participant Reserve as Reserve Binary
-    participant Anchor as Version Anchor
-    Update->>Lkg: promote(target version)
-    Lkg->>Binary: copy to temporary reserve
-    Lkg->>Reserve: flush temporary reserve data
-    Lkg->>Reserve: rename temporary reserve into place
-    Lkg->>Anchor: atomically write version JSON
-    Lkg-->>Update: promotion complete
+flowchart TD
+    Start["Promote version"] --> Copy["Copy running executable to temporary reserve"]
+    Copy --> Flush["Flush temporary reserve"]
+    Flush --> Install["Rename temporary reserve to .lkg"]
+    Install --> Serialize["Serialize accepted version"]
+    Serialize --> AnchorWrite["Atomically write anchor JSON"]
+    AnchorWrite --> Complete["Promotion complete"]
+    Copy --> Failure["Return error"]
+    Flush --> Failure
+    Install --> Failure
+    Serialize --> Failure
+    AnchorWrite --> Failure

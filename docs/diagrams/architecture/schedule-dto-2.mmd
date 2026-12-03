@@ -1,10 +1,11 @@
 sequenceDiagram
-    participant Test as "Test Client"
-    participant API as "Schedule GraphQL API"
-    participant Edge as "ScriptScheduleEdge"
-    participant Criteria as "ScheduleDeviceCriteria"
-    Test->>API: Request script schedules
-    API->>Edge: Return node and cursor
-    Edge->>Criteria: Include criteria when schedule targeting is criteria based
-    Criteria-->>Test: Expose optional whitelist dimensions
-    Edge-->>Test: Expose schedule node and cursor
+    participant TestService as "OpenFrame Test Service"
+    participant EdgeDto as "ScriptScheduleEdge"
+    participant CriteriaDto as "ScheduleDeviceCriteria"
+    participant JsonMapper as "Jackson Mapper"
+
+    TestService->>EdgeDto: Build schedule edge
+    TestService->>CriteriaDto: Attach selection criteria when needed
+    EdgeDto->>JsonMapper: Serialize node and cursor
+    CriteriaDto->>JsonMapper: Serialize criteria lists
+    JsonMapper-->>TestService: JSON schedule payload

@@ -1,12 +1,8 @@
 flowchart LR
-    ClientRuntime["OpenFrame Client Runtime"] --> Manager["Tool Connection Processing Manager"]
-    Registry["Installed Tools Service"] --> Manager
-    Operations["Tool Operations"] --> Manager
-    Resolver["Tool Command Parameters Resolver"] --> Manager
-    Configuration["Agent Configuration Service"] --> Manager
+    InstalledTools["Installed Tools Service"] --> Manager["Tool Connection Processing Manager"]
+    Params["Tool Command Params Resolver"] --> Manager
+    Config["Agent Configuration Service"] --> Manager
     Manager --> Publisher["Tool Connection Message Publisher"]
-    Manager --> LocalStore["Tool Connection Service"]
-    Publisher --> Broker["NATS Messaging Layer"]
-    Broker --> ControlPlane["OpenFrame Control Plane"]
-    Manager --> LocalTool["Installed Integration Tool"]
-    Manager --> HelperCleanup["Orphan Helper Reaper"]
+    Manager --> ConnectionStore["Tool Connection Service"]
+    Ops["Tool Operations State"] --> Manager
+    Manager --> ProcessTree["Process Tree And Orphan Reaper"]

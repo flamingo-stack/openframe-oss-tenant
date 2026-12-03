@@ -1,6 +1,7 @@
 flowchart LR
-    CommandMessage["Tool installation command"] --> Handler["Tool installation handler"]
-    Handler --> InstallationService["Tool installation service"]
-    InstallationService --> InstalledTools["Installed tools service"]
-    InstallationService --> ResultModel["Model Tool Installation Result"]
-    ResultModel --> ResultPayload["Serialized tool agent identifier"]
+    Request["Tool installation request"] --> Handler["Tool installation handler"]
+    Handler --> Service["Tool installation service"]
+    Service --> Result["ToolInstallationResult"]
+    Result --> Serializer["Serde serialization"]
+    Serializer --> Delivery["Result delivery or persistence"]
+    Delivery --> Consumer["Platform or API consumer"]

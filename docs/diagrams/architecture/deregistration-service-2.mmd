@@ -1,12 +1,9 @@
 flowchart TD
-    Start["Uninstall requested"] --> Privileges{"Administrator privileges?"}
-    Privileges -->|"no"| Reject["Return uninstall error"]
-    Privileges -->|"yes"| Reinstall{"Reinstall in progress?"}
-    Reinstall -->|"yes"| Skip["Skip platform deregistration"]
-    Reinstall -->|"no"| Build["Create Deregistration Service"]
-    Build --> StopService["Stop and remove agent service"]
-    Skip --> StopService
-    StopService --> FirstReport["Run best-effort deregistration"]
-    FirstReport --> Cleanup["Uninstall tools and remove local state"]
-    Cleanup --> FinalReport["Retry only when unreported"]
-    FinalReport --> Complete["Finish local uninstall"]
+    Start["Load Credentials"] --> Config["Read Agent Configuration"]
+    Config --> Valid{{"Machine ID and Secret Valid?"}}
+    Valid -->|"Yes"| Memory["Keep Credentials In Memory"]
+    Valid -->|"No"| Persisted["Read Persisted Machine Info"]
+    Config -->|"Read Error"| Persisted
+    Persisted --> Found{{"Machine Info Available?"}}
+    Found -->|"Yes"| Memory
+    Found -->|"No"| Missing["Continue Without Credentials"]

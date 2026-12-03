@@ -1,9 +1,9 @@
 flowchart LR
-    Caller["OpenFrame service calling EmailService"] --> Contract["EmailService contract"]
-    Contract --> Selection{"Mail provider"}
-    Selection -->|"smtp or unset"| Smtp["SmtpEmailService"]
-    Selection -->|"hubspot-api"| Hubspot["HubspotApiEmailService"]
-    Smtp --> MailSender["Spring JavaMailSender"]
-    MailSender --> SmtpServer["Configured SMTP server"]
-    Hubspot --> WebClient["Spring WebClient"]
-    WebClient --> HubspotApi["HubSpot single-send API"]
+    Caller["Application notification caller"] --> Contract["EmailService contract"]
+    Contract --> Provider{{"Configured provider?"}}
+    Provider -->|"smtp or missing"| SMTP["SmtpEmailService"]
+    Provider -->|"hubspot-api"| HubSpot["HubspotApiEmailService"]
+    SMTP --> MailSender["Spring JavaMailSender"]
+    MailSender --> SMTPServer["Configured SMTP server"]
+    HubSpot --> WebClient["Spring WebClient"]
+    WebClient --> HubSpotAPI["HubSpot single-send API"]

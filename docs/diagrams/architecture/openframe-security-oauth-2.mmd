@@ -1,8 +1,15 @@
-flowchart TD
-    Controller["OAuth BFF Controller"] --> BffService["OAuth BFF Service"]
-    Controller --> CookieService["Cookie Service"]
-    Controller --> TicketStore["OAuth Dev Ticket Store"]
-    Controller --> RedirectResolver["Redirect Target Resolver"]
-    TicketStore --> MemoryStore["In-memory default implementation"]
-    RedirectResolver --> DefaultResolver["Default implementation"]
-    HeaderContract["Forwarded Headers Contributor"] --> NoopHeaders["No-op default implementation"]
+sequenceDiagram
+    participant User as "Browser"
+    participant Gateway as "OAuth Gateway"
+    participant Service as "OAuth BFF Service"
+    participant Provider as "Identity Provider"
+
+    User->>Gateway: GET /oauth/login
+    Gateway->>Gateway: Clear stale cookies
+    Gateway->>Service: Build authorize redirect
+    Service->>Provider: Prepare OAuth authorization URL
+    Service-->>Gateway: URL, state, and flow data
+    Gateway->>Gateway: Sign state and set state cookie
+    Gateway-->>User: 302 redirect to provider
+    User->>Provider: Authenticate and consent
+    Provider-->>User: Redirect to /oauth/callback

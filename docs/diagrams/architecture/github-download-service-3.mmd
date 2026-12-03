@@ -1,25 +1,14 @@
-sequenceDiagram
-    participant Caller
-    participant Service as Github Download Service
-    participant Host as Artifact Host
-    participant Extractor
-    participant Writer as Platform Binary Writer
-    Caller->>Service: download_and_save(config, paths)
-    Service->>Service: Check installation type
-    alt Single binary
-        Service->>Host: HTTP GET configured link
-        Host-->>Service: Archive bytes
-        Service->>Service: Validate archive size
-        Service->>Extractor: Extract target filename
-        Extractor-->>Service: Binary bytes
-        Service->>Service: Validate binary size
-        Service->>Writer: Write binary and set permissions
-        Writer-->>Service: Write complete
-        Service-->>Caller: None
-    else Folder extraction
-        Service->>Host: HTTP GET configured link
-        Host-->>Service: Archive bytes
-        Service->>Extractor: Extract all to tool directory
-        Service->>Writer: Set executable permissions
-        Service-->>Caller: Executable name
-    end
+flowchart TD
+    Configured["Download Configuration"] --> Download["Download Archive"]
+    Download --> Name{{"Archive Filename"}}
+    Name -->|".zip"| Zip["Search ZIP Entries"]
+    Name -->|".tar.gz Or .tgz"| Tar["Search Tar Basenames"]
+    Name -->|"Other"| Unsupported["Unsupported Format Error"]
+    Zip --> Target["Match Target Filename"]
+    Tar --> Target
+    Target --> Found{{"Target Found?"}}
+    Found -->|"No"| Missing["Target Not Found Error"]
+    Found -->|"Yes"| Size["Validate Binary Size"]
+    Size --> Valid{{"At Least Minimum Size?"}}
+    Valid -->|"No"| TooSmall["Reject Artifact"]
+    Valid -->|"Yes"| Bytes["Return Binary Bytes"]

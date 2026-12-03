@@ -1,0 +1,15 @@
+flowchart TD
+    App["OpenFrame Client Application"] --> Spring["Spring Application Context"]
+    Spring --> Password["PasswordEncoderConfig"]
+    Spring --> Scheduling["ShedLockConfig"]
+    Spring --> Delivery["DeliveryDispatchListenerConfiguration"]
+    Password --> BCrypt["BCrypt PasswordEncoder bean"]
+    Scheduling --> RedisFactory["RedisConnectionFactory"]
+    Scheduling --> KeyBuilder["OpenframeRedisKeyBuilder"]
+    RedisFactory --> LockProvider["Redis LockProvider"]
+    KeyBuilder --> LockProvider
+    Delivery --> KafkaFactory["Delivery Listener Container Factory"]
+    KafkaFactory --> KafkaConsumer["ossTenantKafkaConsumerFactory"]
+    KafkaFactory --> ErrorPolicy["Deserialization and retry policy"]
+    LockProvider --> ScheduledJobs["Client scheduled jobs"]
+    KafkaConsumer --> DeliveryTopic["Configured dispatch topic"]

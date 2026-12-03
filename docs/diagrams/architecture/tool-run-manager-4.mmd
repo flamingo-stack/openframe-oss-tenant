@@ -1,11 +1,9 @@
-flowchart TD
-    UpdateStart["Client update begins"] --> Signal["Signal supervisor shutdown"]
-    Signal --> Pending["Mark client update pending"]
-    Pending --> Outcome{"Update outcome?"}
-    Outcome -->|"service stops"| Restart["New client instance starts supervision"]
-    Outcome -->|"update aborts"| Resume["Clear shutdown signal"]
-    Resume --> Deactivated{"Tools stopped by deactivation?"}
-    Deactivated -->|"yes"| KeepStopped["Keep tools stopped"]
-    Deactivated -->|"no"| Relaunch["Relaunch missing non-service supervisors"]
-    Outcome -->|"tenant deactivation"| StopAll["Stop every installed tool"]
-    StopAll --> KeepStopped
+stateDiagram-v2
+    [*] --> Supervising
+    Supervising --> ShutdownSignalled: signal_shutdown
+    ShutdownSignalled --> Stopped: stop_all
+    ShutdownSignalled --> Supervising: resume_after_update_failure
+    Stopped --> Supervising: restart_all
+    Supervising --> PendingUpdate: mark_client_update_pending
+    PendingUpdate --> Supervising: clear_client_update_pending
+    PendingUpdate --> ShutdownSignalled: update begins

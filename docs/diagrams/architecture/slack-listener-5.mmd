@@ -1,0 +1,13 @@
+sequenceDiagram
+    participant JUnit as JUnit Platform
+    participant Listener as Slack Integration/Slack Listener
+    participant Client as SlackClient
+    participant Slack as Slack
+    JUnit->>Listener: testPlanExecutionStarted(testPlan)
+    JUnit->>Listener: executionFinished or executionSkipped
+    Listener->>Listener: Update atomic totals and append detail
+    JUnit->>Listener: More callbacks, potentially in parallel
+    Listener->>Listener: Sort details by failure, skip, pass
+    Listener->>Client: postThreadedReport(summary, details)
+    Client->>Slack: Publish threaded report
+    Listener->>Listener: Mark report as reported

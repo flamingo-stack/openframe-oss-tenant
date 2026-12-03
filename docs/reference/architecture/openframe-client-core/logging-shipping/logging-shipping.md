@@ -1,175 +1,188 @@
 # Logging Shipping
 
-Logging Shipping is an asynchronous HTTP batching utility in the OpenFrame Client agent library. It accepts individual log strings through `LogShipper`, buffers them in memory, and posts serialized `LogBatch` payloads to a configured endpoint. The implementation is supplied by the `openframe_agent_lib` artifact from the OpenFrame OSS Library and runs as part of this repository's OpenFrame Client deployment.
+## Overview
 
-> **Current integration status:** the `LogShipper` fields that retain the endpoint and agent identifier are explicitly marked as retained for future use. This module implements the transport primitive, but the supplied implementation does not itself discover log files, parse logs, rotate files, manage delivery acknowledgements, or configure a call site.
+The Logging Shipping module provides asynchronous, batched delivery of client log messages to a configured HTTP endpoint. It is implemented in the OpenFrame OSS Library's Rust client and executed by this repository's OpenFrame client application through the `openframe_agent_lib` artifact.
 
-## Responsibilities
+The module separates log production from network delivery. Callers submit individual log strings to `LogShipper::send`, while a background Tokio task collects those strings and posts them as serialized `LogBatch` values. Batching is triggered by either 100 messages or a 30-second period without a received message.
 
-- Create a bounded asynchronous ingestion queue for log strings.
-- Run a background Tokio task that aggregates queue entries.
-- Flush a batch when it reaches 100 entries or after 30 seconds without another selected message.
-- Attach the agent identifier and a UTC transmission timestamp to each outgoing payload.
-- Send the payload as JSON with an HTTP POST request and treat non-success HTTP statuses as errors.
-- Record shipping failures through the agent's tracing pipeline while keeping the background task alive.
+Source implementation: [OpenFrame OSS Library `shipping.rs`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/logging/shipping.rs).
 
-The source implementation is maintained in the OpenFrame OSS Library: [shipping.rs](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/clients/openframe-client/src/logging/shipping.rs).
+## Module Boundary
 
-## Architecture
+Logging Shipping owns the in-memory handoff and HTTP submission of log batches. It does not parse log lines, persist an offset, rotate files, or define retry and durable outbox behavior. Those responsibilities belong to adjacent logging capabilities in the OpenFrame client library, while this module accepts already prepared strings.
+
+The implementation exposes two public data and behavior surfaces:
+
+- `LogBatch` is the serializable wire payload assembled immediately before an HTTP request.
+- `LogShipper` is the producer-facing handle that accepts individual log strings and starts the delivery worker.
+
+The configured endpoint and agent identifier are retained by `LogShipper` and cloned into the worker. The endpoint is used as the HTTP POST target, and the agent identifier is copied into every batch.
+
+## Architecture Overview
 
 ```mermaid
 flowchart LR
-    Producer["OpenFrame Client component"] -->|"send log string"| Sender["LogShipper sender"]
-    Sender -->|"bounded queue, capacity 1000"| Receiver["Background shipping task"]
-    Receiver -->|"accumulate"| Buffer["In-memory batch"]
-    Buffer -->|"100 entries or quiet timeout"| Payload["LogBatch JSON payload"]
-    Payload -->|"HTTP POST"| Endpoint["Configured log endpoint"]
-    Endpoint -->|"success status"| Delivered["Batch accepted"]
-    Endpoint -->|"transport or status error"| ErrorLog["Tracing error event"]
+    Producer["Log Producer"] -->|"send(log)"| Shipper["LogShipper"]
+    Shipper -->|"bounded channel, capacity 1000"| Worker["Background Shipping Task"]
+    Worker -->|"collect up to 100 logs"| Batch["LogBatch"]
+    Batch -->|"HTTP POST with JSON"| Endpoint["Configured Logging Endpoint"]
+    Worker -->|"tracing::error on failure"| Diagnostics["Runtime Diagnostics"]
 ```
 
-`LogShipper::new` creates a Tokio multi-producer, single-consumer channel with capacity 1,000. It preserves one sender in the returned shipper and moves the receiver, endpoint copy, and agent identifier copy into a spawned task. Consequently, construction must occur while a Tokio runtime is active.
+The producer and network path are decoupled by a bounded Tokio multi-producer, single-consumer channel. `send` waits until the channel accepts the message or returns an error if the receiver is no longer available. The background task owns the receiver and the reusable HTTP client.
 
-## Core Types and Operations
+## Core Components
 
-| Component | Role | Behavior |
+### LogBatch
+
+`LogBatch` is a public, cloneable, serializable structure with three fields:
+
+| Field | Type | Purpose |
 | --- | --- | --- |
-| `LogBatch` | Wire payload | Contains `logs`, `agent_id`, and a UTC `timestamp`; it derives serialization for JSON encoding. |
-| `LogShipper` | Producer-facing handle | Owns the bounded channel sender and retains the configured endpoint and agent identifier. |
-| `new` | Initializer | Builds the queue, clones task inputs, spawns the persistent shipping loop, and returns a sender handle. |
-| `send` | Ingestion API | Awaits queue capacity and enqueues one log string. It returns an error if the receiver is no longer available. |
-| Background shipping loop | Batch coordinator | Receives logs, checks the batch limit, or sends a non-empty batch after the timeout branch wins. |
-| Batch sender | HTTP adapter | Constructs `LogBatch`, posts JSON, awaits the response, and rejects non-success statuses. |
+| `logs` | `Vec<String>` | Log messages collected for this request. |
+| `agent_id` | `String` | Identifies the client agent associated with the messages. |
+| `timestamp` | `chrono::DateTime<chrono::Utc>` | UTC time at which the batch payload is created. |
 
-## Batch Payload
+The timestamp is generated in `send_batch`, immediately before serialization and submission. It therefore represents batch construction time rather than the time of the first log, last log, or successful server receipt.
 
-Every successful send attempt uses one logical payload:
+### LogShipper
 
-| Field | Type | Meaning |
-| --- | --- | --- |
-| `logs` | Array of strings | The queued raw log strings in their receive order. |
-| `agent_id` | String | The identifier supplied when the shipper was created. |
-| `timestamp` | UTC date-time | The time the batch is created for transmission, not a per-entry event time. |
+`LogShipper` is the caller-facing shipping handle. It contains:
 
-The module does not add sequence identifiers, tenant information, compression, signatures, or a per-log schema. Those concerns must be handled by the supplied strings, endpoint contract, or surrounding client configuration.
+- A Tokio `mpsc::Sender<String>` used to enqueue individual logs.
+- The configured endpoint string.
+- The configured agent identifier.
 
-## Shipping Flow
+The endpoint and agent identifier are currently retained on the handle for future shipping-related use, while cloned values are moved into the background task for active delivery.
+
+### Constructor
+
+`LogShipper::new(endpoint, agent_id)` creates a channel with capacity 1,000, constructs the handle, and spawns the asynchronous shipping task. Construction itself does not perform network I/O and does not validate the endpoint.
+
+### Send Operation
+
+`LogShipper::send(log)` asynchronously enqueues one log string and returns `Result<()>`. A successful return means the message was accepted by the in-memory channel; it does not mean the batch was transmitted or accepted by the remote endpoint.
+
+## Batching and Delivery Flow
 
 ```mermaid
 flowchart TD
-    Start["Log producer calls send"] --> Queue["Await queue capacity and enqueue"]
-    Queue --> Receive["Background task receives log"]
-    Receive --> Add["Append log to batch"]
-    Add --> Full{"Batch has 100 entries?"}
-    Full -->|"yes"| Post["Create LogBatch and POST JSON"]
-    Full -->|"no"| Wait["Wait for next log or timeout"]
-    Wait -->|"log"| Receive
-    Wait -->|"timeout"| HasLogs{"Batch is non-empty?"}
-    HasLogs -->|"yes"| Post
-    HasLogs -->|"no"| Wait
-    Post --> Result{"Request succeeded?"}
-    Result -->|"yes"| Clear["Clear in-memory batch"]
-    Result -->|"no"| Report["Emit tracing error"]
-    Report --> Clear
-    Clear --> Wait
+    Start["Receive a log or wait for timeout"] --> Choice{{"New log available?"}}
+    Choice -->|"Yes"| Append["Append log to current batch"]
+    Append --> Full{{"Batch has 100 logs?"}}
+    Full -->|"No"| Start
+    Full -->|"Yes"| PostFull["Build and POST batch"]
+    PostFull --> ClearFull["Clear current batch"]
+    ClearFull --> Start
+    Choice -->|"No, 30 seconds elapsed"| HasLogs{{"Batch has logs?"}}
+    HasLogs -->|"No"| Start
+    HasLogs -->|"Yes"| PostTimed["Build and POST batch"]
+    PostTimed --> ClearTimed["Clear current batch"]
+    ClearTimed --> Start
 ```
 
-### Flush Triggers
+The worker uses `tokio::select!` to wait for either a channel message or a timeout. A batch is sent when it reaches `BATCH_SIZE` or when the timeout branch fires and the batch is non-empty. The HTTP client is created once per worker and reused for all requests handled by that worker.
 
-- **Size trigger:** receipt of the 100th pending entry immediately initiates a send.
-- **Timeout trigger:** the loop creates a 30-second sleep alongside each receive operation. Because a new sleep is created after each handled log, continuous arrivals reset the timer. In practice, a partial batch flushes after approximately 30 seconds of inactivity rather than at a fixed interval from its first entry.
-- **Empty timeout:** no request is sent when the timeout occurs and the batch is empty.
+The timeout future is created inside each loop iteration. Consequently, the 30-second interval is effectively measured while the worker is waiting for the next event; it is not a separately tracked batch-age timer. Under continuous message arrival, size-based shipping can occur without the timeout branch firing.
 
-## Dependencies and Boundaries
+## HTTP Payload and Request Behavior
 
-```mermaid
-flowchart LR
-    subgraph Library["OpenFrame OSS Library artifact"]
-        Shipping["Logging Shipping"]
-        Parser["Logging Parse"]
-        Sources["Logging Sources"]
-        Rotation["Logging Rotation"]
-        Streaming["Logging NATS Streaming"]
-        KeyService["Log Key Service"]
-    end
-    Parser -->|"parsed entries"| Sources
-    Sources -->|"source reads"| Rotation
-    Shipping -->|"HTTP JSON batches"| HttpEndpoint["Configured endpoint"]
-    Streaming -->|"NATS publish path"| Nats["NATS"]
-    KeyService -->|"retrieves log key"| HttpEndpoint
+`send_batch` performs the following operations:
+
+1. Creates a `LogBatch` from the supplied log vector, agent identifier, and current UTC time.
+2. Sends an HTTP `POST` to the configured endpoint.
+3. Serializes the batch as JSON using the request builder's `json` method.
+4. Awaits the response.
+5. Calls `error_for_status`, treating HTTP error statuses as failures.
+
+The implementation does not add authentication headers, custom headers, explicit retry policy, or a request timeout in this module. Any such behavior must be supplied by the endpoint, surrounding infrastructure, or a future implementation change.
+
+A representative JSON shape is:
+
+```json
+{
+  "logs": ["first log message", "second log message"],
+  "agent_id": "agent-identifier",
+  "timestamp": "2026-01-01T00:00:00Z"
+}
 ```
 
-Logging Shipping has a deliberately narrow boundary: it only accepts strings and performs HTTP delivery. It has no direct dependency in its source file on the adjacent parsing, source registry, rotation, NATS streaming, or log-key components.
+The exact timestamp string formatting is delegated to the active `chrono` and `serde` implementations.
 
-Within the wider client library, those adjacent components address separate concerns:
+## Failure Semantics
 
-- **Logging Parse** reads a log file from an offset, detects truncation by resetting an offset that exceeds the current file length, and parses accepted lines into entries.
-- **Logging Sources** provides a registry of log sources with read, commit, and rollback operations.
-- **Logging Rotation** persists offsets and controls rotation readiness.
-- **Logging NATS Streaming** has its own run manager, NATS connection, stream key, and publishing path.
-- **Log Key Service** retrieves and maintains log-key material for the client.
+There are two distinct failure points:
 
-These components are related at the system level, but they are not invoked by this HTTP shipper as currently implemented. Keep this distinction when adding integration: do not assume the HTTP endpoint shares the NATS transport's delivery semantics or credentials.
+- **Queueing failure:** `send` propagates the channel send error. This can occur if the worker has stopped and the receiver has been dropped.
+- **Shipping failure:** The worker logs the error with `tracing::error!`, then clears the current batch and continues its loop.
 
-## Failure and Delivery Semantics
+Because the batch is cleared after an attempted send even when `send_batch` fails, this implementation does not provide durable retry, replay, or at-least-once delivery for failed HTTP requests. A caller that requires recovery should use a separate durable mechanism or add retry and persistence behavior around this module.
 
-The module is best-effort, in-memory delivery rather than durable shipping.
+The bounded channel also provides backpressure: when its 1,000-message capacity is full, an awaiting `send` call remains pending until capacity becomes available or the receiver closes. There is no explicit drop-oldest or overflow policy in the module.
 
-| Situation | Observed behavior | Operational consequence |
-| --- | --- | --- |
-| Queue reaches capacity | `send` waits until the worker receives an entry. | Callers can be back-pressured rather than dropping immediately. |
-| Receiver unavailable | `send` returns the channel error. | Caller decides how to handle logging failure. |
-| HTTP connection, serialization, or response failure | The worker records a tracing error. | The batch is cleared afterward; no retry occurs in this module. |
-| Non-success HTTP response | `error_for_status` turns the response into an error. | The batch is cleared afterward; no retry occurs in this module. |
-| Process exits or task is aborted | Pending channel entries and the in-memory batch are not persisted. | Unsent logs can be lost. |
-| All senders are dropped | The receive branch no longer yields a log, while the loop continues through timeout waits. | There is no explicit shutdown or final flush protocol. |
-
-A batch is cloned before each send attempt and then cleared irrespective of success. This prevents the worker from being blocked by retry behavior, but means delivery is **at most once from this module's perspective**, with no durable replay guarantee.
-
-## Component Interaction Sequence
+## Component Interaction
 
 ```mermaid
 sequenceDiagram
-    participant Producer as Log producer
-    participant Shipper as LogShipper
-    participant Worker as Shipping task
-    participant Http as Log endpoint
-    Producer->>Shipper: send log string
-    Shipper->>Worker: enqueue through bounded channel
-    Worker->>Worker: add log to current batch
-    alt Batch reaches 100 entries
-        Worker->>Http: POST LogBatch JSON
-        Http-->>Worker: success or error response
-    else No new log for 30 seconds
-        Worker->>Http: POST non-empty LogBatch JSON
-        Http-->>Worker: success or error response
+    participant Caller as Log Producer
+    participant Handle as LogShipper
+    participant Queue as Tokio Channel
+    participant Worker as Shipping Task
+    participant Server as Logging Endpoint
+
+    Caller->>Handle: send(log)
+    Handle->>Queue: enqueue String
+    Queue-->>Worker: receive log
+    Worker->>Worker: append to batch
+    alt batch reaches 100 logs
+        Worker->>Server: POST JSON LogBatch
+    else queue is quiet for 30 seconds
+        Worker->>Server: POST JSON LogBatch
     end
-    alt Request failure
-        Worker->>Worker: emit tracing error and clear batch
-    else Request success
-        Worker->>Worker: clear batch
-    end
+    Server-->>Worker: HTTP response
+    Worker-->>Caller: send already returned after queue acceptance
 ```
 
-## Configuration and Integration Guidance
+The caller does not await the HTTP response through `send`. Delivery is intentionally fire-and-forget after queue acceptance, with failures reported through the tracing subsystem.
 
-The constructor takes two values:
+## Lifecycle and Runtime Requirements
 
-- **Endpoint:** a complete HTTP destination accepted by the `reqwest` client. The module applies no URL transformation, authentication header, timeout policy, or retry policy.
-- **Agent identifier:** a string copied into every `LogBatch` payload.
+Logging Shipping assumes an active Tokio runtime because `new` calls `tokio::spawn` and the worker uses asynchronous channel, timer, and HTTP operations. The worker runs until its task is terminated or the process shuts down. There is no public shutdown method, explicit flush method, or join handle in the exposed API.
 
-The code constructs a default `reqwest::Client`; it does not expose client configuration from `LogShipper`. If an integration needs custom certificates, proxy behavior, authentication, request timeouts, payload limits, or retries, those capabilities require an implementation change or an endpoint that accepts the existing client behavior.
+The module also assumes that the configured endpoint accepts the serialized `LogBatch` contract and that the runtime can resolve and connect to that endpoint. Endpoint validation and connectivity checks are outside the constructor.
 
-When integrating a source pipeline, only advance a durable source offset after choosing the desired delivery contract. The shipper itself does not acknowledge persistence at the destination, and it discards failed batches. A source registry's commit or rollback operations should therefore be coordinated by a higher-level run manager, not inferred from `send` returning successfully: `send` only confirms local queue admission.
+## Operational Considerations
 
-## Maintenance Considerations
+- **Latency:** A partial batch can remain in memory until the timeout branch fires. A full batch is submitted as soon as the 100th message is received.
+- **Memory:** The queue is bounded at 1,000 strings, while the current batch is preallocated for 100 entries.
+- **Observability:** Shipping failures are emitted as tracing errors. The module does not expose counters, delivery acknowledgements, response bodies, or per-batch identifiers.
+- **Security:** The code shown delegates transport configuration to `reqwest::Client::new` and does not configure credentials or custom TLS settings locally. Protect the endpoint and deployment configuration accordingly.
+- **Shutdown:** Without an explicit flush or shutdown operation, logs still held in the channel or current batch may not be transmitted during abrupt process termination.
 
-1. **Define delivery guarantees before adding retries.** Retrying a request after an uncertain network failure can duplicate an already accepted batch. Add an idempotency key or server-side deduplication if at-least-once delivery is required.
-2. **Avoid unbounded producer tasks.** Backpressure is intentional. Callers should not spawn unlimited tasks that all await `send` when the endpoint is slow.
-3. **Plan graceful shutdown explicitly.** A shutdown signal should flush a non-empty batch within a bounded deadline and terminate the worker, rather than relying on sender drop.
-4. **Treat payload size independently of entry count.** The current limit is 100 entries, not a byte limit. Very large log strings can still produce oversized HTTP requests.
-5. **Add observability around drops and latency.** The module currently emits failures through tracing but does not expose counters for queued, shipped, failed, or discarded logs.
+## Extension Points
 
-## Source Ownership
+Changes to this module should preserve the distinction between enqueueing and delivery unless the public contract is intentionally changed. Potential enhancements include:
 
-Although this documentation belongs to OpenFrame OSS Tenant, the Rust implementation is owned by the OpenFrame OSS Library and consumed here through the `openframe_agent_lib` cargo artifact, pinned to version `v0.0.5`. Changes to `LogBatch` serialization, batching behavior, or request semantics should be reviewed in the library source and validated against the receiving endpoint contract.
+- Adding a shutdown and flush protocol for graceful service termination.
+- Retaining failed batches for bounded retries or handing them to a durable result store.
+- Adding request timeouts and cancellation behavior.
+- Tracking batch age independently from channel activity.
+- Returning delivery status through a separate acknowledgement channel.
+- Adding authentication and transport configuration without coupling callers to HTTP details.
+
+Any enhancement should define its delivery guarantees explicitly, especially because the current `send` result only represents channel acceptance.
+
+## Public API Summary
+
+| Component | Role |
+| --- | --- |
+| `LogBatch` | Serializable batch payload containing logs, agent identity, and UTC creation time. |
+| `LogShipper::new` | Creates the bounded queue and starts the background shipping task. |
+| `LogShipper::send` | Asynchronously queues one log message. |
+| `LogShipper::ship_logs` | Internal worker loop that batches messages and triggers sends. |
+| `LogShipper::send_batch` | Internal HTTP POST operation for one serialized batch. |
+
+## Source Traceability
+
+The documented behavior is based on the implementation supplied for `openframe-oss-lib` version 7.0.11, specifically the `shipping.rs` source file linked above. In this repository, the code runs as part of the OpenFrame client runtime rather than as an independently published tenant-local implementation.

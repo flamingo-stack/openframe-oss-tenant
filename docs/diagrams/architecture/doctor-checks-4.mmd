@@ -1,0 +1,12 @@
+flowchart TD
+    Start["Doctor run starts"] --> Args["Validate required install arguments"]
+    Args --> Privileges["Check administrative privileges"]
+    Privileges --> Filesystem["Check service directory and target storage"]
+    Filesystem --> Disk["Check available disk space"]
+    Disk --> Proxy["Report proxy environment if present"]
+    Proxy --> DNS["Resolve server host"]
+    DNS --> TCP["Probe TCP port"]
+    TCP --> TLS["Probe TLS transport"]
+    TLS --> WebSocket["Probe /ws/nats upgrade"]
+    WebSocket --> WebView["Check WebView2 when applicable"]
+    WebView --> Report["Aggregate CheckResult values"]

@@ -1,8 +1,10 @@
 flowchart LR
-    TestCase["Integration Test"] -->|"calls lookup helper"| Collections["Db Collections"]
-    Collections -->|"gets typed collection"| MongoHelper["MongoDB getCollection"]
-    MongoHelper -->|"queries"| Mongo["MongoDB"]
-    Mongo -->|"maps BSON documents"| OrgDto["Organization DTO"]
-    Mongo -->|"maps BSON documents"| TenantDto["Tenant DTO"]
-    OrgDto --> TestCase
-    TenantDto --> TestCase
+    Caller["OpenFrame Test Service"] --> Collections["Db Collections"]
+    Collections --> MongoHelper["MongoDB.getCollection"]
+    MongoHelper --> Mongo["MongoDB"]
+    Collections --> OrganizationDto["Organization DTO"]
+    Collections --> TenantDto["Tenant DTO"]
+    Mongo --> Organizations["organizations collection"]
+    Mongo --> Tenants["tenants collection"]
+    Organizations --> OrganizationDto
+    Tenants --> TenantDto

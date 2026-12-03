@@ -1,0 +1,5 @@
+stateDiagram-v2
+    [*] --> OnlineOrOffline
+    OnlineOrOffline --> PendingDeletion: force uninstall
+    PendingDeletion --> Deleted: client deregisters
+    Deleted --> [*]

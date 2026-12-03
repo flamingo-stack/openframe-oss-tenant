@@ -1,6 +1,6 @@
-flowchart LR
-    ApiResponse["Paginated time-entry response"] -->|"deserializes"| Edge["Timetracking Dto: TimeEntryEdge"]
-    Edge -->|"node"| Entry["TimeEntry test DTO"]
-    Edge -->|"cursor"| Cursor["Opaque pagination cursor"]
-    Edge -->|"consumed by"| TestCode["Time-tracking integration tests"]
-    TestCode -->|"uses cursor for next page"| ApiResponse
+flowchart TD
+    Library["OpenFrame OSS Library"] --> Artifact["openframe-test-service-core"]
+    Artifact --> Timetracking["Timetracking Dto"]
+    Timetracking --> Edge["TimeEntryEdge"]
+    Edge --> Node["TimeEntry node"]
+    Edge --> Cursor["Pagination cursor"]

@@ -1,14 +1,15 @@
-stateDiagram-v2
-    [*] --> Registered
-    Registered --> Supervised: "manager accepts tool"
-    Supervised --> Waiting: "tool operation is busy"
-    Waiting --> Supervised: "operation is released"
-    Supervised --> Launching: "standard or graphical launch"
-    Launching --> Running: "process stays up"
-    Launching --> Retrying: "launch fails or exits quickly"
-    Running --> Retrying: "process exits"
-    Retrying --> Launching: "delay expires"
-    Supervised --> Stopped: "shutdown or unsupervised"
-    Waiting --> Stopped: "shutdown or unsupervised"
-    Running --> Stopped: "shutdown or unsupervised"
-    Stopped --> [*]
+flowchart TD
+    Start["Start supervision"] --> Load["Load installed tools"]
+    Load --> Empty{"No tools?"}
+    Empty -->|"Yes"| Done["Return successfully"]
+    Empty -->|"No"| Reconcile["Check Installing records"]
+    Reconcile --> Binary{"Executable and asset present?"}
+    Binary -->|"No"| Await["Leave record awaiting reinstall"]
+    Binary -->|"Yes"| Service{"Service installation?"}
+    Service -->|"Yes"| AwaitService["Leave state for verified repair"]
+    Service -->|"No"| Mark["Mark record Installed"]
+    Mark --> Claim["Claim supervision"]
+    Await --> Claim
+    AwaitService --> Claim
+    Claim --> Loop["Start run loop"]
+    Loop --> Done

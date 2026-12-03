@@ -1,0 +1,12 @@
+flowchart LR
+    Debezium["Debezium Events"] --> Dispatch["Stream Dispatch"]
+    Dispatch --> Generic["Generic Message Handler"]
+    Dispatch --> Rmm["RMM Result Handlers"]
+    Dispatch --> Software["Device Software Handler"]
+    Generic --> Kafka["Kafka Destination"]
+    Generic --> Loki["Loki Destination"]
+    Rmm --> CommandHistory["Mongo Command History"]
+    Rmm --> ScriptHistory["Mongo Execution History"]
+    Software --> SoftwareProjection["Mongo Device Software"]
+    Kafka --> Analytics["Analytical Consumers"]
+    Loki --> Logs["Searchable Tool Logs"]

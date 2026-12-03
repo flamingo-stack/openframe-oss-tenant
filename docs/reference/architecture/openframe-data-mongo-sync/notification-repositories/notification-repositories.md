@@ -1,129 +1,153 @@
 # Notification Repositories
 
-Notification Repositories is the tenant-scoped MongoDB persistence layer for notification delivery state and user notification preferences. It is supplied by the `com.openframe.oss:openframe-data-mongo-sync` library, version `7.0.11`, which OpenFrame OSS Tenant consumes at run time. The implementations activate only when `openframe.tenant-isolation.enabled=true`.
+## Overview
 
-The module separates immutable notification content from recipient-specific state. A page request first selects matching `NotificationReadState` records for one recipient, then loads the referenced `Notification` documents and returns them in the state-query order. This arrangement makes read, archive, delete, and unread status user or recipient specific without duplicating notification content.
+The Notification Repositories module is the tenant-aware MongoDB persistence layer for notification data. It is supplied by the `com.openframe.oss:openframe-data-mongo-sync` library and is consumed by the OpenFrame services that read notification feeds, persist notification read state, and manage per-user notification preferences.
 
-## Scope and Responsibilities
+The module contains four documented components:
 
-- Build tenant-scoped queries for notification state.
-- Filter a recipient's notifications by read status, category, type, severity, title search text, and an optional entity reference.
-- Implement cursor pagination over notification identifiers, in forward or backward traversal.
-- Reconstruct page order after fetching notification documents.
-- Insert notification read-state rows in unordered bulk mode, tolerating an entirely duplicate batch.
-- Persist per-user settings atomically, including global enablement and muted setting groups.
-- Return category aggregation rows through the `CategoryCount` projection type.
+- `CategoryCount`, a projection record for a notification category and its aggregate count.
+- `CustomNotificationRepositoryImpl`, which filters, counts, pages, and reassembles recipient notifications with read status.
+- `CustomNotificationReadStateRepositoryImpl`, which bulk-inserts recipient read-state rows while tolerating duplicate-key races.
+- `CustomNotificationSettingsRepositoryImpl`, which atomically upserts user notification preferences.
 
-## Architecture Overview
+All three repository implementations are enabled only when `openframe.tenant-isolation.enabled=true`. They extend the library's tenant-aware repository support and use a `TenantAwareMongoTemplate`, so notification queries and writes are scoped to the active tenant.
+
+## Module Position
+
+The module belongs to the MongoDB synchronous data layer of the OpenFrame OSS Library. Its implementation classes are not application controllers or message consumers; they provide persistence operations behind repository contracts in the notification repository package.
 
 ```mermaid
-flowchart TD
-    Caller["Application service or GraphQL data fetcher"] --> Repository["Notification Repositories"]
-    Repository --> TenantSupport["TenantAwareRepositorySupport"]
-    TenantSupport --> MongoTemplate["TenantAwareMongoTemplate"]
-    MongoTemplate --> ReadState["Notification read-state documents"]
-    MongoTemplate --> Notification["Notification documents"]
-    MongoTemplate --> Settings["Notification settings documents"]
-    ReadState --> Page["Notification page with recipient status"]
-    Notification --> Page
-    Settings --> PreferenceResult["Stored user preferences"]
+flowchart LR
+    Service["OpenFrame Service"] --> Contract["Notification Repository Contract"]
+    Contract --> Read["Notification Read Repository"]
+    Contract --> State["Read State Repository"]
+    Contract --> Settings["Settings Repository"]
+    Read --> Mongo["TenantAwareMongoTemplate"]
+    State --> Mongo
+    Settings --> Mongo
+    Mongo --> Database["Tenant-scoped MongoDB"]
+    Projection["CategoryCount Projection"] -.-> Read
 ```
 
-`TenantAwareRepositorySupport` and `TenantAwareMongoTemplate` provide the tenant boundary used by these implementations. The notification repository applies tenant criteria while selecting recipient state; settings writes rely on the tenant-aware template's scoped filtering. This keeps identically named recipients or users in separate tenant data sets.
+## Responsibilities
 
-## Components
+### Notification Retrieval
 
-| Component | Responsibility |
-|---|---|
-| [`CategoryCount`](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/notification/CategoryCount.java) | A Mongo aggregation projection mapping `_id` to a notification category and exposing its count. |
-| [`CustomNotificationRepositoryImpl`](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/notification/impl/CustomNotificationRepositoryImpl.java) | Retrieves a recipient-specific notification page and count, applying filters and cursor navigation through read-state documents. |
-| [`CustomNotificationReadStateRepositoryImpl`](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/notification/impl/CustomNotificationReadStateRepositoryImpl.java) | Inserts recipient read-state records in unordered bulk mode, treating a fully duplicate-key failure as an idempotent result. |
-| [`CustomNotificationSettingsRepositoryImpl`](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/notification/impl/CustomNotificationSettingsRepositoryImpl.java) | Atomically creates or updates a user's enabled flag and muted notification setting groups. |
+`CustomNotificationRepositoryImpl` retrieves a recipient's notification feed in two stages:
 
-## Recipient Page Query Flow
+1. It queries `NotificationReadState` rows using recipient identity, recipient type, tenant scope, status, category, type, severity, entity, title search, and cursor criteria.
+2. It converts the selected notification identifiers to MongoDB `ObjectId` values, loads the corresponding `Notification` documents, and reconstructs the result in the same order as the read-state query.
 
-The main repository deliberately queries `NotificationReadState` before `Notification`. Read-state documents contain recipient identity, recipient type, notification reference, and status, so they are the correct collection for recipient-specific filtering and cursor traversal.
+The returned rows are represented as `NotificationWithStatus` values, preserving both notification content and the recipient-specific `ReadStatus`.
+
+### Read-State Ingestion
+
+`CustomNotificationReadStateRepositoryImpl` accepts a list of `NotificationReadState` rows and inserts them using unordered MongoDB bulk operations. Empty or null input is a no-op. If MongoDB reports only duplicate-key errors with code `11000`, the implementation treats them as expected idempotency conflicts and logs them at debug level. Any other bulk failure is rethrown.
+
+### Notification Preferences
+
+`CustomNotificationSettingsRepositoryImpl` stores a user's enabled flag and optional muted notification groups. It uses an upsert keyed by the user identifier, sets `updatedAt` on every write, and sets `createdAt` only when a document is inserted. A null muted-group set means that the caller did not send that field, so an existing muted-group value is preserved.
+
+If two writers race to insert the same settings document and the unique index produces a `DuplicateKeyException`, the implementation follows up with an update so the requested values are eventually applied.
+
+### Category Aggregation
+
+`CategoryCount` maps MongoDB's `_id` aggregation field to a `NotificationCategory` and carries the aggregate `count`. It is a small result projection intended for category-level notification statistics rather than document persistence.
+
+## Notification Retrieval Flow
 
 ```mermaid
 sequenceDiagram
-    participant Caller
-    participant Repository as "Custom Notification Repository"
-    participant Mongo as "Tenant-Aware Mongo Template"
+    participant Caller as "Notification Service"
+    participant Repo as "CustomNotificationRepositoryImpl"
+    participant State as "NotificationReadState Collection"
+    participant Notes as "Notification Collection"
 
-    Caller->>Repository: Request recipient page and filters
-    Repository->>Repository: Build tenant and recipient criteria
-    Repository->>Repository: Apply status, metadata, entity, search, and cursor filters
-    Repository->>Mongo: Query read states in effective direction
-    Mongo->>Repository: Ordered notification IDs and statuses
-    Repository->>Mongo: Load notification documents by IDs
-    Mongo->>Repository: Notification documents
-    Repository->>Repository: Restore read-state order and attach status
-    Repository->>Caller: Notification page
+    Caller->>Repo: Request recipient page and filters
+    Repo->>State: Query tenant, recipient, filters, cursor, and sort
+    State-->>Repo: Ordered notification IDs and read statuses
+    Repo->>Notes: Load notifications by ObjectId
+    Notes-->>Repo: Notification documents
+    Repo->>Repo: Restore read-state order
+    Repo-->>Caller: NotificationPage with NotificationWithStatus rows
 ```
 
-### Filtering Semantics
+## Query Semantics
 
-`CustomNotificationRepositoryImpl` applies filters to the read-state query:
+### Recipient Scope
 
-- **Recipient boundary:** `recipientId` and `recipientType` are always required alongside tenant criteria.
-- **Read state:** no read filter excludes only `DELETED`; `true` selects `READ` and `ARCHIVED`; `false` selects `UNREAD`.
-- **Metadata:** non-empty category, type, and severity collections are translated to inclusion filters.
-- **Entity reference:** an entity constraint is added only when both an entity type and a nonblank entity ID are present. A partial reference is intentionally ignored rather than broadening the query to all records of a type.
-- **Search:** a nonblank title query uses a case-insensitive regular expression with the input quoted, so search text is treated literally rather than as a regular-expression pattern.
+Every notification-feed query starts with tenant criteria and matches both `recipientId` and `recipientType`. This prevents a user or other recipient classification from receiving rows belonging to another recipient type or tenant.
 
-### Pagination and Ordering
+### Read Status
 
-Pagination sorts read-state records by `notificationId`. The requested direction defaults to descending when absent. Backward navigation reverses the effective database direction, and cursor comparison follows that effective direction: descending pages use identifiers lower than the cursor, while ascending pages use identifiers greater than the cursor.
+The `read` filter has three behaviors:
 
-The second notification lookup uses an identifier set and does not promise Mongo result order. The implementation therefore maps loaded notification documents by ID, then iterates the ordered read-state map to produce `NotificationWithStatus` values in the page's original order. Invalid notification identifiers are skipped during ObjectId conversion, and read states whose notification documents are absent are omitted from the final page.
+| Filter value | Effective criteria |
+| --- | --- |
+| `null` | Excludes `DELETED` rows |
+| `true` | Includes `READ` and `ARCHIVED` rows |
+| `false` | Includes only `UNREAD` rows |
 
-## Read-State Bulk Insertion
+### Optional Filters
 
-`CustomNotificationReadStateRepositoryImpl` provides a safe high-throughput insertion path.
+Empty category, type, and severity collections do not add criteria. A non-empty collection is translated into a MongoDB `in` condition. Title search is case-insensitive and uses a quoted regular expression, which treats user-provided search text as literal text rather than as a regular-expression expression.
 
-```mermaid
-flowchart TD
-    Input["Notification read-state rows"] --> EmptyCheck{"Rows supplied?"}
-    EmptyCheck -->|"no"| Return["Return without Mongo operation"]
-    EmptyCheck -->|"yes"| BulkInsert["Execute unordered bulk insert"]
-    BulkInsert --> Outcome{"Bulk error?"}
-    Outcome -->|"no"| Success["Insertion complete"]
-    Outcome -->|"yes"| DuplicateOnly{"All errors are duplicate key 11000?"}
-    DuplicateOnly -->|"yes"| Idempotent["Log debug message and continue"]
-    DuplicateOnly -->|"no"| Rethrow["Propagate bulk operation exception"]
-```
+Entity filtering is applied only when both an entity type and a non-blank entity identifier are supplied. Supplying only one half intentionally leaves the entity filter unapplied instead of broadening the query to every row for that type.
 
-Unordered bulk mode allows independent insert operations to proceed without requiring an ordered batch. When every reported failure is MongoDB duplicate-key error `11000`, the operation is considered idempotent and is not rethrown. Mixed error batches, empty error details, and non-duplicate failures remain visible to callers through the original exception.
+### Cursor Pagination
 
-## Notification Settings Persistence
+The repository sorts by `notificationId`. A missing sort direction defaults to descending. Forward pagination uses the requested direction; backward pagination reverses it. For descending pages, the cursor selects identifiers less than the cursor. For ascending pages, it selects identifiers greater than the cursor.
 
-`CustomNotificationSettingsRepositoryImpl.saveSettings` updates one settings record for the scoped tenant and user. It sets `enabled` and `updatedAt` on every write, while assigning `createdAt` only if the upsert creates the record. When muted groups are supplied, they replace the stored muted-group set. A null muted-group value has a distinct compatibility meaning: it denotes a legacy master-enable-only write, so the existing muted groups are preserved.
+A non-blank cursor must be a valid MongoDB `ObjectId` string. Invalid cursors raise `InvalidCursorException` before the database query is executed.
 
-```mermaid
-flowchart TD
-    Request["User settings request"] --> ScopedQuery["Create tenant-scoped user query"]
-    ScopedQuery --> Upsert["Upsert enabled flag and timestamps"]
-    Upsert --> MutedCheck{"Muted groups supplied?"}
-    MutedCheck -->|"yes"| ReplaceMuted["Set muted groups"]
-    MutedCheck -->|"no"| PreserveMuted["Leave stored muted groups unchanged"]
-    ReplaceMuted --> Execute["Execute Mongo upsert"]
-    PreserveMuted --> Execute
-    Execute --> Race{"Duplicate key race?"}
-    Race -->|"no"| Done["Settings saved"]
-    Race -->|"yes"| Retry["Update existing row"]
-    Retry --> Done
-```
+The first query projects only `notificationId` and `status`, limiting the amount of read-state data transferred. The second query loads notification documents and uses a map plus the ordered identifier list to preserve the first query's ordering, because an `$in` query does not itself guarantee that order.
 
-The duplicate-key fallback handles concurrent first writes against the unique tenant and user index: another writer may create the record between matching and insertion, after which a normal `updateFirst` applies the requested state.
+## Write Semantics
 
-## Integration Boundaries
+### Unordered Read-State Bulk Insert
 
-This module is part of the `openframe-data-mongo-sync` artifact rather than application-specific source in this repository. It is available to services that assemble the shared Mongo synchronous data layer. The module itself does not expose an HTTP endpoint or publish events; higher layers, including the API service's notification data fetcher, use repository contracts to present notification data.
+The read-state repository uses unordered bulk insertion so independent rows can be processed without stopping at the first failure. Duplicate-key errors are expected when an event is replayed or when concurrent writers create the same state. They are swallowed only when every reported bulk error is a duplicate-key error. Mixed or unrelated errors remain visible to callers.
 
-The persistence model depends on notification documents and read-state/settings documents provided by the shared data model. Maintain the following invariants when changing repository behavior:
+### Settings Upsert
 
-1. Apply tenant scope before accessing recipient or user state.
-2. Keep recipient status separate from notification content.
-3. Preserve read-state ordering when joining notifications into page results.
-4. Treat fully duplicate bulk read-state insert batches as idempotent, but never suppress unrelated persistence errors.
-5. Preserve muted-group data when handling legacy writes that omit that field.
+The settings repository updates `enabled`, `updatedAt`, and, when supplied, `mutedGroups`. `createdAt` is protected with `setOnInsert`, making repeated updates preserve the original creation timestamp. The duplicate-key recovery path handles a lost insert race without retrying the entire operation.
+
+## Tenant Isolation and Activation
+
+Each implementation is annotated with `@ConditionalOnProperty` for `openframe.tenant-isolation.enabled=true`. When the property is disabled or absent, these custom implementations are not registered by Spring Boot. When enabled, the repositories inherit tenant criteria and MongoDB access behavior from `TenantAwareRepositorySupport` and `TenantAwareMongoTemplate`.
+
+This activation condition is important operationally: enabling the application-level notification features without enabling the tenant-isolation property does not activate these custom implementations.
+
+## Error and Edge-Case Behavior
+
+- Null or empty read-state bulk input returns without issuing a MongoDB operation.
+- Duplicate read-state inserts are idempotent when all bulk errors are duplicate-key errors.
+- A non-duplicate bulk error is propagated.
+- An invalid pagination cursor raises `InvalidCursorException`.
+- Invalid notification identifier strings in read-state rows are skipped during the notification-document lookup.
+- If a read-state row points to a notification that no longer exists, that row is omitted from the assembled result.
+- A null `mutedGroups` argument preserves the stored muted-group set.
+- A settings insert race is resolved with a follow-up update after `DuplicateKeyException`.
+
+## Component Reference
+
+| Component | Role | Persistence operation |
+| --- | --- | --- |
+| `CategoryCount` | Aggregation result projection | Represents category and count values |
+| `CustomNotificationRepositoryImpl` | Recipient feed query implementation | Filtered count and cursor-based page retrieval |
+| `CustomNotificationReadStateRepositoryImpl` | Read-state ingestion implementation | Unordered bulk insert with duplicate tolerance |
+| `CustomNotificationSettingsRepositoryImpl` | Preference persistence implementation | Tenant-scoped user settings upsert |
+
+## Source Files
+
+The implementation is provided by the OpenFrame OSS Library. The following links are the verified source files for this module:
+
+- [`CategoryCount`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/notification/CategoryCount.java)
+- [`CustomNotificationReadStateRepositoryImpl`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/notification/impl/CustomNotificationReadStateRepositoryImpl.java)
+- [`CustomNotificationRepositoryImpl`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/notification/impl/CustomNotificationRepositoryImpl.java)
+- [`CustomNotificationSettingsRepositoryImpl`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/notification/impl/CustomNotificationSettingsRepositoryImpl.java)
+
+## Operational Considerations
+
+For reliable notification behavior, deployments should verify that tenant isolation is enabled, notification and read-state collections have the uniqueness constraints expected by the repository contracts, and pagination callers retain the last notification identifier as the next cursor. Consumers should also treat a page as an ordered result returned by the repository rather than relying on MongoDB's ordering for the document lookup stage.

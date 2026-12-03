@@ -1,0 +1,13 @@
+flowchart TD
+    Start["Receive MachineOsUpdatesMessage"] --> Identity["Read machine ID"]
+    Identity --> Subject["Build machine-scoped subject"]
+    Subject --> Limit["Read effective payload limit"]
+    Limit --> Encode["Serialize report as JSON"]
+    Encode --> SizeCheck{"Payload within limit?"}
+    SizeCheck -->|"Yes"| Publish["Publish with acknowledgement"]
+    SizeCheck -->|"No"| HasState{"Report has state?"}
+    HasState -->|"Yes"| Degrade["Set update confidence to TooLarge and remove items"]
+    HasState -->|"No"| Reencode["Re-encode unchanged envelope"]
+    Degrade --> Reencode
+    Reencode --> Publish
+    Publish --> Finish["Log result and return success"]

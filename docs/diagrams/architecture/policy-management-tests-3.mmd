@@ -1,0 +1,10 @@
+flowchart TD
+    Start["Create Windows policy"] --> Find["Find online Windows device"]
+    Find --> HasAgent{"Has tool connections?"}
+    HasAgent -->|"No"| Fail["Fail test"]
+    HasAgent -->|"Yes"| FleetId["Resolve Fleet id"]
+    FleetId --> Select["Select policy device"]
+    Select --> Reload["Reload policy"]
+    Reload --> Assigned{"Host is assigned?"}
+    Assigned -->|"Yes"| Pass["Assignment verified"]
+    Assigned -->|"No"| Fail

@@ -1,12 +1,6 @@
-sequenceDiagram
-    participant Caller
-    participant Aspect as "Machine Tag Event Aspect"
-    participant Service as "Machine Tag Event Service"
-    participant Data as "Repositories"
-    participant Kafka as "Retrying Kafka Producer"
-    Caller->>Aspect: Delete device tag assignment
-    Aspect->>Service: Process deletion before repository delete
-    Service->>Data: Load machine and current assignments
-    Service->>Service: Exclude deleting tag from snapshot inputs
-    Service->>Kafka: Publish snapshot without removed tag
-    Aspect->>Caller: Proceed with repository delete
+flowchart TD
+    Machine["Machine Document"] --> Projection["MachinePinotMessage"]
+    Assignments["Device Tag Assignments"] --> Projection
+    Tags["Tag Documents"] --> Projection
+    Tenant["Tenant ID Provider"] --> Projection
+    Projection --> Topic["Configured Devices Topic"]

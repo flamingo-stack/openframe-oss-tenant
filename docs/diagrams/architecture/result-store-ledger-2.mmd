@@ -1,7 +1,7 @@
-stateDiagram-v2
-    [*] --> InFlight: accept
-    InFlight --> AwaitingRestart: mark awaiting restart
-    InFlight --> Settled: startup recovery failed
-    InFlight --> Settled: settle result
-    AwaitingRestart --> Settled: settle matching delivery type
-    Settled --> [*]: expire or prune
+flowchart TD
+    Dispatch["DeliveryRef"] --> DispatchKey["dispatch_id"]
+    DispatchKey --> LedgerTable["delivery_ledger"]
+    Dispatch --> SequenceKey["delivery_type + target_id"]
+    SequenceKey --> SequenceTable["delivery_sequence"]
+    LedgerTable --> Record["LedgerRecord"]
+    SequenceTable --> Applied["AppliedSequence"]

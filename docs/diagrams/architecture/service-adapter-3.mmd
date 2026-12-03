@@ -1,0 +1,13 @@
+sequenceDiagram
+    participant Caller as Client Caller
+    participant Adapter as Service Adapter
+    participant Native as Native Service Manager
+    participant Proc as Client Service Process
+    Caller->>Adapter: uninstall()
+    Adapter->>Native: stop(service label)
+    Native-->>Adapter: stop result
+    Adapter->>Proc: wait for termination on Windows
+    Proc-->>Adapter: stopped or timeout
+    Adapter->>Native: uninstall(service label)
+    Native-->>Adapter: uninstall result
+    Adapter-->>Caller: success or contextual error

@@ -1,0 +1,6 @@
+flowchart TD
+    Input["Email address"] --> Validate{"Has text?"}
+    Validate -->|"No"| Reject["Reject construction"]
+    Validate -->|"Yes"| Create["Create EmailTicketOwner"]
+    Create --> Type["Set owner type to EMAIL"]
+    Create --> Store["Store address"]

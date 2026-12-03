@@ -1,0 +1,13 @@
+flowchart LR
+    Input["Bundle Path"] --> PathBuild["Resolve Contents/Info.plist"]
+    PathBuild --> Parse["Parse Property List"]
+    Parse --> Dictionary["Read Dictionary Entry"]
+    Dictionary --> Validate["Require String Value"]
+    Validate --> Output["Return Bundle Metadata"]
+    Parse -.-> Error["Contextual Error"]
+    Dictionary -.-> Error
+    Validate -.-> Error
+    Input --> OwnerPath["Read Filesystem Metadata"]
+    OwnerPath --> Uid["Extract Unix UID"]
+    Uid --> OwnerOutput["Return Owner Metadata"]
+    OwnerPath -.-> OwnerError["Contextual Error"]

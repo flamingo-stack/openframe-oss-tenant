@@ -1,0 +1,9 @@
+sequenceDiagram
+    participant Caller as Client Update Caller
+    participant Launcher as Linux Launcher
+    participant Trace as Tracing Subscriber
+    participant Systemd as systemd Service Path
+    Caller->>Launcher: launch_updater(params)
+    Launcher->>Trace: info, launching Linux shell updater
+    Launcher-->>Caller: Err, updater not implemented
+    Caller->>Systemd: Use service restart path

@@ -1,161 +1,299 @@
 # Model Execution
 
-Model Execution is the OpenFrame Client agent's execution-message contract. It defines how command, ad hoc script, bootstrap, software, and scheduled-script work is represented after the agent receives it, and how completed work is reported. The contract is implemented by the Rust client code supplied by the `openframe_agent_lib` dependency from [OpenFrame OSS Library](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/clients/openframe-client/src/models/execution.rs).
+The Model Execution module defines the wire-facing data model and execution-message abstraction used by the OpenFrame client to receive commands and scripts, convert them into executable requests, and publish structured results. It is implemented in the `openframe_agent_lib` artifact consumed by the OpenFrame client and is sourced from [`execution.rs`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/models/execution.rs).
 
-This module intentionally contains data types and conversion rules rather than process-launching logic. It is the boundary between NATS-delivered JSON and the execution service that invokes an operating-system-specific executor.
+The module is deliberately focused on contracts rather than process execution. The execution service and platform-specific executors consume its request types, while listener and messaging layers use its message kinds, acknowledgements, and result models.
 
-## Responsibilities
+## Purpose and Scope
 
-Model Execution provides the following guarantees:
+Model Execution provides five closely related capabilities:
 
-- **Typed inbound payloads.** Command, script, and scheduled-script payloads deserialize from camel-case JSON into typed Rust structures.
-- **Normalized execution requests.** Each message becomes one or more `ExecutionRequest` values with code, shell, arguments, environment variables, privilege, timeout, and correlation identifiers.
-- **Route-specific identity and policy.** The `ExecutionMessage` trait names the message kind, identifies whether a scheduled request is durable, and permits route-specific privilege behavior.
-- **Correlated outcomes.** `RmmResult` retains the execution, machine, script, and schedule identifiers needed to associate a device result with server-side execution history.
-- **Delivery acknowledgement selection.** `requires stream ack` identifies subjects that must be published through JetStream acknowledgement rather than a fire-and-forget publish.
+- Describes supported script shells and requested privilege levels.
+- Defines command, script, and scheduled-script input messages.
+- Normalizes those messages into one or more `ExecutionRequest` values.
+- Defines result and acknowledgement payloads returned by the client.
+- Encodes routing, durability, privilege-policy, and stream-acknowledgement metadata for message consumers.
 
-## System Position
+The module does not start processes, select operating-system APIs, persist results, or publish messages. Those responsibilities belong to surrounding client modules such as the execution service, executor implementations, NATS messaging, delivery-result handling, and result storage.
 
-The OpenFrame Client application subscribes to execution subjects through generic execution listeners. After a payload is parsed through the Model Execution contract, the execution service runs each normalized request and the result path publishes a serialized outcome. The tenant's Java client service consumes acknowledgements and result messages; downstream stream handlers update command or script execution history.
+## Position in the Client Architecture
+
+Model Execution sits between transport-facing listeners and execution-facing services. A listener receives a message payload and selects an `ExecutionMessage` implementation. The implementation deserializes the payload and produces normalized requests. The execution service then applies runtime policy and delegates process execution to the platform-specific executor.
 
 ```mermaid
 flowchart LR
-    ControlPlane["OpenFrame control plane"] -->|"execution message"| Nats["NATS and JetStream"]
-    Nats --> Listener["Execution listener"]
+    Transport["Message Transport"] --> Listener["Execution Listener"]
     Listener --> Model["Model Execution"]
-    Model --> Service["Execution service"]
-    Service --> Executor["Unix or Windows executor"]
-    Executor --> Result["RMM result"]
-    Result --> Outbox["Durable result outbox"]
-    Outbox -->|"result or acknowledgement"| Nats
-    Nats --> ClientCore["Client service result listeners"]
-    ClientCore --> Stream["Stream execution handlers"]
+    Model --> Request["Execution Request"]
+    Request --> Service["Execution Service"]
+    Service --> Executor["Unix or Windows Executor"]
+    Executor --> Result["RMM Result"]
+    Result --> Publisher["Result Publisher"]
 ```
 
-The Rust agent originates in OpenFrame OSS Library, while this repository assembles the services and infrastructure that receive the results. The tenant configuration identifies NATS as a datasource for the client-facing services, and execution results ultimately drive command and script history processing.
+The module is part of the Rust client library rather than the Java API services. The server-side API and scheduling components can create messages that conform to these contracts, while the client library interprets and executes them locally.
 
-## Message Model
+## Core Data Model
 
-### Execution Message Trait
+### Shell Selection
 
-`ExecutionMessage` is the common interface used by the generic listener. Every implementation supplies a message kind and implements three operations:
+`ScriptShell` represents the interpreter requested for a script. Its wire representation uses uppercase enum names through Serde, while `as_param` converts the value to the command-line parameter expected by the executor:
 
-1. Parse a UTF-8 JSON payload.
-2. Return the common execution identifier.
-3. Convert the message into one or more `ExecutionRequest` values.
+| Shell variant | Executor parameter |
+| --- | --- |
+| `Powershell` | `powershell` |
+| `Cmd` | `cmd` |
+| `Bash` | `bash` |
+| `Python` | `python` |
+| `Nushell` | `nushell` |
+| `Shell` | `sh` |
 
-The trait also exposes optional schedule correlation, a result-kind override, a durable-delivery indicator, and a privilege-policy constant. This keeps listener and execution code generic while allowing message variants to define their own wire routing.
+The conversion keeps transport naming separate from platform invocation naming. Callers should use `ScriptShell` when constructing or decoding messages and use `as_param` only at the process-launch boundary.
 
-| Message variant | Message kind | Requests produced | Special behavior |
-|---|---|---:|---|
-| `CommandMessage` | `command-execution` | One | Contains inline code and no script or schedule identifier. |
-| `ScriptMessage` | `script-execution` | One | Carries an optional script identifier and schedule identifier. |
-| Bootstrap script route | `script-bootstrap-execution` | One | Uses the standard script payload shape under a different route. |
-| Software script route | `software-execution` | One | Declares interactive elevated privilege policy. |
-| `ScriptScheduleExecutionMessage` | `script-schedule-execution` | One per embedded script | Is durable and reports under the script execution result kind. |
+### Privilege Selection
 
-`RoutedScriptMessage` is a generic wrapper around `ScriptMessage`. It uses a zero-sized route marker to reuse the script schema while changing the NATS kind and, where needed, policy. Bootstrap and software execution therefore share fields and conversion logic with ordinary scripts instead of duplicating JSON models.
+`PrivilegeLevel` has two requested execution levels:
+
+- `User` requests execution in a normal user context.
+- `Admin` requests elevated or administrator-level execution.
+
+If a command or script omits `privilegeLevel`, the conversion to `ExecutionRequest` defaults to `Admin`. This is an important compatibility behavior: absence of the field is not equivalent to a user-level request.
+
+`PrivilegePolicy` adds a route-level policy on top of the requested level:
+
+- `AsRequested` is the default and preserves the message's requested privilege.
+- `InteractiveElevated` identifies routes that require interactive elevation behavior.
+
+The software route uses `InteractiveElevated`; the bootstrap route uses the default policy.
+
+### Environment Variables
+
+`ScriptEnvVar` carries a variable name, value, and optional `secret` marker. The marker allows callers to identify sensitive values, but the model conversion currently flattens variables into `NAME=VALUE` strings in `ExecutionRequest::env_vars`. Redaction, process injection, and secret handling therefore remain responsibilities of downstream execution and logging layers.
 
 ### Script Specification
 
-`ScriptSpec` is flattened into script messages and scheduled-script items. It contains:
+`ScriptSpec` is the reusable description of executable script content:
 
-| Field | Meaning | Default when omitted |
-|---|---|---|
-| Code | Script source passed to the operating-system executor. | Required. |
-| Shell | Interpreter selector. | Required. |
-| Privilege level | Requested user or administrator context. | Administrator. |
-| Arguments | Ordered interpreter or script arguments. | Empty list. |
-| Timeout seconds | Per-request execution limit. | 900 seconds. |
-| Environment variables | Name and value pairs injected for the process. | Empty list. |
+- `code` contains the script source.
+- `shell` selects the interpreter.
+- `privilegeLevel` optionally requests user or administrator execution.
+- `args` optionally supplies positional arguments.
+- `timeoutSeconds` optionally overrides the execution timeout.
+- `envVars` optionally supplies environment variables.
 
-Supported shells are PowerShell, Command Prompt, Bash, Python, Nushell, and the generic shell. `ScriptShell::as param` maps the serialized shell enum to the interpreter argument expected by the executor: PowerShell becomes `powershell`, Command Prompt becomes `cmd`, Bash becomes `bash`, generic shell becomes `sh`, Python becomes `python`, and Nushell becomes `nushell`.
+When converted to a request, omitted values receive these defaults:
 
-An environment variable also carries a `secret` marker. Model Execution preserves that marker when deserializing the payload, but request construction produces the executor input as `name=value` strings. Callers must therefore ensure that surrounding logging and transport paths do not expose secret values.
+| Field | Default |
+| --- | --- |
+| Privilege | `Admin` |
+| Arguments | Empty list |
+| Timeout | 900 seconds |
+| Environment variables | Empty list |
+| Privilege policy | `AsRequested` |
 
-### Request Conversion
+`ScriptSpec::to_request` also attaches the execution, script, and schedule identifiers supplied by its enclosing message.
+
+## Input Message Types
+
+### Command Messages
+
+`CommandMessage` models a single direct command execution. It contains an execution identifier, code, shell, optional privilege level, and a timeout. Its `ExecutionMessage` implementation uses the message kind `command-execution` and always produces exactly one request.
+
+Command messages do not carry script identifiers, schedule identifiers, arguments, or environment variables. They are the minimal execution contract for one command payload.
+
+### Script Messages
+
+`ScriptMessage` combines an execution identifier and optional machine, schedule, and script identifiers with an embedded `ScriptSpec`. It uses the message kind `script-execution` and produces one request.
+
+The optional identifiers allow the same execution model to support direct scripts, scripts associated with a schedule, and scripts associated with a particular server-side script record.
+
+### Scheduled Script Messages
+
+`ScriptScheduleExecutionMessage` represents a scheduled batch. It contains:
+
+- One execution identifier for the batch.
+- Optional schedule and machine identifiers.
+- An optional initiating user or actor.
+- A list of `ScriptScheduleExecutionItem` values.
+
+Each item supplies its own `scriptId` and `ScriptSpec`. The message expands into one `ExecutionRequest` per item, all sharing the batch execution identifier and schedule identifier.
+
+Scheduled messages are marked durable and use `script-execution` as their result kind. This distinguishes the inbound batch envelope from the per-script result contract and allows a durable delivery workflow to recover or settle the batch independently of individual process execution.
+
+### Routed Script Messages
+
+`RoutedScriptMessage<R>` wraps a `ScriptMessage` with a type-level route marker. The route marker supplies a distinct message kind and privilege policy without duplicating the payload structure.
+
+Two routes are defined:
+
+| Route | Message kind | Privilege policy |
+| --- | --- | --- |
+| `BootstrapRoute` | `script-bootstrap-execution` | `AsRequested` |
+| `SoftwareRoute` | `software-execution` | `InteractiveElevated` |
+
+The aliases `BootstrapScriptMessage` and `SoftwareScriptMessage` make these route-specific message types easier to use. Both still deserialize the common `ScriptMessage` payload and produce the same normalized request shape.
+
+## Normalization Flow
+
+All supported message types implement `ExecutionMessage`. This trait provides a common lifecycle:
+
+1. `from_payload` parses JSON into the concrete message type.
+2. `execution_id` exposes the correlation identifier.
+3. `schedule_id` exposes an optional schedule identifier when available.
+4. `to_requests` converts the message into one or more borrowed `ExecutionRequest` values.
+5. Associated constants describe the inbound kind, result kind, durability, and privilege policy.
 
 ```mermaid
 flowchart TD
-    Payload["Incoming JSON payload"] --> Parse["Deserialize execution message"]
-    Parse --> Variant{"Message variant?"}
-    Variant -->|"Command"| CommandRequest["Create one command request"]
-    Variant -->|"Script or routed script"| ScriptRequest["Create one script request"]
-    Variant -->|"Scheduled script"| Items["Iterate scheduled script items"]
-    Items --> ManyRequests["Create one request per script"]
-    CommandRequest --> Normalized["Normalized execution request"]
-    ScriptRequest --> Normalized
-    ManyRequests --> Normalized
-    Normalized --> Execute["Execution service"]
+    Payload["JSON Payload"] --> Parse["ExecutionMessage from_payload"]
+    Parse --> Kind["Resolve Message Kind"]
+    Kind --> Command["CommandMessage"]
+    Kind --> Script["ScriptMessage"]
+    Kind --> Routed["Routed Script Message"]
+    Kind --> Schedule["Scheduled Script Message"]
+    Command --> Normalize["to_requests"]
+    Script --> Normalize
+    Routed --> Normalize
+    Schedule --> Normalize
+    Normalize --> Requests["One or More Execution Requests"]
 ```
 
-`ScriptSpec::to request` applies defaults and preserves correlation:
+`ExecutionRequest` borrows the code, arguments, and identifiers from the source message where possible. The environment-variable list is materialized during conversion because each variable is formatted as a `NAME=VALUE` string.
 
-- It uses the parent execution identifier for every generated request.
-- It retains the script identifier and optional schedule identifier when available.
-- It converts each environment variable to an executor-compatible string.
-- It applies the default timeout if one is absent.
-- It initially assigns the default privilege policy, while the receiving route declares whether it should be interpreted as requested or interactively elevated.
+## Execution Request Contract
 
-A scheduled message contains a shared execution identifier and a list of script items. Each item has its own script identifier and specification; this prevents a multi-script schedule from losing per-script correlation even though it is dispatched as one schedule execution.
+`ExecutionRequest` is the execution service's normalized input. Its fields are:
 
-## Privilege and Platform Execution
+| Field | Meaning |
+| --- | --- |
+| `execution_id` | Correlation identifier for the execution or batch. |
+| `code` | Script or command source. |
+| `shell` | Interpreter selected by the caller. |
+| `privilege` | Requested user or administrator level. |
+| `args` | Positional arguments passed to the interpreter or script. |
+| `timeout_secs` | Maximum execution duration in seconds. |
+| `env_vars` | Formatted environment assignments. |
+| `script_id` | Optional server-side script identifier. |
+| `schedule_id` | Optional schedule identifier. |
+| `privilege_policy` | Route-level policy governing privilege handling. |
 
-`PrivilegeLevel` represents the requested execution context: user or administrator. `PrivilegePolicy` expresses how a route treats that request:
+The model does not validate whether a shell is available, whether the requested privilege can be granted, whether arguments are safe, or whether the timeout is within an operational limit. Those decisions belong to the execution service, platform permissions, and executor layers.
 
-- **As requested** is the default behavior.
-- **Interactive elevated** is declared by the software route, allowing its execution path to request elevation in an interactive user context.
+## Result and Acknowledgement Models
 
-The execution service resolves the final privilege and invokes the correct platform executor. On Unix, the executor resolves the target run-as context, writes normalized code to a temporary script file, applies arguments and environment variables, configures process execution, and enforces the timeout. On Windows, it accepts PowerShell and Command Prompt, prepares a temporary script file, then runs normally or through the logged-on user's interactive session according to the resolved privilege.
+### RMM Results
 
-If the process cannot start, the execution service treats exit code `85` as an execution-start error and places the executor diagnostic into the optional result error field. Unsupported host platforms return the same exit code with an explicit unsupported-platform error. A zero timeout is normalized to 900 seconds by the execution service before execution begins.
+`RmmResult` is the serialized result of a process execution. It includes:
 
-## Result and Acknowledgement Contracts
+- The execution and machine identifiers.
+- Captured standard output and standard error.
+- The process exit code.
+- Measured execution time in milliseconds.
+- A `timed_out` flag.
+- An optional error description.
+- Optional script and schedule identifiers.
 
-`RmmResult` is the agent-to-platform result envelope. It reports standard output, standard error, exit code, elapsed milliseconds, timeout status, and an optional error. Script and schedule identifiers are omitted from JSON when absent; this lets the same result structure represent command and script work.
+Optional error, script, and schedule fields are omitted from serialized output when absent. This keeps successful direct-command responses compact while preserving correlation data for script and schedule workflows.
 
-`ExecutionAck` reports that a machine has acknowledged an execution. It includes the execution identifier, machine identifier, optional schedule identifier, and the collection of script identifiers involved. Its kind is `execution.acknowledge`.
+### Execution Acknowledgements
+
+`ExecutionAck` confirms receipt or handling of an execution envelope. It carries the execution identifier, machine identifier, optional schedule identifier, and the list of script identifiers represented by the acknowledgement.
+
+The acknowledgement kind is the constant `execution.acknowledge`. Consumers should use the constant rather than duplicating the literal when adding acknowledgement handling.
+
+## Stream Acknowledgement Policy
+
+`requires_stream_ack` determines whether a subject belongs to a message family that requires a stream acknowledgement. It returns `true` when the subject ends with one of these kinds:
+
+- `execution.acknowledge`
+- The delivery-result kind defined by the surrounding models module.
+- The package-update-status kind defined by the surrounding models module.
+- The package-adopt-status kind defined by the surrounding models module.
+
+The function checks suffixes rather than requiring an exact subject match. This supports subjects that include a namespace or routing prefix while preserving a single acknowledgement policy for the terminal kind.
+
+```mermaid
+flowchart TD
+    Subject["Message Subject"] --> Check["requires_stream_ack"]
+    Check --> Execution["Execution Acknowledgement"]
+    Check --> Delivery["Delivery Result"]
+    Check --> Update["Package Update Status"]
+    Check --> Adopt["Package Adopt Status"]
+    Execution --> Ack["Stream Acknowledgement Required"]
+    Delivery --> Ack
+    Update --> Ack
+    Adopt --> Ack
+    Check --> Other["Other Subject"]
+    Other --> NoAck["No Execution-Model Ack Requirement"]
+```
+
+## End-to-End Execution Flow
+
+The following flow shows how the model participates in a typical direct or scheduled execution. Transport, process execution, and result delivery are outside this module, but their integration points are explicit in the model traits and types.
 
 ```mermaid
 sequenceDiagram
-    participant Server as "Control plane"
-    participant Broker as "NATS or JetStream"
-    participant Agent as "OpenFrame Client"
-    participant Store as "Result store"
-    participant History as "Execution history"
-    Server->>Broker: Dispatch execution payload
-    Broker->>Agent: Deliver route message
-    Agent->>Broker: Publish execution acknowledgement
-    Agent->>Agent: Execute normalized request
-    Agent->>Store: Persist result for delivery
-    Store->>Broker: Publish result
-    Broker->>History: Deliver command or script result
-    History->>History: Correlate and update status
+    participant Sender as Control Plane
+    participant Listener as Client Listener
+    participant Model as Model Execution
+    participant Service as Execution Service
+    participant Host as Platform Executor
+    participant Results as Result Publisher
+    Sender->>Listener: Send execution payload
+    Listener->>Model: Parse message payload
+    Model-->>Listener: ExecutionMessage
+    Listener->>Model: Convert to requests
+    Model-->>Listener: ExecutionRequest values
+    Listener->>Service: Submit normalized request
+    Service->>Host: Execute code with shell and policy
+    Host-->>Service: Output, exit code, timing, timeout state
+    Service->>Results: Build RMM result
+    Results-->>Sender: Publish execution result
 ```
 
-The result outbox persists outbound result payloads before delivery when the local result store is available. Its run manager wakes periodically or when notified, rejects entries that exceed the publisher payload limit, and removes an entry only after a successful publish. It selects JetStream publish acknowledgement for execution acknowledgements, delivery results, and package-update status subjects. Other subjects use normal publish semantics. This separation supports retries without treating every result channel as a stream-acknowledged channel.
+For a scheduled batch, the listener receives one durable `ScriptScheduleExecutionMessage`, and normalization yields multiple requests. Each request retains the batch execution identifier and schedule identifier while carrying its individual script identifier.
 
-On the platform side, the client service's acknowledgement listener consumes `machine.*.execution.acknowledge` from the `EXECUTION_ACKNOWLEDGE` stream. Script results are consumed from `machine.*.script-execution.result`. Stream processing then correlates script history using the machine identifier, execution identifier, and script identifier. The script identifier is essential for scheduled runs because multiple scripts can share the same execution identifier and machine.
+## Design Invariants
 
-## Execution Outcome Processing
+The implementation establishes several invariants that downstream code can rely on:
 
-The downstream stream handlers use fields originating in `RmmResult` to update execution rows:
+- Every supported message can be converted into at least one request, except an empty scheduled batch, which converts into an empty vector because it contains no items.
+- Direct commands and direct scripts produce one request.
+- Scheduled scripts produce one request per schedule item.
+- Missing privilege levels default to administrator execution.
+- Missing script timeouts default to 900 seconds.
+- Routed messages preserve the common script payload while changing the message kind and, for software execution, the privilege policy.
+- Scheduled execution is durable and reports results using the script-execution result kind.
+- Result serialization omits optional metadata when it is not present.
+- Message parsing is JSON-based and returns an error when deserialization fails.
 
-- The command handler correlates a row by machine identifier and execution identifier.
-- The script handler correlates a row by machine identifier, execution identifier, and script identifier.
-- Both handlers classify the outcome using exit code, timeout state, error, and agent failure reason.
-- Terminal rows are protected from duplicate or late results that would overwrite an already final state.
-- Standard output and standard error are bounded before persistence, and each truncation is recorded.
-- A completed scheduled script can trigger schedule aggregation; scheduled device-online dispatches can be marked processed after the result is applied.
+## Security and Operational Considerations
 
-## Maintenance Notes
+Model Execution carries potentially sensitive and high-impact data. Consumers should account for the following:
 
-When extending Model Execution, preserve the following compatibility boundaries:
+- Script code, arguments, and environment values may contain secrets. Logging layers should avoid writing raw payloads or environment assignments without applying redaction.
+- Administrator execution is the default when privilege is omitted. Producers should set privilege explicitly when least-privilege behavior is required.
+- The `secret` marker on `ScriptEnvVar` is metadata for downstream handling; it does not itself encrypt or redact the value.
+- Timeout values are supplied by the message and should be bounded or validated by the execution service before process launch.
+- The execution identifier must be retained through result publication so callers can correlate asynchronous results.
+- Route-specific policies should not be bypassed when converting or dispatching routed messages.
 
-1. **Keep wire names stable.** Payload fields use camel case and shell values use uppercase deserialization. Changing either breaks messages already emitted by the control plane.
-2. **Preserve correlation fields.** Any new execution form must keep enough identifiers for result listeners to locate the appropriate command or script history row.
-3. **Declare delivery semantics explicitly.** Set message kind, result kind, durability, and acknowledgement behavior deliberately rather than inheriting them by accident.
-4. **Review privilege behavior with the platform executors.** A new privilege level or policy requires compatible handling on both Unix and Windows.
-5. **Bound and protect output.** Execution output may be large or sensitive. Continue using the durable outbox and downstream truncation path rather than bypassing result handling.
+## Extension Guidance
 
-The authoritative implementation is [execution.rs in OpenFrame OSS Library](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/clients/openframe-client/src/models/execution.rs).
+To add a new execution message type, implement `ExecutionMessage` and define:
+
+1. A stable inbound `KIND`.
+2. A result kind when it differs from the inbound kind.
+3. Whether delivery must be durable.
+4. The route privilege policy.
+5. JSON parsing in `from_payload`.
+6. Correlation accessors for execution and schedule identifiers.
+7. `to_requests` conversion into the normalized request type.
+
+When adding a new script route, implement `ScriptRoute` and use `RoutedScriptMessage<NewRoute>` unless the payload shape genuinely differs. When adding a shell, update both `ScriptShell` and `as_param`, then verify that the platform executors understand the resulting parameter.
+
+## Source Reference
+
+The authoritative implementation for this module is the `execution.rs` file in the OpenFrame OSS Library at commit `7a569d782b661df3a80986fb78063b66ec1c244b`:
+
+- [Model Execution source](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/models/execution.rs)

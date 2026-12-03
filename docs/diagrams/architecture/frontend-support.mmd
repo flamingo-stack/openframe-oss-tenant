@@ -1,0 +1,7 @@
+flowchart LR
+    Runner["JUnit 5 Runner"] --> Test["Frontend Support Test"]
+    Test --> Base["BaseTest Tenant Context"]
+    Test --> Flags["Feature Flag API"]
+    Test --> Events["Tenant Event API"]
+    Flags --> TenantConfig["Tenant Feature-Flag Configuration"]
+    Events --> EventPipeline["Asynchronous Event Pipeline"]

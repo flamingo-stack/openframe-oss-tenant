@@ -1,13 +1,13 @@
 flowchart TD
-    Start["Receive raw tag vector"] --> Iterate["Read next raw argument"]
-    Iterate --> Split{"Contains equals sign?"}
-    Split -->|"No"| Skip["Ignore argument"]
-    Split -->|"Yes"| Trim["Trim key and value"]
-    Trim --> Valid{"Key and value non-empty?"}
-    Valid -->|"No"| Skip
-    Valid -->|"Yes"| Group["Append value under key"]
-    Group --> More{"More arguments?"}
-    Skip --> More
+    Start["Raw tag list"] --> Iterate["Inspect each tag argument"]
+    Iterate --> Separator{{"Contains first '='?"}}
+    Separator -->|"No"| Skip["Ignore argument"]
+    Separator -->|"Yes"| Trim["Trim key and value"]
+    Trim --> Empty{{"Key or value empty?"}}
+    Empty -->|"Yes"| Skip
+    Empty -->|"No"| Group["Append value under key"]
+    Skip --> More{{"More arguments?"}}
+    Group --> More
     More -->|"Yes"| Iterate
-    More -->|"No"| Build["Create one Device Tag per map entry"]
-    Build --> Finish["Return Device Tag vector"]
+    More -->|"No"| Build["Build DeviceTag values"]
+    Build --> Finish["Return grouped tags"]

@@ -1,157 +1,223 @@
 # Nats Message Publisher
 
-The Nats Message Publisher is the OpenFrame Client agent's small transport adapter for outbound NATS traffic. It obtains the current connection from the NATS Connection Manager, publishes either serialized values or caller-provided bytes, and exposes a JetStream acknowledgement path for results that require broker confirmation.
+The Nats Message Publisher module provides the OpenFrame client with a small asynchronous publishing boundary for NATS and NATS JetStream. It converts serializable Rust values to JSON when requested, publishes raw byte payloads when the caller already owns the wire format, and exposes a JetStream-backed path for callers that require an acknowledgement.
 
-The implementation is supplied by the `openframe_agent_lib` Cargo artifact from OpenFrame OSS Library and is run by this repository's OpenFrame Client deployment. Its source is [nats_message_publisher.rs](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/clients/openframe-client/src/services/nats_message_publisher.rs).
+The module is implemented in the upstream OpenFrame OSS Library and is consumed by this repository through the `openframe_agent_lib` client artifact. Its source is available at [nats_message_publisher.rs](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/services/nats_message_publisher.rs).
 
-## Responsibilities
+## Purpose And Scope
 
-- Acquire the current asynchronous NATS client at the moment of each operation.
-- Serialize typed payloads to JSON for ordinary publishing.
-- Publish already-encoded byte payloads without changing their contents.
-- Flush ordinary NATS publishes before reporting success to the caller.
-- Use JetStream publish acknowledgements when delivery must be broker-confirmed.
-- Report the server-advertised maximum payload size when a connection is available.
-- Implement the Result Publisher abstraction used by the durable result outbox.
+Nats Message Publisher centralizes outbound message publication for the OpenFrame client. It is responsible for:
 
-The module deliberately does **not** construct connections, select subjects, persist failed messages, retry messages, or transform caller-provided raw bytes. Those concerns belong to its collaborators and calling services.
+- Obtaining the current NATS client from `NatsConnectionManager`.
+- Serializing typed payloads with `serde_json` for ordinary NATS publication.
+- Publishing caller-provided bytes without transforming them.
+- Flushing ordinary NATS publications before reporting success.
+- Publishing through JetStream and waiting for the server acknowledgement when the acknowledged path is requested.
+- Reporting the NATS server's advertised maximum payload size.
+- Implementing the `ResultPublisher` abstraction used by the result-store subsystem.
 
-## Position in the Client Agent
+It does not own connection establishment, authentication, reconnect policy, payload persistence, retry scheduling, or subject naming. Those concerns remain with the connection manager, authentication services, result store, and individual message-producing services.
+
+## Architectural Context
+
+Nats Message Publisher is an adapter between application services and the connection lifecycle managed by `NatsConnectionManager`. The OpenFrame client obtains the library implementation from the upstream `openframe_agent_lib` artifact at version `0.0.5`, while this tenant repository supplies the surrounding runtime configuration and NATS deployment.
 
 ```mermaid
 flowchart LR
-    AgentServices["Agent services"] -->|"typed or raw payload"| Publisher["Nats Message Publisher"]
-    Outbox["Result outbox"] -->|"Result Publisher trait"| Publisher
-    Publisher -->|"get current client"| ConnectionManager["NATS Connection Manager"]
-    ConnectionManager -->|"connection lifecycle"| NatsServer["NATS server"]
-    Publisher -->|"JetStream publish acknowledgement"| JetStream["JetStream"]
-    NatsServer --- JetStream
+    Producers["Client Services"] --> Publisher["Nats Message Publisher"]
+    ResultStore["Result Store"] -->|"ResultPublisher"| Publisher
+    Publisher --> Manager["Nats Connection Manager"]
+    Manager --> Nats["NATS Server"]
+    Publisher --> JetStream["NATS JetStream"]
 ```
 
-The connection manager owns the live client handle. `get_client()` returns an error when a client has not yet been initialized, so publishing before a successful connection is a failure rather than an implicit connection attempt. The manager can replace a stalled client through its watchdog; because the publisher resolves the client per call, later publishes use the replacement connection.
+The publisher stores a cloneable `NatsConnectionManager`. Each operation asks that manager for a client rather than retaining an independently managed connection. This allows publication to follow the manager's current connection after reconnect or client replacement.
 
-## Component Model
+## Core Components
 
-| Component | Role |
-|---|---|
-| `NatsMessagePublisher` | Cloneable wrapper around `NatsConnectionManager`. It is the only stateful type in this module. |
-| `new` | Creates the wrapper from a connection manager. It does not establish a NATS connection. |
-| `publish` | Serializes a `Serialize` payload to a JSON string, publishes it using core NATS, then flushes the client. |
-| `publish_raw` | Publishes supplied bytes using core NATS, then flushes the client. |
-| `publish_acked` | Publishes supplied bytes through a JetStream context and waits for the publish acknowledgement. |
-| `max_payload` | Returns the active server's maximum payload size, or `None` if no client is currently available. |
+### NatsMessagePublisher
 
-## Publishing Paths
+`NatsMessagePublisher` is a cloneable service object containing one `NatsConnectionManager`. It is constructed with `NatsMessagePublisher::new` and exposes four asynchronous operations:
 
-### Typed JSON Publishing
+- `publish` accepts a `Serialize` value and publishes its JSON representation.
+- `publish_raw` accepts a byte slice and publishes the bytes directly through core NATS.
+- `publish_acked` accepts a byte slice and publishes through JetStream, waiting for an acknowledgement.
+- `max_payload` reports the connected server's maximum accepted payload size when it can obtain a client.
 
-`publish` accepts any Rust value that implements `serde::Serialize`. It converts the supplied value with `serde_json::to_string`, sends the resulting UTF-8 JSON bytes to the requested subject, and calls `flush` before it succeeds.
+### ResultPublisher
 
-```mermaid
-sequenceDiagram
-    participant Caller
-    participant Publisher as Nats Message Publisher
-    participant Manager as NATS Connection Manager
-    participant Nats as NATS server
-    Caller->>Publisher: publish subject and serializable value
-    Publisher->>Publisher: Serialize payload as JSON
-    Publisher->>Manager: get client
-    Manager-->>Publisher: Active client or error
-    Publisher->>Nats: Publish subject and JSON bytes
-    Publisher->>Nats: Flush client
-    Nats-->>Publisher: Flush complete or error
-    Publisher-->>Caller: Success or contextual error
-```
+The type implements the upstream `crate::services::result_store::ResultPublisher` trait. The trait deliberately exposes only raw publication, acknowledged publication, and payload-capacity discovery, allowing the result store to remain independent of the concrete NATS client implementation.
 
-This method owns JSON serialization. A caller that supplies a string receives a JSON string representation on the wire; callers that have already constructed their desired wire bytes should use `publish_raw` instead.
+The trait is `Send + Sync`, and each returned future is `Send`, which makes the publisher suitable for asynchronous service and result-outbox workflows.
 
-### Raw Core NATS Publishing
+## Publication Modes
 
-`publish_raw` keeps the input payload as bytes. It still obtains the current client, sends the message to the specified subject, and flushes before returning success. This is the appropriate path for payloads serialized by a caller or restored from durable storage.
+### Typed JSON Publication
+
+`publish(subject, payload)` follows this sequence:
+
+1. Serialize `payload` with `serde_json::to_string`.
+2. Obtain the current client from `NatsConnectionManager::get_client`.
+3. Publish the resulting JSON string to the supplied subject.
+4. Flush the NATS client.
+5. Return success only after all preceding operations complete.
+
+Serialization occurs before connection lookup. A serialization failure therefore returns immediately with the context `Failed to serialize payload` and does not attempt to contact NATS.
+
+The subject is passed to the NATS client as an owned string. The payload is converted to the client library's message-buffer type from the serialized JSON string.
+
+### Raw Core-NATS Publication
+
+`publish_raw(subject, bytes)` is the non-serializing path. It copies the supplied byte slice into an owned byte vector, publishes it through the current core NATS client, and flushes the client before returning.
+
+This path is appropriate for already encoded messages, including binary or JSON data whose encoding must not be changed by the publisher. The method does not inspect, decode, or validate the bytes.
+
+### Acknowledged JetStream Publication
+
+`publish_acked(subject, bytes)` creates a JetStream context from a clone of the current NATS client. It then:
+
+1. Submits the byte payload to JetStream.
+2. Waits for the publish acknowledgement future returned by JetStream.
+3. Returns success only after the acknowledgement is received.
+
+This is stronger than ordinary publication from the caller's perspective because the method waits for JetStream's acknowledgement rather than only flushing a core NATS client. The method does not define a retry policy or persist the payload locally if publication fails.
+
+## Payload Capacity
+
+`max_payload()` queries `client.server_info().max_payload` from the currently available NATS client. It returns:
+
+- `Some(limit)` when a client can be obtained.
+- `None` when the connection manager cannot provide a client.
+
+The method is informational. It does not reject oversized payloads before publication, split messages, or change the configured server limit. Callers that need proactive size checks can use this value before invoking a publish operation, while still handling publication errors because connection state can change between the two calls.
+
+## Request And Error Flow
+
+All operations use `anyhow::Result` for contextual error propagation. Errors from the connection manager are returned when a client cannot be obtained. Publication and flush failures are wrapped with operation-specific context so callers can distinguish serialization, core NATS publication, flush, JetStream submission, and JetStream acknowledgement stages in logs or diagnostics.
 
 ```mermaid
 flowchart TD
-    Start["Raw bytes and subject"] --> Client["Resolve current NATS client"]
-    Client --> Send["Publish unchanged bytes"]
-    Send --> Flush["Flush client"]
+    Start["Caller invokes publish operation"] --> Mode{{"Typed or raw payload?"}}
+    Mode -->|"Typed"| Serialize["Serialize with serde_json"]
+    Mode -->|"Raw"| Bytes["Use supplied bytes"]
+    Serialize --> Client["Get current NATS client"]
+    Bytes --> Client
+    Client --> Publish["Publish to subject"]
+    Publish --> Flush["Flush core NATS client"]
     Flush --> Success["Return success"]
-    Client --> Failure["Return connection error"]
-    Send --> Failure
-    Flush --> Failure
+    Serialize -->|"Serialization error"| Failure["Return contextual error"]
+    Client -->|"Connection error"| Failure
+    Publish -->|"Publish error"| Failure
+    Flush -->|"Flush error"| Failure
 ```
 
-### Acknowledged JetStream Publishing
-
-`publish_acked` also accepts raw bytes, but creates an `async_nats` JetStream context from the resolved client. It waits first for the JetStream publish operation and then for the acknowledgement future. A successful return therefore means the module received the JetStream publish acknowledgement; unlike the core paths, it does not invoke a separate client flush.
+The acknowledged path uses a separate completion flow:
 
 ```mermaid
 sequenceDiagram
     participant Caller
-    participant Publisher as Nats Message Publisher
-    participant Manager as NATS Connection Manager
+    participant Publisher
+    participant Manager
     participant JetStream
-    Caller->>Publisher: publish acknowledged subject and bytes
-    Publisher->>Manager: get client
-    Manager-->>Publisher: Active client
-    Publisher->>JetStream: Publish bytes to subject
-    JetStream-->>Publisher: Publish acknowledgement future
-    Publisher->>JetStream: Await acknowledgement
-    JetStream-->>Publisher: Acknowledged or error
-    Publisher-->>Caller: Success or contextual error
+    Caller->>Publisher: publish_acked(subject, bytes)
+    Publisher->>Manager: get_client()
+    Manager-->>Publisher: current client
+    Publisher->>JetStream: publish(subject, bytes)
+    JetStream-->>Publisher: publish acknowledgement future
+    Publisher->>JetStream: await acknowledgement
+    JetStream-->>Publisher: acknowledgement result
+    Publisher-->>Caller: success or contextual error
 ```
 
-## Durable Result Delivery Integration
+## Relationship To The Result Store
 
-The publisher implements the `ResultPublisher` trait from the client result store. This lets the Result Outbox Run Manager deliver persisted result bytes without being coupled to a specific NATS implementation.
+The result-store subsystem depends on the `ResultPublisher` contract rather than on NATS-specific details. Nats Message Publisher supplies that contract with direct method forwarding:
 
-The outbox periodically, or after notification, loads pending records and obtains `max_payload` from its publisher. It uses that value with its own payload headroom calculation to avoid attempting oversized deliveries. For a subject that requires a stream acknowledgement, the outbox calls `publish_acked`; otherwise it calls `publish_raw`. It removes the record only after a successful call. Failed or timed-out attempts remain pending for a later outbox cycle.
+- The trait's `publish_raw` calls the publisher's core-NATS `publish_raw` method.
+- The trait's `publish_acked` calls the publisher's JetStream-backed `publish_acked` method.
+- The trait's `max_payload` calls the publisher's server-capacity lookup.
+
+This separation allows result-store code to manage result encoding, journaling, recovery, and delivery state without embedding connection or transport logic. Nats Message Publisher remains the transport edge.
 
 ```mermaid
-flowchart TD
-    Pending["Pending durable result"] --> Limit["Read publisher maximum payload"]
-    Limit --> Fits{"Payload fits limit?"}
-    Fits -->|"no"| Skip["Skip oversized entry"]
-    Fits -->|"yes"| AckNeeded{"Stream acknowledgement required?"}
-    AckNeeded -->|"yes"| Acked["Publish through JetStream"]
-    AckNeeded -->|"no"| Raw["Publish raw through core NATS"]
-    Acked --> Published{"Publish succeeded?"}
-    Raw --> Published
-    Published -->|"yes"| Remove["Remove outbox entry"]
-    Published -->|"no"| Retain["Keep entry for later retry"]
+flowchart LR
+    Result["Result Store"] --> Encode["Encode Result"]
+    Encode --> Contract["ResultPublisher Trait"]
+    Contract --> Raw["publish_raw"]
+    Contract --> Acked["publish_acked"]
+    Contract --> Limit["max_payload"]
+    Raw --> Core["Core NATS"]
+    Acked --> Stream["NATS JetStream"]
+    Limit --> ServerInfo["Server Information"]
 ```
 
-The outbox determines whether an acknowledgement is required from subject conventions defined in the execution model. The publisher itself is subject-agnostic: it performs the mode requested by its caller and does not infer delivery requirements.
+## Connection Ownership And Concurrency
 
-## Payload Limits
+`NatsMessagePublisher` does not create or close connections. Its constructor receives an existing `NatsConnectionManager`, and its clone implementation duplicates the service handle while retaining access to the manager. Connection replacement, reconnect subscriptions, authentication, and watchdog behavior belong to the manager and its dependent client services.
 
-`max_payload` reads `server_info().max_payload` from the active NATS client. It returns `None` rather than an error when the client cannot be acquired. The result store uses a fallback limit when the value is unavailable and reserves additional headroom before comparing stored message sizes.
+Each operation independently awaits `get_client`. Consequently, a caller should treat the client used by one operation as an operation-local snapshot. A successful `max_payload` lookup does not guarantee that a later publish will use the same connection or succeed.
 
-This method is informational only. `publish`, `publish_raw`, and `publish_acked` do not preflight payload size. Callers that need durable, size-aware delivery should use the result-store and outbox workflow rather than relying on an individual publish call.
+The implementation contains no internal queue, mutex, retry loop, or durable outbox. If a caller requires recovery after a failed publication, it must use the surrounding result-store or service-level delivery mechanisms.
 
-## Error Semantics
+## Configuration And Runtime Dependencies
 
-All public publishing operations return `anyhow::Result`. The module adds operation-specific context while retaining the underlying cause:
+The module's direct code dependency is `NatsConnectionManager`. At runtime, that manager supplies the NATS client configured for the OpenFrame client. In this tenant deployment, NATS is provisioned as the `nats` data source, and client services are configured to use the NATS service endpoint through the repository's shared application configuration.
 
-| Stage | Reported context |
-|---|---|
-| JSON encoding | `Failed to serialize payload` |
-| Core NATS send | `Failed to publish message to NATS` |
-| Core NATS flush | `Failed to flush NATS publish` |
-| JetStream send | `Failed to publish to JetStream` |
-| JetStream acknowledgement | `Failed to receive JetStream ack` |
+The module also relies on:
 
-Connection acquisition errors originate in the NATS Connection Manager, including the condition where no client has been initialized. The publisher propagates those errors to the caller unchanged.
+- `async_nats` for core NATS and JetStream client operations.
+- `serde` for the generic `Serialize` bound.
+- `serde_json` for typed payload encoding.
+- `anyhow` for contextual asynchronous error handling.
+- The upstream `ResultPublisher` trait for result-store integration.
 
-## Callers and Operational Use
+The publisher itself does not read environment variables or configuration files. Changes to server URLs, credentials, TLS, reconnect behavior, or NATS deployment should be made in the connection and application configuration layers.
 
-The client agent builds higher-level publishers on top of this transport adapter. Examples in the supplied client module include heartbeat, hostname, installed-agent, tool-connection, and timezone reporting. These services determine message models and subjects; Nats Message Publisher provides the shared transport behavior.
+## Operational Considerations
 
-The timezone publisher illustrates an acknowledged workflow: it serializes its timezone model to bytes, chooses a machine-specific subject, then calls `publish_acked`. In contrast, services using the generic `publish` delegate JSON conversion to this module. All subject naming, scheduling, and retry policy remain outside this module.
+### Delivery Semantics
 
-## Maintenance Notes
+Core-NATS methods call `flush` before returning successfully. This confirms that the client has flushed pending protocol data according to the client library's semantics, but it does not provide the JetStream acknowledgement offered by `publish_acked`.
 
-- Keep the core NATS and JetStream paths distinct. Flush-based success and broker acknowledgement are different delivery signals.
-- Preserve raw-byte semantics in `publish_raw` and `publish_acked`; callers and the result outbox rely on payloads not being re-serialized.
-- Do not cache a client in this publisher. Resolving it from the connection manager per call ensures future operations use a connection replacement.
-- Changes to the `ResultPublisher` implementation must remain compatible with the Result Outbox Run Manager's payload-limit and retry behavior.
-- Any new typed publishing helper should make its serialization contract explicit to avoid accidental JSON encoding of an already serialized string.
+The acknowledged method waits for JetStream's publish acknowledgement. It should be selected when the caller's workflow requires the server-side JetStream publish acknowledgement before marking work complete.
+
+### Size Management
+
+Use `max_payload` as an advisory upper-bound lookup. The value comes from `server_info`, may be unavailable when disconnected, and can become stale if the server or connection changes. The publisher does not perform chunking or automatic rejection based on this value.
+
+### Failure Diagnosis
+
+The contextual error messages identify the main failure stages:
+
+- `Failed to serialize payload`
+- `Failed to publish message to NATS`
+- `Failed to flush NATS publish`
+- `Failed to publish to JetStream`
+- `Failed to receive JetStream ack`
+
+Connection acquisition errors originate from `NatsConnectionManager` and are not replaced by a publisher-specific message.
+
+## API Summary
+
+| Operation | Input | Transport | Completion Condition |
+|---|---|---|---|
+| `new` | `NatsConnectionManager` | None | Publisher handle is constructed |
+| `publish` | Subject and `Serialize` value | Core NATS | JSON is published and the client is flushed |
+| `publish_raw` | Subject and byte slice | Core NATS | Bytes are published and the client is flushed |
+| `publish_acked` | Subject and byte slice | NATS JetStream | JetStream publish acknowledgement is received |
+| `max_payload` | None | Current NATS server information | Maximum payload is returned, or `None` without a client |
+
+## Usage Guidance
+
+Choose the smallest operation that matches the required contract:
+
+- Use `publish` when the payload is a Rust value and JSON serialization is the intended wire format.
+- Use `publish_raw` when the payload is already encoded and core-NATS publication plus flush is sufficient.
+- Use `publish_acked` when the caller must wait for a JetStream publish acknowledgement.
+- Use `max_payload` before constructing large outbound messages when the caller can gracefully handle an unavailable or changing connection.
+
+Callers should always handle `Result` failures and should not assume that a successful connection lookup guarantees successful publication. Subject conventions and message schemas are owned by the producing service and are not generated by this module.
+
+## Source And Version Context
+
+The implementation documented here comes from the OpenFrame OSS Library source snapshot linked above. This repository consumes the upstream client artifact `openframe_agent_lib` at version `0.0.5`; the tenant repository also declares the OpenFrame OSS Library Maven dependencies at version `7.0.11` for its service modules. The Nats Message Publisher implementation itself is the Rust client component shown in the supplied source.

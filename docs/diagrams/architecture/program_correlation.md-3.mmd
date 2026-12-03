@@ -1,0 +1,11 @@
+flowchart TD
+    Program["Program Keys"] --> Architecture{{"Has Architecture Name?"}}
+    Architecture -->|"Yes"| QualifiedSearch["Search Qualified Name"]
+    Architecture -->|"No"| PlainSearch["Search Plain Name"]
+    QualifiedSearch --> HasQualified{{"Candidates Found?"}}
+    HasQualified -->|"Yes"| Strength["Prefer Strong Candidates"]
+    HasQualified -->|"No"| PlainSearch
+    PlainSearch --> Strength
+    Strength --> TieBreak["Apply Candidate Tie-Break"]
+    TieBreak --> VersionCheck["Check Candidate Version"]
+    VersionCheck --> Result["Package Match, No Package, Or Ambiguous Match"]

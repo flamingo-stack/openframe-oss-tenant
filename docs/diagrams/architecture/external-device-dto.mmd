@@ -1,6 +1,5 @@
 flowchart LR
-    ExternalApi["External API device endpoints"] -->|"JSON responses"| Jackson["Jackson deserialization"]
-    Jackson --> DeviceTag["DeviceTagResponse"]
-    Jackson --> TagFilter["TagFilterItem"]
-    DeviceTag --> Tests["External device tests"]
-    TagFilter --> Tests
+    Contract["External API OpenAPI contract"] -->|"defines JSON shape"| Dtos["External Device Dto"]
+    Dtos -->|"deserializes payloads"| TestService["OpenFrame test service"]
+    TestService -->|"supports assertions"| ExternalTests["External device tests"]
+    Dtos -->|"provided by"| Library["OpenFrame OSS Library"]

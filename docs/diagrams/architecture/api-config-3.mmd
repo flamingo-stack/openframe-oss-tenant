@@ -1,0 +1,16 @@
+sequenceDiagram
+    participant Client
+    participant Gateway
+    participant API as "API Service"
+    participant Context as "Security Context"
+    participant Resolver as "Principal Resolver"
+    participant Fetcher as "REST Controller or GraphQL Fetcher"
+
+    Client->>Gateway: Send authenticated request
+    Gateway->>API: Forward request with JWT context
+    API->>Context: Establish authentication
+    Fetcher->>Resolver: Request AuthPrincipal argument
+    Resolver->>Context: Read current authentication
+    Context-->>Resolver: JwtAuthenticationToken or no principal
+    Resolver-->>Fetcher: AuthPrincipal or null
+    Fetcher-->>Client: Return protected operation result

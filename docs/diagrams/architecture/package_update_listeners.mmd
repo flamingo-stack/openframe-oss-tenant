@@ -1,0 +1,13 @@
+flowchart LR
+    Agent["Package Update Agent"] -->|"status message"| JetStream["NATS JetStream"]
+    JetStream --> StatusListener["Package Update Status Listener"]
+    StatusListener --> StatusProcessor["Package Update Status Processor"]
+    DeliveryEvents["Delivery Failed Event"] --> FailureListener["Delivery Failure Listener"]
+    FailureListener --> StatusProcessor
+    StatusProcessor --> Reducer["Package Update State Reducer"]
+    StatusProcessor --> DeviceState["Device State Repository"]
+    StatusProcessor --> RequestState["Request Repository"]
+    StatusProcessor --> Delivery["Delivery Dispatcher and Tracker"]
+    StatusProcessor --> Retry["Automatic Update Retry"]
+    Retry --> Policy["Automatic Update Policy Repository"]
+    Retry --> Delivery

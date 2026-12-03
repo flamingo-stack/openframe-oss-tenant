@@ -1,176 +1,214 @@
 # Logging Metrics
 
-Logging Metrics is the in-process metric capture layer used by the Rust OpenFrame Client. It translates selected `tracing` event fields into an asynchronously shared `MetricsStore`, allowing the running client to retain the latest counters and gauges plus collected histogram samples. The implementation belongs to the `openframe_agent_lib` artifact from OpenFrame OSS Library and is executed by this repository's OpenFrame Client deployment.
+The Logging Metrics module provides an in-process metrics layer for the OpenFrame client. It defines metric value types, stores the most recently recorded counter and gauge values, accumulates histogram samples, and integrates with the `tracing` subscriber pipeline so metrics can be recorded from tracing events.
 
-The implementation is in the upstream [metrics source](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/clients/openframe-client/src/logging/metrics.rs). This module is a capture and storage mechanism: the supplied code does not expose metrics over HTTP, serialize them, or export them to an external monitoring backend.
+The implementation is supplied by the `openframe_agent_lib` artifact in the OpenFrame OSS Library and is used by this repository's OpenFrame client. The source file is [`metrics.rs`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/logging/metrics.rs).
 
-## Responsibilities
+## Purpose And Scope
 
-- Provide three metric value forms: `Counter(u64)`, `Gauge(f64)`, and `Histogram(Vec<f64>)`.
-- Store metric metadata: name, value, labels, and creation timestamp.
-- Create a `tracing_subscriber` layer and a shared `Arc<RwLock<MetricsStore>>` together.
-- Inspect tracing fields named `counter`, `gauge`, or `histogram`.
-- Write captured metric values under an exclusive Tokio read-write lock.
-- Return a snapshot-like collection of references to all currently stored metrics through `get_metrics`.
+Logging Metrics is an in-memory collection layer rather than a complete metrics export system. Its responsibilities are:
 
-## Position in the Client
+- Represent counters, gauges, and histogram samples through `MetricValue`.
+- Associate a metric with a name, labels, and a UTC timestamp through `Metric`.
+- Store metrics by name in `MetricsStore`.
+- Expose a thread-safe store through `Arc<RwLock<MetricsStore>>`.
+- Translate selected `tracing` event fields into metric records through `MetricsLayer`.
+- Provide explicit recording methods for code that already has metric values.
 
-Logging Metrics is part of the OpenFrame Client's logging namespace. It is designed to be attached during logging initialization, then made available to in-process consumers that hold the shared store returned by `MetricsLayer::new`.
+The module does not currently define a network exporter, persistence format, aggregation policy for counters or gauges, label extraction from structured fields, or retention limits for histogram samples.
+
+## Architectural Overview
+
+Logging Metrics has three layers: metric data types, an in-memory store, and a `tracing_subscriber` integration layer.
 
 ```mermaid
 flowchart LR
-    ClientRuntime["OpenFrame Client runtime"] --> LoggingSetup["Logging setup"]
-    LoggingSetup --> TracingSubscriber["Tracing subscriber"]
-    TracingSubscriber --> MetricsLayer["MetricsLayer"]
+    EventSource["Tracing Event Source"] --> MetricsLayer["MetricsLayer"]
+    MetricsLayer --> MetricVisitor["MetricVisitor"]
+    MetricVisitor --> MetricValue["MetricValue"]
     MetricsLayer --> SharedStore["Arc RwLock MetricsStore"]
-    SharedStore --> InProcessReader["In-process metric reader"]
-    ClientRuntime --> PermissionMonitoring["Permission monitoring"]
-    PermissionMonitoring --> InProcessReader
+    SharedStore --> MetricsStore["MetricsStore"]
+    MetricsStore --> Metric["Metric Records"]
 ```
 
-The client module tree also contains Logging Setup, Metrics Integration, and Permission Monitoring components. They are adjacent integration points, but the supplied Logging Metrics source only defines the layer and store; it does not itself install the layer or schedule metric collection.
+`MetricsLayer::new` creates both the layer and the shared store handle. The layer receives tracing events, while other client code can retain the returned store handle and inspect the same data.
 
-## Core Model
+## Core Data Model
 
-| Component | Role | Behavior |
+### Metric Value
+
+`MetricValue` is the supported value representation:
+
+- `Counter(u64)` stores an unsigned integer observation.
+- `Gauge(f64)` stores a floating-point observation.
+- `Histogram(Vec<f64>)` stores one or more floating-point samples.
+
+The enum is cloneable and debuggable, allowing values to be passed between the tracing visitor and store methods.
+
+### Metric
+
+`Metric` contains the metadata and value for one named metric:
+
+| Field | Type | Meaning |
 | --- | --- | --- |
-| `MetricValue` | Metric payload enum | Represents a counter as `u64`, a gauge as `f64`, or a histogram sample collection as `Vec<f64>`. |
-| `Metric` | Stored metric record | Holds the internal name, current value, labels, and a UTC timestamp. Fields are private to the module. |
-| `MetricsStore` | In-memory registry | Maps each metric name to one `Metric`. Provides explicit record and read operations. |
-| `MetricsLayer` | Tracing integration | Implements `tracing_subscriber::Layer` and captures recognized event fields. |
-| `MetricVisitor` | Event-field interpreter | Converts recognized numeric fields into a pending metric and attaches subsequent debug-formatted fields as labels. |
+| `name` | `String` | Metric identifier. |
+| `value` | `MetricValue` | Counter, gauge, or histogram value. |
+| `labels` | `HashMap<String, String>` | Metric metadata captured at record time. |
+| `timestamp` | `chrono::DateTime<chrono::Utc>` | UTC time assigned when the record is created. |
 
-### Store semantics
+The fields are private to the source module. Consumers interact with records through `MetricsStore::get_metrics`, which returns references to the stored metrics.
 
-The store is keyed only by metric name. `record_counter` and `record_gauge` replace the whole record already stored under that name; they do not increment or retain a time series. `record_histogram` creates a histogram on first use and appends each subsequent sample to its vector.
+### Metrics Store
 
-A histogram keeps the labels and timestamp created with its first insertion. Counters and gauges refresh both labels and timestamp whenever they are recorded. Since metrics are keyed by name rather than name-plus-label set, labels are metadata for the one stored record, not dimensions that create separate series.
+`MetricsStore` maintains a `HashMap<String, Metric>` keyed by metric name. It can be constructed with `MetricsStore::new` or its `Default` implementation.
 
-```mermaid
-classDiagram
-    class MetricValue {
-        Counter u64
-        Gauge f64
-        Histogram Vec f64
-    }
-    class Metric {
-        String name
-        MetricValue value
-        HashMap labels
-        DateTime timestamp
-    }
-    class MetricsStore {
-        HashMap metrics
-        new()
-        record_counter()
-        record_gauge()
-        record_histogram()
-        get_metrics()
-    }
-    class MetricsLayer {
-        Arc store
-        new()
-        on_event()
-    }
-    class MetricVisitor {
-        Option metric
-        record_u64()
-        record_f64()
-        record_debug()
-    }
-    MetricsStore --> Metric
-    Metric --> MetricValue
-    MetricsLayer --> MetricsStore
-    MetricsLayer --> MetricVisitor
-```
+The keying strategy means that counters and gauges are replacement-oriented: recording another value under the same name replaces the previous record, including its labels and timestamp. Histograms are different: the first record creates a histogram entry, and subsequent samples under the same name are appended to its vector.
 
-## Event Capture Contract
+## Recording Behavior
 
-`MetricsLayer::on_event` creates a fresh visitor and calls `event.record`. The visitor recognizes numeric fields by their exact field names:
+### Counters
 
-| Field name | Accepted Rust value | Stored value | Stored metric name |
-| --- | --- | --- | --- |
-| `counter` | `u64` | `MetricValue::Counter` | `counter` |
-| `gauge` | `f64` | `MetricValue::Gauge` | `gauge` |
-| `histogram` | `f64` | `MetricValue::Histogram` containing one sample | `histogram` |
+`record_counter` creates a `MetricValue::Counter` record and inserts it under the supplied name. A later counter with the same name overwrites the earlier counter rather than adding to it.
 
-Other numeric field names are ignored. The implementation derives the metric name from the recognized field name; it does not read a separate custom-name field. Debug-recorded fields can become labels only after the visitor has established a metric tuple. Label values use Rust debug formatting, not a structured serialization format.
+### Gauges
 
-### Capture and storage flow
-
-```mermaid
-sequenceDiagram
-    participant Emitter as "Tracing event emitter"
-    participant Layer as "MetricsLayer"
-    participant Visitor as "MetricVisitor"
-    participant Store as "MetricsStore"
-    Emitter->>Layer: Emit event
-    Layer->>Visitor: Record event fields
-    Visitor->>Visitor: Recognize counter, gauge, or histogram
-    Visitor->>Visitor: Attach eligible debug fields as labels
-    Layer->>Store: Acquire blocking write lock
-    alt Counter value
-        Layer->>Store: Replace counter record
-    else Gauge value
-        Layer->>Store: Replace gauge record
-    else Histogram value
-        Layer->>Store: Append histogram sample
-    end
-```
-
-## Recording Behavior and Constraints
-
-### Counters and gauges
-
-`record_counter` and `record_gauge` insert a newly constructed `Metric` under the supplied name. An existing entry with the same name is replaced. Although the counter variant is named `Counter`, its method stores the provided absolute value rather than performing an additive increment.
+`record_gauge` creates a `MetricValue::Gauge` record and inserts it under the supplied name. A later gauge with the same name overwrites the earlier gauge.
 
 ### Histograms
 
-`record_histogram` looks up the entry by name. When absent, it creates a record containing an empty histogram, initial labels, and the current UTC timestamp. It then appends the supplied sample when the existing value is a histogram. If an entry exists under the same name with a different value variant, the method leaves that entry unchanged.
+`record_histogram` looks up the metric by name. If no record exists, it creates an empty histogram and then appends the supplied sample. If the existing value is a histogram, it appends to the existing vector.
 
-When a tracing event carries a histogram value, `MetricsLayer` iterates its captured values and calls `record_histogram` for every sample. The current visitor produces one sample per recognized histogram field, but the loop accommodates a histogram value containing multiple samples.
+The method only appends when the stored value is `MetricValue::Histogram`. Because the store is keyed only by name, a histogram name previously used for a counter or gauge does not automatically change type; the method finds the existing record but does not replace a non-histogram value.
 
-### Concurrency
+### Reading Metrics
 
-`MetricsLayer` is cloneable because it retains an `Arc` to a Tokio `RwLock`. Event handling uses `blocking_write`, so a tracing event obtains exclusive access synchronously before updating the store. Readers that retain the store handle should acquire an appropriate read lock before calling `get_metrics`.
+`get_metrics` returns a vector of references to all values currently held by the store. The method does not sort the results, so callers should not depend on iteration order. It also does not remove, reset, or export records.
 
-`get_metrics` returns references to records rather than owned copies. Those references are only valid for the lifetime of the read guard that protects the store.
+## Tracing Integration
 
-## Integration Lifecycle
+`MetricsLayer` implements `tracing_subscriber::Layer<S>` for any `S` that implements `tracing::Subscriber`. Its `on_event` callback processes every tracing event delivered to the layer.
 
-The intended lifecycle is to construct the layer and store as one pair, install the layer in the process tracing subscriber, emit conforming events, and read the shared store from an in-process consumer.
+The callback creates a default `MetricVisitor`, asks the event to record its fields into that visitor, and then writes the visitor's metric into the shared store. The write uses `blocking_write` on the Tokio `RwLock`.
+
+```mermaid
+sequenceDiagram
+    participant Producer as Tracing Producer
+    participant Layer as MetricsLayer
+    participant Visitor as MetricVisitor
+    participant Lock as Shared Store Lock
+    participant Store as MetricsStore
+    Producer->>Layer: Emit tracing event
+    Layer->>Visitor: Record event fields
+    Visitor-->>Layer: Metric name, value, labels
+    Layer->>Lock: Acquire write access
+    Lock->>Store: Record observation
+    Store-->>Layer: Store updated
+```
+
+If the visitor does not recognize a metric field, the event is ignored by this layer. If it recognizes one, the layer dispatches to the corresponding store method:
+
+- `Counter` calls `record_counter`.
+- `Gauge` calls `record_gauge`.
+- `Histogram` calls `record_histogram` once for each sample in the vector.
+
+## Metric Field Recognition
+
+`MetricVisitor` implements `tracing::field::Visit` and recognizes metric fields by both field name and Rust value type.
+
+| Tracing field | Accepted value type | Result |
+| --- | --- | --- |
+| `counter` | `u64` | A counter named `counter`. |
+| `gauge` | `f64` | A gauge named `gauge`. |
+| `histogram` | `f64` | A histogram named `histogram` with one sample. |
+
+The current visitor uses the field name itself as the metric name. Consequently, tracing events emitted with the field names above all share the fixed names `counter`, `gauge`, or `histogram` unless the implementation is extended to derive names from another field.
+
+### Label Collection
+
+`record_debug` adds fields to the label map only after a metric has already been recognized. Labels use the tracing field name as the key and the debug-formatted field value as the string value.
+
+This ordering has an important consequence: fields encountered before the metric field cannot be added to the metric because no metric exists in the visitor at that point. Also, fields named `counter`, `gauge`, or `histogram` are interpreted according to their typed visitor method and are not treated as general labels.
 
 ```mermaid
 flowchart TD
-    CreateLayer["Create MetricsLayer and shared store"] --> InstallLayer["Install layer in tracing subscriber"]
-    InstallLayer --> EmitEvent["Emit tracing event"]
-    EmitEvent --> Recognized{"Recognized metric field?"}
-    Recognized -->|"No"| IgnoreEvent["Ignore for metrics"]
-    Recognized -->|"Yes"| VisitFields["Visit fields and collect labels"]
-    VisitFields --> WriteStore["Write record to MetricsStore"]
-    WriteStore --> ReadStore["Read metrics under read lock"]
+    Start["Tracing Event"] --> Visit["MetricVisitor Records Fields"]
+    Visit --> Counter{{"Field Is counter u64?"}}
+    Counter -->|"Yes"| CounterMetric["Create Counter Metric"]
+    Counter -->|"No"| Gauge{{"Field Is gauge f64?"}}
+    Gauge -->|"Yes"| GaugeMetric["Create Gauge Metric"]
+    Gauge -->|"No"| Histogram{{"Field Is histogram f64?"}}
+    Histogram -->|"Yes"| HistogramMetric["Create Histogram Metric"]
+    Histogram -->|"No"| Label["If Metric Exists, Add Debug Field As Label"]
+    CounterMetric --> Label
+    GaugeMetric --> Label
+    HistogramMetric --> Label
+    Label --> Finish["Layer Writes Metric"]
 ```
 
-A conceptual emitter must use a supported field name and numeric type. For example, a counter event must record `counter` as an unsigned 64-bit value; a gauge or histogram event must record the respective field as a 64-bit floating-point value. This is a behavioral description, not a public wire protocol or an assertion that all tracing macros accept identical field syntax.
+## Concurrency Model
 
-## Operational Considerations
+The layer owns an `Arc<RwLock<MetricsStore>>`. `MetricsLayer::new` clones the `Arc` so that the layer and its caller share the same store. This supports concurrent access from client tasks while preserving exclusive mutation during recording.
 
-- **Unbounded histogram retention:** histogram samples remain in memory for the process lifetime unless a caller replaces the metric through another store operation. The supplied implementation has no capacity, rolling window, aggregation, or eviction policy.
-- **Fixed metric keys:** events captured by this visitor use only `counter`, `gauge`, and `histogram` as storage keys. Repeated measurements of the same type overwrite counters and gauges, while histogram measurements accumulate in one vector.
-- **Label collisions:** because the key excludes labels, a new counter or gauge record with the same name replaces previous labels. Histograms preserve the labels from their first creation.
-- **Read-only exposure:** `Metric` fields are private, so consumers outside this module require an accessor or serialization mechanism that is not present in the supplied source to inspect metric details.
-- **Synchronous event path:** `blocking_write` occurs inside the tracing layer callback. High event rates or long-held locks can make metric capture contend with writers and affect logging latency.
+The explicit store methods accept `&mut self`, so direct callers need mutable access to a store or a write guard. The layer hides that detail by acquiring a write guard internally for each recognized event.
 
-## Maintenance Guidance
+Because `on_event` is synchronous and calls `blocking_write`, integrations should consider the execution context in which the layer is installed. The implementation is designed around the current tracing callback contract, but blocking lock acquisition can be significant if writers are contending or if the callback runs on a thread where blocking is undesirable.
 
-When extending Logging Metrics, keep the capture contract, storage keying, and memory behavior aligned:
+## Typical Lifecycle
 
-1. Add an explicit metric name field if measurements need separate named series rather than the three current type-derived keys.
-2. Key storage by a stable combination of metric name and labels if labels are intended to represent independent dimensions.
-3. Define a bounded histogram or aggregation strategy before using histograms for high-volume measurements.
-4. Prefer non-blocking or carefully bounded work in the tracing callback if event throughput becomes material.
-5. Add owned snapshot or export APIs before exposing the store across task or module boundaries, rather than returning references beyond a lock guard.
+```mermaid
+flowchart TD
+    Construct["Call MetricsLayer::new"] --> Pair["Receive Layer And Shared Store"]
+    Pair --> Install["Install Layer In Tracing Subscriber"]
+    Install --> Emit["Client Emits Tracing Event"]
+    Emit --> Capture["Visitor Captures Recognized Metric"]
+    Capture --> Write["Layer Writes To Store"]
+    Write --> Inspect["Caller Reads get_metrics"]
+    Inspect --> Export["Caller May Export Or Report Values"]
+```
 
-## Scope Boundary
+The final export step is outside the module. The module makes the values available but does not prescribe how they are serialized, shipped, or visualized.
 
-Logging Metrics captures client-process observations only. Log-file parsing, file rotation, file-source management, NATS log streaming, and log batch shipping are distinct logging responsibilities in the OpenFrame Client. The broader OpenFrame platform also contains client-side metric message and gateway metric facilities, but they are not invoked by the provided Logging Metrics implementation.
+## Public API Summary
+
+| Component | Responsibility |
+| --- | --- |
+| `MetricValue` | Enumerates counter, gauge, and histogram representations. |
+| `Metric` | Holds a metric value and its metadata. |
+| `MetricsStore` | Owns named metric records and provides explicit record/read operations. |
+| `MetricsStore::new` | Creates an empty store. |
+| `MetricsStore::record_counter` | Replaces the named metric with a counter record. |
+| `MetricsStore::record_gauge` | Replaces the named metric with a gauge record. |
+| `MetricsStore::record_histogram` | Creates or extends a histogram sample vector. |
+| `MetricsStore::get_metrics` | Returns references to all stored metrics. |
+| `MetricsLayer` | Bridges tracing events to the shared store. |
+| `MetricsLayer::new` | Returns a layer and its shared store handle. |
+| `get_metrics` | Listed as a module-level core component; the source implementation exposes the store's `get_metrics` method. |
+| `record_counter` | Listed as a module-level core component; the source implementation exposes the store's `record_counter` method. |
+| `record_gauge` | Listed as a module-level core component; the source implementation exposes the store's `record_gauge` method. |
+| `record_histogram` | Listed as a module-level core component; the source implementation exposes the store's `record_histogram` method. |
+
+The last four entries correspond to the documented operation names in the module inventory; in the supplied source they are implemented as `MetricsStore` methods rather than separate free functions.
+
+## Operational Characteristics And Limitations
+
+- **In-memory lifetime:** All values are lost when the process exits or the store is dropped.
+- **Name collisions:** Counter and gauge observations replace prior values with the same name.
+- **Histogram growth:** Histogram samples are retained in a vector without an explicit bound, window, or aggregation.
+- **Unordered reads:** `HashMap` iteration order is unspecified.
+- **Limited automatic labels:** The visitor captures debug fields only after a metric has been recognized.
+- **Fixed automatic names:** The recognized field names also become the metric names.
+- **No export protocol:** Prometheus, OpenTelemetry, NATS, and other transport integrations are not implemented in this module.
+- **Timestamp semantics:** A timestamp is assigned when a metric record is created. Appending a histogram sample does not update the existing record timestamp.
+- **Type stability is implicit:** A name should be used consistently for one metric type because the store does not provide a type migration policy.
+
+## Extension Guidance
+
+Changes to this module should preserve the separation between collection and delivery. Suitable future extensions include bounded histogram retention, explicit metric-name and label fields, snapshot or reset operations, deterministic output ordering, and an asynchronous or non-blocking recording path.
+
+Any exporter should treat the returned metric references as a snapshot-like view only for the duration of the borrow. If data must be sent asynchronously, the exporter should copy the needed names, values, labels, and timestamps before releasing the store guard.
+
+## Dependency And Ownership Context
+
+The source is part of the OpenFrame OSS Library's Rust OpenFrame client and is consumed here through the `openframe_agent_lib` artifact. At runtime, the module depends on the Rust tracing ecosystem for event interception, Tokio for the shared read-write lock, and Chrono for UTC timestamps. The supplied implementation also relies on the standard library's `HashMap`, `Arc`, and formatting traits.
+
+The module is therefore best understood as a client-local observability primitive: it observes tracing events and maintains an accessible in-process representation, while higher-level client services or deployment integrations remain responsible for deciding whether and where those metrics are published.

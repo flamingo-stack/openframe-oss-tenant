@@ -1,134 +1,199 @@
 # Utils Latch
 
-Utils Latch is a small, in-memory synchronization primitive used by the Rust OpenFrame client. It provides a one-way, shared boolean signal: one task sets the signal and any holder of the latch or a read-only view can subsequently observe that it has been set. The state starts as `false` and the module deliberately exposes no reset operation.
+## Introduction
 
-The implementation is supplied by the `openframe_agent_lib` Cargo artifact from [OpenFrame OSS Library](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/clients/openframe-client/src/utils/latch.rs). OpenFrame OSS Tenant consumes that library as part of the endpoint client runtime.
+Utils Latch is a small, thread-safe one-way signal used by the OpenFrame client. It provides a shared boolean state that starts unset and can be set permanently. Cloned handles observe the same state, which makes the module useful for coordinating shutdown, readiness, cancellation-adjacent checks, and other events across client tasks without transferring ownership of the original latch.
+
+The implementation is supplied by the `openframe_agent_lib` artifact from OpenFrame OSS Library and runs as part of the OpenFrame client. The upstream source is available in the [upstream Latch implementation](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/utils/latch.rs).
 
 ## Purpose and Scope
 
-Use Utils Latch to communicate a permanent state transition within a running process, such as a shutdown, restart, or completion condition. It is intentionally narrower than a lock or notification primitive:
+Utils Latch deliberately has a narrow responsibility:
 
-- **Shared:** cloning either handle retains access to the same underlying state.
-- **One-way:** `set` changes the state from unset to set; no public API clears it.
-- **Non-blocking:** callers poll the state with `is_set`; there is no waiting or wake-up mechanism.
-- **Process-local:** state lives only in memory and is lost when the client exits.
-- **Thread-safe:** the underlying boolean is atomic and all reads and writes use sequentially consistent ordering.
+- Hold one shared atomic boolean.
+- Expose a write operation that changes the state from unset to set.
+- Expose read-only observations through both the owning handle and a view handle.
+- Allow cheap cloning so multiple components can observe one event.
 
-It is not appropriate when consumers must wait efficiently for an event, when transitions need to be counted, or when a value must be carried with the signal.
+It does not provide reset, waiting, notification, timeout, or an asynchronous wait primitive. Callers that need to block until a state changes must combine the latch with an appropriate polling strategy, runtime signal, or channel.
 
-## Architecture
+## Architecture Overview
 
-The module owns one `Arc<AtomicBool>`. A `Latch` is the mutable-capability handle, while `LatchView` is an observation-only handle. Both clone the same `Arc`, so each observes the same atomic flag.
+The module is implemented as two related types. `Latch` owns an atomically reference-counted boolean and exposes mutation. `LatchView` shares the same atomic storage but exposes observation only. Both types use `Arc`, so cloning a handle does not copy the boolean value; it copies a reference to the same value.
 
 ```mermaid
 flowchart LR
-    Producer["Owner that can signal"] -->|"calls set()"| Latch["Latch"]
-    Latch -->|"Arc clone"| AtomicState["Shared AtomicBool"]
-    Latch -->|"calls view()"| View["LatchView"]
-    View -->|"Arc clone"| AtomicState
-    ConsumerA["Latch holder"] -->|"calls is_set()"| Latch
-    ConsumerB["Read-only consumer"] -->|"calls is_set()"| View
-    Latch -->|"stores true"| AtomicState
-    AtomicState -->|"loads current state"| Latch
-    AtomicState -->|"loads current state"| View
+    Owner["Latch"] --> Shared["Shared Atomic Boolean"]
+    View["LatchView"] --> Shared
+    WorkerA["Client Task A"] --> Owner
+    WorkerB["Client Task B"] --> View
+    WorkerC["Client Task C"] --> View
 ```
 
-### Types and Operations
+### Core Types
 
-| Component | Responsibility | State-changing capability |
-|---|---|---|
-| `Latch` | Owns a shared reference to the atomic flag and can create observation views. It derives `Clone` and `Default`. | Can call `set`. |
-| `Latch::set` | Stores `true` with `Ordering::SeqCst`. Repeating the call is harmless because the stored value remains `true`. | Yes. |
-| `Latch::is_set` | Loads the current flag with `Ordering::SeqCst`. | No. |
-| `Latch::view` | Returns a `LatchView` over a cloned shared reference to the same flag. | No. |
-| `LatchView` | Read-only wrapper around the shared flag. It derives `Clone`. | No. |
-| `LatchView::is_set` | Loads the current flag with `Ordering::SeqCst`. | No. |
+| Type | Role | Main Operations |
+| --- | --- | --- |
+| `Latch` | Mutable shared handle | `set`, `is_set`, `view` |
+| `LatchView` | Read-only shared handle | `is_set` |
+| `Arc<AtomicBool>` | Shared storage | Atomic load and store with sequential consistency |
 
-`Default` constructs a new latch around a default `AtomicBool`, whose initial value is `false`. The API makes the direction of authority explicit: components that only need to observe the condition should receive `LatchView`, not `Latch`.
+Both handles derive `Clone`. `Latch` also derives `Default`, creating an unset latch without requiring an explicit constructor.
 
 ## State Model
 
-Utils Latch has two observable states. The public interface permits only the forward transition.
+Utils Latch is a monotonic state machine. A newly created latch is unset. Calling `set` changes it to set. There is no transition back to unset.
 
 ```mermaid
 stateDiagram-v2
     [*] --> Unset
-    Unset: AtomicBool is false
-    Set: AtomicBool is true
     Unset --> Set: set()
     Set --> Set: set()
+    Set --> [*]
 ```
 
-There is no transition from `Set` to `Unset`. A caller that needs reusable cycles must create a new latch or use a different coordination primitive.
+This model is appropriate for facts such as “shutdown has been requested,” “initialization has completed,” or “a one-time event has occurred.” It is not appropriate for reusable gates, toggle state, or conditions that must be cleared and established repeatedly.
 
-## Interaction Flow
+## API Reference
 
-A typical flow creates a latch, distributes a read-only view to background work, and later sets the latch from the owning control path. Polling consumers choose their own cadence and termination behavior.
+### `Latch::set`
+
+`set` atomically stores `true` in the shared boolean. The operation is idempotent: calling it more than once leaves the latch set and does not produce a different state.
+
+Because the state is shared, setting one clone is observable through every other `Latch` clone and every `LatchView` derived from any clone.
+
+### `Latch::is_set`
+
+`is_set` atomically loads the current state from the owning handle. It returns `false` before the first successful call to `set` and `true` afterward.
+
+The method performs an observation only. It does not wait for a transition and does not change the state.
+
+### `Latch::view`
+
+`view` creates a `LatchView` that references the same atomic boolean. The view is intended for components that should be able to observe an event but should not be given mutation authority.
+
+Creating a view does not snapshot the current value. A view created while the latch is unset will later report `true` if the original latch, or another clone, is set.
+
+### `LatchView::is_set`
+
+`LatchView::is_set` reads the shared state without exposing `set`. This supports capability separation: the component coordinating an event can retain a mutable `Latch`, while dependent tasks receive only a read-only view.
+
+## Concurrency and Memory Ordering
+
+The shared state is stored in `AtomicBool`, so reads and writes are safe when handles are used from concurrent client tasks or threads. The implementation uses `Ordering::SeqCst` for both stores and loads.
+
+Sequential consistency gives all latch operations one globally consistent order. In practical terms, a caller that observes the latch as set observes the latch transition itself according to the strongest ordering offered by the implementation. This is conservative for a one-bit signal and avoids exposing weaker-ordering assumptions to callers.
+
+The latch is not a notification mechanism. A loop that repeatedly calls `is_set` is polling and may consume CPU or introduce detection latency. Where the surrounding client architecture provides an event, channel, or task notification, that mechanism should be used for prompt wake-up while the latch remains the durable state check.
+
+## Data Flow
+
+The normal data flow is a one-time event publisher and one or more observers.
 
 ```mermaid
 sequenceDiagram
-    participant Owner as Latch owner
-    participant Latch as Latch
-    participant Worker as Background worker
-    Owner->>Latch: view()
-    Latch-->>Owner: LatchView
-    Owner->>Worker: provide LatchView
-    Worker->>Worker: view.is_set()
-    Owner->>Latch: set()
-    Latch->>Latch: store true with SeqCst
-    Worker->>Worker: view.is_set()
-    Worker->>Worker: stop or change behavior
+    participant Coordinator
+    participant Latch
+    participant SharedState
+    participant Observer
+    Coordinator->>Latch: set()
+    Latch->>SharedState: Store true
+    Observer->>SharedState: Load state
+    SharedState-->>Observer: true
 ```
 
-The setter and readers do not communicate through a channel, callback, or condition variable. They communicate solely through the atomic value. Consequently, a reader may continue work until its next poll; setting the latch does not interrupt a task automatically.
+The observer may read before or after the event. A read before the store returns `false`; a read after the store returns `true`. There is no intermediate payload, event count, or error result.
 
-## Memory-Ordering Contract
+## Component Interaction
 
-Every operation uses `Ordering::SeqCst`:
+A typical integration keeps the mutable handle in a coordinator and distributes views to long-running services. This arrangement limits who can signal the event while allowing all participating services to make consistent decisions.
 
-- `set` performs a sequentially consistent atomic store of `true`.
-- Both `is_set` methods perform sequentially consistent atomic loads.
-- All participating threads therefore observe the flag within the strongest ordering model offered by Rust atomics.
+```mermaid
+flowchart TD
+    Coordinator["Lifecycle Coordinator"] -->|"set()"| Latch["Latch"]
+    Latch --> Shared["Shared Atomic State"]
+    Shared --> ServiceOne["Service Observer"]
+    Shared --> ServiceTwo["Listener Observer"]
+    Shared --> ServiceThree["Background Task Observer"]
+    ServiceOne --> DecisionOne["Stop or Finish"]
+    ServiceTwo --> DecisionTwo["Stop or Finish"]
+    ServiceThree --> DecisionThree["Stop or Finish"]
+```
 
-This choice favors a simple, conservative cross-thread contract over weaker ordering optimizations. It guarantees atomic flag visibility but does not itself coordinate cancellation, join worker tasks, release external resources, or make unrelated non-atomic data safe to access.
+The module itself has no dependency on networking, NATS, configuration files, platform APIs, or persistence. Those concerns belong to the client services that choose to use the signal.
 
-## Usage Guidance
+## Lifecycle and Usage Pattern
 
-### Recommended ownership pattern
+A safe usage pattern is:
 
-1. Create a `Latch` in the component that owns the lifecycle transition.
-2. Call `view` and pass the resulting `LatchView` to consumers that must only observe the condition.
-3. Have consumers check `is_set` at safe polling boundaries.
-4. Call `set` once the condition becomes permanent.
-5. Let consumers perform their own shutdown or completion work after observing the signal.
-
-This separation minimizes the number of components allowed to trigger the transition.
-
-### Example
+1. Create a `Latch` with `Default::default()`.
+2. Clone the latch for the component that may publish the event.
+3. Create `LatchView` values for components that only need to observe it.
+4. Pass the views into task or service state.
+5. Call `set` exactly when the one-way event becomes true.
+6. Have observers check `is_set` at their existing scheduling or retry boundaries.
 
 ```rust
 let stop_latch = Latch::default();
-let worker_view = stop_latch.view();
+let observer = stop_latch.view();
 
-if !worker_view.is_set() {
-    // Perform one unit of work, then check again at the next safe boundary.
-}
-
+// The coordinator later signals the event.
 stop_latch.set();
-assert!(stop_latch.is_set());
-assert!(worker_view.is_set());
+
+// Any view of the same latch observes the transition.
+assert!(observer.is_set());
 ```
 
-The example shows the intended one-way behavior: after `set`, both the owner and the previously-created view report the signal as set.
+The example illustrates the API contract rather than a complete client service. The actual client decides when to create handles and what action follows an observed set state.
 
-## Constraints and Maintenance Notes
+## Failure and Recovery Behavior
 
-- Do not treat Utils Latch as a timeout, retry, lock, semaphore, or task join mechanism.
-- Do not expect setting a latch to wake blocked I/O or sleeping tasks; combine it with an appropriate cancellation or notification mechanism when prompt wake-up is required.
-- A `LatchView` cannot set or reset state by design. Preserve that capability boundary when evolving call sites.
-- Clones share state; they do not create independent flags.
-- The module includes a separate test module, `latch_tests.rs`, selected through the Rust `cfg(test)` configuration.
+Utils Latch has no fallible operations. Allocation can occur when an `Arc` handle is cloned or when a view is created, but `set` and `is_set` do not return `Result` values.
 
-## Relationship to the Client Runtime
+There is also no recovery transition. Once set, the latch remains set for the lifetime of the shared atomic value. Recovery that requires a fresh unset state must create a new latch and distribute the new handle or views to the relevant components.
 
-Within the OpenFrame client codebase, Utils Latch is a low-level utility beneath higher-level runtime concerns such as command listeners, tool lifecycle management, update coordination, and service execution. It contains no networking, persistence, client configuration, platform behavior, or domain-specific policy. Its sole responsibility is safely publishing an in-process, irreversible boolean condition between cloned handles.
+## Testing Considerations
+
+The upstream module includes a dedicated test module. Tests for integrations should cover the observable contract rather than implementation details:
+
+- A default latch is unset.
+- Calling `set` makes the owner report set.
+- A view created from a latch observes the same transition.
+- Repeated calls to `set` remain safe and leave the state set.
+- Cloned handles share state rather than maintaining independent values.
+- Concurrent readers do not observe an invalid non-boolean state.
+
+Tests should not assume that `is_set` waits, wakes a task, or records how many times `set` was called. Those behaviors are outside the module’s contract.
+
+## Operational Guidance
+
+Use Utils Latch when the required semantics are “not yet happened” versus “has happened.” Good candidates include one-time shutdown requests, completion markers, initialization barriers that are polled by existing loops, and guards against repeating a lifecycle action.
+
+Do not use it as a replacement for:
+
+- A channel carrying a command or event payload.
+- A condition variable or async notification primitive.
+- A mutex-protected state machine with multiple states.
+- A resettable cancellation token.
+- A counter, semaphore, or permit pool.
+
+When adding a latch to a client service, document the event represented by the set state and the owner responsible for calling `set`. Ambiguous ownership can make a monotonic signal difficult to diagnose because the state cannot be cleared for another attempt.
+
+## Dependency and Integration Boundary
+
+The implementation belongs to OpenFrame OSS Library and is consumed by the client portion of OpenFrame OSS Tenant through the `openframe_agent_lib` artifact. Utils Latch is therefore a library-level primitive rather than a tenant service endpoint or persisted data component.
+
+Its integration boundary is intentionally small:
+
+```mermaid
+flowchart LR
+    TenantClient["OpenFrame Client"] --> AgentLib["openframe_agent_lib"]
+    AgentLib --> LatchModule["Utils Latch"]
+    LatchModule --> ClientTasks["Client Lifecycle Tasks"]
+```
+
+Changes to the latch contract can affect any client task that relies on one-way observation. In particular, adding reset semantics, changing visibility, or replacing sequentially consistent ordering would be behavior changes that should be reviewed against all client lifecycle uses.
+
+## Summary
+
+Utils Latch is a minimal, thread-safe, monotonic shared flag. `Latch` provides controlled mutation, `LatchView` provides read-only observation, and both refer to one `Arc<AtomicBool>`. The design is reliable for one-time lifecycle signals but intentionally does not provide waiting, notification, reset, or payload delivery. Its small API makes it suitable as a coordination primitive inside the OpenFrame client while leaving scheduling and recovery policy to higher-level services.

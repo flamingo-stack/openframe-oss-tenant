@@ -1,143 +1,190 @@
 # Config Core
 
-Config Core is the OpenFrame Client configuration module supplied by the `openframe_agent_lib` Rust library. In this deployment, the library is consumed by the OpenFrame Client runtime. The module provides two distinct concerns:
+## Introduction
 
-- a legacy, serializable logging configuration shape with a safe `Default` implementation; and
-- a shared timing and retry budget for safely stopping, replacing, and restarting managed tools and operating-system services.
+Config Core is the configuration module used by the OpenFrame client runtime. It centralizes two kinds of configuration concerns:
 
-The implementation lives in the OpenFrame OSS Library at [clients/openframe-client/src/config/mod.rs](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/clients/openframe-client/src/config/mod.rs). It also exposes an `update_config` submodule; that submodule is declared here but is outside the supplied Config Core implementation.
+- **Service-stop timing policy:** platform-independent constants that bound process shutdown, Windows Service Control Manager operations, executable replacement, and guarded tool restarts.
+- **Legacy logging configuration:** serializable Rust structures that provide a default logging profile for compatibility with older configuration consumers.
 
-## Position in the system
+The implementation is supplied by the OpenFrame OSS Library `openframe_agent_lib` and is run by this repository's OpenFrame client. The source of truth is [`clients/openframe-client/src/config/mod.rs`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/config/mod.rs).
 
-Config Core belongs to the Rust OpenFrame Client agent rather than the Spring-based Config service. It is compiled into the client library and supplies process-control policy to platform-specific update and service-management paths. The configuration service in this repository deploys the `openframe-config` image, but that service is a separate component from this agent-local module.
+## Module Position
+
+Config Core belongs to the Rust `openframe-client-core` module. It is a low-level policy module rather than a standalone service: client services and platform adapters use its values to make shutdown, restart, and replacement behavior finite and predictable.
 
 ```mermaid
-flowchart LR
-    ClientRuntime["OpenFrame Client runtime"]
-    ConfigCore["Config Core"]
-    UpdatePaths["Tool and service update paths"]
-    Platform["Platform process and service controls"]
-    LegacyConsumers["Legacy configuration consumers"]
-
-    ClientRuntime -->|"uses"| ConfigCore
-    ConfigCore -->|"timing and retry policy"| UpdatePaths
-    UpdatePaths -->|"invokes"| Platform
-    ConfigCore -->|"default logging shape"| LegacyConsumers
+flowchart TD
+    ClientRuntime["OpenFrame Client Runtime"] --> ConfigCore["Config Core"]
+    ConfigCore --> StopPolicy["Service Stop Policy"]
+    ConfigCore --> LoggingModel["Legacy Logging Model"]
+    StopPolicy --> ProcessOperations["Process Operations"]
+    StopPolicy --> WindowsServices["Windows Service Operations"]
+    StopPolicy --> BinaryReplacement["Binary Replacement"]
+    StopPolicy --> ToolRestarts["Guarded Tool Restarts"]
+    LoggingModel --> LoggingConsumers["Legacy Logging Consumers"]
 ```
 
-The library artifact is pinned by this repository as `openframe_agent_lib` version `v0.0.5`. Although the module is platform-neutral at its boundary, several constants specifically constrain Windows Service Control Manager operations. The source suppresses dead-code warnings because those constants are only referenced on Windows builds.
+## Source Structure
 
-## Public surface
+The module contains three documented core components and one declared child module:
 
-| Item | Kind | Responsibility |
+| Component | Kind | Responsibility |
 | --- | --- | --- |
-| `service_stop` | Public module | Defines bounded waits, polling intervals, retries, and concurrency limits for shutdown and restart operations. |
-| `Configuration` | Serializable struct | Legacy top-level configuration envelope containing logging settings. |
-| `LoggingConfig` | Serializable struct | Legacy logging policy: level, JSON mode, rotation size, and retained file count. |
-| `Configuration::default()` | Default implementation | Produces the built-in logging defaults described below. |
-| `update_config` | Public submodule declaration | Makes update configuration available through the configuration namespace; its implementation is not included in the supplied source. |
+| `Configuration` | Struct | Top-level serializable configuration container with a logging section. |
+| `LoggingConfig` | Struct | Serializable logging settings: level, JSON output, rotation size, and retained file count. |
+| `service_stop` | Module | Public timing, retry, concurrency, and timeout constants for stopping and restarting services and tools. |
+| `update_config` | Child module | Declared by the module as a public submodule. Its implementation is outside the supplied core component excerpt. |
 
-`Configuration` and `LoggingConfig` derive `Debug`, `Clone`, `Serialize`, and `Deserialize`. They are annotated as unused legacy structures in the source, so new runtime behavior should not be assumed to read them without confirming the caller path.
+The module derives `Debug`, `Clone`, `Serialize`, and `Deserialize` for both configuration structs. This allows the legacy configuration model to be inspected, copied, and serialized or loaded through the surrounding client configuration mechanisms.
 
-## Legacy logging configuration
+## Service Stop Policy
 
-`Configuration` has one field, `logging`, which contains `LoggingConfig`.
+The `service_stop` module is a public namespace of constants. Its values are intentionally explicit so callers can share the same operational budgets instead of embedding different timeout and retry values in platform-specific code.
 
-| Field | Type | Default | Meaning |
+### Process Shutdown
+
+| Constant | Value | Meaning |
+| --- | ---: | --- |
+| `PROCESS_CHECK_INTERVAL_MS` | `500` ms | Poll interval while checking process or service state. |
+| `GRACEFUL_SHUTDOWN_TIMEOUT_SECS` | `5` s | Grace period before escalation to a force kill. |
+| `FORCE_KILL_TIMEOUT_SECS` | `3` s | Maximum wait for a force-killed process to exit. |
+| `MAX_KILL_RETRIES` | `3` | Maximum force-kill attempts per process. |
+
+Together these values define a bounded escalation sequence: poll for state, allow graceful shutdown, force-kill if necessary, then retry the exit check a limited number of times.
+
+### Windows Service Operations
+
+| Constant | Value | Meaning |
+| --- | ---: | --- |
+| `SERVICE_STOP_MAX_ATTEMPTS` | `20` | Maximum polling attempts while waiting for a Windows service state change. |
+| `SERVICE_FORCE_KILL_MAX_ATTEMPTS` | `6` | Maximum force-kill rounds for a stuck service. The margin accounts for automatic service restarts. |
+| `SERVICE_STOP_CALL_TIMEOUT_SECS` | `10` s | Maximum time for a blocking service `stop()` call before escalation. |
+| `SERVICE_START_RETRY_DELAYS_SECS` | `[1, 2, 4, 8, 15]` s | Backoff delays between service-start attempts. There are five delays and therefore up to six start attempts when the caller uses the sequence convention described by the source. |
+| `SCM_QUERY_TIMEOUT_SECS` | `10` s | Maximum time for a blocking Service Control Manager status, configuration, or deletion query. |
+| `SERVICE_START_CALL_TIMEOUT_SECS` | `30` s | Maximum time for a blocking `start()` call. |
+| `SCM_QUERY_MAX_CONSECUTIVE_FAILURES` | `2` | Consecutive Service Control Manager query failures before polling stops and escalation begins. |
+| `SCM_MAX_IN_FLIGHT` | `4` | Maximum number of in-flight blocking Service Control Manager calls. |
+
+These limits protect asynchronous client tasks from a wedged Service Control Manager. They also prevent a service operation from waiting indefinitely when the operating system cannot complete a state transition.
+
+### Executable Replacement
+
+| Constant | Value | Meaning |
+| --- | ---: | --- |
+| `BINARY_SYNC_TIMEOUT_SECS` | `30` s | Maximum time allowed for syncing a written binary. A slower disk produces a warning rather than an unbounded wait. |
+| `EXEC_UNLOCK_WAIT_SECS` | `30` s | Maximum time to wait for a newly written executable to become exclusively openable. |
+| `EXEC_UNLOCK_POLL_INTERVAL_MS` | `250` ms | Probe interval while waiting for the executable to be released by a writer or antivirus scanner. |
+
+These values are used around update and replacement workflows where the client must distinguish a temporarily locked executable from a permanently failed replacement.
+
+### Guarded Tool Restart
+
+| Constant | Value | Meaning |
+| --- | ---: | --- |
+| `TOOL_RESTART_TIMEOUT_SECS` | `600` s | Overall cap for a guarded tool restart, including cleanup of the updating flag and tool lock. |
+
+The ten-minute cap is the outer boundary for restart coordination. It ensures that a failed or stalled restart cannot leave the client permanently holding update-related state.
+
+## Logging Configuration Model
+
+`Configuration` is the top-level legacy configuration structure:
+
+```rust
+pub struct Configuration {
+    pub logging: LoggingConfig,
+}
+```
+
+`LoggingConfig` contains the following fields:
+
+| Field | Type | Default | Purpose |
 | --- | --- | --- | --- |
-| `logging.level` | `String` | `info` | Logging verbosity name. |
-| `logging.json` | `bool` | `true` | Enables JSON-formatted log output in the default value. |
-| `logging.rotation_size_mb` | `u64` | `10` | Per-file log rotation threshold in megabytes. |
-| `logging.max_files` | `u32` | `5` | Maximum number of retained log files. |
+| `level` | `String` | `"info"` | Default logging verbosity. |
+| `json` | `bool` | `true` | Enables structured JSON logging in the default profile. |
+| `rotation_size_mb` | `u64` | `10` | Size threshold for log rotation, expressed in megabytes. |
+| `max_files` | `u32` | `5` | Maximum number of rotated log files retained by the default profile. |
 
-The default construction is deterministic and in-memory only: this module does not load files, read environment variables, initialize logging, or write persistent configuration. Serialization support allows an external caller to perform those activities if it still uses the legacy shape.
+The `Default` implementation creates a `Configuration` containing this logging profile. The source explicitly labels both structs as legacy and currently unused, so new runtime behavior should not be inferred from these defaults alone. Consumers should verify the active logging initialization path before treating the fields as authoritative.
 
-```mermaid
-flowchart TD
-    DefaultCall["Configuration default call"] --> ConfigObject["Configuration"]
-    ConfigObject --> LoggingObject["LoggingConfig"]
-    LoggingObject --> Level["level: info"]
-    LoggingObject --> Json["json: true"]
-    LoggingObject --> Rotation["rotation size: 10 MB"]
-    LoggingObject --> Retention["maximum files: 5"]
-```
+## Operational Flow
 
-## Service stop policy
-
-The `service_stop` constants are a common safety envelope for operations that need to stop a process or operating-system service before replacing an executable or starting it again. They separate short polls from bounded blocking calls, and they include escalation limits so an unresponsive process or Service Control Manager cannot hold an operation indefinitely.
-
-### Process and executable handling
-
-| Constant | Value | Purpose |
-| --- | ---: | --- |
-| `PROCESS_CHECK_INTERVAL_MS` | 500 ms | Process or service state polling interval. |
-| `GRACEFUL_SHUTDOWN_TIMEOUT_SECS` | 5 s | Grace period before escalating a process shutdown to force-kill. |
-| `FORCE_KILL_TIMEOUT_SECS` | 3 s | Wait after a force-kill request. |
-| `MAX_KILL_RETRIES` | 3 | Maximum force-kill attempts per process. |
-| `BINARY_SYNC_TIMEOUT_SECS` | 30 s | Bound for synchronizing a newly written binary; slower storage produces a warning. |
-| `EXEC_UNLOCK_WAIT_SECS` | 30 s | Maximum wait for exclusive access to a newly written executable. |
-| `EXEC_UNLOCK_POLL_INTERVAL_MS` | 250 ms | Interval for probing whether the executable is unlocked. |
-| `TOOL_RESTART_TIMEOUT_SECS` | 600 s | Overall upper bound for a guarded tool restart, ensuring the updating flag and tool lock are released. |
-
-### Windows service controls
-
-| Constant | Value | Purpose |
-| --- | ---: | --- |
-| `SERVICE_STOP_MAX_ATTEMPTS` | 20 | Maximum state-change polls while stopping a Windows service. |
-| `SERVICE_FORCE_KILL_MAX_ATTEMPTS` | 6 | Force-kill rounds allowed for a stuck Windows service. |
-| `SERVICE_STOP_CALL_TIMEOUT_SECS` | 10 s | Bound for a blocking Service Control Manager stop call. |
-| `SERVICE_START_RETRY_DELAYS_SECS` | 1, 2, 4, 8, 15 s | Backoff schedule between start attempts. |
-| `SCM_QUERY_TIMEOUT_SECS` | 10 s | Bound for blocking Service Control Manager queries, including status, configuration, and deletion. |
-| `SERVICE_START_CALL_TIMEOUT_SECS` | 30 s | Bound for a blocking Service Control Manager start call. |
-| `SCM_QUERY_MAX_CONSECUTIVE_FAILURES` | 2 | Query failures tolerated consecutively before a wait loop stops polling and escalates. |
-| `SCM_MAX_IN_FLIGHT` | 4 | Maximum concurrent blocking Service Control Manager calls. |
-
-The source commentary notes that the normal stop polling budget is approximately 10 seconds, but non-consecutive Service Control Manager query timeouts can extend it. The bounded calls, retry ceilings, and in-flight limit are therefore part of the failure-containment design, not merely tuning values.
-
-## Controlled update and restart flow
-
-The module does not execute this flow itself. Instead, platform-specific update and service-management code uses its constants as the operational limits.
+The service-stop constants participate in bounded shutdown and restart flows. Config Core does not perform the operations itself; it supplies the policy values to the process, service, binary, and tool-management components that do.
 
 ```mermaid
 flowchart TD
-    UpdateRequest["Update or restart request"] --> AcquireGuard["Acquire tool update guard"]
-    AcquireGuard --> StopAttempt["Request graceful stop"]
-    StopAttempt --> Stopped{"Process or service stopped?"}
-    Stopped -->|"yes"| ReplaceBinary["Replace and synchronize executable"]
-    Stopped -->|"no"| Escalate["Force-kill within retry budget"]
-    Escalate --> Recheck["Poll process or service state"]
-    Recheck --> Stopped
-    ReplaceBinary --> WaitUnlock["Wait for executable unlock"]
-    WaitUnlock --> StartService["Start process or service with retry backoff"]
-    StartService --> ReleaseGuard["Release tool lock and updating flag"]
+    Operation["Stop or Restart Request"] --> Poll["Poll State"]
+    Poll --> Graceful["Allow Graceful Shutdown"]
+    Graceful -->|"State Reached"| Complete["Complete Operation"]
+    Graceful -->|"Timeout"| ForceKill["Force Kill"]
+    ForceKill --> ExitCheck["Check Process or Service Exit"]
+    ExitCheck -->|"Exited"| Complete
+    ExitCheck -->|"Still Running"| RetryGate{{"Retries Remaining?"}}
+    RetryGate -->|"Yes"| ForceKill
+    RetryGate -->|"No"| Failure["Escalate or Report Failure"]
 ```
 
-The decision and escalation behavior shown here is constrained by the constants, while the exact process execution, service queries, binary replacement, and lock management are implemented elsewhere in the OpenFrame Client library.
+For Windows services, the same general flow is extended with bounded Service Control Manager calls, state polling, retry delays for starts, consecutive-query-failure detection, and a limit on concurrent blocking calls.
 
-## Dependency relationships
+## Component Interaction
 
-Config Core is intentionally small. It depends only on Serde traits for the legacy structs. Its principal relationship is outward: client update and platform service code can import the constants to apply one consistent policy.
+The module's interaction boundary is deliberately narrow:
+
+1. A client operation requests a stop, start, replacement, or guarded restart.
+2. The platform or service layer reads the relevant `service_stop` constant.
+3. The operation applies the timeout, polling interval, retry count, backoff, or concurrency limit.
+4. The caller either completes successfully or returns control after the configured budget is exhausted.
+5. Legacy configuration consumers can construct or deserialize `Configuration` and access its `LoggingConfig`, although the source marks this model as unused.
 
 ```mermaid
-flowchart LR
-    Serde["Serde serialization traits"] --> Configuration["Configuration and LoggingConfig"]
-    ConfigCore["Config Core"] --> Configuration
-    ConfigCore --> StopPolicy["service_stop policy"]
-    StopPolicy --> Updater["Tool update implementation"]
-    StopPolicy --> ServiceManager["Operating-system service management"]
-    StopPolicy --> BinaryWriter["Executable replacement implementation"]
+sequenceDiagram
+    participant Caller as Client Operation
+    participant Policy as Config Core
+    participant Platform as Platform Adapter
+    participant Target as Process or Service
+    Caller->>Policy: Read stop or restart budget
+    Policy-->>Caller: Return timeout, retry, or polling constant
+    Caller->>Platform: Execute bounded operation
+    Platform->>Target: Stop, start, replace, or query state
+    Target-->>Platform: State or operation result
+    Platform-->>Caller: Success, retryable state, or failure
 ```
 
-The OpenFrame Client module tree includes dedicated areas for tool updating, binary writing, system-service control, and service management. They are the natural consumers of this policy, but their documentation files were not supplied or generated in this run, so they are not linked here.
+## Platform Considerations
 
-## Maintenance guidance
+The constants are declared in common Rust source, but the source notes that the `SERVICE_*` values are referenced only on Windows. The module therefore permits platform-conditional dead code for those values. This design keeps policy names available from one configuration namespace while allowing Unix and macOS implementations to compile without requiring Windows service logic.
 
-- Treat every timeout, retry count, and permit limit as part of a coordinated failure budget. Changing one value can alter how long an update holds a lock or waits before escalation.
-- Preserve explicit bounds around blocking service-control operations. The comments identify potentially wedged Service Control Manager calls as a key failure mode.
-- Keep the executable-unlock wait distinct from binary synchronization: the first protects startup from file locks held by a writer or antivirus process, while the second bounds persistence of the new binary.
-- Do not add new consumers of the legacy `Configuration` structures without confirming that the intended runtime configuration path still uses them.
-- When extending serialization fields, supply compatible defaults or migration behavior in the consuming layer; this module only defines data structures and their default value.
+The process, executable, and generic restart values remain useful to cross-platform client operations. Platform adapters should preserve the intended distinction between:
 
-## Source and ownership
+- a polling interval, which controls how often state is observed;
+- an operation timeout, which bounds one blocking call;
+- a retry count, which bounds repeated attempts; and
+- an overall timeout, which bounds the complete workflow.
 
-The Config Core code is provided by the OpenFrame OSS Library dependency, not implemented directly in this repository. The consuming repository publishes the OpenFrame Client service and packages the Rust client library as part of the tenant platform. For source-level changes to the module itself, use the linked library source file above; for deployment configuration, use the platform documentation for the relevant service.
+## Reliability And Safety Properties
+
+Config Core contributes several reliability guarantees:
+
+- **Finite waits:** every documented blocking operation has a timeout or bounded polling budget.
+- **Controlled escalation:** graceful shutdown precedes force-kill behavior.
+- **Bounded retries:** process kills, service starts, and Service Control Manager queries cannot retry forever.
+- **Concurrency protection:** `SCM_MAX_IN_FLIGHT` limits the number of blocked Service Control Manager calls.
+- **Update cleanup:** the guarded tool restart budget is intended to guarantee release of update flags and tool locks.
+- **Serializable legacy settings:** logging configuration can be represented as data and transported through serialization-compatible boundaries.
+
+These guarantees are policy-level properties. Correct behavior still depends on callers applying the constants to every relevant blocking or retrying operation.
+
+## Maintenance Guidance
+
+When changing this module:
+
+1. Treat each timeout and retry value as an operational contract. Update callers and tests that rely on the budget.
+2. Preserve units in constant names and documentation. Millisecond and second values are intentionally distinguished.
+3. Keep platform-specific assumptions explicit, especially for Windows Service Control Manager operations.
+4. Consider the aggregate duration of retry arrays, per-call timeouts, and polling loops rather than evaluating each value in isolation.
+5. Do not assume `Configuration` or `LoggingConfig` represents the active logging system without checking the current logging initialization path; the source marks both structures as legacy and unused.
+6. Keep serialization compatibility in mind when modifying the public configuration structs or their field types.
+
+## Summary
+
+Config Core is a small but important policy boundary in the OpenFrame client. Its `service_stop` namespace standardizes bounded process, service, executable, and tool-restart behavior, while `Configuration` and `LoggingConfig` preserve a serializable legacy logging model with safe defaults. The module performs no orchestration itself; it gives the surrounding client and platform layers consistent values with which to implement reliable, finite operations.

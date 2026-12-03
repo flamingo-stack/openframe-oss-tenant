@@ -1,0 +1,10 @@
+flowchart LR
+    Trigger["Report trigger"] --> RunManager["Package Manager Report Run Manager"]
+    RunManager --> Machine["Read machine ID"]
+    Machine --> User["Detect console-user presence"]
+    User --> Managers["Detect all package-manager states"]
+    Managers --> Dependencies["Optionally detect dependency states"]
+    Dependencies --> Assemble["Assemble serialized report"]
+    Assemble --> Log["Write info log"]
+    Log --> Publish["Publish through NATS"]
+    Publish --> Consumers["Downstream package-manager reporting consumers"]

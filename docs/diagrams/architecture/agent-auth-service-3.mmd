@@ -1,10 +1,10 @@
 flowchart TD
-    Start["Reauthentication Requested"] --> Refresh["Read Persisted Refresh Token"]
-    Refresh --> Request["Request Refresh Token Grant"]
-    Request --> Decision{"Refresh Succeeded?"}
-    Decision -->|"yes"| PersistRefresh["Persist and Share New Tokens"]
-    PersistRefresh --> ReturnRefresh["Return Token Response"]
-    Decision -->|"no"| Credentials["Read Client Credentials"]
-    Credentials --> SecretRequest["Request Client Credentials Grant"]
-    SecretRequest --> PersistSecret["Persist and Share New Tokens"]
-    PersistSecret --> ReturnSecret["Return Token Response"]
+    Start["Reauthenticate"] --> ReadRefresh["Read Stored Refresh Token"]
+    ReadRefresh --> RefreshRequest["Request Token With Refresh Token"]
+    RefreshRequest --> RefreshSuccess{"Refresh Succeeds?"}
+    RefreshSuccess -->|"Yes"| SaveRefresh["Persist Tokens and Update Shared Token"]
+    RefreshSuccess -->|"No"| Credentials["Read Client Credentials"]
+    Credentials --> CredentialRequest["Request Token With Client Credentials"]
+    CredentialRequest --> CredentialSuccess{"Credentials Succeed?"}
+    CredentialSuccess -->|"Yes"| SaveCredentials["Persist Tokens and Update Shared Token"]
+    CredentialSuccess -->|"No"| Failure["Return Error"]

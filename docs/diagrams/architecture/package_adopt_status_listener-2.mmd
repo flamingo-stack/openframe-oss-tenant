@@ -1,0 +1,14 @@
+flowchart TD
+    Receive["Receive NATS Message"] --> Decode["Decode Payload as UTF-8"]
+    Decode --> Subject["Read NATS Subject"]
+    Subject --> Machine["Extract Machine ID"]
+    Machine --> Deserialize["Deserialize Status Event"]
+    Deserialize --> Complete{"Event Complete?"}
+    Complete -->|"No"| RejectContract["Log Contract Violation"]
+    RejectContract --> AckContract["Acknowledge Message"]
+    Complete -->|"Yes"| Process["Invoke Package Adopt Status Processor"]
+    Process --> AckSuccess["Acknowledge Message"]
+    Machine -->|"Invalid subject"| RejectMalformed["Treat as Permanently Malformed"]
+    Deserialize -->|"Malformed JSON or invalid argument"| RejectMalformed
+    RejectMalformed --> AckMalformed["Log and Acknowledge Message"]
+    Process -->|"Unexpected exception"| LeavePending["Log Error and Leave Unacknowledged"]

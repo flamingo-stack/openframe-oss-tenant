@@ -1,10 +1,7 @@
 flowchart LR
-    Caller["Client Agent Caller"] -->|"collect_metrics()"| Collector["System Info"]
-    Collector -->|"lock and refresh"| Sysinfo["sysinfo System"]
-    Collector -->|"read capacity"| DiskInfo["sys_info Disk Info"]
-    Sysinfo --> CpuMemory["CPU and Memory Values"]
-    DiskInfo --> DiskValues["Disk Values or Zeroes"]
-    CpuMemory --> Metrics["System Metrics"]
-    DiskValues --> Metrics
-    Collector -->|"timestamp sample"| Metrics
-    Metrics --> Caller
+    Client["OpenFrame Client"] --> Info["SystemInfo"]
+    Info --> Lock["Mutex<System>"]
+    Lock --> Sysinfo["sysinfo CPU and memory"]
+    Info --> Disk["sys-info disk_info"]
+    Info --> Metrics["SystemMetrics"]
+    Metrics --> Serialize["serde serialization"]

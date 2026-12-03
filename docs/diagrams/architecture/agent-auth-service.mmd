@@ -1,9 +1,9 @@
 flowchart LR
-    InitialProcessor["Initial Authentication Processor"] -->|"initial authentication"| AuthService["Agent Auth Service"]
-    RefreshManager["Token Refresh Run Manager"] -->|"reauthentication"| AuthService
-    AuthService -->|"client or refresh grant"| AuthClient["Authentication Client"]
-    AuthClient -->|"HTTP form request"| ClientService["OpenFrame Client Service"]
-    AuthService -->|"read credentials and refresh token"| ConfigService["Agent Configuration Service"]
-    AuthService -->|"persist access and refresh tokens"| ConfigService
-    AuthService -->|"write encrypted access token"| SharedTokens["Shared Token Service"]
-    SharedTokens --> SecureStore["Secured Local Storage"]
+    AgentRuntime["OpenFrame Client Runtime"] --> AgentAuth["Agent Auth Service"]
+    AgentAuth --> AuthClient["Auth Client"]
+    AgentAuth --> ConfigService["Agent Configuration Service"]
+    AgentAuth --> SharedToken["Shared Token Service"]
+    AuthClient --> TokenEndpoint["Clients OAuth Token Endpoint"]
+    AuthClient --> Deactivation["Deactivation Service"]
+    ConfigService --> ConfigFile["Agent Configuration File"]
+    SharedToken --> SharedState["Shared Access Token State"]

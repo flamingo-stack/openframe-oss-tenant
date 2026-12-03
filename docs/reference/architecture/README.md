@@ -1,218 +1,242 @@
 # OpenFrame OSS Tenant
 
-[OpenFrame OSS Tenant](https://github.com/flamingo-stack/openframe-oss-tenant) is the deployable, self-hosted tenant distribution for OpenFrame. It assembles Spring Boot services, shared configuration, Kubernetes manifests, and endpoint-agent integrations into an AI-driven MSP platform stack.
-
-Most domain implementation is consumed from OpenFrame OSS Library dependencies pinned to version `7.0.11`. This repository owns the tenant-specific service entry points, runtime configuration, Helm charts, Argo CD application definitions, and release delivery pipeline.
-
 ## Purpose
 
-The repository provides the operational platform required to run an OpenFrame tenant:
+`openframe-oss-tenant` is the deployable OpenFrame tenant service repository. It assembles Spring Boot application entry points, shared OpenFrame OSS Library modules, tenant configuration, Kubernetes and Helm manifests, data services, and release automation into a multi-service platform.
 
-- A gateway that routes browser, agent, API, and integration traffic.
-- An OAuth 2.0 and OpenID Connect authorization server.
-- Main API, External API, client-management, management, configuration, and stream-processing services.
-- Shared deployment configuration for MongoDB, Redis, Cassandra, Kafka, NATS, Pinot, Fleet MDM, and MeshCentral.
-- Kubernetes deployment manifests, including an app-of-apps chart for Argo CD.
-- Published service images and Maven artifacts for tenant services.
+The repository delivers:
 
-## Repository Structure
+- OpenFrame API and external API services.
+- Authorization, gateway, client, management, configuration, and stream services.
+- Shared MongoDB, Redis, Kafka, NATS, Cassandra, Pinot, and Zookeeper infrastructure.
+- Fleet MDM and MeshCentral tenant integrations.
+- Helm and Argo CD deployment manifests.
+- Container images published to `ghcr.io/flamingo-stack/openframe-oss-tenant`.
+- Maven artifacts at version `1.0.0-SNAPSHOT`.
+- The Cargo artifact `openframe_client` at version `0.1.0`.
 
-```text
-openframe-oss-tenant/
-├── openframe/
-│   └── services/
-│       ├── openframe-api/
-│       ├── openframe-authorization-server/
-│       ├── openframe-client/
-│       ├── openframe-config/
-│       ├── openframe-external-api/
-│       ├── openframe-gateway/
-│       ├── openframe-management/
-│       └── openframe-stream/
-├── configs/
-│   └── base/
-├── manifests/
-│   ├── app-of-apps/
-│   ├── apps/
-│   ├── datasources/
-│   ├── platform/
-│   └── tenant/
-└── .github/
-    └── workflows/
-```
+Most domain behavior is supplied by the pinned OpenFrame OSS Library dependencies at version `7.0.11`. This repository primarily provides application composition, tenant configuration, deployment packaging, and runtime integration.
 
-| Area | Responsibility |
-| --- | --- |
-| `openframe/services` | Thin Spring Boot entry points that compose OpenFrame OSS Library modules into deployable services. |
-| `configs/base` | Shared Spring configuration, datasource addresses, Kafka and NATS settings, and gateway routes. |
-| `manifests/tenant` | Tenant Helm chart that deploys OpenFrame services, Fleet MDM, MeshCentral, and the frontend. |
-| `manifests/datasources` | Helm configuration for Cassandra, Kafka, MongoDB, MySQL, NATS, Pinot, Redis, and ZooKeeper. |
-| `manifests/platform` | Platform-level services such as ingress, configuration server, and development tools. |
-| `manifests/apps` | Argo CD application-of-applications configuration and synchronization waves. |
+## Repository Architecture
 
-## End-to-End Architecture
-
-```mermaid
-flowchart LR
-    User["Browser, API Client, or Managed Endpoint"] --> Gateway["OpenFrame Gateway"]
-
-    Gateway --> Auth["Authorization Server"]
-    Gateway --> Api["OpenFrame API"]
-    Gateway --> ExternalApi["External API"]
-    Gateway --> ClientService["Client Service"]
-    Gateway --> Frontend["OpenFrame Frontend"]
-
-    Api --> Mongo["MongoDB"]
-    Api --> Redis["Redis Cluster"]
-    Api --> Cassandra["Cassandra"]
-    Api --> Pinot["Pinot"]
-
-    ClientService --> Nats["NATS"]
-    ClientService --> Kafka["Kafka"]
-    ClientService --> Mongo
-
-    Management["Management Service"] --> Nats
-    Management --> Mongo
-    Management --> Redis
-
-    Stream["Stream Service"] --> Kafka
-    Stream --> Cassandra
-    Stream --> Pinot
-    Stream --> Mongo
-
-    Config["Config Service"] --> Api
-    Config --> ClientService
-    Config --> Gateway
-    Config --> Stream
-
-    TenantTools["Fleet MDM and MeshCentral"] --> Mongo
-```
-
-The gateway is the external entry point. It routes:
-
-- `/sas/**` to the authorization server.
-- `/api/**` to the main OpenFrame API.
-- `/api-docs/**` to the External API documentation surface.
-- `/clients/**` to the managed endpoint client service.
-- Remaining browser traffic to the OpenFrame frontend.
-
-## Control Plane and Endpoint Flow
-
-```mermaid
-sequenceDiagram
-    participant Endpoint as "Managed Endpoint"
-    participant Gateway as "OpenFrame Gateway"
-    participant Client as "Client Service"
-    participant Nats as "NATS"
-    participant Kafka as "Kafka"
-    participant Stream as "Stream Service"
-    participant Data as "Platform Data Stores"
-
-    Endpoint->>Gateway: Register or authenticate
-    Gateway->>Client: Forward client request
-    Client->>Data: Persist machine and credential state
-    Client->>Nats: Deliver commands and tool work
-    Nats->>Endpoint: Receive command or update
-    Endpoint->>Nats: Publish telemetry and execution results
-    Client->>Kafka: Publish delivery and event records
-    Kafka->>Stream: Consume platform events
-    Stream->>Data: Store logs, execution history, and projections
-```
-
-## Deployment Architecture
+The repository combines executable services, shared configuration, infrastructure charts, and deployment automation.
 
 ```mermaid
 flowchart TD
-    Argo["Argo CD App of Apps"] --> Platform["Platform Applications"]
-    Argo --> Datasources["Datasource Applications"]
-    Argo --> Tenant["Tenant Application"]
+    Users["Users and API Clients"] --> Gateway["OpenFrame Gateway"]
+    Gateway --> Auth["Authorization Server"]
+    Gateway --> Api["OpenFrame API"]
+    Gateway --> External["External API"]
+    Gateway --> Client["OpenFrame Client"]
+    Gateway --> Frontend["OpenFrame Frontend"]
 
-    Platform --> NamespacePlatform["Platform Namespace"]
-    Platform --> Ingress["Ingress NGINX"]
-    Platform --> Config["OpenFrame Config"]
-    Platform --> Tools["Development Tools"]
+    Management["Management Service"] --> Mongo["MongoDB"]
+    Management --> Redis["Redis Cluster"]
+    Management --> Nats["NATS"]
+    Management --> Pinot["Pinot"]
 
-    Datasources --> Cassandra["Cassandra"]
-    Datasources --> Kafka["Kafka"]
-    Datasources --> Mongo["MongoDB"]
-    Datasources --> Nats["NATS"]
-    Datasources --> Pinot["Pinot"]
-    Datasources --> Redis["Redis Cluster"]
+    Api --> Mongo
+    Api --> Redis
+    Api --> Kafka["Kafka"]
+    Api --> Nats
 
-    Tenant --> Services["OpenFrame Service Images"]
-    Tenant --> Fleet["Fleet MDM"]
-    Tenant --> Mesh["MeshCentral"]
-    Tenant --> Frontend["OpenFrame Frontend"]
+    Client --> Kafka
+    Client --> Nats
+    External --> Kafka
+    External --> Nats
+    Stream["Stream Service"] --> Kafka
+    Stream --> Mongo
+
+    Config["Config Server"] --> Services["OpenFrame Services"]
+    Services --> Shared["OpenFrame OSS Library Modules"]
+
+    subgraph apps["OpenFrame Applications"]
+        Auth
+        Api
+        External
+        Client
+        Gateway
+        Management
+        Config
+        Stream
+    end
+
+    subgraph data["Tenant Data and Messaging Infrastructure"]
+        Mongo
+        Redis
+        Kafka
+        Nats
+        Pinot
+    end
 ```
 
-The Argo CD applications are organized into platform and datasource layers. Namespace applications are synchronized first, followed by the services that depend on them.
+## End-to-End Runtime Flow
 
-## Published Services
+OpenFrame traffic enters through the gateway. The gateway applies authentication, tenant-aware routing, API-key handling, WebSocket policies, and service-specific route forwarding. Backend services use shared persistence and messaging infrastructure, while the stream service processes Kafka events into operational projections.
 
-The repository publishes these Maven artifacts at version `1.0.0-SNAPSHOT`:
+```mermaid
+sequenceDiagram
+    participant User as User or Agent
+    participant Gateway as OpenFrame Gateway
+    participant Auth as Authorization Server
+    participant Service as OpenFrame Service
+    participant Mongo as MongoDB
+    participant Kafka as Kafka
+    participant Nats as NATS
+    participant Stream as Stream Service
+    participant Pinot as Pinot
 
-| Artifact | Runtime role |
+    User->>Gateway: Request or WebSocket connection
+    Gateway->>Auth: Validate or obtain tenant-scoped credentials
+    Auth-->>Gateway: Access token or authorization result
+    Gateway->>Service: Forward authenticated request
+    Service->>Mongo: Read or write tenant data
+    Service->>Kafka: Publish domain or device event
+    Service->>Nats: Publish client or agent command
+    Kafka->>Stream: Consume event
+    Stream->>Stream: Normalize and enrich event
+    Stream->>Mongo: Store history or projection
+    Stream->>Pinot: Update analytical device data
+    Service-->>Gateway: Response
+    Gateway-->>User: API or WebSocket response
+```
+
+## Repository Structure
+
+| Area | Purpose |
 | --- | --- |
-| `com.openframe:openframe-api` | Main OpenFrame API and GraphQL service. |
-| `com.openframe:openframe-authorization-server` | OAuth 2.0, OpenID Connect, user authentication, and SSO service. |
-| `com.openframe:openframe-client` | Managed endpoint registration, delivery, telemetry, and RMM coordination service. |
-| `com.openframe:openframe-config` | Spring Cloud Config Server for shared platform configuration. |
-| `com.openframe:openframe-external-api` | API-key-protected REST API for third-party integrations. |
-| `com.openframe:openframe-gateway` | Reactive edge router, JWT boundary, API-key enforcement, and tool proxy. |
-| `com.openframe:openframe-management` | Platform initialization, reconciliation, catalog synchronization, and scheduled operations. |
-| `com.openframe:openframe-stream` | Kafka event processing, enrichment, log storage, and software projection service. |
-| `com.openframe:openframe-test` | Shared tenant integration and end-to-end test service artifact. |
+| `openframe/services/` | Executable Spring Boot applications for the tenant services |
+| `configs/base/` | Shared and service-specific application configuration |
+| `manifests/apps/` | Argo CD application definitions and application-of-applications configuration |
+| `manifests/datasources/` | Helm deployments for MongoDB, Redis, Kafka, NATS, Cassandra, Pinot, Zookeeper, and related services |
+| `manifests/platform/` | Platform services such as ingress, namespace management, configuration, and development tools |
+| `manifests/tenant/` | Tenant Helm chart integrating OpenFrame services, Fleet MDM, MeshCentral, and the frontend |
+| `.github/workflows/` | Build, release, image metadata, and Helm publication workflows |
 
-The release workflow also publishes container images under `ghcr.io/flamingo-stack/openframe-oss-tenant`.
+## Application Modules
 
-## Core Module Documentation
+The local application modules are intentionally thin composition layers over shared library functionality.
 
-The tenant services assemble the following major OpenFrame OSS Library modules:
+| Application | Role | Published Artifact or Image |
+| --- | --- | --- |
+| `openframe-api` | Main tenant API service | `com.openframe:openframe-api:1.0.0-SNAPSHOT` |
+| `openframe-authorization-server` | OAuth 2.0 and tenant-aware authorization service | `com.openframe:openframe-authorization-server:1.0.0-SNAPSHOT` |
+| `openframe-client` | Client and agent service runtime | `com.openframe:openframe-client:1.0.0-SNAPSHOT` |
+| `openframe-config` | Spring Cloud Config Server | `com.openframe:openframe-config:1.0.0-SNAPSHOT` |
+| `openframe-external-api` | Authenticated external REST API | `com.openframe:openframe-external-api:1.0.0-SNAPSHOT` |
+| `openframe-gateway` | North-south gateway and WebSocket routing boundary | `com.openframe:openframe-gateway:1.0.0-SNAPSHOT` |
+| `openframe-management` | Management operations, initialization, and scheduled maintenance | `com.openframe:openframe-management:1.0.0-SNAPSHOT` |
+| `openframe-stream` | Kafka event processing and projection updates | `com.openframe:openframe-stream:1.0.0-SNAPSHOT` |
+| `openframe-test` | Shared integration and end-to-end test service | `com.openframe:openframe-test:1.0.0-SNAPSHOT` |
 
-| Module documentation | Role in this repository |
-| --- | --- |
-| **Openframe Services** | Describes tenant-owned Spring Boot entry points and their deployment responsibilities. |
-| **Openframe API Service Core** | REST and GraphQL adapters for operational platform APIs, RMM, tickets, devices, and knowledge base workflows. |
-| **Openframe API Contracts** | Shared API DTOs, ticket services, software dispatch contracts, and log-query behavior. |
-| **Openframe Authorization Service Core** | Tenant-aware OAuth 2.0, OpenID Connect, password authentication, SSO, onboarding, and token handling. |
-| **Openframe Gateway Service Core** | Gateway routing, JWT validation, API-key enforcement, CORS, WebSocket proxying, and integrated-tool routing. |
-| **Openframe Security OAuth** | Browser and mobile OAuth backend-for-frontend flows, cookies, redirects, and one-time handoff tickets. |
-| **Openframe Client Core Java** | Server-side managed-client registration, telemetry processing, delivery handling, scheduling, and RMM orchestration. |
-| **Openframe Client Core** | Rust endpoint-agent runtime for enrollment, NATS messaging, script execution, tool lifecycle, updates, logging, and durable result delivery. |
-| **Openframe Config Core** | Spring Cloud Config Server activation, remote logging configuration, and Git cache recovery. |
-| **Openframe Management Service Core** | Startup reconciliation, NATS stream provisioning, Fleet setup, package catalog synchronization, and maintenance jobs. |
-| **Openframe Stream Service Core** | Kafka event normalization, enrichment, log routing, execution history updates, and Fleet software projection. |
-| **Openframe External API Service Core** | Versioned integration REST API for customers, devices, tickets, logs, knowledge base content, and integrated tools. |
-| **Openframe Data Mongo Common** | Shared MongoDB document types, domain state enums, package catalog support, and tenant defaults. |
-| **Openframe Data Mongo Sync** | Synchronous tenant-aware Mongo repositories, projections, aggregations, and RMM persistence operations. |
-| **Openframe Data Mongo Reactive** | Reactive Mongo repositories for tenant, user, onboarding, and OAuth client access. |
-| **Openframe Data Redis** | Redis templates, tenant-aware cache keys, cache management, and Valkey-compatible Lettuce configuration. |
-| **Openframe Data Device Aspect** | Device and tag change interception that publishes searchable device projection events. |
-| **Openframe Security Core** | Shared RSA JWT encoding, decoding, and PEM public-key parsing infrastructure. |
-| **Openframe Notification Mail** | SMTP and HubSpot API implementations for account-lifecycle email delivery. |
-| **Openframe IdP Configuration** | Gateway OAuth client bootstrap and registered-client secret reconciliation. |
-| **Openframe Tool Agent NATS Installation** | Runtime substitution of integrated-tool registration secrets in endpoint command arguments. |
-| **Openframe Test Service Core** | Integration, UI, API, External API, AI-assistant, and tenant workflow test infrastructure. |
+Application entry-point documentation includes:
 
-## Tenant-Owned Entry Points
+- [`openframe-api` application](https://github.com/flamingo-stack/openframe-oss-tenant/blob/main/openframe/services/openframe-api/src/main/java/com/openframe/api/ApiApplication.java)
+- [`openframe-authorization-server` application](https://github.com/flamingo-stack/openframe-oss-tenant/blob/main/openframe/services/openframe-authorization-server/src/main/java/com/openframe/authz/OpenFrameAuthorizationServerApplication.java)
 
-The service applications in this repository are intentionally lightweight composition layers:
+## Core Modules Documentation
 
-- [API application](https://github.com/flamingo-stack/openframe-oss-tenant/blob/main/openframe/services/openframe-api/src/main/java/com/openframe/api/ApiApplication.java)
-- [Authorization Server application](https://github.com/flamingo-stack/openframe-oss-tenant/blob/main/openframe/services/openframe-authorization-server/src/main/java/com/openframe/authz/OpenFrameAuthorizationServerApplication.java)
-- [Client application](https://github.com/flamingo-stack/openframe-oss-tenant/blob/main/openframe/services/openframe-client/src/main/java/com/openframe/client/ClientApplication.java)
-- [Config Server application](https://github.com/flamingo-stack/openframe-oss-tenant/blob/main/openframe/services/openframe-config/src/main/java/com/openframe/config/ConfigServerApplication.java)
-- [External API application](https://github.com/flamingo-stack/openframe-oss-tenant/blob/main/openframe/services/openframe-external-api/src/main/java/com/openframe/external/ExternalApiApplication.java)
-- [Gateway application](https://github.com/flamingo-stack/openframe-oss-tenant/blob/main/openframe/services/openframe-gateway/src/main/java/com/openframe/gateway/GatewayApplication.java)
-- [Management application](https://github.com/flamingo-stack/openframe-oss-tenant/blob/main/openframe/services/openframe-management/src/main/java/com/openframe/management/ManagementApplication.java)
-- [Stream application](https://github.com/flamingo-stack/openframe-oss-tenant/blob/main/openframe/services/openframe-stream/src/main/java/com/openframe/stream/StreamApplication.java)
+The following modules are consumed from the OpenFrame OSS Library and form the primary runtime building blocks for this repository.
 
-## Configuration and Delivery References
+### API and Service Modules
 
-- Shared runtime configuration: [`configs/base`](https://github.com/flamingo-stack/openframe-oss-tenant/blob/main/configs/base)
-- Gateway route configuration: [`configs/base/openframe-gateway.yml`](https://github.com/flamingo-stack/openframe-oss-tenant/blob/main/configs/base/openframe-gateway.yml)
-- Tenant Helm chart: [`manifests/tenant`](https://github.com/flamingo-stack/openframe-oss-tenant/blob/main/manifests/tenant)
-- Argo CD application definitions: [`manifests/apps/values.yaml`](https://github.com/flamingo-stack/openframe-oss-tenant/blob/main/manifests/apps/values.yaml)
-- Release workflow: [`.github/workflows/release.yml`](https://github.com/flamingo-stack/openframe-oss-tenant/blob/main/.github/workflows/release.yml)
+- **Openframe API Lib** — Shared API contracts, DTOs, validation, query services, RMM policies, and ticket-domain behavior.
+  - Source area: `openframe-oss-lib/openframe-api-lib/src/main/java/com/openframe/api`
+  - Artifact: `com.openframe.oss:openframe-api-lib:7.0.11`
+- **Openframe API Service Core** — REST controllers, GraphQL fetchers, DataLoaders, API contracts, tenant resolution, and application services.
+  - Source area: `openframe-oss-lib/openframe-api-service-core/src/main/java/com/openframe/api`
+  - Artifact: `com.openframe.oss:openframe-api-service-core:7.0.11`
+- **Openframe External API Service Core** — External REST controllers and integrations for devices, tickets, tools, logs, and knowledge-base operations.
+  - Source area: `openframe-oss-lib/openframe-external-api-service-core/src/main/java/com/openframe/external`
+  - Artifact: `com.openframe.oss:openframe-external-api-service-core:7.0.11`
+- **Openframe Gateway Service Core** — Gateway routing, OAuth2 resource-server security, API keys, WebSockets, NATS policies, and observability.
+  - Source area: `openframe-oss-lib/openframe-gateway-service-core/src/main/java/com/openframe/gateway`
+  - Artifact: `com.openframe.oss:openframe-gateway-service-core:7.0.11`
 
-For collaboration and support, use the [OpenMSP Slack community](https://www.openmsp.ai/).
+### Security and Identity Modules
+
+- **Openframe Authorization Service Core** — Tenant-aware OAuth 2.0, OpenID Connect, login, registration, invitation, recovery, and session flows.
+  - Source area: `openframe-oss-lib/openframe-authorization-service-core/src/main/java/com/openframe/authz`
+  - Artifact: `com.openframe.oss:openframe-authorization-service-core:7.0.11`
+- **Openframe Security Core** — Shared JWT configuration, RSA key conversion, and access-denied observation.
+  - Source area: `openframe-oss-lib/openframe-security-core/src/main/java/com/openframe`
+  - Artifact: `com.openframe.oss:openframe-security-core:7.0.11`
+- **Openframe Security OAuth** — OAuth BFF endpoints, token exchange, cookies, and redirect safety for the gateway.
+  - Source area: `openframe-oss-lib/openframe-security-oauth/src/main/java/com/openframe/security/oauth`
+  - Artifact: `com.openframe.oss:openframe-security-oauth:7.0.11`
+
+### Client and Management Modules
+
+- **Openframe Client Core Java** — Client enrollment, authentication, RMM workflows, messaging, scheduling, reporting, and lifecycle services.
+  - Source area: `openframe-oss-lib/openframe-client-core/src/main/java/com/openframe/client`
+  - Artifact: `com.openframe.oss:openframe-client-core:7.0.11`
+- **Openframe Client Core Rust** — Cross-platform client-agent foundation covering configuration, authentication, execution, diagnostics, logging, updates, and platform operations.
+  - Source area: `openframe-oss-lib/clients/openframe-client/src`
+  - Related Cargo dependency: `openframe_agent_lib`
+- **Openframe Management Service Core** — Management endpoints, initialization, feature flags, NATS streams, package catalogs, and scheduled maintenance.
+  - Source area: `openframe-oss-lib/openframe-management-service-core/src/main/java/com/openframe/management`
+  - Artifact: `com.openframe.oss:openframe-management-service-core:7.0.11`
+- **Openframe IDP Configuration** — Reconciles the gateway OAuth client and its authorization-server registration.
+  - Source area: `openframe-oss-lib/openframe-idp-configuration/src/main/java/com/openframe/management`
+  - Artifact: `com.openframe.oss:openframe-idp-configuration:7.0.11`
+
+### Data and Stream Modules
+
+- **Openframe Data Mongo Common** — Shared MongoDB documents, value objects, tenant support, audit conversion, and package-catalog contracts.
+  - Source area: `openframe-oss-lib/openframe-data-mongo-common/src/main/java/com/openframe/data`
+  - Artifact: `com.openframe.oss:openframe-data-mongo-common:7.0.11`
+- **Openframe Data Mongo Sync** — Synchronous repositories, tenant-aware persistence, projections, aggregations, retry handling, and domain services.
+  - Source area: `openframe-oss-lib/openframe-data-mongo-sync/src/main/java/com/openframe/data`
+  - Artifact: `com.openframe.oss:openframe-data-mongo-sync:7.0.11`
+- **Openframe Data Mongo Reactive** — Reactive MongoDB repositories for OAuth client and onboarding data.
+  - Source area: `openframe-oss-lib/openframe-data-mongo-reactive/src/main/java/com/openframe/data`
+  - Artifact: `com.openframe.oss:openframe-data-mongo-reactive:7.0.11`
+- **Openframe Data Redis** — Redis templates, cache configuration, repository support, and tenant-aware cache keys.
+  - Source area: `openframe-oss-lib/openframe-data-redis/src/main/java/com/openframe/data`
+  - Artifact: `com.openframe.oss:openframe-data-redis:7.0.11`
+- **Openframe Data Device Aspect** — Publishes denormalized machine and tag changes to Kafka for analytical indexing.
+  - Source area: `openframe-oss-lib/openframe-data-device-aspect/src/main/java/com/openframe/data`
+  - Artifact: `com.openframe.oss:openframe-data-device-aspect:7.0.11`
+- **Openframe Stream Service Core** — Kafka event normalization, enrichment, routing, RMM result handling, and software reconciliation.
+  - Source area: `openframe-oss-lib/openframe-stream-service-core/src/main/java/com/openframe/stream`
+  - Artifact: `com.openframe.oss:openframe-stream-service-core:7.0.11`
+
+### Shared and Test Modules
+
+- **Openframe Core** — Shared validation, Jackson compatibility, email policy, and utility abstractions.
+- **Openframe Notification Mail** — SMTP and HubSpot-backed email delivery implementations.
+- **Openframe Tool Agent NATS Installation** — Tool-agent command preparation and Fleet MDM registration-secret resolution.
+- **SDK Fleet MDM** — Fleet MDM and osquery data-transfer models.
+- **Openframe Test Service Core** — Test runners, API and UI models, integration helpers, Slack reporting, and domain test suites.
+
+## Deployment and Delivery
+
+Release automation publishes service images and the tenant Helm chart:
+
+```mermaid
+flowchart LR
+    Commit["Release Commit"] --> Workflow["Release Workflow"]
+    Workflow --> Images["Service Container Images"]
+    Workflow --> Chart["App-of-Apps Helm Chart"]
+    Images --> Registry["GitHub Container Registry"]
+    Chart --> ChartRegistry["OCI Helm Registry"]
+    ChartRegistry --> Argo["Argo CD"]
+    Argo --> Platform["Platform Applications"]
+    Argo --> Datasources["Datasource Applications"]
+    Argo --> Tenant["Tenant Applications"]
+```
+
+The tenant deployment includes:
+
+- `openframe-api`
+- `openframe-authorization-server`
+- `openframe-client`
+- `openframe-external-api`
+- `openframe-gateway`
+- `openframe-management`
+- `openframe-stream`
+- `openframe-frontend`
+- Fleet MDM
+- MeshCentral
+
+The repository does not use GitHub Issues or GitHub Discussions for project support. Community coordination is handled through the OpenMSP Slack community.

@@ -1,9 +1,13 @@
-flowchart TD
-    Create["Create Script Schedule Request"] --> Metadata["Schedule metadata"]
-    Create --> Actions["Action list"]
-    Metadata --> Name["Name and enabled state"]
-    Metadata --> Timing["Task type, time, and interval"]
-    Metadata --> Platforms["Supported platforms"]
-    Actions --> Action["Action"]
-    Action --> Script["Script reference and type"]
-    Action --> Runtime["Timeout, arguments, and environment"]
+sequenceDiagram
+    participant Test as Test Flow
+    participant Api as Script API
+    participant Agent as Agent Fleet
+
+    Test->>Api: Submit CreateScriptScheduleRequest
+    Api-->>Test: Return ScriptSchedule
+    Test->>Api: Assign schedule to devices
+    Api-->>Test: Return ScheduleAssignDeviceResponse
+    Api->>Agent: Dispatch scheduled task
+    Agent-->>Api: Report execution result
+    Test->>Api: Request schedule execution history
+    Api-->>Test: Return ScheduleExecutionHistory

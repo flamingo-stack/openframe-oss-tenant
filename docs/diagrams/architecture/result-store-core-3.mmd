@@ -1,15 +1,13 @@
-sequenceDiagram
-    participant Executor as "Execution Service"
-    participant Store as "Result Store Core"
-    participant Runner as "Result Outbox Run Manager"
-    participant Broker as "NATS"
-    Executor->>Store: Journal scheduled batch
-    Executor->>Store: Mark item started
-    Executor->>Executor: Run script
-    Executor->>Store: Complete with serialized result
-    Note over Store: Write outbox entry and remove journal record in one transaction
-    Runner->>Store: Read pending keys
-    Runner->>Store: Load payload
-    Runner->>Broker: Publish raw or acknowledged result
-    Broker-->>Runner: Publish succeeds
-    Runner->>Store: Remove metadata and payload
+flowchart TD
+    Start["RmmResult"] --> Encode["Serialize JSON"]
+    Encode --> Fits{"Fits transport limit?"}
+    Fits -->|"yes"| Full["Return complete bytes"]
+    Fits -->|"no"| Mark["Set truncation error marker"]
+    Mark --> Stdout{"stdout has content?"}
+    Stdout -->|"yes"| ShrinkOut["Shrink stdout at UTF-8 boundary"]
+    ShrinkOut --> Reencode["Serialize again"]
+    Reencode --> Fits
+    Stdout -->|"no"| Stderr{"stderr has content?"}
+    Stderr -->|"yes"| ShrinkErr["Shrink stderr at UTF-8 boundary"]
+    ShrinkErr --> Reencode
+    Stderr -->|"no"| ReturnSmall["Return smallest available bytes"]

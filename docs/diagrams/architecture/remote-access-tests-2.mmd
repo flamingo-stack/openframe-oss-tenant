@@ -1,15 +1,11 @@
 flowchart TD
-    DevicePolicy{"Device override present?"}
-    OrganizationPolicy{"Organization override present?"}
-    TenantPolicy{"Tenant policy present?"}
-    DeviceMode["Use device mode"]
-    OrganizationMode["Use organization mode"]
-    TenantMode["Use tenant mode"]
-    DefaultMode["Use code default"]
-
-    DevicePolicy -->|"yes"| DeviceMode
-    DevicePolicy -->|"no"| OrganizationPolicy
-    OrganizationPolicy -->|"yes"| OrganizationMode
-    OrganizationPolicy -->|"no"| TenantPolicy
-    TenantPolicy -->|"yes"| TenantMode
-    TenantPolicy -->|"no"| DefaultMode
+    Device["Device Override"] --> DeviceCheck{{"Override Present?"}}
+    DeviceCheck -->|"Yes"| DeviceMode["DEVICE Effective Mode"]
+    DeviceCheck -->|"No"| Organization["Organization Override"]
+    Organization --> OrganizationCheck{{"Override Present?"}}
+    OrganizationCheck -->|"Yes"| OrganizationMode["ORGANIZATION Effective Mode"]
+    OrganizationCheck -->|"No"| Tenant["Tenant Mode"]
+    Tenant --> TenantCheck{{"Mode Present?"}}
+    TenantCheck -->|"Yes"| TenantMode["TENANT Effective Mode"]
+    TenantCheck -->|"No"| Defaults["Code Default"]
+    Defaults --> DefaultMode["DEFAULTS Effective Mode"]

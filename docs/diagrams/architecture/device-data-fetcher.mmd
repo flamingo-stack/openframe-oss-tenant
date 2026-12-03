@@ -1,11 +1,10 @@
 flowchart LR
-    Kernel["Operating system hostname API"] --> Fetcher["Device Data Fetcher"]
-    MacSystem["macOS system configuration"] --> Fetcher
-    TimezoneApi["IANA timezone library"] --> Fetcher
-    BuildMetadata["Compile-time agent version"] --> Fetcher
-    Fetcher --> Identity["Hostname and operating system facts"]
-    Fetcher --> Timezone["Timezone fact"]
-    Fetcher --> Version["Agent version fact"]
-    Identity --> ClientServices["OpenFrame client services"]
-    Timezone --> ClientServices
-    Version --> ClientServices
+    ClientRuntime["OpenFrame Client Runtime"] --> DeviceDataFetcher["Device Data Fetcher"]
+    DeviceDataFetcher --> Hostname["Hostname"]
+    DeviceDataFetcher --> Timezone["IANA Timezone"]
+    DeviceDataFetcher --> Version["Agent Version"]
+    DeviceDataFetcher --> OsType["Operating System Type"]
+    Hostname --> Reporting["Registration And Reporting Workflows"]
+    Timezone --> Reporting
+    Version --> Reporting
+    OsType --> Reporting

@@ -1,12 +1,12 @@
 flowchart TD
-    Start["Caller invokes pooled call"] --> Acquire["Wait for an owned permit"]
-    Acquire --> AcquireDecision{{"Permit acquired before timeout?"}}
-    AcquireDecision -->|"no"| Busy["Return Busy and do not start closure"]
-    AcquireDecision -->|"yes"| Spawn["Spawn blocking closure with permit"]
-    Spawn --> Await["Wait for task result"]
-    Await --> CompleteDecision{{"Task completed before timeout?"}}
-    CompleteDecision -->|"yes"| ReturnValue["Return value or TaskFailed"]
-    CompleteDecision -->|"no"| ReturnTimeout["Return TimedOut to caller"]
-    ReturnTimeout --> Continue["Closure continues with permit"]
-    Continue --> Release["Closure returns and releases permit"]
-    ReturnValue --> Release
+    Input["Operation label, timeout, closure"] --> Acquire["Acquire owned permit"]
+    Acquire --> Decision{{"Permit acquired?"}}
+    Decision -->|"No, elapsed"| Busy["Return Busy"]
+    Decision -->|"No, closed"| Closed["Return Closed"]
+    Decision -->|"Yes"| Move["Move permit and closure into task"]
+    Move --> Execute["Run closure on blocking pool"]
+    Execute --> Result{{"Task result before timeout?"}}
+    Result -->|"Yes"| Return["Return value"]
+    Result -->|"No"| Timeout["Return TimedOut"]
+    Result -->|"Join failure"| Failure["Return TaskFailed"]
+    Execute --> Release["Drop permit after closure returns"]

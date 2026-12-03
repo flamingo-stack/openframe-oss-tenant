@@ -1,158 +1,226 @@
 # Model Device Tag
 
-Model Device Tag is the OpenFrame client model that converts repeatable command-line tag arguments into a serializable device-tag collection. It belongs to the Rust client implementation supplied by the **OpenFrame OSS Library** as the `openframe_agent_lib` Cargo dependency. The tenant repository runs that client; the model source itself is maintained in the library repository.
+The Model Device Tag module defines the client-side representation and command-line parsing behavior for device tags. It belongs to the Rust `openframe-client` implementation in the OpenFrame OSS Library and is consumed at runtime by this repository's OpenFrame client service.
 
-The module has two public elements:
+The module has two responsibilities:
 
-- `DeviceTag` represents one tag key and all values supplied for that key.
-- `DeviceTag::parse_from_cli` accepts raw command-line arguments, validates their basic shape, normalizes whitespace, and groups values by key.
+- Represent one normalized tag key and its one-or-more values.
+- Convert raw command-line tag arguments into grouped `DeviceTag` values while ignoring malformed entries.
 
-The implementation is available in the [OpenFrame OSS Library source](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/clients/openframe-client/src/models/device_tag.rs).
+The implementation is provided by the `openframe_agent_lib` Cargo artifact, version `0.0.5`, which this repository consumes from the OpenFrame OSS Library.
 
-## Purpose and Scope
+## Source And Ownership
 
-A command line commonly expresses device metadata as repeated `key=value` arguments. Model Device Tag converts that flat representation into a structure suitable for the OpenFrame client configuration and registration flow. For example, inputs such as `site=London`, `role=server`, and `role=database` become two tag records: one for `site` and one for `role` with two values.
+The implementation is maintained in the OpenFrame OSS Library rather than in this repository. The verified source file is [`device_tag.rs`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/models/device_tag.rs).
 
-The module deliberately has a narrow responsibility:
+| Item | Value |
+| --- | --- |
+| Artifact | `openframe_agent_lib` |
+| Artifact version | `0.0.5` |
+| Source module | `openframe-oss-lib.clients.openframe-client.src.models.device_tag` |
+| Primary type | `DeviceTag` |
+| Primary operation | `parse_from_cli` |
+| Serialization | Serde `Serialize` and `Deserialize` |
 
-- It parses only the first equals sign as the separator.
-- It trims the key and value around that separator.
-- It ignores malformed inputs and empty keys or values.
-- It collects multiple values under a shared key.
-- It does not enforce an allowed-key list, deduplicate values, persist tags, or communicate with a service.
+## Role In The Client Architecture
+
+Model Device Tag is a small boundary model between command-line configuration and the rest of the OpenFrame client. It does not perform network communication, persistence, validation against a server-side taxonomy, or tag mutation after parsing.
+
+```mermaid
+flowchart LR
+    CliArgs["Raw CLI tag arguments"] --> Parser["DeviceTag::parse_from_cli"]
+    Parser --> Grouped["Grouped DeviceTag values"]
+    Grouped --> ClientConfig["Client configuration or registration flow"]
+    ClientConfig --> ClientRuntime["OpenFrame client runtime"]
+```
+
+The broader client contains configuration, registration, authentication, and reporting services. Model Device Tag supplies a structured value to those flows when tags are accepted as client input; the supplied module code itself is intentionally independent of those services.
 
 ## Data Model
 
-`DeviceTag` derives `Debug`, `Clone`, `Serialize`, `Deserialize`, and `PartialEq`. These traits make the result inspectable, copyable, comparable in tests, and compatible with Serde-based transport or configuration serialization.
+### Device Tag
+
+`DeviceTag` is a public Rust struct with two fields:
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `key` | `String` | The normalized tag name, taken from the text before the first equals sign. |
-| `values` | `Vec<String>` | Every normalized non-empty value supplied for that key. Duplicate values are preserved. |
+| `key` | `String` | Trimmed tag name or grouping key. |
+| `values` | `Vec<String>` | Trimmed values associated with the key, preserving input order within that key. |
 
-Conceptually, the parser converts a list of raw strings into an intermediate map and then into a vector of `DeviceTag` values.
+The type derives the following traits:
 
-```mermaid
-flowchart LR
-    CliArgs["Raw command-line tag arguments"] --> Parser["DeviceTag parse from CLI"]
-    Parser --> TagMap["Hash map keyed by tag name"]
-    TagMap --> Tags["Vector of Device Tag records"]
-    Tags --> ClientConfig["Client configuration and registration consumers"]
+- `Debug`, for diagnostic output.
+- `Clone`, for passing tag data between client components without moving the original value.
+- `Serialize` and `Deserialize`, for exchanging the model through serialized configuration or messages.
+- `PartialEq`, for deterministic comparisons in tests and calling code.
+
+A conceptual serialized representation is:
+
+```json
+{
+  "key": "environment",
+  "values": ["production", "critical"]
+}
 ```
 
-## Parsing Contract
+The module does not define a custom serialization format. Serde derives the representation from the public field names and types.
 
-The parser receives `Vec<String>`. Each member is handled independently and has no effect on whether the next member is processed.
+## Command-Line Parsing
 
-### Accepted Input
+### Input Contract
 
-A string is accepted when it contains an equals sign and, after trimming surrounding whitespace, both portions are non-empty. Only the first equals sign separates the key from the value, so later equals signs remain part of the value.
+`parse_from_cli` accepts `Vec<String>` and returns `Vec<DeviceTag>`. Each input string is interpreted as a candidate `key=value` pair.
 
-| Raw argument | Result |
-| --- | --- |
-| `site=London` | Key `site`, value `London`. |
-| ` role = database ` | Key `role`, value `database`. |
-| `role=server` followed by `role=database` | One `role` record containing `server` and `database`. |
-| `token=a=b` | Key `token`, value `a=b`. |
-
-### Ignored Input
-
-The parser silently drops invalid items rather than returning an error.
-
-| Raw argument | Why it is ignored |
-| --- | --- |
-| `region` | No equals sign exists. |
-| `=London` | The normalized key is empty. |
-| `site=` | The normalized value is empty. |
-| `  =   ` | Both normalized portions are empty. |
-
-This behavior is useful for tolerant command-line processing, but callers that require strict user feedback must validate their input before invoking the parser or compare the accepted result with the supplied arguments.
-
-## Processing Flow
+The parser uses the first equals sign as the separator. This means a value may contain additional equals signs after the first one; the implementation does not split those subsequent characters into additional fields.
 
 ```mermaid
 flowchart TD
-    Start["Receive raw tag vector"] --> Iterate["Read next raw argument"]
-    Iterate --> Split{"Contains equals sign?"}
-    Split -->|"No"| Skip["Ignore argument"]
-    Split -->|"Yes"| Trim["Trim key and value"]
-    Trim --> Valid{"Key and value non-empty?"}
-    Valid -->|"No"| Skip
-    Valid -->|"Yes"| Group["Append value under key"]
-    Group --> More{"More arguments?"}
-    Skip --> More
+    Start["Raw tag list"] --> Iterate["Inspect each tag argument"]
+    Iterate --> Separator{{"Contains first '='?"}}
+    Separator -->|"No"| Skip["Ignore argument"]
+    Separator -->|"Yes"| Trim["Trim key and value"]
+    Trim --> Empty{{"Key or value empty?"}}
+    Empty -->|"Yes"| Skip
+    Empty -->|"No"| Group["Append value under key"]
+    Skip --> More{{"More arguments?"}}
+    Group --> More
     More -->|"Yes"| Iterate
-    More -->|"No"| Build["Create one Device Tag per map entry"]
-    Build --> Finish["Return Device Tag vector"]
+    More -->|"No"| Build["Build DeviceTag values"]
+    Build --> Finish["Return grouped tags"]
 ```
 
-The grouping stage uses a Rust `HashMap<String, Vec<String>>`. The value append operation retains the input encounter order for values belonging to the same key. Conversely, the returned vector is created by iterating the hash map, so consumers must not rely on the order of different tag keys.
+### Normalization Rules
+
+For every raw argument, the parser applies these rules:
+
+1. Find the first `=` using `split_once`.
+2. Trim whitespace from the key.
+3. Trim whitespace from the value.
+4. Skip the argument if it has no equals sign.
+5. Skip the argument if the trimmed key is empty.
+6. Skip the argument if the trimmed value is empty.
+7. Add the value to the vector associated with the key.
+8. Emit one `DeviceTag` for each distinct key.
+
+Examples:
+
+| Raw argument | Result |
+| --- | --- |
+| `environment=production` | Key `environment`, value `production`. |
+| ` environment = production ` | Key `environment`, value `production`. |
+| `tier=gold=priority` | Key `tier`, value `gold=priority`. |
+| `environment=production`, `environment=critical` | One key with values `production`, `critical`. |
+| `environment=` | Ignored. |
+| `=production` | Ignored. |
+| `environment` | Ignored. |
+| `   ` | Ignored. |
+
+## Grouping And Ordering Behavior
+
+Internally, the parser accumulates values in a `HashMap<String, Vec<String>>`. Repeated keys are therefore consolidated into a single `DeviceTag`:
+
+```text
+Input:  ["role=server", "environment=prod", "role=database"]
+Output: [DeviceTag { key: "role", values: ["server", "database"] },
+         DeviceTag { key: "environment", values: ["prod"] }]
+```
+
+The order of values for a repeated key follows the order in which valid arguments are processed. The order of the returned `DeviceTag` entries is not guaranteed because the final collection is produced by iterating over a `HashMap`.
+
+Consumers must therefore treat the result as a set of grouped keys unless they impose their own ordering. If stable key ordering becomes a requirement, it should be implemented by a caller or by a deliberate change to the model's parsing strategy.
 
 ## Component Interaction
 
-Model Device Tag is a pure in-memory model. It has no network, filesystem, or database dependency. Its only direct external libraries are Serde for the serialization and deserialization derives and Rust's standard `HashMap` for aggregation.
+The module has one type and one associated operation. The interaction is local and synchronous.
 
 ```mermaid
-flowchart LR
-    Operator["Installer or operator"] --> Arguments["Repeated key equals value arguments"]
-    Arguments --> Model["Model Device Tag"]
-    Model --> Serde["Serde serialization support"]
-    Model --> ClientFlow["OpenFrame client configuration or registration flow"]
+sequenceDiagram
+    participant Caller as Client caller
+    participant Parser as DeviceTag parser
+    participant Map as Key grouping map
+    Caller->>Parser: parse_from_cli(raw_tags)
+    loop For each raw argument
+        Parser->>Parser: Split at first equals sign
+        Parser->>Parser: Trim key and value
+        alt Invalid or empty component
+            Parser-->>Parser: Discard argument
+        else Valid component
+            Parser->>Map: Append value for key
+        end
+    end
+    Parser->>Parser: Convert map entries to DeviceTag values
+    Parser-->>Caller: Return grouped tags
 ```
 
-Within the broader client, the model is adjacent to initial configuration handling, whose public interface includes retrieval of configured tags, and agent registration request models. The module tree identifies those components, but this source file alone does not establish a direct call path between them. Keep that distinction when changing the parsing contract.
+## Processing Characteristics
 
-## Implementation Notes
+Let `n` be the number of raw arguments and `m` be the number of distinct valid keys:
 
-### Grouping Semantics
+- Parsing and grouping requires expected `O(n)` map operations.
+- The returned collection contains `m` `DeviceTag` values.
+- The stored value count equals the number of valid input pairs, including repeated keys.
+- Whitespace trimming creates normalized owned strings for accepted keys and values.
+- Invalid entries are silently discarded rather than returned as errors.
 
-`parse_from_cli` first creates an empty hash map. For each valid pair, it obtains the vector for that key or creates one, then appends the value. It finally maps each key and associated vector into a `DeviceTag`.
+The absence of an error result is an important API characteristic: callers cannot distinguish between an empty input and an input containing only malformed tag arguments without inspecting the original arguments themselves.
 
-```text
-Input:
-  environment=production
-  role=web
-  role=api
+## Integration Boundaries
 
-Logical grouped state:
-  environment -> [production]
-  role -> [web, api]
+Model Device Tag sits below higher-level client workflows:
 
-Output records:
-  Device Tag { key: environment, values: [production] }
-  Device Tag { key: role, values: [web, api] }
+```mermaid
+flowchart TD
+    Arguments["Client startup arguments"] --> Configuration["Initial configuration handling"]
+    Configuration --> TagParser["Model Device Tag parser"]
+    TagParser --> Registration["Agent registration or client setup"]
+    Registration --> Services["Client services and publishers"]
+    Services --> Backend["OpenFrame backend"]
 ```
 
-The record order in the final output is intentionally unspecified because the map is unordered. Code that needs deterministic output should sort the returned records by `key` after parsing, without altering the model's current behavior.
+The module does not establish a backend connection. Authentication, registration, NATS messaging, and persistence belong to other client components. Those components may serialize or forward the resulting model, but their protocols are outside the verified source file and are not redefined here.
 
-### Value Preservation
+## Failure And Edge-Case Behavior
 
-The parser does not split values further and does not deduplicate them. Thus, `label=a=b` preserves `a=b`, while two occurrences of `role=web` produce two `web` entries for `role`. This preserves input fidelity but leaves semantic validation and uniqueness rules to a higher-level caller.
+The parser is deliberately tolerant:
 
-### Error Handling
+- A string without `=` is ignored.
+- An empty key after trimming is ignored.
+- An empty value after trimming is ignored.
+- Additional equals signs remain part of the value after the first separator.
+- Duplicate keys are merged rather than emitted as separate records.
+- No exception or error value is produced for malformed input.
+- An empty input vector returns an empty vector.
 
-There is no `Result` return type. Invalid strings are ignored and valid strings continue to be processed. This makes the function suitable where optional or partially generated argument lists are expected. It is not an error-reporting interface.
+This behavior is suitable for optional command-line metadata, but callers that require strict validation should validate the original arguments before calling `parse_from_cli` or add a separate diagnostic layer.
 
-## Maintenance Guidance
+## Testing Implications
 
-When modifying Model Device Tag, preserve the behavior that callers may already depend on:
+The source file declares a companion test module at `device_tag_tests.rs`. Based on the public behavior, useful test cases include:
 
-1. Treat only the first equals sign as the delimiter.
-2. Continue trimming before testing for empty key and value content.
-3. Do not accidentally convert ignored malformed arguments into accepted empty tags.
-4. Preserve multi-value grouping for repeated keys.
-5. Do not introduce an ordering guarantee unless the data structure and contract are explicitly changed.
-6. Add or update tests in the co-located `device_tag_tests.rs` module for every parsing-rule change.
+- A single valid `key=value` pair.
+- Whitespace around both sides of the separator.
+- Multiple values for one key.
+- Multiple distinct keys.
+- Missing separators.
+- Empty keys and values.
+- Values containing additional equals signs.
+- Empty input.
+- Equality comparisons between expected and parsed `DeviceTag` values.
 
-Changes to accepted syntax, duplicate handling, ordering, or invalid-input handling can alter the tags associated with a device at enrollment time. Such changes should therefore be evaluated together with the client configuration and agent-registration paths that consume tag data.
+Tests should not assume a stable order for distinct keys unless they explicitly sort the returned collection first. They may safely verify the order of values grouped under an individual key.
 
-## Dependency Summary
+## Operational Considerations
 
-| Dependency | Role |
-| --- | --- |
-| OpenFrame OSS Library | Provides the Rust source for Model Device Tag. |
-| `openframe_agent_lib` | Cargo artifact that supplies the client functionality to this repository. |
-| Serde | Supplies serialization and deserialization support for `DeviceTag`. |
-| Rust standard library | Supplies the hash map used to group values by tag key. |
+Model Device Tag contains no secrets, handles no files, and performs no I/O. Its main operational concerns are input quality and downstream interpretation:
 
-Model Device Tag is an internal data-shaping boundary: it turns user-supplied CLI strings into structured metadata while leaving policy, transport, persistence, and downstream tag assignment to the broader OpenFrame platform.
+- Tag keys and values are normalized only by trimming outer whitespace.
+- Case is preserved; `Environment` and `environment` remain different keys.
+- Empty or malformed entries disappear silently.
+- Duplicate values are retained; the parser does not deduplicate them.
+- Returned key ordering is nondeterministic due to `HashMap` iteration.
+
+Consumers that display tags, compare them across runs, or generate deterministic payloads should apply explicit sorting and, where appropriate, explicit deduplication after parsing.
+
+## Summary
+
+Model Device Tag provides a compact, serializable representation of device metadata and a forgiving command-line parser. `DeviceTag` groups trimmed values by key, while `parse_from_cli` filters malformed arguments and preserves valid value order within each key. The implementation is supplied by the OpenFrame OSS Library's `openframe_agent_lib` artifact and acts as a reusable model boundary for the OpenFrame client.

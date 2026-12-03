@@ -1,18 +1,22 @@
-flowchart TD
-    Configs["Download configuration list"] --> Selector["Find configuration for current OS"]
-    Selector --> Selected["Selected download configuration"]
-    Selected --> Download["Download with retry"]
-    HttpClient["Injected HTTP client"] --> Download
-    Download --> SizeCheck["Validate minimum archive size"]
-    SizeCheck --> Format{"Archive format and installation mode?"}
-    Format -->|"single ZIP on Windows"| ZipExtract["Find matching ZIP entry"]
-    Format -->|"single tar-gzip off Windows"| TarExtract["Find matching tar entry"]
-    Format -->|"macOS folder tar-gzip"| TarAll["Safely extract all entries"]
-    Format -->|"macOS folder DMG"| DmgExtract["Mount and copy DMG content"]
-    ZipExtract --> BinaryCheck["Validate minimum binary size"]
-    TarExtract --> BinaryCheck
-    BinaryCheck --> WriteBinary["Write executable"]
-    TarAll --> SetPermissions["Set executable permissions"]
-    DmgExtract --> SetPermissions
-    WriteBinary --> BinaryWriter["Platform binary writer"]
-    SetPermissions --> BinaryWriter
+sequenceDiagram
+    participant Caller as Client Workflow
+    participant Service as Github Download Service
+    participant HTTP as HTTP Client
+    participant Writer as Binary Writer
+    participant Folder as Tool Folder
+
+    Caller->>Service: download_and_save(config, paths)
+    Service->>Service: Check folder extraction mode
+    Service->>HTTP: Download with bounded retry
+    HTTP-->>Service: Archive bytes
+    alt Single binary
+        Service->>Service: Extract configured target
+        Service->>Writer: Write executable bytes
+        Writer-->>Service: Write result
+        Service-->>Caller: None
+    else Folder extraction
+        Service->>Service: Extract complete archive
+        Service->>Folder: Create files and directories
+        Service->>Folder: Set target executable permissions
+        Service-->>Caller: Target filename
+    end

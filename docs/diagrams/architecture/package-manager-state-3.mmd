@@ -1,0 +1,16 @@
+sequenceDiagram
+    participant Caller as Package Workflow
+    participant State as Package Manager State
+    participant Manager as Manager Identifier
+    participant Support as Support Module
+    participant Detector as Presence Detector
+
+    Caller->>State: state_of(manager, console_user_present)
+    State->>State: Map Boolean To Session
+    State->>Manager: presence()
+    Manager->>Detector: Detect Manager Presence
+    Detector-->>Manager: Presence
+    State->>Support: is_supported(manager)
+    Support-->>State: Supported Boolean
+    State->>State: Resolve Presence, Support, And Session
+    State-->>Caller: ManagerState

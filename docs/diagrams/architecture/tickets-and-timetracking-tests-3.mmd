@@ -1,0 +1,8 @@
+stateDiagram-v2
+    [*] --> RUNNING: start timer
+    RUNNING --> PAUSED: pause timer
+    PAUSED --> RUNNING: resume timer
+    RUNNING --> COMPLETED: stop timer
+    RUNNING --> [*]: cancel timer
+    PAUSED --> [*]: cancel timer
+    COMPLETED --> [*]

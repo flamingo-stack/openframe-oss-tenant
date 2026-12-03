@@ -1,10 +1,13 @@
 sequenceDiagram
-    participant Service as "Service Application"
-    participant Logging as "Logging Controller"
-    participant Resource as "Classpath XML Resource"
-    Service->>Logging: GET /logging/file.xml
-    Logging->>Logging: Validate file name
-    Logging->>Resource: Read logging file
-    Resource-->>Logging: XML content
-    Logging->>Logging: Rewrite logging includes as server URLs
-    Logging-->>Service: application/xml response
+    participant Service as "Configuration client"
+    participant Controller as "LoggingConfigController"
+    participant Classpath as "Classpath logging resources"
+
+    Service->>Controller: GET /logging/{filename}
+    Controller->>Controller: Validate filename allow-list
+    Controller->>Classpath: Check resource and read UTF-8 content
+    Classpath-->>Controller: Logback XML
+    Controller->>Controller: Rewrite logging includes to server URLs
+    Controller-->>Service: 200 application/xml
+    Service->>Controller: GET rewritten nested logging resource
+    Controller-->>Service: 200 application/xml

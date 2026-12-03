@@ -1,13 +1,17 @@
-flowchart TD
-    Start["Directory query requested"] --> Collect["Recursively collect filesystem entries"]
-    Collect --> Limit{"Reached 1,024 paths?"}
-    Limit -->|"No"| More["Continue traversing entries"]
-    More --> Collect
-    Limit -->|"Yes"| Query["Register collected paths in one session"]
-    Collect --> Empty{"Any paths collected?"}
-    Empty -->|"Yes"| Query
-    Empty -->|"No"| Directory["Register directory path"]
-    Directory --> Query
-    Query --> Holders["Query Restart Manager holders"]
-    Holders --> Dedupe["Sort and deduplicate by process ID"]
-    Dedupe --> Result["Return LockHolder records"]
+sequenceDiagram
+    participant Caller
+    participant Module as Platform File Lock
+    participant RM as Restart Manager
+    participant OS as Windows OS
+
+    Caller->>Module: Query file or directory paths
+    Module->>RM: RmStartSession
+    Module->>RM: RmRegisterResources(paths)
+    Module->>RM: RmGetList(count request)
+    RM-->>Module: Required holder count
+    Module->>RM: RmGetList(data request)
+    RM->>OS: Resolve processes and services
+    OS-->>RM: RM_PROCESS_INFO records
+    RM-->>Module: Holder records
+    Module-->>Caller: LockingProcess or LockHolder list
+    Module->>RM: RmEndSession via guard

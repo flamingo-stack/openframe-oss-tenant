@@ -1,9 +1,12 @@
-flowchart TD
-    Model["Model Tool Connection Message"] --> Serde["Serde Serialize and Deserialize"]
-    Model --> Publisher["Tool Connection Message Publisher"]
-    Publisher --> NatsPublisher["NATS Message Publisher"]
-    Processing["Tool Connection Processing Manager"] --> Publisher
-    Processing --> ConnectionState["Tool Connection Service"]
-    Listener["Java Tool Connection Listener"] --> ModelContract["Camel Case JSON Contract"]
-    Listener --> SubjectIdentity["Machine ID From NATS Subject"]
-    Listener --> Backend["Backend Tool Connection Service"]
+sequenceDiagram
+    participant Processor as Tool Connection Processing
+    participant Message as ToolConnectionMessage
+    participant Serde as Serde
+    participant Transport as Client Transport
+    participant Service as OpenFrame Service
+    Processor->>Message: Construct with tool type and agent tool ID
+    Processor->>Serde: Request serialization
+    Serde-->>Transport: Emit toolType and agentToolId
+    Transport->>Service: Deliver connection payload
+    Service->>Serde: Deserialize payload
+    Serde-->>Service: Provide connection message values

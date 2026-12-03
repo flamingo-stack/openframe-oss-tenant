@@ -1,17 +1,18 @@
 flowchart TD
-    Start["Receive Bundle ID and Preference Iterable"] --> Collect["Collect Preference Pairs"]
-    Collect --> Empty{"Pairs Empty?"}
-    Empty -->|"yes"| Complete["Return Success"]
-    Empty -->|"no"| User["Resolve Console User"]
-    User --> UserFound{"User Found?"}
-    UserFound -->|"no"| UserError["Return Contextual Error"]
-    UserFound -->|"yes"| NextPair["Select Next Pair"]
-    NextPair --> Primary["Run launchctl asuser Write"]
-    Primary --> PrimaryResult{"Primary Exit Success?"}
-    PrimaryResult -->|"yes"| MorePairs{"More Pairs?"}
-    PrimaryResult -->|"no"| Retry["Run sudo User Write"]
-    Retry --> RetryResult{"Fallback Exit Success?"}
-    RetryResult -->|"yes"| MorePairs
-    RetryResult -->|"no"| WriteError["Return Write Error"]
-    MorePairs -->|"yes"| NextPair
-    MorePairs -->|"no"| Complete
+    Input["Preference Key-Value Pairs"] --> Empty{"Any Pairs?"}
+    Empty -->|"No"| Success["Return Success"]
+    Empty -->|"Yes"| Platform{"macOS Build?"}
+    Platform -->|"No"| Success
+    Platform -->|"Yes"| User["get_console_user"]
+    User --> Identity["UID And Username"]
+    Identity --> Launchctl["launchctl asuser"]
+    Launchctl --> Defaults["defaults write"]
+    Defaults --> Result{"Command Succeeded?"}
+    Result -->|"Yes"| Next["Process Next Pair"]
+    Result -->|"No"| Fallback["sudo defaults write"]
+    Fallback --> FallbackResult{"Fallback Succeeded?"}
+    FallbackResult -->|"Yes"| Next
+    FallbackResult -->|"No"| Error["Return Error"]
+    Next --> More{"More Pairs?"}
+    More -->|"Yes"| Launchctl
+    More -->|"No"| Success

@@ -1,151 +1,243 @@
 # Openframe Idp Configuration
 
-Openframe Idp Configuration bootstraps and reconciles the OAuth client used by the Openframe gateway. It is supplied by the `com.openframe.oss:openframe-idp-configuration` library at version `7.0.11` and runs within the Openframe Management service. Its single component, [`IdpConfigurationScheduler`](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/openframe-idp-configuration/src/main/java/com/openframe/management/scheduler/IdpConfigurationScheduler.java), creates the gateway client when absent and applies narrowly scoped compatibility and secret-rotation updates when it already exists.
+The Openframe Idp Configuration module provisions and maintains the OAuth client used by the OpenFrame gateway. It runs inside the OpenFrame management service and stores the client in MongoDB through the shared authorization data model.
 
-The module is disabled unless `openframe.management.idp.init.enabled` is `true`. This avoids modifying registered-client data in deployments that do not opt in.
+The module is delivered by the `com.openframe.oss:openframe-idp-configuration` artifact at version `7.0.11`. Its implementation is provided by the OpenFrame OSS Library and consumed by this repository's OpenFrame management service.
 
-## Responsibilities
+Source: [IdpConfigurationScheduler.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-idp-configuration/src/main/java/com/openframe/management/scheduler/IdpConfigurationScheduler.java)
 
-- Create a confidential gateway OAuth client in the registered-client store after Management starts.
-- Maintain the two Openframe custom token grants required for Apple native sign-in and mobile signup-ticket redemption.
-- Enforce `client_secret_basic` as the gateway client's sole client-authentication method.
-- Store a password-encoded client secret and replace its stored hash after a configured secret rotation.
-- Coordinate initialization across Management replicas with a distributed ShedLock lock.
+## Purpose
 
-The scheduler does **not** expose an HTTP endpoint or authenticate users itself. OAuth endpoint behavior, authorization-server security, client registration persistence, and custom grant implementations belong to the authorization-server, data, and security libraries assembled elsewhere in the platform.
+Openframe Idp Configuration performs three related startup tasks:
 
-## Placement in the Platform
+- Creates the gateway's registered OAuth client when the client does not yet exist.
+- Adds custom grant types to clients created by older deployments.
+- Reconciles the gateway authentication method and stored client-secret hash with the current service configuration.
+
+The scheduler is deliberately scoped to the gateway client identified by `openframe.gateway.oauth.client-id`. It does not provision arbitrary OAuth clients.
+
+## Runtime Context
+
+The module is a Spring component in the management application. It is enabled only when `openframe.management.idp.init.enabled` is set to `true`.
 
 ```mermaid
 flowchart LR
-    ManagementService["Openframe Management service"] -->|"runs"| Scheduler["IdpConfigurationScheduler"]
-    Scheduler -->|"reads and writes"| ClientRepository["Registered client repository"]
-    ClientRepository -->|"persists"| ClientStore["Registered client data"]
-    Gateway["Openframe Gateway"] -->|"Basic client authentication"| AuthorizationServer["Authorization server"]
-    AuthorizationServer -->|"looks up client"| ClientStore
-    Scheduler -->|"encodes and verifies"| PasswordEncoder["Password encoder"]
+    ManagementApp["OpenFrame Management Service"] --> Scheduler["IdpConfigurationScheduler"]
+    Scheduler --> Repository["RegisteredClientMongoRepository"]
+    Repository --> Mongo["MongoDB OAuth Client Store"]
+    Scheduler --> Encoder["PasswordEncoder"]
+    Gateway["OpenFrame Gateway"] -->|"OAuth client credentials"| Idp["Authorization Server"]
+    Idp --> Mongo
 ```
 
-At startup, the Management service supplies the scheduler. The scheduler ensures that the gateway configuration and registered-client record agree for the settings it owns. The gateway then uses its configured client identifier and secret while authenticating to the authorization server, which reads the persisted registration.
+The scheduler and authorization server share the registered-client data. The management service writes the client configuration, while the authorization server reads it during client authentication and token processing. The gateway uses the configured client identifier, secret, and redirect URI when it participates in the OAuth flow.
 
-## Dependencies and Inputs
+## Core Component
 
-### Runtime collaborators
+### IdpConfigurationScheduler
 
-| Collaborator | Role in Openframe Idp Configuration |
-|---|---|
-| `RegisteredClientMongoRepository` | Finds a registered client by client ID and saves a new or reconciled record. |
-| `MongoRegisteredClient` | Persistent client representation populated during creation and amended during reconciliation. |
-| `PasswordEncoder` | Encodes a new client secret and verifies whether the configured clear-text secret matches the stored encoded value. |
-| Spring scheduling | Invokes initialization after application startup. |
-| ShedLock | Ensures only one replica runs the initialization section at a time. |
+`com.openframe.management.scheduler.IdpConfigurationScheduler` is a required-arguments, logged Spring component. Its responsibilities are concentrated in four operations:
 
-### Required configuration
+| Operation | Responsibility |
+| --- | --- |
+| `initializeDefaultIdp` | Look up the configured gateway client and choose creation or reconciliation. |
+| `create` | Build and persist a complete `MongoRegisteredClient` for a first deployment. |
+| `reconcile` | Update only settings that must be brought into line for an existing client. |
+| `syncClientSecret` | Compare the configured secret with the stored password hash and replace the hash when they differ. |
 
-The implementation reads these properties directly:
+The class depends on two collaborators:
 
-| Property | Used for |
-|---|---|
-| `openframe.management.idp.init.enabled` | Enables the component only when its value is `true`. |
-| `openframe.gateway.oauth.client-id` | Lookup key and registered OAuth client ID. |
-| `openframe.gateway.oauth.client-secret` | Gateway secret to encode on creation or rotate during reconciliation. |
-| `openframe.gateway.oauth.redirect-uri` | Redirect URI assigned when a client is first created. |
-| `security.oauth2.token.access.expiration-seconds` | Access-token lifetime assigned when a client is first created. |
-| `security.oauth2.token.refresh.expiration-seconds` | Refresh-token lifetime assigned when a client is first created. |
+- `RegisteredClientMongoRepository` reads and writes `MongoRegisteredClient` records.
+- `PasswordEncoder` hashes new secrets and checks whether the configured secret matches the stored hash.
 
-The library source does not define defaults or validate those values in this scheduler. Deployments must provide values compatible with the gateway and authorization-server configuration.
+## Initialization Lifecycle
 
-## Client Registration Contract
+The initialization method is scheduled with an initial delay of five seconds and a fixed delay of `Long.MAX_VALUE`. In practice, this makes the task a startup-oriented, one-time operation rather than a normal recurring reconciliation loop.
 
-On initial creation, the scheduler persists a client with the following policy:
+A ShedLock named `IdpConfigurationScheduler_initializeDefaultIdp` coordinates execution when multiple management-service instances start together. The lock has a maximum duration of ten minutes and a minimum duration of one minute.
 
-| Setting | Created value | Security or interoperability purpose |
-|---|---|---|
-| Client authentication | `client_secret_basic` | The gateway is treated as a confidential client and authenticates with HTTP Basic credentials. |
-| Grant types | `authorization_code`, `refresh_token`, Apple native grant, signup-ticket grant | Supports browser authorization, token refresh, Apple native exchange, and mobile signup-ticket exchange. |
-| Scopes | `openid`, `profile`, `email`, `offline_access` | Provides OpenID Connect identity scopes and refresh-token support. |
-| Redirect URIs | Configured gateway redirect URI | Establishes the callback target for the initial record. |
-| PKCE | Required | Requires proof key support for authorization-code exchanges. |
-| Authorization consent | Not required | Disables per-authorization consent for this registered client. |
-| Refresh-token reuse | Disabled | A refresh operation issues a replacement refresh token. |
-| Token lifetimes | Configured access and refresh expiration values | Applies the configured values at creation time. |
+```mermaid
+flowchart TD
+    Start["Management service starts"] --> Enabled{"Initialization enabled?"}
+    Enabled -->|"No"| Disabled["Scheduler is not created"]
+    Enabled -->|"Yes"| Delay["Wait five seconds"]
+    Delay --> Lock["Acquire ShedLock"]
+    Lock --> Lookup["Find client by configured client ID"]
+    Lookup --> Found{"Client exists?"}
+    Found -->|"No"| Create["Create and save registered client"]
+    Found -->|"Yes"| Reconcile["Reconcile grants, auth method, and secret"]
+    Create --> Release["Release lock"]
+    Reconcile --> Release
+    Release --> Complete["Initialization complete"]
+```
 
-The custom grant identifiers are:
+If repository access or persistence fails with a runtime exception, the scheduler logs the gateway client identifier and rethrows the exception. This preserves the startup failure signal instead of silently leaving the identity-provider configuration incomplete.
+
+## First-Start Client Creation
+
+When no registered client matches `openframe.gateway.oauth.client-id`, the module creates a `MongoRegisteredClient` with the following policy:
+
+| Client property | Value or source |
+| --- | --- |
+| Client ID | `openframe.gateway.oauth.client-id` |
+| Client secret | Password-encoded value from `openframe.gateway.oauth.client-secret` |
+| Authentication method | `client_secret_basic` |
+| Grant types | `authorization_code`, `refresh_token`, the Apple native grant, and the signup-ticket grant |
+| Redirect URI | `openframe.gateway.oauth.redirect-uri` |
+| Scopes | `openid`, `profile`, `email`, and `offline_access` |
+| Proof key | Required |
+| Authorization consent | Not required |
+| Access-token lifetime | `security.oauth2.token.access.expiration-seconds` |
+| Refresh-token lifetime | `security.oauth2.token.refresh.expiration-seconds` |
+| Refresh-token reuse | Disabled |
+
+The secret is never stored as the configured plaintext value. The scheduler passes it through the injected `PasswordEncoder` before saving the client.
+
+## Existing-Client Reconciliation
+
+If the client already exists, the scheduler does not replace the entire record. It performs three targeted checks and saves the record only when at least one check changes it.
+
+### Custom Grant Synchronization
+
+The scheduler adds these custom grants when they are missing:
 
 - `urn:openframe:params:oauth:grant-type:apple-native`
 - `urn:openframe:params:oauth:grant-type:signup-ticket`
 
-The scheduler deliberately does not allow the `none` authentication method. Its source documents that allowing `none` would permit authorization-code redemption using PKCE alone rather than requiring the gateway's client secret.
+A null grant collection is treated as empty. Existing grant types are preserved, and the two custom grants are added through set union. This supports upgrades from deployments that predate the custom grant types and prevents the token endpoint from rejecting the corresponding exchanges as unauthorized clients.
 
-## Initialization and Reconciliation Flow
+### Authentication-Method Synchronization
 
-The scheduled method has a five-second initial delay and a fixed delay of `Long.MAX_VALUE`, so it is intended to execute once per application lifecycle rather than repeatedly. ShedLock uses the name `IdpConfigurationScheduler_initializeDefaultIdp`, with a maximum lock duration of ten minutes and a minimum duration of one minute.
+The existing client's authentication methods are replaced with exactly `client_secret_basic` when they differ from the configured policy. The `none` method is intentionally excluded because the gateway is a confidential client and authenticates with HTTP Basic credentials. Allowing `none` would permit authorization-code redemption with PKCE alone for this client.
 
-```mermaid
-flowchart TD
-    Startup["Management service starts"] --> Wait["Wait five seconds"]
-    Wait --> Lock["Acquire distributed scheduler lock"]
-    Lock --> Lookup["Find registered client by configured client ID"]
-    Lookup --> Exists{"Client exists?"}
-    Exists -->|"no"| Create["Create configured registered client"]
-    Create --> Encode["Encode configured client secret"]
-    Encode --> SaveCreated["Save client record"]
-    Exists -->|"yes"| AddGrants["Add missing custom grants"]
-    AddGrants --> SyncAuth["Replace authentication methods if different"]
-    SyncAuth --> CheckSecret["Verify configured secret against stored hash"]
-    CheckSecret --> Changed{"Any field changed?"}
-    Changed -->|"yes"| SaveUpdated["Save reconciled client"]
-    Changed -->|"no"| LogCurrent["Log that client is current"]
-    SaveCreated --> Complete["Initialization completes"]
-    SaveUpdated --> Complete
-    LogCurrent --> Complete
-```
+### Secret Rotation
 
-Any runtime exception is logged with the configured client ID and is rethrown. Consequently, a repository, encoding, or persistence failure makes the scheduled invocation fail rather than being silently ignored.
+The scheduler verifies the configured secret against the stored hash with `PasswordEncoder.matches`. If the stored value is absent or does not match, it encodes the new secret and saves the replacement hash.
 
-## Existing-Client Update Semantics
+Secret rotation requires coordinated restarts:
 
-Reconciliation is intentionally limited. For a pre-existing record, the scheduler:
+1. Management starts and writes the hash for the new configured secret.
+2. The gateway starts with the same configured secret.
+3. The authorization server validates gateway exchanges against the updated client record.
 
-1. Adds the two custom grants if either is missing, while retaining existing grant types.
-2. Replaces the entire authentication-method set unless it exactly equals `client_secret_basic`.
-3. Encodes and saves the configured secret only when the encoder reports that it does not match the stored hash.
+Until both the stored hash and gateway configuration use the same secret, client authentication, token exchange, refresh, and revoke operations can fail with `invalid_client` or an equivalent authentication error.
 
-It does not synchronize the redirect URI, scopes, PKCE requirement, consent requirement, access-token lifetime, refresh-token lifetime, or refresh-token reuse flag for an existing client. Changing one of those properties therefore affects newly created registrations, but does not retrofit an already persisted registration through this scheduler.
+## Reconciliation Boundaries
 
-## Gateway Secret Rotation
+The existing-client path intentionally updates only custom grants, authentication methods, and the secret. It does not reconcile the existing client's redirect URI, scopes, proof-key requirement, consent requirement, token lifetimes, or refresh-token reuse setting.
+
+This distinction matters during operations:
+
+- First creation applies the complete policy shown in the creation table.
+- Subsequent startup runs preserve existing values outside the three explicit reconciliation checks.
+- Changing a redirect URI, scope set, token lifetime, or proof-key policy requires a separate migration or administrative update; changing the application configuration alone does not cause this scheduler to update the existing record.
+
+## OAuth Policy Flow
 
 ```mermaid
 sequenceDiagram
-    participant Operator
-    participant Management as "Management service"
-    participant Scheduler as "IdpConfigurationScheduler"
-    participant Store as "Registered client store"
-    participant Gateway
-    participant Authorization as "Authorization server"
-    Operator->>Management: Deploy new gateway secret
-    Operator->>Gateway: Restart with new gateway secret
-    Management->>Scheduler: Run startup initialization
-    Scheduler->>Store: Verify stored hash against configured secret
-    Scheduler->>Store: Save encoded replacement if different
-    Gateway->>Authorization: Authenticate using Basic credentials
-    Authorization->>Store: Load client and verify secret
+    participant Mgmt as Management Service
+    participant Repo as Registered Client Repository
+    participant Mongo as MongoDB
+    participant Gateway as OpenFrame Gateway
+    participant Auth as Authorization Server
+
+    Mgmt->>Repo: Find configured gateway client ID
+    Repo->>Mongo: Query registered client
+    Mongo-->>Repo: Existing client or no result
+    alt No registered client
+        Mgmt->>Mgmt: Build complete client policy
+        Mgmt->>Mgmt: Encode configured client secret
+        Mgmt->>Repo: Save new registered client
+        Repo->>Mongo: Insert client record
+    else Existing registered client
+        Mgmt->>Mgmt: Add missing custom grants
+        Mgmt->>Mgmt: Set client_secret_basic when needed
+        Mgmt->>Mgmt: Replace secret hash when needed
+        Mgmt->>Repo: Save only when a change exists
+        Repo->>Mongo: Update client record
+    end
+    Gateway->>Auth: OAuth request with configured client credentials
+    Auth->>Mongo: Read registered client policy
+    Mongo-->>Auth: Client configuration
+    Auth-->>Gateway: Authenticate or reject request
 ```
 
-Secret comparison uses the password encoder's matching operation, not an encoded-value equality check, so salted password encodings can be used safely. The scheduler source explicitly warns that Management updates the stored value at its startup while gateways read their value at their own startup. Restart Management and all gateways together during rotation. Until the configured gateway secret and persisted hash match, token exchange, token refresh, and token revocation are rejected as invalid-client authentication.
+## Configuration Inputs
 
-## Operational Considerations
+The component reads these properties through Spring value injection:
 
-- Enable the initializer only when the Management instance has access to the registered-client repository and the deployed gateway configuration is complete.
-- In a replicated Management deployment, retain the ShedLock backing configuration required by the service so initialization remains single-writer.
-- Treat `openframe.gateway.oauth.client-secret` as sensitive configuration. The scheduler logs the client ID and redirect URI after creation, but it does not log the secret.
-- When diagnosing authentication failures after a configuration change, distinguish a newly created registration from an existing registration: only grants, authentication methods, and client secret are reconciled for the latter.
-- A failed startup invocation is not retried on a short periodic interval by this component because its next fixed-delay execution is effectively deferred for the process lifetime. Correct the underlying failure and restart the Management service.
+| Property | Used for |
+| --- | --- |
+| `openframe.management.idp.init.enabled` | Enables or disables component registration. |
+| `openframe.gateway.oauth.client-id` | Identifies the gateway's registered client. |
+| `openframe.gateway.oauth.client-secret` | Supplies the gateway secret for hashing and verification. |
+| `openframe.gateway.oauth.redirect-uri` | Sets the redirect URI during first creation. |
+| `security.oauth2.token.access.expiration-seconds` | Sets the access-token TTL during first creation. |
+| `security.oauth2.token.refresh.expiration-seconds` | Sets the refresh-token TTL during first creation. |
 
-## Component Reference
+The repository and encoder are injected by Spring. The repository must point to the same OAuth registered-client store used by the authorization server, and the encoder must be compatible with the hashes already stored there.
 
-| Component | Source | Function |
-|---|---|---|
-| `IdpConfigurationScheduler` | [OpenFrame OSS Library source](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/openframe-idp-configuration/src/main/java/com/openframe/management/scheduler/IdpConfigurationScheduler.java) | Conditional, lock-protected startup task that creates or partially reconciles the gateway OAuth client. |
-|
-The module is a focused integration component: it owns only the gateway's registered-client bootstrap policy, while the wider platform supplies the Management runtime, authorization-server token processing, credential storage, and gateway request routing.
+## Security Considerations
+
+- Client secrets are persisted as password hashes, not plaintext.
+- The gateway uses `client_secret_basic`, enforcing confidential-client authentication.
+- Proof-key enforcement is enabled for newly created clients.
+- Authorization consent is disabled for the gateway's service client.
+- Refresh-token reuse is disabled for newly created clients.
+- Custom grants are explicitly allowlisted instead of accepting arbitrary grant values.
+- ShedLock reduces duplicate initialization and concurrent updates across management replicas.
+
+## Operational Behavior
+
+### Startup Ordering
+
+The five-second initial delay gives the management application time to finish basic startup before it accesses the registered-client repository. It is not a readiness probe and does not guarantee that every external dependency is available.
+
+### Multiple Replicas
+
+When multiple management instances initialize concurrently, ShedLock elects one lock holder. The lock name must remain stable across replicas for coordination to work. A lock that expires after ten minutes can allow another attempt if the original execution remains stuck longer than the configured maximum.
+
+### Logging
+
+The scheduler logs:
+
+- An error and the client identifier when initialization fails.
+- Creation of a new registered client, including the client identifier and redirect URI.
+- A no-op when the existing client is already aligned.
+- Which reconciliation categories changed when an existing client is updated.
+
+The secret itself is not included in these log messages.
+
+## Failure Modes and Recovery
+
+| Condition | Result | Recovery |
+| --- | --- | --- |
+| Initialization property is disabled | Component is not registered and no client is created or reconciled. | Enable `openframe.management.idp.init.enabled` and restart management. |
+| MongoDB lookup or save fails | The error is logged and rethrown. | Restore repository connectivity and restart or retry management initialization. |
+| Gateway secret differs from the stored hash | The stored hash is replaced during initialization. | Restart management and all gateway instances with the same secret. |
+| Existing client lacks custom grants | Missing grants are added and persisted. | Allow initialization to complete, then retry the affected OAuth exchange. |
+| Existing client allows `none` authentication | Authentication methods are replaced with `client_secret_basic`. | Ensure the gateway sends Basic authentication with the configured secret. |
+| Redirect URI or token lifetime changed after creation | The existing record is not changed by this module. | Apply a separate registered-client migration or administrative update. |
+
+## Component Relationship Summary
+
+```mermaid
+flowchart TD
+    Config["Spring configuration properties"] --> Scheduler["IdpConfigurationScheduler"]
+    Scheduler --> Policy["Gateway OAuth policy"]
+    Scheduler --> Encoder["PasswordEncoder"]
+    Encoder --> SecretHash["Encoded client-secret hash"]
+    Policy --> Client["MongoRegisteredClient"]
+    SecretHash --> Client
+    Client --> Repository["RegisteredClientMongoRepository"]
+    Repository --> Store["MongoDB"]
+    Store --> Authorization["Authorization server client validation"]
+    Authorization --> Gateway["OpenFrame Gateway OAuth flow"]
+```
+
+## Maintenance Notes
+
+When changing this module, preserve the distinction between first-start creation and existing-client reconciliation. Any new property added to the creation builder is not automatically applied to existing clients unless an explicit reconciliation rule is implemented.
+
+Changes to grant identifiers, authentication methods, or secret encoding affect the authorization server and gateway together. Validate those changes against the corresponding authorization-server configuration and the gateway's OAuth client settings before release.

@@ -1,0 +1,11 @@
+stateDiagram-v2
+    [*] --> Staged
+    Staged --> Swapped: Target moved to .prev
+    Swapped --> Verified: Service running and marker matches
+    Verified --> Clean: Staged file removed
+    Swapped --> Restoring: Startup or marker failure
+    Restoring --> RolledBack: Reserve copied to target
+    RolledBack --> Clean: Service restarted
+    Restoring --> Failed: Restore or restart fails
+    Staged --> Failed: Validation or stop failure
+    Failed --> Clean: Staged file removed

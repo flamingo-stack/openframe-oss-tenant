@@ -1,7 +1,6 @@
 flowchart LR
-    AgentServices["Agent services"] -->|"typed or raw payload"| Publisher["Nats Message Publisher"]
-    Outbox["Result outbox"] -->|"Result Publisher trait"| Publisher
-    Publisher -->|"get current client"| ConnectionManager["NATS Connection Manager"]
-    ConnectionManager -->|"connection lifecycle"| NatsServer["NATS server"]
-    Publisher -->|"JetStream publish acknowledgement"| JetStream["JetStream"]
-    NatsServer --- JetStream
+    Producers["Client Services"] --> Publisher["Nats Message Publisher"]
+    ResultStore["Result Store"] -->|"ResultPublisher"| Publisher
+    Publisher --> Manager["Nats Connection Manager"]
+    Manager --> Nats["NATS Server"]
+    Publisher --> JetStream["NATS JetStream"]

@@ -1,183 +1,323 @@
 # Nats Connection Manager
 
-Nats Connection Manager provides the OpenFrame client agent's long-lived, authenticated connection to NATS over the tenant gateway's WebSocket endpoint. It owns connection creation, exposes the current client to other agent services, notifies consumers after a reconnect, refreshes credentials when NATS requests them, and replaces a connection whose event loop appears stalled.
+The Nats Connection Manager is the OpenFrame client service responsible for creating, publishing, monitoring, and replacing the client’s NATS connection. It centralizes connection credentials, access-token authentication, local-development TLS configuration, reconnect signaling, and stalled-connection recovery.
 
-The implementation is supplied by the `openframe_agent_lib` Cargo dependency from [OpenFrame OSS Library](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/clients/openframe-client/src/services/nats_connection_manager.rs). This tenant repository runs that library through the OpenFrame client agent; the dependency is pinned to version `v0.0.5` in this repository's ecosystem.
+The module is implemented in the OpenFrame OSS Library and runs as part of the OpenFrame client through the `openframe_agent_lib` artifact. The tenant repository consumes that artifact at version `v0.0.5`.
 
-## Responsibilities
+## Purpose And Scope
 
-- Build a WebSocket NATS URL from the configured gateway base URL and the current access token.
-- Configure the NATS client identity and machine identifier header.
-- Optionally install a locally trusted TLS configuration when the agent is in local mode.
-- Retain the current `async_nats::Client` behind a Tokio watch channel so consumers always retrieve the most recently installed client.
-- Publish a reconnect event only after an initial successful connection has already occurred.
-- Perform bounded reauthentication when the NATS client invokes its authentication URL callback.
-- Slow reconnection substantially while tenant deactivation suspends the client.
-- Detect an apparently stalled client event loop and replace its client instance while avoiding false positives caused by scheduler delays or temporary suspension.
+The Nats Connection Manager provides a single connection lifecycle abstraction for client services that communicate through NATS. Its responsibilities are to:
 
-## Position in the Agent
+- Build an `async_nats` connection to the client gateway’s WebSocket NATS endpoint.
+- Supply the server-assigned machine name and the locally persisted machine identifier.
+- Attach a bearer access token when one is available.
+- Reauthenticate when the NATS client requests an authentication URL refresh.
+- Apply development-only TLS settings.
+- Expose the current client to dependent services through a watch channel.
+- Notify subscribers after an established connection is replaced by a later connection.
+- Detect an event loop stall and replace the client.
+- Reduce reconnect pressure while the device is suspended or deactivated.
 
-The manager is a shared transport boundary. Command, execution, remote-access, telemetry, and publishing services obtain the active NATS client through `get_client()`. Services that need to rebuild subscriptions can observe client replacement through `on_client_replaced()`. Consumers that only need to react to a successful reconnect can use `subscribe_reconnect()`.
+The service does not publish application messages itself. Message-specific behavior belongs to consumers such as the Nats Message Publisher and the client’s logging, heartbeat, execution, and listener services.
+
+## Location And Ownership
+
+- **Implementation:** `clients/openframe-client/src/services/nats_connection_manager.rs`
+- **Owning artifact:** `openframe_agent_lib`
+- **Source repository:** [OpenFrame OSS Library source](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/services/nats_connection_manager.rs)
+- **Runtime:** OpenFrame client process
+- **Primary external library:** `async_nats`
+
+The implementation is supplied by OpenFrame OSS Library rather than defined locally in OpenFrame OSS Tenant. This document describes the behavior assembled into the tenant’s client runtime.
+
+## Architecture Overview
+
+The manager is a shared, cloneable service. It owns a replaceable `async_nats::Client`, configuration and authentication collaborators, and two notification channels. The channels separate two concerns: observing the current client and reacting specifically to reconnect replacement events.
 
 ```mermaid
 flowchart LR
-    AgentConfig["Agent Configuration Service"] -->|"access token and server machine ID"| Manager["Nats Connection Manager"]
-    InitialConfig["Initial Configuration Service"] -->|"local mode"| Manager
-    TlsProvider["Local TLS Config Provider"] -->|"TLS client config"| Manager
-    AuthService["Agent Auth Service"] -->|"reauthenticate"| Manager
-    Deactivation["Deactivation Service"] -->|"suspension state"| Manager
-    MachineId["Machine ID Service"] -->|"local machine ID"| Manager
-    Manager -->|"WebSocket NATS connection"| Gateway["Tenant Gateway"]
-    Gateway -->|"NATS protocol"| Nats["NATS Server"]
-    Manager -->|"current client watch value"| Consumers["Agent Listeners and Publishers"]
-    Manager -->|"reconnect broadcast"| ReconnectConsumers["Reconnect-Aware Services"]
+    ClientRuntime["OpenFrame Client Runtime"] --> Manager["Nats Connection Manager"]
+    Manager --> Nats["NATS WebSocket Endpoint"]
+    Manager --> Config["Agent Configuration Service"]
+    Manager --> Auth["Agent Auth Service"]
+    Manager --> TLS["Local TLS Config Provider"]
+    Manager --> Initial["Initial Configuration Service"]
+    Manager --> Deactivation["Deactivation Service"]
+    Manager --> Machine["Machine ID Service"]
+    Manager --> Current["Current Client Watch Channel"]
+    Manager --> Reconnect["Reconnect Broadcast Channel"]
+    Current --> Consumers["NATS Consumers"]
+    Reconnect --> Consumers
 ```
 
-## Core API
+### Collaborator Responsibilities
 
-| Component | Role |
+| Collaborator | Use In This Module |
 | --- | --- |
-| `NatsConnectionManager::new` | Initializes empty client state, the reconnect broadcast channel, activity tracking, connection URL dependencies, authentication, suspension, TLS, and machine identity services. |
-| `connect` | Creates and stores an authenticated `async_nats::Client`. It is the initial connection path and the replacement path used by the watchdog. |
-| `get_client` | Returns an `Arc<Client>` from the latest watch value. It fails if `connect` has not installed a client. |
-| `on_client_replaced` | Returns a Tokio watch receiver that observes replacement of the optional client value. |
-| `subscribe_reconnect` | Returns a broadcast receiver for a post-initial `Connected` event. |
-| `start_connection_watchdog` | Starts the background probe loop that identifies inactivity and replaces a stalled client. |
+| `AgentConfigurationService` | Reads the server-assigned machine ID and access token. |
+| `AgentAuthService` | Performs token reauthentication during an NATS authentication callback. |
+| `LocalTlsConfigProvider` | Creates a TLS client configuration for local mode. |
+| `InitialConfigurationService` | Determines whether local mode is active. |
+| `DeactivationService` | Identifies suspended operation and changes reconnect behavior. |
+| `MachineIdService` | Supplies the local machine ID sent in the `MACHINE_ID_HEADER` header. |
+| `async_nats::Client` | Provides the live NATS connection and byte statistics. |
+| Tokio `watch` channel | Publishes the current optional client and client replacements. |
+| Tokio `broadcast` channel | Announces reconnects after the first successful connection. |
 
-The manager deliberately offers two distinct notifications:
+## Core State
 
-- **Client replacement watch** signals that a client object was installed, including the initial successful connection. It suits code that must resubscribe using the new object.
-- **Reconnect broadcast** signals a subsequent `Connected` event from the NATS client. The first connection is excluded with an atomic `connected_once` guard, so it represents recovery rather than application start-up.
+`NatsConnectionManager` contains the following state:
 
-## Connection Establishment
+- `client`: An `Arc<watch::Sender<Option<Arc<Client>>>>`. It starts as `None` and is replaced with a shared client after `connect` succeeds.
+- `last_activity`: A mutex-protected `Instant` used by the watchdog to measure how long the connection has been inactive.
+- `reconnect_tx`: A bounded broadcast sender with capacity 16. It emits only when a connection succeeds after an earlier connection was already established.
+- `nats_server_url`: The configured server base URL. The manager appends `/ws/nats` to create the connection URL.
+- Service collaborators: Configuration, authentication, TLS, initial-configuration, deactivation, and machine-ID services.
 
-`connect()` first reads the server-assigned machine identifier from Agent Configuration Service and the local machine identifier from Machine ID Service. The server-assigned identifier becomes the NATS connection name. The local identifier is sent in the `MACHINE_ID_HEADER` custom header, preserving both identities where they have different roles.
+The manager is `Clone`, but clones share the same client channel, activity timestamp, and reconnect sender. Cloning therefore creates additional handles to one connection lifecycle rather than independent connection managers.
 
-The connection URL is formed as the configured NATS server URL plus the `/ws/nats` path and an `authorization` query parameter containing the current access token. NATS uses the fixed device username `machine` and an empty password. The client retries the initial connection, accepts an unlimited number of reconnect attempts, and pings every ten seconds.
+## Public API
+
+### `new`
+
+`new` constructs the manager and initializes its channels. The current client is initially absent, and the activity timestamp is initialized to the current time. The reconnect channel is created with a capacity of 16 notifications.
+
+The constructor receives all runtime collaborators explicitly, which keeps connection setup and recovery logic dependent on services rather than global state.
+
+### `connect`
+
+`connect` performs one complete connection attempt:
+
+1. Reads the server-assigned machine ID from the agent configuration service.
+2. Reads the local machine ID from the machine ID service.
+3. Builds the endpoint by appending `/ws/nats` to `nats_server_url`.
+4. Configures the NATS client name as the server-assigned machine ID.
+5. Uses the fixed NATS device credentials: user `machine` and an empty password.
+6. Enables retry on initial connection and unlimited reconnect attempts.
+7. Registers reconnect-delay, event, authentication, and WebSocket-header callbacks.
+8. Adds local TLS configuration only when initial configuration reports local mode.
+9. Connects through `async_nats`.
+10. Replaces the current client in the watch channel and records activity.
+
+A failed connection returns an error with the context `Failed to connect to NATS server`; it does not publish a client to consumers.
+
+### `get_client`
+
+`get_client` returns the current `Arc<Client>`. If `connect` has not succeeded, it returns an error explaining that the NATS client is not initialized and that `connect()` must be called first.
+
+The watchdog uses this method before inspecting connection statistics. Consumers can use it when they need the current live client, while `on_client_replaced` is available when they need to react to replacement.
+
+### `on_client_replaced`
+
+`on_client_replaced` returns a `watch::Receiver<Option<Arc<Client>>>`. A receiver observes the current client value and receives an update whenever `connect` publishes a new client, including the initial client.
+
+This channel is appropriate for long-lived consumers that must switch to the newest client after a stall recovery.
+
+### `subscribe_reconnect`
+
+`subscribe_reconnect` returns a broadcast receiver for reconnect events. The event is emitted only after the manager has already connected once and then receives a later `Event::Connected` notification. The initial successful connection does not produce a reconnect notification.
+
+This distinction prevents consumers from treating initial startup as a recovery event.
+
+### `start_connection_watchdog`
+
+`start_connection_watchdog` spawns a Tokio task that probes the connection every 15 seconds. The task runs independently of the caller and continues until the process or task is stopped.
+
+The watchdog watches for stalled event-loop activity rather than merely checking the nominal connection state. It compares the client’s inbound and outbound byte counters between probes and replaces the client when the counters remain unchanged beyond the current stall window.
+
+## Connection Configuration
+
+The `async_nats::ConnectOptions` configuration establishes the following behavior:
+
+| Option | Behavior |
+| --- | --- |
+| Connection name | Uses the server-assigned machine ID. |
+| NATS credentials | Uses user `machine` with an empty password. |
+| Initial retries | Retries the initial connection. |
+| Reconnect count | Allows unlimited reconnect attempts. |
+| Reconnect delay | Normally waits five seconds between attempts. |
+| Suspended delay | Waits five minutes between attempts while suspended. |
+| Ping interval | Sends or expects protocol pings every ten seconds. |
+| WebSocket endpoint | Connects to `{server URL}/ws/nats`. |
+| Machine header | Adds the local machine ID under `MACHINE_ID_HEADER`. |
+| Authorization header | Adds `Bearer {access token}` when a usable token exists. |
+
+The reconnect delay callback also records activity. This prevents an active reconnect cycle from being mistaken for an entirely idle connection by the watchdog.
+
+## Authentication And Headers
+
+### Access-Token Header
+
+The WebSocket header callback calls `AgentConfigurationService::get_access_token`. If the result is non-empty and can be converted to a valid header value, the manager inserts an `Authorization` header containing a bearer token.
+
+If no usable token is available, the callback returns an otherwise empty header map and logs a warning. It deliberately does not return an error: an error from this callback would prevent the authentication URL callback from handling a gateway-issued authentication challenge.
+
+### Reauthentication
+
+The authentication URL callback invokes `AgentAuthService::reauthenticate` unless the client is suspended. Reauthentication is limited to ten seconds:
+
+```mermaid
+flowchart TD
+    Challenge["NATS Authentication Challenge"] --> Suspended{{"Client Suspended?"}}
+    Suspended -->|"Yes"| LocalFailure["Return Authentication Error"]
+    Suspended -->|"No"| Reauth["Run Reauthentication With 10 Second Timeout"]
+    Reauth --> Outcome{{"Reauthentication Succeeds?"}}
+    Outcome -->|"Yes"| RetryURL["Return NATS Connection URL"]
+    Outcome -->|"No"| AuthFailure["Return Authentication Error"]
+    Outcome -->|"Timeout"| TimeoutFailure["Return Timeout Authentication Error"]
+```
+
+Suspension intentionally causes local authentication failure instead of repeatedly contacting the gateway. This works with the longer reconnect delay to reduce load while the client is suspended.
+
+### Local-Mode TLS
+
+The manager checks `InitialConfigurationService::is_local_mode`. When local mode is enabled, it asks `LocalTlsConfigProvider` for a development TLS configuration and attaches it to the NATS connection options. In non-local mode, no custom TLS configuration is added by this module.
+
+## Connection Lifecycle
+
+The normal lifecycle is:
 
 ```mermaid
 sequenceDiagram
-    participant Caller as Agent Startup
+    participant Runtime as Client Runtime
     participant Manager as Nats Connection Manager
-    participant Config as Agent Configuration Service
-    participant Machine as Machine ID Service
-    participant Tls as Local TLS Config Provider
-    participant Gateway as Tenant Gateway
+    participant Config as Configuration Services
     participant Nats as NATS Server
-    Caller->>Manager: connect()
-    Manager->>Config: get machine ID and access token
-    Manager->>Machine: get local machine ID
-    Manager->>Manager: Build WebSocket URL
-    alt local mode enabled
-        Manager->>Tls: create TLS config
-        Tls-->>Manager: TLS client config
-    end
-    Manager->>Gateway: Connect with authorization and machine header
-    Gateway->>Nats: Upgrade and forward NATS traffic
+    participant Consumer as NATS Consumer
+    Runtime->>Manager: Construct with service collaborators
+    Runtime->>Manager: connect()
+    Manager->>Config: Read machine IDs and connection settings
+    Manager->>Nats: Connect to /ws/nats with headers and callbacks
     Nats-->>Manager: Connected client
-    Manager->>Manager: Replace watch client value
-    Manager-->>Caller: Success
+    Manager->>Manager: Publish client through watch channel
+    Manager-->>Consumer: Current client becomes available
+    Runtime->>Manager: start_connection_watchdog()
+    Nats-->>Manager: Reconnect event after connection loss
+    Manager-->>Consumer: Broadcast reconnect notification
 ```
 
-### Development TLS behavior
+The client is placed into the watch channel only after `async_nats` returns a successful client. Consumers therefore never receive a partially initialized client from this manager.
 
-The TLS provider is consulted only when Initial Configuration Service reports local mode. Failure to create this development TLS configuration fails the connection attempt with context. In non-local mode, the manager does not add a custom TLS client configuration.
+## Watchdog And Stall Recovery
 
-## Authentication and Reconnection
+The watchdog uses these timing constants:
 
-The NATS client's authentication URL callback is the credential-refresh path. When invoked, it first checks whether the Deactivation Service has suspended the agent. A suspended client returns an authentication error immediately; it does not call the gateway to refresh credentials.
+- Probe interval: 15 seconds.
+- Maximum acceptable probe gap: 45 seconds.
+- Initial and reset stall window: 90 seconds.
+- Maximum stall window: 30 minutes.
+- Suspended reconnect delay and watchdog grace period: five minutes.
 
-Otherwise, the manager calls `AgentAuthService::reauthenticate()` with a ten-second timeout. A successful refresh is followed by an asynchronous access-token read and reconstruction of the WebSocket URL. Authentication failure, token-read failure, and timeout are each converted into NATS authentication errors, allowing the NATS client to continue according to its reconnection policy.
+At each probe, the watchdog performs the following checks:
+
+1. Measures how long it has been since the previous watchdog tick.
+2. If scheduling was delayed by more than 45 seconds, re-arms its health state and does not judge the connection.
+3. If the device is suspended, grants a five-minute grace period.
+4. Gets the current client; if none exists, waits for a later probe.
+5. Reads inbound and outbound byte counters from `client.statistics()`.
+6. Records activity when either counter changes.
+7. Measures the idle duration when counters do not change.
+8. Replaces the client when idle time reaches the current stall window.
+
+When replacing a stalled client, the watchdog drops its local client reference, calls `connect`, publishes the new client through the watch channel, and resets its byte-counter baseline. A successful replacement widens the next stall window by a factor of three, up to 30 minutes. Sustained healthy traffic resets the window to 90 seconds after at least 90 seconds of healthy activity.
 
 ```mermaid
 flowchart TD
-    AuthRequest["NATS requests a fresh authentication URL"] --> Suspended{"Client suspended?"}
-    Suspended -->|"yes"| Skip["Return authentication error"]
-    Suspended -->|"no"| Refresh["Reauthenticate with ten second timeout"]
-    Refresh --> RefreshOk{"Refresh successful?"}
-    RefreshOk -->|"no"| AuthError["Return authentication error"]
-    RefreshOk -->|"yes"| Token["Read refreshed access token"]
-    Token --> TokenOk{"Token available?"}
-    TokenOk -->|"no"| TokenError["Return authentication error"]
-    TokenOk -->|"yes"| NewUrl["Return refreshed WebSocket URL"]
-```
-
-### Suspension-aware reconnect delay
-
-The reconnect-delay callback records activity for every attempt. Under normal conditions it logs the attempt and waits five seconds. When the Deactivation Service indicates that the tenant is gone or the agent is suspended, it waits five minutes instead. This avoids frequent WebSocket upgrade attempts against an unavailable tenant gateway, while automatically returning to the normal delay when suspension ends.
-
-The event callback logs all NATS events. It broadcasts a reconnect signal only when `Event::Connected` occurs after the first connected event. A full watch notification is separate from this event callback and occurs whenever `connect()` successfully installs a client.
-
-## Watchdog and Client Replacement
-
-`start_connection_watchdog()` spawns a Tokio task that probes every 15 seconds. It uses the NATS client's inbound and outbound byte counters as the primary activity signal and maintains a separately updated last-activity timestamp. Activity is recorded at successful connection, reconnect attempts, observed byte-counter changes, and during intentional suspension grace.
-
-The watchdog does not interpret every quiet interval as failure:
-
-- If Tokio schedules a probe more than 45 seconds after the previous probe, it re-arms activity tracking rather than judging the connector.
-- While suspended, it extends a grace deadline by five minutes and skips liveness judgment.
-- A client must remain inactive for the current stall window before replacement.
-- The initial stall window is 90 seconds.
-- Following a successful replacement, the stall window is multiplied by three, capped at 30 minutes. After at least 90 seconds of observed healthy activity, it returns to 90 seconds.
-
-When the inactivity threshold is crossed, the manager releases its local client reference, calls `connect()` to build a new instance, stores it in the watch channel on success, and resets the byte-counter baseline. Failures are logged; the watchdog continues probing so it can attempt a later recovery.
-
-```mermaid
-flowchart TD
-    Start["Start watchdog"] --> Tick["Wait fifteen seconds"]
-    Tick --> Gap{"Probe delay exceeds forty five seconds?"}
-    Gap -->|"yes"| Rearm["Record activity and re-arm"]
+    Tick["Probe Every 15 Seconds"] --> Gap["Measure Scheduler Gap"]
+    Gap --> GapCheck{{"Gap Greater Than 45 Seconds?"}}
+    GapCheck -->|"Yes"| Rearm["Re-arm Health State"]
+    GapCheck -->|"No"| Suspension["Check Suspension Grace"]
     Rearm --> Tick
-    Gap -->|"no"| Suspend{"Client suspended or grace active?"}
-    Suspend -->|"yes"| Grace["Record activity and skip judgment"]
-    Grace --> Tick
-    Suspend -->|"no"| Client{"Current client available?"}
-    Client -->|"no"| Tick
-    Client -->|"yes"| Bytes{"Traffic counters changed?"}
-    Bytes -->|"yes"| Healthy["Record activity and possibly reset window"]
+    Suspension --> Grace{{"Within Grace Period?"}}
+    Grace -->|"Yes"| MarkActive["Record Activity"]
+    Grace -->|"No"| Client["Get Current NATS Client"]
+    MarkActive --> Tick
+    Client --> Available{{"Client Available?"}}
+    Available -->|"No"| Tick
+    Available -->|"Yes"| Stats["Read Inbound And Outbound Bytes"]
+    Stats --> Changed{{"Counters Changed?"}}
+    Changed -->|"Yes"| Healthy["Record Activity And Continue"]
+    Changed -->|"No"| Idle["Measure Idle Duration"]
     Healthy --> Tick
-    Bytes -->|"no"| Idle{"Idle duration reaches stall window?"}
-    Idle -->|"no"| Tick
-    Idle -->|"yes"| Replace["Connect and replace client"]
-    Replace --> ReplaceOk{"Replacement succeeded?"}
-    ReplaceOk -->|"yes"| Widen["Widen stall window"]
-    Widen --> Tick
-    ReplaceOk -->|"no"| Tick
+    Idle --> Stall{{"Idle Reaches Stall Window?"}}
+    Stall -->|"No"| Tick
+    Stall -->|"Yes"| Replace["Connect And Replace Client"]
+    Replace --> Window["Widen Stall Window After Success"]
+    Window --> Tick
 ```
 
-## State and Concurrency Model
+### Why Byte Counters Are Used
 
-The stored client is `Option<Arc<Client>>` carried by a Tokio `watch::Sender`. The option is empty until the first successful connection. Replacing the client with `send_replace` atomically publishes the new `Arc<Client>` to watch receivers. `get_client()` borrows and clones the latest value, so callers retain a stable reference even if a later watchdog cycle installs a newer client.
+The watchdog does not rely only on `connection_state()`. A connection can remain nominally present while its event loop is no longer making progress. Changes in inbound or outbound byte counters provide a simple activity signal. The manager also updates activity during reconnect attempts and grace periods so expected recovery behavior is not confused with a stall.
 
-A Tokio broadcast channel with capacity 16 carries reconnect notifications. It is intentionally event-oriented rather than state-oriented: a slow receiver can lag and must handle the normal broadcast receiver behavior for missed messages. By contrast, watch receivers always observe the latest client state.
+### Scheduler-Delay Protection
 
-The last-activity timestamp is an `Arc<Mutex<Instant>>`. It is shared by connection callbacks and the watchdog. The first-connected marker is an `AtomicBool`, allowing the asynchronous NATS event callback to distinguish start-up from reconnection without a mutex.
+Tokio scheduling can be delayed by process suspension, host load, or other runtime conditions. If a probe observes a gap greater than 45 seconds, the watchdog records activity and resets its healthy period rather than immediately replacing the client. This avoids false positives caused by a delayed watchdog task.
 
-## Operational Guidance
+## Reconnect Signaling
 
-### Expected logs
+There are two distinct notification paths:
 
-The manager logs the NATS hostname when initiating a connection, logs each NATS event, reports normal reconnect attempts, and records errors for a stalled event loop or failed replacement. Reauthentication logs its start, success, and failure conditions. These messages are the primary evidence when diagnosing a client that repeatedly reconnects or cannot authenticate.
+1. **Client watch updates:** Every successful `connect` call replaces the optional client in the watch channel. Consumers can obtain the new client directly.
+2. **Reconnect broadcasts:** The `Event::Connected` callback sends on the broadcast channel only after the first connection has already occurred. Consumers can use this event to rebuild subscriptions or refresh connection-dependent state.
 
-### Common failure modes
+The manager does not itself resubscribe application subjects. It exposes the signal required for higher-level services to perform that work.
 
-| Condition | Observable behavior | Manager response |
-| --- | --- | --- |
-| No initial connection | `get_client()` reports that the NATS client is not initialized. | Initial-connect retry remains enabled; callers must not assume a client exists before `connect()` succeeds. |
-| Access token expires | NATS invokes the authentication URL callback. | Reauthenticates with a ten-second limit and returns a URL built with the refreshed token. |
-| Reauthentication fails or times out | The NATS callback receives an authentication error. | Logs the condition and leaves reconnection handling to the NATS client. |
-| Tenant is suspended or removed | Authentication is skipped and reconnect attempts are infrequent. | Uses a five-minute reconnect delay and watchdog grace window. |
-| Client event loop stops making progress | Byte counters and recorded activity remain unchanged beyond the stall window. | Creates and publishes a replacement client, progressively widening the threshold after successful replacements. |
-| Runtime scheduling pause | A watchdog iteration occurs after a large timing gap. | Re-arms activity rather than declaring a stall. |
+## Error And Suspension Behavior
 
-## Integration Considerations
+The module applies conservative failure behavior:
 
-Code that publishes agent state or receives NATS commands should treat `get_client()` as fallible and should be prepared for connection replacement. Subscription-owning components should use `on_client_replaced()` to receive the latest client and recreate any client-bound subscriptions. Components that only need to resume work after network recovery can use `subscribe_reconnect()`.
+- Initial connection failures are returned to the caller with context.
+- Reauthentication failures become `async_nats::AuthError` values.
+- Reauthentication timeouts fail after ten seconds.
+- Suspended clients skip reauthentication and use a five-minute reconnect delay.
+- A missing client produces an explicit initialization error from `get_client`.
+- A failed watchdog replacement is logged and retried by a later watchdog cycle.
+- A missing access token does not prevent connection setup; the manager logs a warning and continues without the authorization header.
 
-The Nats Connection Manager does not define message subjects, payload serialization, delivery acknowledgement semantics, or durable result handling. Those belong to the surrounding agent publisher, listener, delivery, and result-store components. It concentrates transport identity, authentication continuity, suspension behavior, and liveness recovery in one place.
+This design lets the client remain resilient to transient network failures while avoiding aggressive retry behavior when the device is known to be suspended.
 
-## Source and Scope
+## Integration Guidance
 
-- **Library:** `openframe_agent_lib` from OpenFrame OSS Library, pinned by this repository at `v0.0.5`.
-- **Implementation:** [nats_connection_manager.rs](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/clients/openframe-client/src/services/nats_connection_manager.rs).
-- **Runtime role:** used by the OpenFrame client agent assembled and delivered by OpenFrame OSS Tenant.
+A client service integrating with the manager should follow this pattern conceptually:
+
+1. Construct the manager with the configured NATS server URL and required service dependencies.
+2. Call `connect` before requesting the current client.
+3. Start the watchdog once the manager is part of the long-lived client runtime.
+4. Use `get_client` for immediate access to the current connection.
+5. Use `on_client_replaced` when a service must switch to a new client instance.
+6. Use `subscribe_reconnect` when a service must react to reconnect events, such as rebuilding subscriptions.
+7. Treat the optional watch value as absent until the first successful connection.
+
+Consumers should not assume that an `Arc<Client>` remains the current client forever. A watchdog replacement can publish a newer client, so long-lived consumers should observe the replacement channel when their subscriptions or state are tied to a particular client instance.
+
+## Operational Considerations
+
+- The NATS endpoint is derived from configuration by appending `/ws/nats`; this module does not expose or validate a separate route configuration.
+- The local machine ID header and server-assigned connection name intentionally represent different identifiers.
+- The client uses unlimited reconnect attempts, so process-level shutdown must stop the owning runtime or task when appropriate.
+- The reconnect channel has bounded capacity. Subscribers should consume notifications promptly and treat a notification as a signal to inspect current state rather than as a durable event log.
+- Stall replacement increases the stall window after successful recovery, limiting repeated replacement churn when a host repeatedly exhibits slow or intermittent progress.
+- Access tokens are read at header-callback time, allowing reconnects to use the latest persisted token.
+
+## Testing Surface
+
+The source includes a test-only `use_client_for_tests` helper that injects an `async_nats::Client` into the manager’s watch channel. This supports tests that need to exercise consumers or watchdog behavior without performing a complete production connection setup.
+
+The helper is compiled only for tests and is not part of the runtime API. Production code should use `connect` and the public observation methods.
+
+## Related Runtime Responsibilities
+
+The Nats Connection Manager is infrastructure for several client concerns but deliberately keeps their responsibilities separate:
+
+- Message publishing belongs to the Nats Message Publisher.
+- Log streaming uses the logging NATS streaming service.
+- Execution, remote-access, heartbeat, timezone, and inventory services define their own message payloads and subjects.
+- Authentication and token persistence belong to the agent authentication and configuration services.
+- Device suspension policy belongs to the deactivation service.
+
+Those services depend on the connection lifecycle without duplicating connection establishment, authentication-header construction, or stall recovery.
+
+## Summary
+
+Nats Connection Manager provides the OpenFrame client’s resilient NATS transport boundary. It creates a WebSocket NATS client with machine identity and bearer authentication, supports local TLS, refreshes authentication when required, exposes client replacement through Tokio channels, and uses activity-based watchdog recovery to replace stalled connections. Suspension-aware backoff and bounded reconnect signaling keep recovery behavior responsive without creating unnecessary gateway or NATS load.

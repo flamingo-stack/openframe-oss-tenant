@@ -1,10 +1,7 @@
 flowchart TD
-    Start["ACL Operation Requested"] --> WindowsCheck{"Windows target?"}
-    WindowsCheck -->|"yes"| RunCommands["Run Windows ACL commands"]
-    WindowsCheck -->|"no"| NoOp["Return successful no-op"]
-    RunCommands --> CommandResult{"Command succeeded?"}
-    CommandResult -->|"yes"| Continue["Continue remaining steps"]
-    CommandResult -->|"no"| Warning["Log warning and continue"]
-    Continue --> ReturnSuccess["Return success"]
-    Warning --> ReturnSuccess
-    NoOp --> ReturnSuccess
+    Start["Executable path"] --> Owner["Set Administrators as owner"]
+    Owner --> Inheritance["Remove inherited permissions"]
+    Inheritance --> System["LocalSystem: full control"]
+    System --> Admin["Administrators: full control"]
+    Admin --> Users["Users: read and execute"]
+    Users --> Result["Return operation result"]

@@ -1,15 +1,8 @@
-sequenceDiagram
-    participant Handler as Handler
-    participant Ledger as Result Store Ledger
-    participant Database as Embedded Result Database
-    participant Outbox as Result Outbox
-    participant Runner as Outbox Run Manager
-    participant Bus as Message Bus
-    Handler->>Ledger: delivery_settle(subject, result message)
-    Ledger->>Database: Write settled ledger record
-    Ledger->>Database: Write outbox payload in same transaction
-    Ledger-->>Handler: Settlement complete
-    Runner->>Outbox: Read pending payload
-    Runner->>Bus: Publish result
-    Bus-->>Runner: Publish succeeds
-    Runner->>Outbox: Remove delivered payload
+stateDiagram-v2
+    [*] --> InFlight: delivery_accept
+    InFlight --> AwaitingRestart: delivery_await_restart
+    InFlight --> Deferred: delivery_defer
+    InFlight --> Settled: delivery_settle
+    AwaitingRestart --> Settled: delivery_settle_awaiting_restart
+    Deferred --> Settled: delivery_settle_orphaned
+    Settled --> Settled: repeat delivery_record

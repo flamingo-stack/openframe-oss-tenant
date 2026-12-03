@@ -1,14 +1,17 @@
 sequenceDiagram
     participant Runner as Test Runner
-    participant Suite as Test Suite
-    participant Tenant as OpenFrame Tenant
-    participant Verify as Test Verification
-    participant Report as Slack Listener
+    participant Support as Test Support
+    participant Auth as Auth Flow
+    participant Api as API Client
+    participant System as OpenFrame Services
+    participant Report as Report Listener
 
-    Runner->>Suite: Discover and execute selected tests
-    Suite->>Tenant: Authenticate and invoke API or UI workflow
-    Tenant-->>Suite: Return response or rendered state
-    Suite->>Verify: Assert typed DTO, database state, or UI result
-    Verify-->>Suite: Test outcome
-    Suite->>Report: Publish lifecycle result
-    Report-->>Runner: Aggregate run summary
+    Runner->>Support: Initialize configuration and fixtures
+    Runner->>Auth: Establish test authentication
+    Auth->>System: Authenticate against tenant services
+    System-->>Auth: Return session or token data
+    Runner->>Api: Execute domain test operations
+    Api->>System: Send API or GraphQL requests
+    System-->>Api: Return test data and results
+    Api-->>Runner: Provide assertions and outcomes
+    Runner->>Report: Publish execution results

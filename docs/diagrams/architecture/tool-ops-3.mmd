@@ -1,9 +1,17 @@
-stateDiagram-v2
-    [*] --> Idle
-    Idle --> Locked: "try_lock succeeds"
-    Idle --> BusyResponse: "try_lock conflicts"
-    BusyResponse --> Idle
-    Locked --> Updating: "mark_busy"
-    Locked --> Idle: "ToolLock dropped"
-    Updating --> Released: "ToolOpGuard dropped"
-    Released --> Idle: "lock released"
+sequenceDiagram
+    participant Workflow as Tool Workflow
+    participant Ops as ToolOps
+    participant Guard as ToolOpGuard
+    participant RunLoop as Tool Run Loop
+
+    Workflow->>Ops: try_lock(tool_agent_id)
+    Ops-->>Workflow: ToolLock or Busy
+    Workflow->>Guard: mark_busy()
+    Workflow->>RunLoop: Perform update or restart work
+    RunLoop->>Ops: Check release marker when waiting
+    Workflow->>Guard: Drop guard
+    Guard->>Ops: Remove busy marker
+    Guard->>Ops: Add release marker
+    RunLoop->>Ops: take_released(tool_agent_id)
+    Ops-->>RunLoop: Release consumed
+    RunLoop->>Workflow: Resume eligible tool work

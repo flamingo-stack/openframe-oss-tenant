@@ -1,149 +1,244 @@
 # Last Known Good Service
 
-The Last Known Good Service protects the OpenFrame Client update lifecycle by keeping a durable copy of the binary that was most recently promoted as safe, plus a small version anchor. It also records that the current client booted and manages updater transcript retention. The implementation is supplied by the `openframe_agent_lib` Cargo dependency from [OpenFrame OSS Library](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/clients/openframe-client/src/services/last_known_good_service.rs) and runs inside this repository's OpenFrame Client distribution.
+The Last Known Good Service provides durable rollback protection for the OpenFrame client. It records the version of a client binary that has been accepted as bootable, stores a reserve copy of the currently running executable, writes an atomic boot marker, and manages updater transcripts.
 
-## Responsibilities
+The implementation is provided by the `openframe_agent_lib` artifact in the OpenFrame OSS Library and runs as part of the OpenFrame client. Source: [last_known_good_service.rs](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/services/last_known_good_service.rs).
 
-- **Anchor a known-good version.** `promote` records a version in `last_known_good.json` and creates a reserve copy of the currently running executable.
-- **Preserve recoverability.** The reserve binary is written through a temporary file, flushed, then renamed into place so a power loss cannot leave a successfully renamed but unwritten backup.
-- **Bootstrap safely.** `seed_if_missing` initializes the anchor on first run and only reconstructs a missing reserve when its recorded version matches the binary currently running.
-- **Provide update lifecycle paths.** The service exposes the reserve path, boot-marker path, and unique timestamped updater transcript paths.
-- **Bound diagnostic storage.** `prune_transcripts` retains the requested number of newest updater logs and attempts to remove older ones.
+## Purpose and Responsibilities
 
-The service is local-only: it does not publish messages or call remote APIs. Its durable state is held in the client-managed secured directory and log directory.
+The Last Known Good Service coordinates three forms of local update state:
 
-## Architecture
+- **Last-known-good anchor**: JSON containing the accepted client version.
+- **Reserve executable**: A copy of the currently running executable, stored beside that executable with the `.lkg` suffix.
+- **Boot marker**: A temporary, atomically renamed marker containing the build version that successfully reached the marker-writing stage.
 
-```mermaid
-flowchart TD
-    ClientRuntime["OpenFrame Client Runtime"] --> UpdateLifecycle["Update Lifecycle"]
-    UpdateLifecycle --> LastKnownGood["Last Known Good Service"]
-    LastKnownGood --> DirectoryManager["Directory Manager"]
-    DirectoryManager --> SecuredDirectory["Secured Directory"]
-    DirectoryManager --> LogsDirectory["Logs Directory"]
-    LastKnownGood --> RunningBinary["Current Executable"]
-    LastKnownGood --> ReserveBinary["Reserve Binary with .lkg Suffix"]
-    LastKnownGood --> VersionAnchor["last_known_good.json"]
-    LastKnownGood --> BootMarker["boot.marker"]
-    LastKnownGood --> UpdateTranscripts["Updater Transcript Logs"]
-```
+It also creates timestamped updater transcript paths and removes older updater logs according to a caller-provided retention count.
 
-### Durable artifacts
+The service does not perform the update itself, decide whether a version is semantically safe, or launch a rollback. Instead, it supplies durable state and paths to the update and recovery flows that use them.
 
-| Artifact | Location | Purpose | Writer |
-|---|---|---|---|
-| Version anchor | Secured directory, `last_known_good.json` | Stores the promoted version as JSON. | `promote` through atomic write support. |
-| Reserve binary | Next to the current executable, with an `.lkg` suffix | Holds a byte-for-byte copy of the executable that was running during promotion. | `copy_running_to_reserve`, called by `promote`. |
-| Boot marker | Secured directory, `boot.marker` | Contains the build-time `OPENFRAME_VERSION` for the booted client. | `write_boot_marker`. |
-| Update transcript | Logs directory, named `updater-<target-version>-<timestamp>.log` | Supplies a distinct updater diagnostic file per target version and UTC timestamp. | Callers use `new_transcript_path`. |
-
-The exact base directories are supplied by `DirectoryManager`. The service calls `ensure_directories` during construction before it resolves and uses its state paths.
-
-## Component Model
-
-`LastKnownGoodService` owns five paths:
-
-- `anchor_file_path` for the JSON version anchor.
-- `boot_marker_path` for boot recording.
-- `logs_dir` for updater transcripts.
-- `current_exe`, obtained from the running process environment.
-- `reserve_path`, derived by appending `.lkg` to the current executable path.
-
-| Operation | Behavior | Failure handling |
-|---|---|---|
-| `new` | Ensures managed directories exist, resolves the current executable, and derives persistent paths. | Returns contextual errors when directory setup or executable discovery fails. |
-| `load` | Reads the JSON anchor with quarantine-aware JSON loading and returns its version when present. | Propagates read or parse errors with the anchor path in context. |
-| `promote` | Copies and flushes the active binary into the reserve, then atomically persists the supplied version. | Returns an error; the anchor is not written if copying the reserve fails. |
-| `seed_if_missing` | Establishes or repairs protection according to the current anchor and reserve state. | Logs anchor-read failure, treats it as missing, and tries to seed from the active binary. |
-| `write_boot_marker` | Writes the running build version to a temporary marker and renames it into place. | Returns contextual filesystem errors. |
-| `new_transcript_path` | Generates a UTC timestamped log path for a target version. | Pure path construction. |
-| `prune_transcripts` | Keeps the newest configured number of matching updater logs. | Logs directory-read and individual deletion errors, without failing the caller. |
-
-## Promotion Data Flow
-
-```mermaid
-sequenceDiagram
-    participant Update as Update Lifecycle
-    participant Lkg as Last Known Good Service
-    participant Binary as Current Executable
-    participant Reserve as Reserve Binary
-    participant Anchor as Version Anchor
-    Update->>Lkg: promote(target version)
-    Lkg->>Binary: copy to temporary reserve
-    Lkg->>Reserve: flush temporary reserve data
-    Lkg->>Reserve: rename temporary reserve into place
-    Lkg->>Anchor: atomically write version JSON
-    Lkg-->>Update: promotion complete
-```
-
-Promotion deliberately establishes the reserve before persisting the anchor. This ordering avoids declaring a version known-good when the corresponding local binary copy could not be created. The reserve write has an additional durability step: the temporary copy is synchronized before rename.
-
-## Bootstrap and Recovery Semantics
-
-At startup, `seed_if_missing` compares three facts: the readable anchor, the existence of the reserve binary, and the compiled-in running version.
-
-```mermaid
-flowchart TD
-    Start["Seed Last Known Good"] --> Load["Load Version Anchor"]
-    Load --> AnchorReserve{"Anchor and reserve present?"}
-    AnchorReserve -->|"yes"| Ready["Keep Existing Protection"]
-    AnchorReserve -->|"no"| AnchorMatches{"Anchor matches running version?"}
-    AnchorMatches -->|"yes"| Rebuild["Promote Running Binary"]
-    AnchorMatches -->|"no"| HasAnchor{"Anchor exists?"}
-    HasAnchor -->|"yes"| Degraded["Leave Reserve Unset and Warn"]
-    HasAnchor -->|"no"| Seed["Promote Running Binary"]
-```
-
-### Outcomes
-
-1. **Anchor and reserve exist:** no work is performed.
-2. **Anchor exists, reserve is missing, and versions match:** the current executable rebuilds the reserve through `promote`.
-3. **Anchor exists, reserve is missing, and versions differ:** the service warns that rollback protection is degraded and does not overwrite the reserve with an unverified running binary. A later verified update must rebuild it.
-4. **Anchor is missing or cannot be loaded:** the service treats the state as uninitialized and promotes the current binary. A load error is logged before this fallback.
-
-This conservative mismatch behavior is significant: the anchor represents a previously verified version, while the currently executing version may be new or otherwise not suitable to become the fallback merely because the reserve disappeared.
-
-## Transcript Retention Flow
+## Architecture Overview
 
 ```mermaid
 flowchart LR
-    LogsDirectory["Logs Directory"] --> Scan["Find updater log files"]
-    Scan --> Metadata["Read modification times"]
-    Metadata --> Count{"More than keep limit?"}
-    Count -->|"no"| Retain["Retain All Matching Logs"]
-    Count -->|"yes"| Sort["Sort Newest First"]
-    Sort --> Delete["Delete Entries Beyond Limit"]
+    DirectoryManager["Directory Manager"] --> LastKnownGoodService["Last Known Good Service"]
+    LastKnownGoodService --> Anchor["last_known_good.json"]
+    LastKnownGoodService --> Reserve["Running executable.lkg"]
+    LastKnownGoodService --> Marker["boot.marker"]
+    LastKnownGoodService --> Transcripts["Updater transcripts"]
+    LastKnownGoodService --> FsUtilities["Atomic write and JSON quarantine utilities"]
 ```
 
-Only regular directory entries whose names begin with `updater-` and end with `.log` are candidates. Entries without accessible metadata or modification times are excluded. Deletion continues per file; a failure to delete one transcript is logged and does not stop attempts for later candidates.
+### Construction and State
 
-## Relationship to the Client Update Lifecycle
+`LastKnownGoodService::new` derives all paths from a `DirectoryManager` and the process executable:
 
-The Last Known Good Service is one element of the client-side update and startup safety boundary:
+| State | Location or derivation | Role |
+| --- | --- | --- |
+| Anchor | Secured directory plus `last_known_good.json` | Stores the accepted version as JSON. |
+| Boot marker | Secured directory plus `boot.marker` | Records the build version after a successful boot-stage operation. |
+| Reserve | Current executable path plus `.lkg` | Stores a recoverable copy of the running binary. |
+| Logs | Directory manager's logs directory | Stores updater transcripts. |
+| Current executable | Operating system process executable path | Source copied when promoting a version. |
 
-- The client update and update-handler services coordinate pending updates, launching, failure handling, and reporting the running version.
-- The client information and update-state services persist client version and update phase information.
-- The Last Known Good Service maintains the independent local fallback artifact and version anchor used to identify a previously promoted executable.
-- Platform binary writing, updater launching, process management, and cleanup components perform platform-specific replacement and cleanup work.
+Construction ensures that the secured directory exists before returning the service. It also fails if the current executable path cannot be determined.
 
-Those neighboring capabilities are separate components. This service does not itself perform rollback, replace executables, or decide whether an update is valid; it supplies the persisted known-good state and operational paths that those lifecycle stages can use.
+## Core Data Model
 
-## Operational Notes
+The persisted anchor is intentionally small:
 
-- The version stored in the anchor and boot marker comes from the compile-time `OPENFRAME_VERSION` value when seeding or writing a boot marker. `promote` accepts an explicit version from its caller.
-- The JSON anchor is read through quarantine-aware filesystem support, protecting normal reads from malformed state files while surfacing contextual errors.
-- `promote` requires sufficient permission to read the running binary, create its sibling reserve file, and update the secured state directory.
-- Logs created elsewhere using `new_transcript_path` should retain the `updater-` prefix and `.log` extension if they are intended to participate in pruning.
-- Transcript timestamps have second resolution. Callers that require collision resistance for multiple same-version operations within one second must coordinate their own usage.
+```rust
+#[derive(Debug, Serialize, Deserialize)]
+struct LastKnownGood {
+    version: String,
+}
+```
 
-## Maintenance Guidance
+The service itself is cloneable and holds the paths needed for all operations:
 
-When changing this module, preserve these invariants:
+```text
+anchor_file_path  -> secured directory / last_known_good.json
+boot_marker_path  -> secured directory / boot.marker
+logs_dir          -> configured logs directory
+current_exe       -> executable currently running
+reserve_path      -> current executable plus .lkg
+```
 
-1. Do not write the version anchor before a valid reserve has been created and flushed.
-2. Keep anchor and marker replacement atomic through temporary-file rename patterns.
-3. Do not rebuild a missing reserve from a running version that differs from the recorded anchor.
-4. Keep the secured directory distinct from ordinary logs and retain contextual filesystem errors for supportability.
-5. Treat transcript cleanup as best-effort so stale diagnostics cannot prevent the client from starting or updating.
+The anchor and marker are version metadata. The reserve is the binary payload used by a separate recovery or update mechanism.
 
-The authoritative implementation is [last_known_good_service.rs](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/clients/openframe-client/src/services/last_known_good_service.rs) in OpenFrame OSS Library.
+## Promotion Workflow
+
+`promote(version)` establishes the currently running binary as the last known good version. It performs the operations in this order:
+
+1. Copy the running executable to a temporary reserve path ending in `.lkg.tmp`.
+2. Flush the temporary reserve with `sync_all`.
+3. Rename the temporary reserve to the final `.lkg` path.
+4. Serialize the supplied version to pretty-printed JSON.
+5. Atomically write the JSON anchor.
+6. Log the accepted version and reserve path.
+
+The temporary copy, flush, and rename sequence prevents a partially written reserve from being mistaken for a valid rollback binary after a crash or power loss. The anchor is written only after the reserve has been installed.
+
+```mermaid
+flowchart TD
+    Start["Promote version"] --> Copy["Copy running executable to temporary reserve"]
+    Copy --> Flush["Flush temporary reserve"]
+    Flush --> Install["Rename temporary reserve to .lkg"]
+    Install --> Serialize["Serialize accepted version"]
+    Serialize --> AnchorWrite["Atomically write anchor JSON"]
+    AnchorWrite --> Complete["Promotion complete"]
+    Copy --> Failure["Return error"]
+    Flush --> Failure
+    Install --> Failure
+    Serialize --> Failure
+    AnchorWrite --> Failure
+```
+
+If copying, flushing, renaming, serialization, or writing fails, `promote` returns an error with contextual information. It does not silently claim that the version is good.
+
+## Loading the Anchor
+
+`load()` reads the anchor through `read_json_or_quarantine`. This utility returns a typed JSON-file state, allowing the service to distinguish a missing file from a successfully parsed file while delegating malformed-file quarantine behavior to the shared filesystem layer.
+
+The result is:
+
+- `Some(version)` when the anchor exists and parses successfully.
+- `None` when the anchor is missing.
+- An error when reading or processing the anchor fails.
+
+A missing anchor is logged at debug level. The method does not create state or infer a version from the running executable.
+
+## Seeding Missing State
+
+`seed_if_missing()` uses the compile-time `OPENFRAME_VERSION` as the running version and reconciles the anchor with the reserve file.
+
+```mermaid
+flowchart TD
+    Seed["Seed if missing"] --> Load["Load anchor"]
+    Load --> HasAnchor{{"Anchor exists?"}}
+    HasAnchor -->|"No"| PromoteRunning["Promote running build"]
+    HasAnchor -->|"Yes"| HasReserve{{"Reserve exists?"}}
+    HasReserve -->|"Yes"| Nothing["Leave state unchanged"]
+    HasReserve -->|"No"| SameVersion{{"Running version matches anchor?"}}
+    SameVersion -->|"Yes"| Rebuild["Rebuild reserve from running binary"]
+    SameVersion -->|"No"| Degraded["Log degraded rollback protection"]
+    PromoteRunning --> Done["Complete"]
+    Nothing --> Done
+    Rebuild --> Done
+    Degraded --> Done
+```
+
+The cases are:
+
+| Anchor | Reserve | Running version | Behavior |
+| --- | --- | --- | --- |
+| Missing | Any | Current build | Promote the running binary and create both reserve and anchor. |
+| Present | Present | Any | Do nothing because the persisted state is complete. |
+| Present | Missing | Matches anchor | Rebuild the reserve from the running binary. |
+| Present | Missing | Differs from anchor | Leave the reserve unset and warn that rollback protection is degraded. |
+
+If loading the anchor fails, the method treats it as missing for seeding purposes, logs a warning, and attempts promotion. This makes startup self-healing for unreadable or quarantined anchor state while still surfacing the underlying load problem in logs.
+
+## Boot Marker
+
+`write_boot_marker()` writes `OPENFRAME_VERSION` to a temporary marker path and then renames it to `boot.marker`. The rename makes the visible marker transition atomic from the perspective of readers.
+
+```mermaid
+sequenceDiagram
+    participant Service as Last Known Good Service
+    participant Temp as Temporary marker
+    participant Marker as Boot marker
+    Service->>Temp: Write build version
+    Service->>Marker: Rename temporary marker
+    Marker-->>Service: Marker available
+```
+
+The method returns an error if either the temporary write or rename fails. The marker path is exposed through `boot_marker_path()` for update or startup coordination code.
+
+A boot marker should be interpreted as a local progress signal, not as a replacement for the last-known-good anchor. The anchor identifies the accepted reserve, while the marker records the version written by the current build at boot-marker time.
+
+## Paths and Accessors
+
+The service exposes two paths without exposing its internal path fields:
+
+- `reserve_path()` returns the final `.lkg` executable path.
+- `boot_marker_path()` returns the secured `boot.marker` path.
+
+`new_transcript_path(target_version)` returns a path in the configured logs directory with this naming pattern:
+
+```text
+updater-<target-version>-<UTC timestamp>.log
+```
+
+The timestamp format is `YYYYMMDDHHMMSS` in UTC. The method only constructs the path; it does not create or open the file.
+
+## Transcript Retention
+
+`prune_transcripts(keep)` scans the configured logs directory and considers only regular directory entries whose names start with `updater-` and end with `.log`.
+
+The service:
+
+1. Reads the logs directory.
+2. Collects each matching file's modification time and path.
+3. Sorts transcripts newest first.
+4. Keeps the newest `keep` entries.
+5. Attempts to remove all older entries.
+
+If the directory cannot be read, pruning logs a warning and returns without failing the caller. Individual deletion failures also produce warnings while allowing pruning to continue.
+
+A `keep` value greater than or equal to the number of matching transcripts produces no deletions. The retention policy is based on filesystem modification time, not the timestamp embedded in the filename.
+
+## Failure and Durability Behavior
+
+The service is designed around conservative persistence:
+
+- Reserve data is flushed before its temporary path is renamed into place.
+- Anchor JSON is written through the shared atomic-write utility.
+- Boot markers are written to a temporary path and then renamed.
+- Missing state is recoverable through `seed_if_missing()`.
+- A reserve is not rebuilt from a mismatched running version.
+- Filesystem failures include path-specific context in returned errors where the operation is expected to fail the caller.
+- Best-effort maintenance, such as transcript pruning, logs warnings instead of propagating errors.
+
+These choices separate correctness-critical update state from operational cleanup. Promotion and marker publication fail visibly; transcript retention does not interrupt the client because an old log cannot be removed.
+
+## Integration Boundaries
+
+The Last Known Good Service depends directly on two client subsystems:
+
+- **Directory management**: obtains the secured and logs directories and ensures required directories exist.
+- **Filesystem utilities**: provides atomic anchor writes and JSON loading with quarantine handling.
+
+It is intended to be used alongside client update and startup services. Those callers can use the reserve path for recovery, use the anchor version to reason about the accepted binary, write a boot marker after startup progress, and create transcript paths for update diagnostics. The supplied implementation does not define those caller workflows, so their sequencing and rollback policy remain outside this module.
+
+The service is part of the OpenFrame OSS Library's `openframe_agent_lib` artifact, consumed by the OpenFrame OSS Tenant's OpenFrame client at the pinned library release line documented by the repository's dependency metadata.
+
+## Operational Invariants
+
+Maintainers should preserve these invariants when changing the implementation:
+
+1. The final reserve path must never be replaced directly by an incompletely copied executable.
+2. The anchor should not be published before the reserve copy is durable and installed.
+3. Anchor loading must continue to distinguish missing state from parsed state.
+4. A missing reserve must not be rebuilt from a running version that differs from the anchor.
+5. Boot-marker publication must remain atomic.
+6. Transcript pruning must match only updater transcript files and must retain the newest entries.
+7. Path construction must continue to use `DirectoryManager` rather than duplicating platform-specific directory rules.
+
+## Component Reference
+
+| Component | Role |
+| --- | --- |
+| `LastKnownGoodService` | Owns durable paths and coordinates last-known-good state. |
+| `new` | Initializes paths, directories, executable location, and reserve location. |
+| `load` | Reads and parses the last-known-good anchor. |
+| `promote` | Copies the running binary and publishes its accepted version. |
+| `seed_if_missing` | Repairs or initializes missing anchor and reserve state. |
+| `reserve_path` | Returns the rollback executable path. |
+| `boot_marker_path` | Returns the boot marker path. |
+| `write_boot_marker` | Atomically publishes the current build version as a boot marker. |
+| `new_transcript_path` | Builds a timestamped updater log path. |
+| `prune_transcripts` | Retains the newest configured number of updater logs. |
+
+## Source and Version Context
+
+The implementation documented here comes from the OpenFrame OSS Library source at commit `7a569d782b661df3a80986fb78063b66ec1c244b`. The OpenFrame OSS Tenant consumes the library's client functionality as part of its `openframe-client` service; the service code itself is maintained in the library rather than duplicated in the tenant repository.

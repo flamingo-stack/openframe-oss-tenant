@@ -1,7 +1,8 @@
 flowchart TD
-    Setup["Test Setup"] --> SelectPlan["Select TenantPlan"]
-    Setup --> SelectStatus["Select TenantStatus"]
-    SelectPlan --> BuildDto["Build Tenant Test DTO"]
-    SelectStatus --> BuildDto
-    BuildDto --> ExerciseFlow["Exercise Test Flow"]
-    ExerciseFlow --> AssertResult["Assert Tenant-Aware Result"]
+    Start["Tenant Test Begins"] --> SelectPlan["Select TenantPlan"]
+    Start --> SelectStatus["Select TenantStatus"]
+    SelectPlan --> BuildData["Build Tenant Test Data"]
+    SelectStatus --> BuildData
+    BuildData --> Execute["Execute Tenant Flow"]
+    Execute --> Assert["Assert Tenant Behavior"]
+    Assert --> End["End"]

@@ -1,8 +1,9 @@
 flowchart LR
-    ToolInstall["Tool Installation Service"] -->|"save and set state"| Inventory["Installed Tools Service"]
-    ToolUpdate["Tool Agent Update Service"] -->|"read and save"| Inventory
-    ToolUninstall["Tool Uninstall Service"] -->|"read and delete"| Inventory
-    ToolRuntime["Tool Run and Kill Services"] -->|"use installed metadata"| Inventory
-    Inventory -->|"secured directory"| Directories["Directory Manager"]
-    Inventory -->|"JSON inventory"| Disk["Local secured storage"]
-    Inventory -->|"InstalledTool records"| Model["Installed Tool model"]
+    ClientRuntime["OpenFrame Client Runtime"] --> Service["Installed Tools Service"]
+    Service --> Model["InstalledTool Records"]
+    Service --> Directory["Directory Manager"]
+    Directory --> Secured["Secured Client Directory"]
+    Service --> ReadJson["read_json"]
+    Service --> AtomicWrite["atomic_write"]
+    ReadJson --> File["installed_tools.json"]
+    AtomicWrite --> File

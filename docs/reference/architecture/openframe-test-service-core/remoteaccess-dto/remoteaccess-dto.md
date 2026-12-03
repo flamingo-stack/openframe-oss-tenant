@@ -1,99 +1,150 @@
 # Remoteaccess Dto
 
-Remoteaccess Dto supplies the small Java data-transfer-object layer used by the OpenFrame test service when it reads remote-access request audit history. It is implemented in the `com.openframe.oss:openframe-test-service-core` library, version `7.0.11`, which this repository consumes. The module models a cursor-based audit row and the technician identity embedded in that row or in a remote session.
+## Overview
 
-The implementation is provided by the OpenFrame OSS Library rather than by a source file in this repository:
+The Remoteaccess Dto module defines the test-service data-transfer objects used to represent remote-access audit data and the technicians associated with those records. It belongs to the OpenFrame OSS Library test-service core artifact and is consumed by this repository through the `com.openframe.oss:openframe-test-service-core` dependency, pinned at version `7.0.11`.
 
-- [RemoteAccessRequestEdge source](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/openframe-test-service-core/src/main/java/com/openframe/test/data/dto/remoteaccess/RemoteAccessRequestEdge.java)
-- [RemoteAccessTechnician source](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/openframe-test-service-core/src/main/java/com/openframe/test/data/dto/remoteaccess/RemoteAccessTechnician.java)
+The module is intentionally small and serialization-focused. It does not open remote-access sessions, enforce authorization, call APIs, or persist data. Instead, it supplies stable Java bean shapes that test flows can use when mapping GraphQL or API responses into typed objects.
 
-## Purpose and scope
+The source files are maintained in the OpenFrame OSS Library:
 
-The DTOs allow test code to deserialize GraphQL-style connection results without coupling assertions to transport JSON. `RemoteAccessRequestEdge` represents one entry in a paginated request-audit connection. Its `node` is a `RemoteAccessRequestAudit`, while its `cursor` is the opaque pagination position returned with that entry. `RemoteAccessTechnician` is the compact identity representation nested in audit and session records.
+- [`RemoteAccessRequestEdge.java`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-test-service-core/src/main/java/com/openframe/test/data/dto/remoteaccess/RemoteAccessRequestEdge.java)
+- [`RemoteAccessTechnician.java`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-test-service-core/src/main/java/com/openframe/test/data/dto/remoteaccess/RemoteAccessTechnician.java)
 
-The module is intentionally a model-only boundary:
+## Purpose and Scope
 
-- It does not issue remote-access requests, modify policies, or manage sessions.
-- It carries values emitted by the remote-access API so end-to-end tests can inspect them.
-- It tolerates additive API fields during JSON binding through `@JsonIgnoreProperties(ignoreUnknown = true)`.
+Remoteaccess Dto provides two complementary representations:
 
-## Architecture overview
+1. `RemoteAccessRequestEdge` models one item in a cursor-based connection. It contains the audit node and the cursor used for pagination.
+2. `RemoteAccessTechnician` models the compact technician identity embedded in a remote-access session or audit row.
+
+Together, these types support test code that needs to inspect remote-access request history while keeping pagination metadata and nested technician identity explicit.
+
+## Architecture Overview
+
+Remoteaccess Dto sits at the boundary between remote-access test operations and serialized response data. The test-service layer obtains a response, Jackson materializes the response into DTO instances, and test assertions inspect the resulting node and technician values.
 
 ```mermaid
 flowchart LR
-    TestCase["Remote access session test"] -->|"queries audit history"| Api["Remote access API"]
-    Api -->|"returns connection payload"| Edge["RemoteAccessRequestEdge"]
-    Edge -->|"node"| Audit["RemoteAccessRequestAudit"]
-    Edge -->|"cursor"| Cursor["Pagination cursor"]
-    Audit -->|"technician"| Technician["RemoteAccessTechnician"]
-    Audit -->|"session"| Session["Remote session"]
+    TestFlow["Remote-access test flow"] --> Response["Serialized remote-access response"]
+    Response --> Jackson["Jackson deserialization"]
+    Jackson --> Edge["RemoteAccessRequestEdge"]
+    Edge --> Audit["RemoteAccessRequestAudit"]
+    Audit --> Technician["RemoteAccessTechnician"]
+    Edge --> Cursor["Pagination cursor"]
 ```
 
-`RemoteAccessRequestAudit` and the remote-session model are neighboring DTOs that provide the edge payload. The audit model contains request identity, device identity, session kind, current status, resolved access mode, policy and decision metadata, reason, lifecycle timestamps, technician, and an optional linked session.
+`RemoteAccessRequestAudit` is referenced by `RemoteAccessRequestEdge`, but its definition is not part of the supplied core components. This document therefore describes it only as the audit node carried by the edge and does not infer its fields.
 
 ## Components
 
-### Remote Access Request Edge
+### RemoteAccessRequestEdge
 
-`RemoteAccessRequestEdge` is the connection-edge DTO.
+`RemoteAccessRequestEdge` represents an individual edge in a cursor-paginated remote-access request connection.
 
-| Property | Type | Responsibility |
+| Field | Type | Role |
 |---|---|---|
-| `node` | `RemoteAccessRequestAudit` | Holds the audit record for one remote-access request. |
-| `cursor` | `String` | Holds the cursor associated with that result for connection pagination. |
+| `node` | `RemoteAccessRequestAudit` | The remote-access audit record represented by this edge. |
+| `cursor` | `String` | The opaque pagination position associated with the edge. |
 
-The class uses Lombok `@Data`, `@Builder`, `@NoArgsConstructor`, and `@AllArgsConstructor`. Consequently it supports Jackson deserialization, fluent test-fixture construction, generated accessors, and value-oriented utility methods.
+The class uses Lombok annotations to provide the standard DTO lifecycle:
 
-### Remote Access Technician
+- `@Data` generates accessors, `equals`, `hashCode`, and `toString`.
+- `@Builder` supports readable fixture and test-object construction.
+- `@NoArgsConstructor` supports Jackson and other bean-oriented deserializers.
+- `@AllArgsConstructor` supports direct construction in tests.
+- `@JsonIgnoreProperties(ignoreUnknown = true)` allows the response to contain fields that this DTO does not model.
 
-`RemoteAccessTechnician` is the embedded technician projection.
+The class does not validate the cursor or transform the audit node. It preserves the response structure so callers can apply pagination and assertions at a higher level.
 
-| Property | Type | Responsibility |
+### RemoteAccessTechnician
+
+`RemoteAccessTechnician` is a compact technician identity object embedded in a remote-access session or audit row.
+
+| Field | Type | Role |
 |---|---|---|
-| `id` | `String` | Identifies the technician associated with the audit row or session. |
-| `name` | `String` | Supplies the technician display name. |
+| `id` | `String` | Technician identifier. |
+| `name` | `String` | Technician display name. |
 
-Like the edge type, it uses Lombok for constructors, accessors, a builder, and standard value methods. Unknown JSON properties are ignored, preserving compatibility when the API expands the technician payload.
+Like `RemoteAccessRequestEdge`, the class is a Jackson-friendly Lombok DTO. Unknown response properties are ignored, which keeps the test model tolerant of server-side fields added outside the two-field technician projection.
 
-## Data flow
+The source comment identifies this object as a technician copy embedded in a session or audit row. It should therefore be treated as a snapshot or nested representation, not as the authoritative technician entity.
 
-The remote-access session test demonstrates the module's read path. After it creates and resolves a request, it queries request audit history for a device. The returned connection is traversed through its nodes and edges: tests find a record by `requestId`, validate the resolved request state and technician identity, and verify that every edge provides a nonblank cursor.
+## Data Flow
+
+A typical remote-access test data flow uses the types as follows:
 
 ```mermaid
-sequenceDiagram
-    participant Test as "Remote access test"
-    participant Api as "Remote access API"
-    participant Connection as "Request audit connection"
-    participant Edge as "RemoteAccessRequestEdge"
-    participant Audit as "RemoteAccessRequestAudit"
-
-    Test->>Api: Query requests for a device
-    Api->>Connection: Return audit connection
-    Connection->>Edge: Provide edge and cursor
-    Edge->>Audit: Provide audit node
-    Audit->>Test: Expose status, policy, technician, and session
-    Test->>Test: Assert ordering, fields, and pagination
+flowchart TD
+    Start["Remote-access request history returned"] --> Deserialize["Deserialize connection edges"]
+    Deserialize --> Edge["Create RemoteAccessRequestEdge"]
+    Edge --> ReadNode["Read audit node"]
+    ReadNode --> ReadTechnician["Read embedded RemoteAccessTechnician"]
+    Edge --> ReadCursor["Read cursor"]
+    ReadCursor --> NextPage["Use cursor for the next page"]
+    ReadTechnician --> Assertions["Assert technician identity or audit details"]
+    ReadNode --> Assertions
 ```
 
-## Remote-access behavior represented by the DTOs
+The DTO layer does not decide whether a next page exists. It only carries the cursor supplied by the response. Pagination control remains the responsibility of the test flow or service code that consumes the edge.
 
-Although these classes do not implement business rules, their enclosing test flow establishes what the serialized audit data must expose:
+## Serialization and Compatibility
 
-1. A request audit row identifies the request and device and reports the request's current status.
-2. The row retains the resolved access mode and the policy scope from which that mode was chosen.
-3. The decision source distinguishes policy, user, and technician decisions when a request is settled.
-4. The audit row retains the technician identity and links to the session opened by an approved request when one exists.
-5. Audit entries are read newest first, and edge cursors support page traversal.
+Both DTOs are designed for tolerant response handling:
 
-The test flow covers policy modes including approval-required, silent access, and deny access. It also verifies lifecycle outcomes such as approval, revocation, session termination, and expiration. These semantics are asserted by the remote-access test suite; they are not encoded in `RemoteAccessRequestEdge` or `RemoteAccessTechnician` themselves.
+- A no-argument constructor permits reflective construction during deserialization.
+- Bean accessors generated by Lombok expose the fields to Jackson.
+- `@JsonIgnoreProperties(ignoreUnknown = true)` prevents additional response fields from breaking deserialization.
+- Nullable Java fields are not rejected by annotations in the supplied source. Required-field validation, if any, must occur in the consuming test or service layer.
 
-## Integration context
+The model uses `String` for identifiers and cursors. This preserves the serialized representation and avoids imposing formatting or numeric assumptions on IDs and opaque pagination tokens.
 
-The module is part of the test-service DTO catalog. It is consumed at runtime by this repository's `openframe-test` service through the OpenFrame OSS Library. The related remote-access tests use it to validate API responses after exercising the platform's remote-access policies and sessions.
+## Construction Patterns
 
-Keep this DTO layer forward-compatible when updating the test client:
+The generated builder is appropriate for test fixtures and focused assertions:
 
-- Preserve the no-argument constructor required for JSON binding.
-- Preserve `@JsonIgnoreProperties(ignoreUnknown = true)` unless the API contract is intentionally made strict.
-- Treat `cursor` as an opaque value; tests should assert its availability rather than infer its format.
-- Keep the technician projection minimal unless a test requires another stable API field.
+```java
+RemoteAccessTechnician technician = RemoteAccessTechnician.builder()
+    .id("technician-id")
+    .name("Technician")
+    .build();
+```
+
+`RemoteAccessRequestEdge` can similarly be assembled with an audit node and cursor when a test needs a local fixture. The concrete fields of `RemoteAccessRequestAudit` are outside the supplied component set and should be obtained from its defining source before constructing a detailed audit fixture.
+
+## Relationships and Boundaries
+
+Remoteaccess Dto has a narrow relationship graph:
+
+- `RemoteAccessRequestEdge` owns the connection-edge shape.
+- `RemoteAccessRequestEdge.node` refers to `RemoteAccessRequestAudit`, which supplies the audit payload.
+- `RemoteAccessTechnician` supplies nested technician identity for a session or audit row.
+- The surrounding test-service code is responsible for fetching responses, controlling pagination, and asserting behavior.
+
+No direct dependency on the tenant repository's application services is shown in the supplied component definitions. The types arrive through the OpenFrame OSS Library test-service core artifact at runtime.
+
+## Error Handling and Unknown Fields
+
+Remoteaccess Dto does not throw domain-specific errors and does not perform validation. Its main compatibility behavior is ignoring unknown JSON properties. This is useful for integration tests because the DTO can continue to deserialize when the server adds fields that are irrelevant to the test.
+
+Consumers should still distinguish between:
+
+- An absent `node`, which may indicate an incomplete or unexpected response.
+- A null or empty `cursor`, whose meaning depends on the connection protocol.
+- An absent technician identity, which may be valid for some audit records or may require an assertion failure in a specific test.
+
+Those interpretations are intentionally left to the consuming test scenario because the supplied DTOs do not encode such policies.
+
+## Testing Considerations
+
+When using Remoteaccess Dto in tests:
+
+1. Assert the audit node fields relevant to the scenario rather than relying on the DTO's generated `toString` output.
+2. Treat cursors as opaque values and pass them back unchanged when testing pagination.
+3. Verify technician `id` and `name` independently when both identity and display behavior matter.
+4. Include unknown JSON properties in compatibility tests if the response contract is expected to evolve.
+5. Avoid assuming that the embedded technician object is a full technician resource; the supplied model contains only an identifier and display name.
+
+## Module Summary
+
+Remoteaccess Dto is a lightweight contract layer for remote-access test data. `RemoteAccessRequestEdge` preserves the connection structure and pagination cursor, while `RemoteAccessTechnician` preserves the nested technician identity used by remote-access sessions or audit records. Lombok supplies the ordinary DTO mechanics, and Jackson configuration makes deserialization resilient to additional response fields. The module contains no operational remote-access behavior; its value is the stable, typed representation it gives to higher-level test flows.

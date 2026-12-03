@@ -1,7 +1,8 @@
 flowchart TD
-    Start["Open remote feature"] --> Attempt["Start MeshCentral session"]
-    Attempt --> Ready{"Session ready?"}
-    Ready -->|"yes"| Feature["Use desktop, shell, or file manager"]
-    Ready -->|"no, first attempt"| Recover["Return to device details"]
-    Recover --> Attempt
-    Ready -->|"no, second attempt"| Fail["Report session failure"]
+    DeviceList["Devices Page"] --> DeviceDetails["Device Details Page"]
+    DeviceDetails --> Desktop["Remote Desktop Page"]
+    DeviceDetails --> Shell["Remote Shell Page"]
+    DeviceDetails --> Files["File Manager Page"]
+    Desktop --> Canvas["Canvas Session"]
+    Shell --> Terminal["xterm.js Terminal"]
+    Files --> FileRows["Remote File Rows"]

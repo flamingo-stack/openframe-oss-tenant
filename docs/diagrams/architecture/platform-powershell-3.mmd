@@ -1,16 +1,23 @@
 sequenceDiagram
-    participant Caller
-    participant Resolver as Platform Powershell
-    participant Env as Windows environment
-    participant FS as Windows filesystem
-    Caller->>Resolver: get_powershell_path()
-    Resolver->>Env: read WINDIR
-    alt WINDIR unavailable
-        Resolver->>Env: read SystemRoot
+    participant Caller as OpenFrame Client
+    participant Helper as get_powershell_path
+    participant Resolver as resolve_system32_exe
+    participant Env as Process Environment
+    participant FS as Windows File System
+    Caller->>Helper: Request executable path
+    Helper->>Resolver: Provide System32 relative path and fallback
+    Resolver->>Env: Read WINDIR
+    alt WINDIR is absent
+        Resolver->>Env: Read SystemRoot
+    else WINDIR is present
+        Resolver->>Resolver: Keep WINDIR
     end
-    Resolver->>FS: check joined System32 executable path
+    Resolver->>FS: Check constructed path
     alt File exists
-        Resolver-->>Caller: absolute executable path
-    else File unavailable
-        Resolver-->>Caller: powershell.exe fallback
+        FS-->>Resolver: Existing file
+        Resolver-->>Helper: Absolute path
+    else File is missing or directory is unavailable
+        FS-->>Resolver: Failed check
+        Resolver-->>Helper: Bare fallback name
     end
+    Helper-->>Caller: String path

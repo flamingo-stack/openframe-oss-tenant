@@ -1,168 +1,209 @@
 # Model Remote Access Mode
 
-Model Remote Access Mode is the Rust domain contract that represents an install-time remote-access override for an OpenFrame device. It supplies a closed set of policy choices, a stable backend and persisted representation, and tolerant parsing for values read from existing configuration.
+The Model Remote Access Mode module defines the device-level remote-access override that can be preset by an installation command. It is a small Rust model shared by the OpenFrame client: the enum provides the supported policy values, while conversion methods keep persisted configuration and backend messages aligned with the backend wire format.
 
-The implementation is provided by the `openframe_agent_lib` crate from [OpenFrame OSS Library](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/clients/openframe-client/src/models/remote_access_mode.rs). This repository assembles and runs that client library as part of the OpenFrame Client service.
+The implementation is part of the upstream `openframe_agent_lib` artifact consumed by OpenFrame OSS Tenant. The source file is [remote_access_mode.rs](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/models/remote_access_mode.rs).
 
 ## Purpose and Scope
 
-The model separates a device's requested remote-access behavior from the transport and lifecycle code that applies it. Its responsibilities are deliberately narrow:
+Model Remote Access Mode has three responsibilities:
 
-- enumerate the four supported override modes;
-- serialize modes to the backend's canonical wire names;
-- parse persisted wire names without treating an unfamiliar value as an error; and
-- support command-line value selection through Clap `ValueEnum`.
+- Represent the four supported remote-access policies as a typed, copyable Rust enum.
+- Serialize and deserialize those policies using the backend's `SCREAMING_SNAKE_CASE` names.
+- Convert persisted backend names into known enum values without accepting unknown modes.
 
-It does not authorize a remote session, operate a remote-control tool, or persist configuration itself. Those concerns remain in the client services that consume the model.
+The module does not make an access decision, contact a server, persist files, or start a remote-access session. Those responsibilities belong to the client services and listeners that consume this model, especially the remote-access mode service, initial configuration service, remote-access client, and remote-access message listener.
 
-## Supported Modes
+## Module Position
 
-`RemoteAccessMode` is a copyable enum with four variants:
-
-| Rust variant | Canonical wire name | Intended policy selection |
-|---|---|---|
-| `ApprovalRequired` | `APPROVAL_REQUIRED` | Access requires approval. |
-| `NotifyOnly` | `NOTIFY_ONLY` | Access notifies the device user. |
-| `SilentAccess` | `SILENT_ACCESS` | Access proceeds without a notification requirement represented by this model. |
-| `DenyAccess` | `DENY_ACCESS` | Access is denied. |
-
-The intent descriptions identify the policy choice represented by each enum value. The model itself does not enforce those behaviors; the platform's remote-access implementation interprets the selected mode.
-
-## Contract and Serialization
-
-The enum derives `Serialize` and `Deserialize` with Serde's `SCREAMING_SNAKE_CASE` rename rule. Therefore, the JSON representation is the uppercase name shown in the table, rather than the Rust variant spelling.
-
-`wire_name()` serializes the unit enum variant to JSON and returns its string value. This makes the name used by install configuration and the backend derive from the same Serde contract rather than from a separately maintained mapping.
-
-`from_wire_name(name)` performs the inverse operation by deserializing the supplied string. It returns `Option<RemoteAccessMode>`:
-
-- a recognized canonical name returns `Some(mode)`;
-- an unknown, malformed, or differently cased name returns `None`.
-
-This is forward-compatible parsing. A client can safely encounter a server-side mode introduced after that client version without guessing its meaning.
+The model sits in the OpenFrame client model layer. Installation and configuration code can use it to carry a requested override, while remote-access coordination code can use the same representation when interpreting or sending mode values.
 
 ```mermaid
 flowchart LR
-    Variant["RemoteAccessMode variant"] -->|"Serde serialization"| WireName["Canonical SCREAMING SNAKE CASE name"]
-    WireName -->|"persist or send"| ConfigAndApi["Install configuration and device mode API"]
-    ConfigAndApi -->|"read persisted name"| Parser["from wire name"]
-    Parser -->|"recognized"| KnownMode["Some remote access mode"]
-    Parser -->|"unknown or invalid"| UnknownMode["None"]
+    Install["Install Command"] --> Mode["RemoteAccessMode"]
+    Config["Initial Configuration"] --> Mode
+    Mode --> Serialize["Serde Wire Conversion"]
+    Serialize --> Backend["Backend Configuration"]
+    Backend --> Deserialize["from_wire_name"]
+    Deserialize --> Mode
+    Mode --> RemoteClient["Remote Access Client"]
+    Mode --> Listener["Remote Access Message Listener"]
 ```
 
-## Runtime Architecture
+The model is supplied by the `openframe_agent_lib` client library and runs as part of the OpenFrame client consumed by this repository. The module tree also identifies the surrounding `openframe-client-core` areas that use the model conceptually: configuration, remote-access client, remote-access listener, and remote-access mode service.
 
-Although this module only defines the value contract, it is part of an install-time application path in the OpenFrame Client library. The adjacent library components divide responsibility as follows:
+## Supported Modes
 
-| Component | Responsibility | Relationship to Model Remote Access Mode |
-|---|---|---|
-| `InitialConfigurationService` | Reads and updates initial client configuration under a write lock. | Retrieves and clears the persisted remote-access-mode string. |
-| `RemoteAccessModeService` | Starts asynchronous application of a pending install-time mode. | Parses the string, applies a recognized mode, and removes unsupported input. |
-| `RemoteAccessClient` | Authenticated HTTP adapter for the device-mode endpoint. | Sends the mode as JSON in a bearer-authorized `PUT` request. |
-| `AgentConfigurationService` | Provides the current access token. | Supplies the bearer token used by the HTTP adapter. |
-| `DeactivationService` | Coordinates device deactivation state. | Is a dependency of the mode service's retrying lifecycle. |
-| `RemoteAccessMessageListener` | Maintains a reconnecting NATS subscription for remote-access messages. | Uses the per-machine subject pattern, separate from the install-time HTTP application path. |
+`RemoteAccessMode` declares four unit variants:
+
+| Variant | Wire name | Meaning at the model level |
+| --- | --- | --- |
+| `ApprovalRequired` | `APPROVAL_REQUIRED` | Remote access requires an approval step. |
+| `NotifyOnly` | `NOTIFY_ONLY` | Remote access is represented as notification-only behavior. |
+| `SilentAccess` | `SILENT_ACCESS` | Remote access may proceed without an approval prompt. |
+| `DenyAccess` | `DENY_ACCESS` | Remote access is denied by the override. |
+
+The enum is intentionally closed. A value received from configuration is either one of these four known variants or is rejected by `from_wire_name` as `None`.
+
+## Type Definition
+
+The enum derives the following traits and integrations:
+
+- `Debug` and `Clone` support diagnostics and inexpensive duplication.
+- `Copy` allows a mode value to be passed by value without ownership transfers.
+- `PartialEq` and `Eq` support exact comparisons in policy and configuration logic.
+- `ValueEnum` integrates the type with `clap` command-line parsing.
+- `Serialize` and `Deserialize` integrate the type with `serde` and JSON configuration.
+
+The `serde` attribute `rename_all = "SCREAMING_SNAKE_CASE"` defines the canonical serialized representation. It applies consistently to JSON serialization and deserialization, so the enum's wire names are uppercase with underscores rather than Rust's PascalCase variant names.
+
+## Wire-Name Conversion
+
+### `wire_name`
+
+`wire_name(self) -> String` converts a known enum value to the backend name. Internally it serializes the enum with `serde_json::to_value`, extracts the resulting string, and returns an owned `String`.
+
+Because every current variant is a unit enum variant and the serialization configuration maps it to a string, failure to obtain a string is treated as an invariant violation and triggers `expect`. This method therefore provides a total conversion for the variants represented by the type.
+
+### `from_wire_name`
+
+`from_wire_name(name: &str) -> Option<Self>` parses a persisted backend name by deserializing a JSON string value. It returns:
+
+- `Some(mode)` for a recognized canonical wire name.
+- `None` for an unknown name or a name with the wrong spelling or casing.
+
+The method does not normalize input. Callers that receive user-provided or externally supplied text should not assume that lowercase, PascalCase, whitespace-padded, or otherwise transformed values will be accepted.
 
 ```mermaid
 flowchart TD
-    subgraph DeviceClient["OpenFrame Client on the managed device"]
-        InstallConfig["Initial configuration"]
-        ModeModel["Model Remote Access Mode"]
-        ModeService["Remote Access Mode Service"]
-        ApiClient["Remote Access Client"]
-        TokenConfig["Agent Configuration Service"]
-        NatsListener["Remote Access Message Listener"]
-    end
-    Backend["OpenFrame backend"]
-    Nats["NATS"]
-
-    InstallConfig -->|"stored mode name"| ModeService
-    ModeService -->|"parse"| ModeModel
-    ModeService -->|"apply recognized mode"| ApiClient
-    TokenConfig -->|"access token"| ApiClient
-    ApiClient -->|"authenticated device mode request"| Backend
-    Nats -->|"machine remote access messages"| NatsListener
+    Input["Persisted Name"] --> Parse["from_wire_name"]
+    Parse --> Known{"Known Wire Name?"}
+    Known -->|"Yes"| Value["Some(RemoteAccessMode)"]
+    Known -->|"No"| Unknown["None"]
+    Value --> Policy["Client Policy or Configuration Logic"]
+    Unknown --> Fallback["Caller Handles Unknown Mode"]
 ```
 
-## Install-Time Application Flow
+## Serialization Contract
 
-At startup, `RemoteAccessModeService::start()` first reads the optional value from `InitialConfigurationService`.
-
-1. If no value is stored, the service does not create a background task.
-2. If configuration cannot be read, it logs the failure and does not create a task.
-3. If a value is present, it calls `RemoteAccessMode::from_wire_name`.
-4. For an unknown value, it emits a warning, removes the pending value, and does not apply a policy.
-5. For a known value, it starts an asynchronous task that applies the mode with the service's retry timing and deactivation coordination.
-6. The HTTP client obtains the current access token and sends a JSON body containing the mode to the device-mode API.
-
-```mermaid
-flowchart TD
-    Start["Client starts remote access mode service"] --> ReadConfig["Read pending mode name"]
-    ReadConfig --> HasValue{"Mode name present?"}
-    HasValue -->|"no"| NoTask["Do not start task"]
-    HasValue -->|"yes"| ParseMode["Parse canonical wire name"]
-    ParseMode --> KnownMode{"Known mode?"}
-    KnownMode -->|"no"| ClearMode["Warn and clear pending value"]
-    KnownMode -->|"yes"| SpawnTask["Start asynchronous apply task"]
-    SpawnTask --> GetToken["Read access token"]
-    GetToken --> PutMode["Send authenticated mode request"]
-    PutMode --> Outcome["Classify device mode outcome"]
-```
-
-The explicit unknown-value branch is important: it avoids applying a potentially unsafe fallback when the platform adds a new mode. Clearing that stale preset also prevents repeated processing of a value the installed client cannot understand.
-
-## API Boundary
-
-`RemoteAccessClient::set_device_mode` accepts a `RemoteAccessMode`, obtains an access token from `AgentConfigurationService`, and performs an HTTP `PUT` to its configured device-mode endpoint. Its request body has the following shape, with the model serialized by Serde:
+The effective serialization contract is:
 
 ```json
 {
-  "mode": "APPROVAL_REQUIRED"
+  "remoteAccessMode": "SILENT_ACCESS"
 }
 ```
 
-The client maps recognized HTTP statuses into `DeviceModeOutcome`. For statuses it does not classify, it reads the response body when possible and returns an error containing the HTTP status and body. The model is therefore the typed input to the API adapter; HTTP outcome and retry behavior remain outside the enum.
-
-## Remote-Access Messaging Context
-
-The mode model should not be confused with the message listener used for remote-access events. `RemoteAccessMessageListener` derives a machine-specific NATS subject with this pattern:
+The property name in this example is illustrative of a containing configuration object; the module itself serializes the enum value, not a configuration structure. The canonical enum values are:
 
 ```text
-machine.<machine-id>.remote-access.>
+APPROVAL_REQUIRED
+NOTIFY_ONLY
+SILENT_ACCESS
+DENY_ACCESS
 ```
 
-Its `start()` method runs a reconnect loop: listener failures are logged, then the listener waits for its configured reconnection delay before attempting to listen again. This messaging path and the authenticated HTTP mode-setting path are complementary, but the provided implementation does not make the enum responsible for interpreting NATS message contents.
+Round trips preserve the mode:
 
 ```mermaid
 sequenceDiagram
-    participant Config as Initial Configuration
-    participant Service as Mode Service
-    participant Model as Mode Model
-    participant Api as Remote Access Client
-    participant Backend as Backend
-    Config->>Service: Return optional persisted name
-    Service->>Model: Parse wire name
-    alt recognized mode
-        Service->>Api: Set device mode
-        Api->>Api: Load access token
-        Api->>Backend: Send authenticated mode request
-        Backend-->>Api: Return HTTP response
-        Api-->>Service: Return classified outcome or error
-    else unknown mode
-        Service->>Config: Clear remote access mode
-    end
+    participant Config as Configuration
+    participant Mode as RemoteAccessMode
+    participant Json as JSON or Wire Value
+    Config->>Mode: Select a known variant
+    Mode->>Json: Serialize with SCREAMING_SNAKE_CASE
+    Json-->>Config: Persist or transmit wire name
+    Config->>Mode: from_wire_name(name)
+    Mode-->>Config: Some(original mode) or None
 ```
 
-## Configuration and Compatibility Considerations
+## Runtime Relationships
 
-- Persist only canonical uppercase wire names. They are the representation accepted by `from_wire_name` and produced by `wire_name`.
-- Treat `None` from `from_wire_name` as unsupported input, not as a default policy. The startup service's behavior is to warn and clear the value.
-- Keep additions backward-compatible by adding a new enum variant and retaining the Serde naming convention. Older clients will safely decline the unknown name.
-- Avoid duplicating string literals for modes in client code. Use `RemoteAccessMode` and `wire_name()` when a persisted backend name is required.
-- Changes to a mode's serialized spelling are protocol changes. They affect persisted configuration and requests sent to the device-mode API.
+Model Remote Access Mode is a value object rather than a service. Its relationships are therefore data-flow relationships:
 
-## Source and Maintenance Notes
+| Consumer or related area | Role of the model |
+| --- | --- |
+| Installation configuration | Carries a mode preset supplied by an install command. |
+| Initial configuration service | Reads, saves, or clears the configured remote-access override through the client configuration lifecycle. |
+| Remote-access mode service | Coordinates the runtime handling of the configured mode. |
+| Remote-access client | Uses typed mode information when communicating device-mode changes. |
+| Remote-access message listener | Receives remote-access-related messages and can translate wire values into typed state. |
+| CLI parsing | Uses the `clap::ValueEnum` implementation to parse command-line values into the enum. |
+| JSON and persisted configuration | Uses the `serde` implementation and canonical uppercase wire names. |
 
-The authoritative implementation is the library source file [remote_access_mode.rs](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/clients/openframe-client/src/models/remote_access_mode.rs). It is consumed at runtime by this repository through the pinned `openframe_agent_lib` dependency version `v0.0.5`.
+These surrounding components own lifecycle and transport behavior. Model Remote Access Mode only defines the value vocabulary and conversion boundary.
 
-When extending the model, validate all three boundaries together: CLI value parsing, Serde wire serialization, and the installation flow that reads and clears pending configuration. The module has a dedicated test module declared as `remote_access_mode_tests.rs`, which is the appropriate place to protect canonical-name and unknown-value behavior.
+## Processing Flow
+
+A typical installation or configuration flow is:
+
+```mermaid
+flowchart TD
+    Start["Installation or Configuration Input"] --> Cli["CLI Value Parsing"]
+    Cli --> Typed["Typed RemoteAccessMode"]
+    Typed --> Persist["Persist Canonical Wire Name"]
+    Persist --> Startup["Client Startup or Reconfiguration"]
+    Startup --> Read["Read Stored Name"]
+    Read --> Convert["from_wire_name"]
+    Convert --> Valid{"Conversion Succeeded?"}
+    Valid -->|"Yes"| Apply["Pass Mode to Remote-Access Logic"]
+    Valid -->|"No"| Handle["Handle Unknown Configuration"]
+    Apply --> End["Mode Available to Runtime"]
+    Handle --> End
+```
+
+The model provides the conversion boundary in both directions. It does not define what the runtime should do after an unknown value is returned; that policy belongs to the caller. This separation allows callers to choose an appropriate response, such as rejecting configuration, reporting diagnostics, or applying a higher-level default.
+
+## Error and Compatibility Behavior
+
+The most important compatibility rule is that wire names are exact. Adding a new backend mode requires coordinated changes:
+
+1. Add a new `RemoteAccessMode` variant.
+2. Ensure its serialized representation matches the backend contract.
+3. Update any CLI-facing help or configuration documentation.
+4. Update callers that enumerate or compare all modes.
+5. Add tests for serialization and `from_wire_name` behavior.
+
+Until the client knows a newly introduced backend name, `from_wire_name` returns `None`. This is safer than silently mapping an unknown policy to an existing mode, because remote-access behavior has security implications.
+
+The reverse conversion is stricter in a different way: `wire_name` assumes that a valid enum variant serializes to a JSON string. If the representation is changed from unit variants or the serde contract is altered, the `expect` invariant must be revisited.
+
+## Testing Considerations
+
+The source file includes a test module in `remote_access_mode_tests.rs`. Tests for this module should cover at least:
+
+- Every variant serializes to its expected uppercase wire name.
+- Every canonical wire name parses back to the expected variant.
+- Round-trip conversion preserves each variant.
+- Unknown names return `None`.
+- Case changes, whitespace changes, and Rust variant spellings are not accidentally accepted unless the backend contract explicitly changes.
+- The CLI integration continues to expose all supported values through `ValueEnum`.
+
+A representative conceptual test matrix is:
+
+| Input | Expected result |
+| --- | --- |
+| `ApprovalRequired` via `wire_name` | `APPROVAL_REQUIRED` |
+| `NOTIFY_ONLY` via `from_wire_name` | `Some(NotifyOnly)` |
+| `SILENT_ACCESS` via `from_wire_name` | `Some(SilentAccess)` |
+| `DENY_ACCESS` via `from_wire_name` | `Some(DenyAccess)` |
+| `UNKNOWN_MODE` via `from_wire_name` | `None` |
+| `silent_access` via `from_wire_name` | `None` |
+
+## Maintenance Guidance
+
+When changing this module, preserve the distinction between three representations:
+
+- Rust identifiers such as `SilentAccess`.
+- CLI values governed by `clap::ValueEnum`.
+- Backend and persisted values such as `SILENT_ACCESS`.
+
+The serde rename rule is the authoritative mapping for JSON and backend wire values. Avoid duplicating string literals in callers when `wire_name` or `from_wire_name` can provide the conversion. Keep unknown-value handling explicit at service boundaries, and treat mode additions as a compatibility change across installation, configuration, remote-access messaging, and backend contracts.
+
+## Source and Ownership
+
+- **Implementation:** `openframe-oss-lib/clients/openframe-client/src/models/remote_access_mode.rs`
+- **Owning artifact:** `openframe_agent_lib`, consumed by the OpenFrame client
+- **Source revision documented here:** `7a569d782b661df3a80986fb78063b66ec1c244b`
+- **Primary type:** `RemoteAccessMode`
+- **Conversion methods:** `wire_name` and `from_wire_name`

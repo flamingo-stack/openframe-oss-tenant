@@ -1,9 +1,5 @@
 flowchart LR
-    RegistrationProcessor["Registration Processor"] --> RegistrationService["Agent Registration Service"]
-    RegistrationService --> Persistence["Platform Machine Info Persistence"]
-    RegistrationService --> RegistrationClient["Registration Client"]
-    Persistence --> WindowsStore["Windows Registry"]
-    Persistence --> MacStore["macOS Preferences Plist"]
-    Persistence --> LinuxStore["Linux Machine JSON File"]
-    RegistrationClient --> ClientService["Client Service Registration API"]
-    RegistrationClient --> ReinstallService["Client Service Reinstall API"]
+    Registration["Agent Registration Service"] -->|"Persist registration identity"| Persistence["Platform Machine Info Persistence"]
+    MachineId["Machine ID Service"] -->|"Read reusable identity"| Persistence
+    Persistence -->|"Platform-specific protected record"| Store["Windows Registry, macOS plist, or Linux file"]
+    Persistence -->|"Machine ID and client secret"| Reinstall["Reinstall or Recovery Flow"]

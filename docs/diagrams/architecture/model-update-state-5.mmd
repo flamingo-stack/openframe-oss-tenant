@@ -1,0 +1,16 @@
+sequenceDiagram
+    participant Requester as Update coordinator
+    participant Model as UpdateState
+    participant Store as State service
+    participant Updater as Updater process
+    participant Handler as Boot handler
+    Requester->>Model: Create target state
+    Model-->>Requester: Validating state
+    Requester->>Model: Set phase to updater_launched
+    Requester->>Store: Save serialized state
+    Store-->>Updater: State available for handoff
+    Updater->>Store: Record terminal phase or failure
+    Handler->>Store: Load state after restart
+    Store-->>Handler: Phase, attempts, and error
+    Handler->>Model: Update recovery fields
+    Handler->>Store: Save recovered state

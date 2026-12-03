@@ -1,12 +1,11 @@
 sequenceDiagram
-    participant Writer as "Repository or Machine Writer"
+    participant Repository as "Machine Repository"
     participant Aspect as "Machine Tag Event Aspect"
     participant Service as "Machine Tag Event Service"
-    participant Data as "Machine and Tag Repositories"
-    participant Kafka as "Retrying Kafka Producer"
-    Writer->>Aspect: Save machine or device assignment
-    Aspect->>Writer: Continue and receive successful result
-    Aspect->>Service: Process affected machine
-    Service->>Data: Load machine tags and assignments
-    Data->>Service: Return current projection inputs
-    Service->>Kafka: Publish complete machine snapshot
+    participant Kafka as "Kafka Producer"
+
+    Repository->>Aspect: Save machine successfully
+    Aspect->>Service: processMachineSave(machine)
+    Service->>Service: Resolve device tags and assignments
+    Service->>Service: Build MachinePinotMessage
+    Service->>Kafka: Publish to devices topic with machine ID key

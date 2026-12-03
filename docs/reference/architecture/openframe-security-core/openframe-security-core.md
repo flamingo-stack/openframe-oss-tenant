@@ -1,99 +1,191 @@
 # Openframe Security Core
 
-Openframe Security Core is the shared JWT cryptography foundation used by OpenFrame services. It comes from the `com.openframe.oss:openframe-security-core` library at version `7.0.11`, which this repository consumes. The module contributes Spring beans that encode JWTs with an RSA key pair and decode JWTs using the corresponding public key. It also provides `KeyConfig`, a small configuration value type for converting a PEM-encoded RSA public key into Java's `RSAPublicKey` representation.
+## Purpose
 
-The module deliberately does not define HTTP authorization rules, OAuth endpoints, token claims, or tenant policy. Those responsibilities belong to the services that compose this library, including the authorization server, gateway, and application-specific security configuration.
+Openframe Security Core is the shared security library used by OpenFrame services to create and validate JSON Web Tokens (JWTs) and to observe authorization failures. It is published by the OpenFrame OSS Library as the Maven artifact `com.openframe.oss:openframe-security-core` and is consumed by this repository at version `7.0.11`.
+
+The module provides three focused capabilities:
+
+- **RSA key material conversion** through `KeyConfig`.
+- **Spring Security JWT infrastructure** through `JwtSecurityConfig`.
+- **An authorization-denied extension point** through `AccessDeniedObserver`.
+
+The implementation is intentionally small. It supplies reusable security primitives while leaving application-specific authentication rules, endpoint authorization, tenant behavior, and access-denied handling to the service that embeds it.
+
+## Module Boundaries
+
+Openframe Security Core is a library module in the OpenFrame OSS Library, not a standalone service. In this repository, it is one of the pinned upstream libraries used by the OpenFrame service applications.
+
+| Concern | Responsibility | Primary Component |
+| --- | --- | --- |
+| Key parsing | Converts a PEM-encoded RSA public key into an `RSAPublicKey` | [`KeyConfig`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-security-core/src/main/java/com/openframe/security/jwt/KeyConfig.java) |
+| JWT encoding | Creates a Nimbus-backed Spring `JwtEncoder` from an RSA key pair | [`JwtSecurityConfig`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-security-core/src/main/java/com/openframe/security/config/JwtSecurityConfig.java) |
+| JWT decoding | Creates a Nimbus-backed Spring `JwtDecoder` from the RSA public key | [`JwtSecurityConfig`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-security-core/src/main/java/com/openframe/security/config/JwtSecurityConfig.java) |
+| Authorization failure notification | Defines a callback contract for denied access events | [`AccessDeniedObserver`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-security-core/src/main/java/com/openframe/gatewayauth/AccessDeniedObserver.java) |
 
 ## Architecture Overview
 
+The library connects application configuration to Spring Security's JWT interfaces. `JwtSecurityConfig` receives a `JwtConfig` object, asks it for the public and private RSA keys, and exposes encoder and decoder beans. `KeyConfig` supplies a public-key conversion utility that can be used by the broader security configuration when key material is represented as PEM text.
+
 ```mermaid
 flowchart LR
-    Config["JWT configuration"] --> JwtConfig["JwtConfig key loader"]
-    JwtConfig --> PrivateKey["RSA private key"]
-    JwtConfig --> PublicKey["RSA public key"]
-    PrivateKey --> Encoder["Nimbus JWT encoder"]
-    PublicKey --> Decoder["Nimbus JWT decoder"]
-    Encoder --> TokenIssuer["Token issuing service"]
-    TokenIssuer --> Token["Signed JWT"]
-    Token --> Decoder
-    Decoder --> ProtectedService["Protected service"]
-    KeyConfig["KeyConfig PEM parser"] --> PublicKey
+    App["OpenFrame Service Application"] --> Spring["Spring Application Context"]
+    Spring --> JwtConfig["JwtConfig Key Provider"]
+    JwtConfig --> PublicKey["RSA Public Key"]
+    JwtConfig --> PrivateKey["RSA Private Key"]
+    PublicKey --> Decoder["Nimbus JwtDecoder"]
+    PublicKey --> Jwk["RSA JWK"]
+    PrivateKey --> Jwk
+    Jwk --> Encoder["Nimbus JwtEncoder"]
+    Spring --> Observer["AccessDeniedObserver Implementations"]
 ```
 
-`JwtSecurityConfig` is the Spring configuration entry point. It constructs one in-memory JSON Web Key set containing both RSA key material for the encoder, while the decoder is constructed from the public key only. Consequently, services validating tokens do not need access to private-key material through the decoder path.
+## Component Details
 
-## Core Components
+### Jwt Security Configuration
 
-### JWT Security Configuration
+`JwtSecurityConfig` is a Spring `@Configuration` class. It contributes two beans:
 
-[`JwtSecurityConfig`](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/openframe-security-core/src/main/java/com/openframe/security/config/JwtSecurityConfig.java) is a Spring `@Configuration` class that exposes two beans:
+- `jwtEncoder(JwtConfig jwtConfig)` returns a `JwtEncoder`.
+- `jwtDecoder(JwtConfig jwtUtils)` returns a `JwtDecoder`.
 
-- `JwtEncoder`: asks `JwtConfig` to load an `RSAPublicKey` and `RSAPrivateKey`, builds a Nimbus `RSAKey`, wraps it in an immutable JWK set, and returns a `NimbusJwtEncoder`. This bean is the signing boundary for code that issues JWTs.
-- `JwtDecoder`: asks `JwtConfig` for the RSA public key and returns a `NimbusJwtDecoder` bound to that key. This bean verifies JWT signatures without loading the private key for the decoder itself.
+#### JWT Encoder
 
-Both bean factory methods propagate key-loading failures. A service therefore fails its application-context initialization when the configured key material cannot be read or parsed, rather than starting with an unusable encoder or decoder.
+The encoder method performs the following steps:
 
-### PEM Public-Key Configuration
+1. Loads the RSA public key from `JwtConfig`.
+2. Loads the RSA private key from `JwtConfig`.
+3. Builds an RSA JWK containing both keys.
+4. Wraps the JWK in a `JWKSet` and `ImmutableJWKSet` source.
+5. Creates a `NimbusJwtEncoder` from that source.
 
-[`KeyConfig`](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/openframe-security-core/src/main/java/com/openframe/security/jwt/KeyConfig.java) holds a configurable string value and converts it into an `RSAPublicKey`.
+The private key is therefore required for signing tokens. The public key is included in the same JWK representation and is available to the encoder's Nimbus implementation as part of the key material.
 
-Its `toRSAPublicKey` operation:
+#### JWT Decoder
 
-1. Removes the standard PEM public-key header and footer.
-2. Removes whitespace, allowing formatted multi-line PEM input.
-3. Base64-decodes the remaining payload.
-4. Creates an RSA `KeyFactory` and an `X509EncodedKeySpec`.
-5. Generates and returns the Java RSA public key.
-
-The operation accepts the X.509-encoded public-key form represented by the PEM markers it removes. Invalid Base64 content, non-RSA material, or malformed X.509 key data results in an exception for the caller to handle.
-
-## Token Processing Flow
+The decoder method loads the RSA public key from `JwtConfig` and passes it to `NimbusJwtDecoder.withPublicKey(...).build()`. Verification is consequently based on the public half of the RSA key pair. The method does not define issuer, audience, expiration, or claim policies itself; those policies must be configured by the consuming service's Spring Security setup.
 
 ```mermaid
 sequenceDiagram
-    participant Issuer as "Token issuing service"
-    participant Encoder as "JwtEncoder"
-    participant Consumer as "Protected service"
-    participant Decoder as "JwtDecoder"
+    participant Context as "Spring Context"
+    participant Config as "JwtSecurityConfig"
+    participant Keys as "JwtConfig"
+    participant Nimbus as "Nimbus JWT Components"
 
-    Issuer->>Encoder: Create signed JWT
-    Encoder->>Issuer: Return signed JWT
-    Issuer->>Consumer: Send JWT with request
-    Consumer->>Decoder: Decode and verify JWT
-    Decoder->>Consumer: Return verified claims or fail
+    Context->>Config: Create security configuration
+    Config->>Keys: loadPublicKey()
+    Keys-->>Config: RSAPublicKey
+    Config->>Keys: loadPrivateKey()
+    Keys-->>Config: RSAPrivateKey
+    Config->>Nimbus: Build JwtEncoder from RSA JWK
+    Config->>Nimbus: Build JwtDecoder from public key
+    Nimbus-->>Context: Register JWT beans
 ```
 
-At application startup, the configuration first materializes the signing encoder from public and private keys, and independently creates the verification decoder from the public key. At runtime, an issuer uses the encoder to sign tokens. A protected service passes an incoming token to the decoder, which uses the configured public key to verify its signature before the service uses the decoded result.
+### Key Configuration
 
-## Integration in OpenFrame
+`KeyConfig` is a Lombok `@Data` class with one property, `value`, representing a PEM-formatted public key. Its `toRSAPublicKey()` method converts that text into a Java RSA public-key object.
 
-Openframe Security Core is an infrastructure library rather than a standalone service. This repository publishes the `openframe-authorization-server`, `openframe-gateway`, and `openframe-api` Maven artifacts, each of which can compose shared security infrastructure alongside its own application-level configuration.
+The conversion process is:
 
-The module sits beneath the authorization and gateway layers:
+1. Remove the `-----BEGIN PUBLIC KEY-----` and `-----END PUBLIC KEY-----` markers.
+2. Remove all whitespace, including line breaks.
+3. Base64-decode the remaining content.
+4. Wrap the decoded bytes in an `X509EncodedKeySpec`.
+5. Ask an RSA `KeyFactory` to generate an `RSAPublicKey`.
+
+The method throws `Exception` for malformed PEM content, invalid Base64, an unsupported key format, or key-generation failures. Callers should treat the configured value as sensitive security configuration and fail startup or configuration validation clearly when conversion fails.
+
+### Access Denied Observer
+
+`AccessDeniedObserver` is a functional contract in the gateway-auth package. It declares:
+
+```java
+void onAccessDenied(AccessDeniedException denied);
+```
+
+The interface does not provide an implementation or prescribe a response format. A consuming service can implement it to connect Spring Security authorization failures to application-specific behavior such as structured logging, metrics, auditing, or gateway error handling.
+
+Because the callback receives Spring Security's `AccessDeniedException`, implementations can inspect the original denial while keeping the shared library independent of a particular web response model.
+
+## Runtime Flow
+
+The following flow describes the security primitives supplied by the module. Application-specific filters and authorization rules are outside this module's implementation boundary.
 
 ```mermaid
 flowchart TD
-    SecurityCore["Openframe Security Core"] --> AuthServer["Authorization server"]
-    SecurityCore --> Gateway["Gateway"]
-    SecurityCore --> ApiService["API service"]
-    AuthServer --> Jwt["Signed JWT"]
-    Jwt --> Gateway
-    Jwt --> ApiService
+    Start["Service Starts"] --> Load["Load JwtConfig"]
+    Load --> Parse["Resolve RSA Key Material"]
+    Parse --> Beans["Register JwtEncoder and JwtDecoder"]
+    Beans --> Request["Receive Authenticated Request"]
+    Request --> Verify["Verify JWT with RSA Public Key"]
+    Verify --> Allowed{"Authorization Allowed?"}
+    Allowed -->|"yes"| Continue["Continue to Service Handler"]
+    Allowed -->|"no"| Denied["Raise AccessDeniedException"]
+    Denied --> Notify["Invoke AccessDeniedObserver When Registered"]
 ```
 
-Openframe Security Core supplies only the encoder and decoder construction. The surrounding service selects when tokens are issued, how authentication is established, which claims are present, and how verified identities are authorized.
+## Configuration and Key Handling
 
-## Operational Considerations
+Openframe Security Core expects a separate `JwtConfig` provider to expose the RSA keys. The provided component source shows the following required operations:
 
-- Keep the private key available only to deployments that must issue tokens. Although the decoder uses only the public key, the encoder bean requires both keys.
-- Ensure every token issuer and validator that must interoperate uses the matching RSA key pair.
-- Treat PEM configuration as sensitive operational input. `KeyConfig` makes parsing tolerant of whitespace, but it does not validate the key until conversion is requested.
-- Plan key rotation at the service-configuration level. This module creates a fixed, immutable JWK set during application startup and does not expose key-discovery or rotation orchestration.
+- `loadPublicKey()` must return an `RSAPublicKey`.
+- `loadPrivateKey()` must return an `RSAPrivateKey` when the encoder is created.
 
-## Documentation Layout
+`KeyConfig` itself stores a string value and only parses public-key material. It does not load files, read environment variables, rotate keys, or persist secrets. Those responsibilities belong to the application configuration layer.
 
-Openframe Security Core has two focused implementation files and no separately generated child documentation pages. This page documents both configuration and public-key parsing together.
+For safe operation:
 
-## Source and Scope
+- Keep private-key material outside source control.
+- Ensure the public and private keys belong to the same RSA key pair.
+- Validate PEM formatting before constructing JWT beans.
+- Treat startup failures from key parsing or key loading as configuration errors.
+- Define issuer, audience, lifetime, and claim validation in the consuming service rather than assuming this module provides those policies.
 
-The implementation is supplied by the OpenFrame OSS Library artifact, not defined directly in this repository. The documented source files are [`JwtSecurityConfig.java`](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/openframe-security-core/src/main/java/com/openframe/security/config/JwtSecurityConfig.java) and [`KeyConfig.java`](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/openframe-security-core/src/main/java/com/openframe/security/jwt/KeyConfig.java).
+## Integration in OpenFrame OSS Tenant
+
+The repository's ecosystem metadata records Openframe Security Core as an upstream Maven dependency of OpenFrame OSS Tenant at version `7.0.11`. The repository publishes several service artifacts, including the API, authorization server, client, external API, gateway, management, stream, and configuration services.
+
+The security library is relevant wherever those applications need shared JWT infrastructure or access-denied observation. The module itself does not define service routes, tenant routing, login pages, OAuth flows, or gateway proxy rules. Those behaviors are supplied by the consuming application modules and by other OpenFrame OSS Library artifacts.
+
+At the deployment level, the tenant manifests run separate service images. The security library is compiled into the relevant application artifacts rather than deployed as its own container.
+
+## Dependency Relationships
+
+```mermaid
+flowchart LR
+    Tenant["OpenFrame OSS Tenant"] -->|"Maven 7.0.11"| Library["OpenFrame Security Core"]
+    Library --> SpringSecurity["Spring Security OAuth2 JWT"]
+    Library --> Nimbus["Nimbus JOSE JWT"]
+    Library --> JavaCrypto["Java RSA and X509 APIs"]
+    Library --> Lombok["Lombok Data Model"]
+```
+
+The direct library-to-framework relationships visible in the provided source are:
+
+- Spring Security supplies `JwtEncoder`, `JwtDecoder`, and `AccessDeniedException`.
+- Nimbus supplies `NimbusJwtEncoder`, `NimbusJwtDecoder`, JWK objects, and the immutable JWK source.
+- Java security APIs supply `KeyFactory`, `RSAPublicKey`, `RSAPrivateKey`, and `X509EncodedKeySpec`.
+- Lombok generates the data-class methods for `KeyConfig`.
+
+## Failure Modes and Operational Considerations
+
+| Failure point | Likely cause | Operational effect |
+| --- | --- | --- |
+| `KeyConfig.toRSAPublicKey()` | Missing PEM markers, malformed Base64, or an invalid X.509 key | Public-key conversion fails and dependent security initialization cannot complete |
+| `JwtSecurityConfig.jwtEncoder(...)` | Public or private key cannot be loaded | Token encoding bean creation fails |
+| `JwtSecurityConfig.jwtDecoder(...)` | Public key cannot be loaded or is invalid | Token decoding bean creation fails |
+| Access-denied callback | Observer implementation throws while processing the denial | Service-specific error handling may be affected; implementations should be defensive |
+| JWT policy mismatch | Issuer, audience, expiration, or claims are configured inconsistently by consumers | Valid tokens may be rejected or unsuitable tokens may pass application-level checks |
+
+The shared module does not expose health checks, key rotation, metrics, or fallback behavior. Services requiring those capabilities should add them around the supplied beans and observer contract.
+
+## Source References
+
+The documented implementation is provided by the OpenFrame OSS Library:
+
+- [`AccessDeniedObserver.java`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-security-core/src/main/java/com/openframe/gatewayauth/AccessDeniedObserver.java)
+- [`JwtSecurityConfig.java`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-security-core/src/main/java/com/openframe/security/config/JwtSecurityConfig.java)
+- [`KeyConfig.java`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-security-core/src/main/java/com/openframe/security/jwt/KeyConfig.java)
+
+The upstream artifact version consumed by this repository is `7.0.11`, while the source links above identify the exact upstream revision represented by the supplied component definitions.

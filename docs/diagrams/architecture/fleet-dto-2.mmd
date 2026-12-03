@@ -1,0 +1,7 @@
+flowchart TD
+    Start["Fleet Payload Arrives"] --> Read["Jackson Reads JSON"]
+    Read --> Map["Map Known Fields"]
+    Map --> Ignore["Ignore Unknown Fields"]
+    Ignore --> Model["Create Fleet Dto Object"]
+    Model --> Consume["Test Service Consumes DTO"]
+    Consume --> Write["Jackson Serializes When Needed"]

@@ -1,0 +1,5 @@
+flowchart LR
+    Consumer["Agent-related service"] --> Repository["AgentLogKeyRepository"]
+    Repository --> SpringData["Spring Data MongoDB"]
+    SpringData --> Mongo["MongoDB"]
+    Mongo --> AgentLogKey["AgentLogKey documents"]

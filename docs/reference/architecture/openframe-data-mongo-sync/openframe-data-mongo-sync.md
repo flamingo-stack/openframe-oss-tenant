@@ -1,132 +1,182 @@
 # Openframe Data Mongo Sync
 
-**Openframe Data Mongo Sync** is the synchronous MongoDB persistence module used by OpenFrame services. It is supplied as the Maven artifact `com.openframe.oss:openframe-data-mongo-sync` at version `7.0.11` and provides MongoDB configuration, tenant-aware access, synchronous repositories, aggregation queries, projection support, retry observability, and RMM-oriented persistence services.
-
-The module is assembled by OpenFrame OSS Tenant services rather than exposed as a standalone HTTP service.
-
 ## Purpose
 
-Openframe Data Mongo Sync centralizes MongoDB persistence behavior for OpenFrame domains, including:
+Openframe Data Mongo Sync is the synchronous MongoDB persistence module used by OpenFrame services. The OpenFrame OSS Tenant consumes `com.openframe.oss:openframe-data-mongo-sync` at version `7.0.11`.
 
-- Mongo conversion, mapping, auditing, index lifecycle, and retry configuration.
-- Tenant-isolated synchronous repository access where tenant isolation is enabled.
-- Repository implementations for machines, tickets, organizations, users, notifications, onboarding, OAuth, delivery, scripts, schedules, software, and time tracking.
-- Publishing projections that maintain denormalized fields across related MongoDB documents.
-- Aggregations and cursor-based query support for high-volume management and RMM data.
+The module provides:
 
-## Architecture
+- Spring Data MongoDB configuration and repository scanning.
+- Shared MongoDB document mappings and custom conversions.
+- Tenant-aware persistence for isolated deployments.
+- Repository contracts and implementations for OpenFrame domain data.
+- Cursor pagination, filtering, aggregation, and atomic updates.
+- Audit, retry, index, migration, and time-to-live support.
+- Publishing projections that synchronize denormalized data across collections.
 
-```mermaid
-flowchart TD
-    Services["OpenFrame service applications"] --> MongoConfig["Mongo configuration and conversion"]
-    Services --> Repositories["Synchronous Mongo repositories"]
-    Services --> Projectors["Publishing projections"]
-    Services --> RmmServices["RMM persistence services"]
+The module is implemented in the OpenFrame OSS Library and consumed by this repository as a Maven dependency.
 
-    MongoConfig --> MongoTemplate["MongoTemplate or tenant-aware MongoTemplate"]
-    Repositories --> MongoTemplate
-    Projectors --> MongoTemplate
-    RmmServices --> MongoTemplate
+## Architecture Overview
 
-    MongoTemplate --> MongoDb["MongoDB"]
-    Repositories --> SharedModels["Shared Mongo document models"]
-    Projectors --> SharedModels
-    RmmServices --> SharedModels
-```
-
-### Tenant-aware repository selection
-
-When tenant isolation is enabled, the module registers tenant-aware repository support and routes Mongo operations through a tenant-aware template. Standard synchronous repository configuration is used when tenant isolation is disabled.
+Openframe Data Mongo Sync sits between OpenFrame application services and MongoDB. Spring configuration selects the appropriate repository mode, while repository implementations translate domain operations into MongoDB queries, updates, and aggregation pipelines.
 
 ```mermaid
 flowchart LR
-    Application["Application request"] --> Context["Tenant context"]
-    Context --> TenantMode{"Tenant isolation enabled?"}
-
-    TenantMode -->|"yes"| TenantTemplate["Tenant-aware MongoTemplate"]
-    TenantMode -->|"no"| StandardTemplate["MongoTemplate"]
-
-    TenantTemplate --> TenantQuery["Tenant-scoped query"]
-    StandardTemplate --> StandardQuery["Standard query"]
-
-    TenantQuery --> MongoDb["MongoDB"]
-    StandardQuery --> MongoDb
+    Services["OpenFrame Services"] --> Contracts["Repository Contracts"]
+    Contracts --> Standard["Spring Data MongoDB Repositories"]
+    Contracts --> Custom["Custom Repository Implementations"]
+    Custom --> Tenant["Tenant-Aware Mongo Template"]
+    Standard --> Mongo["MongoDB"]
+    Tenant --> Mongo
+    Config["Mongo Sync Configuration"] --> Standard
+    Config --> Custom
+    Publishing["Publishing and Projection Components"] --> Mongo
+    Retry["Retry Listener"] --> Custom
 ```
 
-## Core Component Groups
+## Repository Structure
 
-| Area | Core components | Responsibility |
-|---|---|---|
-| Mongo infrastructure | `MongoInfraConfig`, `MongoSyncConfig`, `TenantAwareSyncConfig`, `TenantIsolationAutoConfiguration` | Activates synchronous Mongo repositories and selects standard or tenant-aware persistence behavior. |
-| Conversion and mapping | `MongoCustomConversionsConfig`, `MongoConversionsContributor`, `LocalDateUtcMongoConverters` | Defines shared custom conversions, including UTC `LocalDate` conversion and MongoDB mapping rules. |
-| Index and retry support | `MongoIndexConfig`, `RetryConfiguration`, `OptimisticLockingRetryListener` | Maintains Mongo indexes and provides retry lifecycle observability for optimistic-locking and transient data failures. |
-| Device and machine persistence | `CustomMachineRepository`, `CustomMachineRepositoryImpl`, `AgentVersionService` | Supports device filtering, pagination, maintenance updates, machine selection, and reported agent-version lookup. |
-| Ticket persistence | `CustomTicketRepository`, `CustomTicketRepositoryImpl` | Provides tenant-aware ticket filtering, search, cursor pagination, aggregate counts, and targeted updates. |
-| Organization and user persistence | `CustomOrganizationRepository`, `CustomUserRepository`, `CustomInvitationRepository` | Provides query, search, sort, count, and cursor support for organizations, users, and invitations. |
-| Delivery persistence | `MachineDeliveryRepository`, `MachineDeliveryPayloadRepository`, `MachineDeliveryRolloutRepository` | Persists machine-directed work, payloads, rollout state, and delivery sequencing. |
-| Notification persistence | `CustomNotificationRepositoryImpl`, `CustomNotificationReadStateRepositoryImpl`, `CustomNotificationSettingsRepositoryImpl` | Stores notification state, recipient status, paging data, and user notification settings. |
-| RMM persistence | Script, schedule, software, policy, and execution repositories | Provides inventory queries, execution history, package policy persistence, and software aggregation. |
-| Publishing projections | Machine, organization, ticket, and user projection components | Synchronize denormalized values across related MongoDB documents. |
+The module is represented in the shared library at:
 
-## Repository and Projection Flow
+`openframe-oss-lib/openframe-data-mongo-sync/src/main/java/com/openframe/data`
+
+It contains 118 indexed components organized into configuration, repository, service, publishing, and operational areas.
 
 ```mermaid
-sequenceDiagram
-    participant Service as "Application service"
-    participant Repository as "Mongo repository"
-    participant Template as "Mongo template"
-    participant Database as "MongoDB"
-    participant Projection as "Publishing projection"
+flowchart TD
+    Root["Openframe Data Mongo Sync"] --> Config["Mongo Sync Configuration"]
+    Root --> Repositories["Repository Components"]
+    Root --> Publishing["Publishing Repositories"]
+    Root --> Services["Mongo-Backed Services"]
+    Root --> Operations["Operational Components"]
 
-    Service->>Repository: Read or update domain data
-    Repository->>Template: Build scoped query or update
-    Template->>Database: Execute MongoDB operation
-    Database-->>Template: Return result
-    Template-->>Repository: Return mapped document or count
-    Repository-->>Service: Return persistence result
-    Service->>Projection: Publish domain change when applicable
-    Projection->>Database: Update denormalized projection fields
+    Repositories --> Domain["Domain Repository Groups"]
+    Domain --> Devices["Devices and Assignments"]
+    Domain --> Users["Users and Authentication"]
+    Domain --> Tickets["Tickets and Time Tracking"]
+    Domain --> Rmm["RMM and Software"]
+    Domain --> Notifications["Notifications and Events"]
+
+    Publishing --> Projections["Event Projections"]
+    Publishing --> Events["Aggregate Events"]
+
+    Services --> Machine["Machine Services"]
+    Services --> RmmServices["RMM Services"]
+
+    Operations --> Retry["Retry Listener"]
+    Operations --> Sequences["Sequence Repositories"]
+    Operations --> Auditing["Audit and Change Logging"]
 ```
 
 ## Core Components Documentation
 
-The module contains the following documented component areas:
+### Mongo Sync Configuration
 
-- **Mongo Config And Conversion** — Mongo infrastructure, conversion registration, tenant-aware configuration, and index lifecycle.
-- **Agent And Auth Repositories** — Agent log-key access and targeted authentication-user updates.
-- **Assignment Repositories** — Tenant-scoped item assignment queries, counts, reverse lookup, and cursor pagination.
-- **Connector Repositories** — Connector alert persistence and recreation-event retention.
-- **Delivery Repositories** — Machine delivery lifecycle, payload storage, rollout progress, and sequence allocation.
-- **Machine Repositories** — Managed-machine queries, facets, keyset pagination, and maintenance operations.
-- **Machine Event And Projection Repositories** — Device-name and client-ownership synchronization to tickets.
-- **Email Repositories** — Stored blocked-address and blocked-domain policy adapters.
-- **Notification Repositories** — Notification page queries, recipient read state, and settings persistence.
-- **Organization Repositories** — Organization filtering, search, sorting, counts, and cursor-based traversal.
-- **Ticket Repositories** — Ticket filtering, ownership scope, aggregates, cursor pagination, and publishing-aware updates.
-- **Timetracking Repositories** — Time-entry list queries, date-based cursors, reporting aggregates, and ticket totals.
-- **User Invitation Repositories** — Tenant-scoped user and pending-invitation discovery.
-- **Script And Schedule Repositories** — Script definitions, schedules, execution history, schedule runs, and facets.
-- **Software And Aggregation Repositories** — Software inventory, CVE rollups, and software-action reporting.
-- **Rmm Service Core** — Schedule targeting, package-manager handlers, software projection, vulnerability projection, and package matching.
-- **Retry Support** — Retry observability for optimistic-locking and transient persistence failures.
+**Mongo Sync Config** provides the module foundation. It configures:
 
-## Related Modules
+- Conditional MongoDB activation and auditing.
+- Custom conversions for UTC-stable dates and Decimal128 values.
+- Synchronous repository scanning.
+- Tenant-aware MongoDB operations.
+- Startup index creation and migration cleanup.
+- Selected TTL policies.
+- Spring Retry enablement.
 
-Openframe Data Mongo Sync works with these adjacent OpenFrame data modules:
+The configuration supports both shared and tenant-isolated repository modes.
 
-| Module | Relationship |
-|---|---|
-| Openframe Data Mongo Common | Supplies shared MongoDB documents, repository contracts, enums, and tenant model types. |
-| Openframe Data Mongo Reactive | Provides reactive MongoDB repositories for selected flows. |
-| Openframe Data Device Aspect | Provides device-related persistence aspects and event behavior. |
-| Openframe Data Redis | Provides Redis cache and key configuration separate from MongoDB persistence. |
-| Openframe Stream Service Core | Processes stream events that can update Mongo-backed read models and RMM projections. |
+### Repository Components
 
-## Operational Notes
+The repository layer contains domain-specific persistence components for:
 
-- Mongo infrastructure activates only when MongoDB is enabled in the service configuration.
-- Tenant-aware repositories require an active tenant context when tenant isolation is enabled.
-- Custom conversions should be contributed through `MongoConversionsContributor` rather than by declaring competing conversion registries.
-- Aggregation pipelines must preserve tenant criteria because they do not automatically inherit every template-level scope.
-- Cursor values should be treated as opaque continuation state and reused only with the same filter and sort semantics.
-- Publishing projections maintain denormalized copies but do not replace source-domain records as the authoritative data source.
+- **Agent Repositories** — Agent log-key lookup and existence checks.
+- **Assignment Repositories** — Tenant-aware assignment queries, counts, aggregation, and pagination.
+- **Audit Repositories** — Persistence of audit events.
+- **Auth User Repositories** — Targeted authentication-user updates.
+- **Connector Repositories** — Connector alerts, backfills, checkpoints, and recreation events.
+- **Delivery Repositories** — Machine delivery payloads, state transitions, rollouts, retries, and sequences.
+- **Device Repositories** — Machine inventory queries, aggregation, pagination, and atomic state updates.
+- **Email Repositories** — Blocked email address and domain policies.
+- **Event Repositories** — External application event queries.
+- **Feature Flags Repositories** — Tenant-specific frontend feature-flag overrides.
+- **Knowledgebase Repositories** — Folder and article search, counts, and cursor pagination.
+- **Notification Repositories** — Tenant-scoped notification retrieval, read state, and settings.
+- **OAuth Repositories** — OAuth token persistence and token-based lookup.
+- **Onboarding Repositories** — Tenant and user onboarding progress.
+- **Organization Repositories** — Organization filtering, search, counts, and pagination.
+- **Push Device Repositories** — Push-token registration and tenant-aware token management.
+- **RMM Policy Repositories** — Policies, scripts, scheduled runs, package state, and software actions.
+- **RMM OS Update Repositories** — Operating-system update history, device queries, and aggregations.
+- **RMM Software Repositories** — Software inventory, vulnerability, and device rollups.
+- **Sequence Repositories** — Atomic tenant-local or shared sequence counters.
+- **Ticket Repositories** — Tenant-aware ticket queries, metrics, pagination, and targeted updates.
+- **Time Tracking Repositories** — Tenant-scoped time-entry queries and reporting.
+- **Tool Repositories** — Integrated-tool filtering, search, sorting, and distinct-value queries.
+- **User Repositories** — User and invitation search, counts, filtering, and cursor pagination.
+
+### Publishing and Projection Components
+
+Publishing components maintain denormalized data and propagate aggregate changes:
+
+- **Device Publishing Repositories** synchronize machine names and ticket ownership.
+- **Organization Publishing Repositories** publish organization changes and update ticket projections.
+- **Ticket Publishing Repositories** publish ticket events and synchronize time-entry titles.
+- **User Publishing Repositories** publish user changes and update ticket user-name projections.
+
+These components use tenant-scoped event data and reconciliation logic to detect and repair projection drift.
+
+### Supporting Services
+
+The module also includes supporting services that operate alongside the repositories:
+
+- **Machine Service** provides client-version compatibility checks.
+- **RMM Service** records device-wipe outcomes and resolves schedule-targeted devices.
+- **RMM Software Service** handles package-manager instructions and software projections.
+- **RMM Software Matching Service** correlates installed software with package catalogs across Windows and macOS.
+- **Integrated Tool Agent Logger** records persistence lifecycle information for integrated tool-agent documents.
+- **Retry Listener** observes retryable optimistic-locking and transient data-access failures.
+
+## Data Flow
+
+A typical tenant-aware persistence operation follows this path:
+
+```mermaid
+sequenceDiagram
+    participant Service as OpenFrame Service
+    participant Repo as Repository Component
+    participant Template as Tenant-Aware Mongo Template
+    participant Mongo as MongoDB
+
+    Service->>Repo: Submit domain query or update
+    Repo->>Template: Build tenant-scoped operation
+    Template->>Mongo: Execute query, update, or aggregation
+    Mongo-->>Template: Return persisted data
+    Template-->>Repo: Map MongoDB documents
+    Repo-->>Service: Return domain result
+```
+
+## Tenant Isolation
+
+When tenant isolation is enabled, repository implementations use tenant-aware support and templates to apply the active tenant boundary to queries, updates, and aggregations. This keeps tenant filtering at the persistence boundary and avoids requiring every caller to manually add tenant predicates.
+
+Non-isolated deployments can use shared repository implementations where supported, while tenant-isolated deployments select tenant-aware implementations through conditional configuration.
+
+## Related Module Documentation
+
+For detailed component documentation, consult the following sections in the module documentation set:
+
+- Mongo Sync Config
+- Agent Repositories
+- Assignment Repositories
+- Device Repositories
+- Delivery Repositories
+- Notification Repositories
+- Organization Repositories
+- RMM Policy Repositories
+- RMM OS Update Repositories
+- RMM Software Repositories
+- Ticket Repositories
+- User Repositories
+- Publishing Repositories
+- Retry Listener
+- Sequence Repositories
+- RMM Software Matching Service

@@ -1,114 +1,84 @@
 # Openframe Client Core
 
-Openframe Client Core is the endpoint-agent runtime used by OpenFrame to enroll managed devices, maintain authenticated connectivity, receive control-plane work, manage integrated tools, execute scripts, and report device state back to the platform.
-
-The module is supplied by the OpenFrame OSS Library through the `openframe_agent_lib` Cargo dependency and is assembled into the OpenFrame Client runtime. Its source tree is rooted at `openframe-oss-lib/clients/openframe-client/src`.
-
 ## Purpose
 
-Openframe Client Core provides the device-side control plane for managed endpoints. It:
+Openframe Client Core is the Rust client-agent foundation used by the OpenFrame client application. It is supplied through the `openframe_agent_lib` Cargo artifact at version `0.1.0` and integrates client configuration, authentication, registration, messaging, execution, logging, diagnostics, platform operations, tool management, updates, and lifecycle services.
 
-- Persists installation, registration, and authentication state.
-- Registers devices and refreshes access tokens.
-- Connects to NATS through the tenant gateway.
-- Receives commands, scripts, tool updates, and remote-access events.
-- Executes scripts with platform-specific privilege handling.
-- Installs, updates, starts, stops, and removes integrated tools.
-- Streams logs, publishes health data, and retains undelivered execution results.
-- Coordinates safe service, client-binary, and tool update lifecycles.
+The module is implemented in the OpenFrame OSS Library and consumed by this tenant repository rather than duplicated locally. Its primary source area is:
 
-## Architecture
+`openframe-oss-lib/clients/openframe-client/src`
 
-```mermaid
-flowchart TD
-    Endpoint["Managed Endpoint"] --> Service["Service Management"]
-    Service --> Client["Openframe Client Core"]
+Openframe Client Core acts as the client composition root. It connects platform adapters and persistence services to asynchronous listeners, command handlers, NATS messaging, authentication flows, tool management, and update orchestration.
 
-    Client --> LocalState["Local Configuration and Secured State"]
-    Client --> Registration["Registration and Authentication"]
-    Client --> Transport["HTTP and NATS Transport"]
-    Client --> Listeners["Command and Execution Listeners"]
-    Client --> Tools["Tool Lifecycle Services"]
-    Client --> Reporting["Logs, Metrics, Heartbeats, and Results"]
-
-    Registration --> Gateway["OpenFrame Gateway"]
-    Transport --> Gateway
-    Gateway --> Platform["OpenFrame Platform Services"]
-
-    Listeners --> Execution["Execution Service"]
-    Listeners --> Tools
-    Execution --> Reporting
-    Tools --> Reporting
-```
-
-### Startup and runtime flow
-
-```mermaid
-sequenceDiagram
-    participant Service as Service Management
-    participant Client as Client Application
-    participant Registration as Registration Processor
-    participant Auth as Authentication Processor
-    participant Nats as NATS Connection Manager
-    participant Listeners as Runtime Listeners
-
-    Service->>Client: Start endpoint agent
-    Client->>Registration: Register device when needed
-    Registration-->>Client: Registration complete
-    Client->>Auth: Authenticate agent
-    Auth-->>Client: Tokens persisted
-    Client->>Nats: Connect through gateway
-    Nats-->>Client: Active NATS client
-    Client->>Listeners: Start command and execution listeners
-    Listeners-->>Client: Receive endpoint work
-```
-
-## Core component areas
-
-| Area | Responsibilities | Core documentation |
-| --- | --- | --- |
-| Application lifecycle | Composes services, starts the endpoint runtime, and coordinates startup ordering. | Client Application |
-| CLI and service lifecycle | Installs, authenticates, runs, restarts, diagnoses, and uninstalls the endpoint agent. | Cli Entrypoint, Service Management, Crossplatform Service Adapter |
-| Registration and authentication | Registers devices, persists credentials, exchanges tokens, and refreshes authentication. | Registration Clients, Agent Registration Service, Agent Auth Service, Token Refresh Run Manager |
-| Local configuration | Persists bootstrap configuration, agent credentials, tool records, update state, and local identity. | Installation Initial Config, Initial Configuration Service, Agent Configuration Service, Machine Id Service |
-| NATS transport | Maintains authenticated NATS connectivity, reconnects after failures, and publishes outbound messages. | Nats Connection Manager, Nats Message Publisher |
-| Command processing | Handles client updates, feature flags, tool installation, tool updates, uninstall commands, and package updates. | Command Listener Core, Command Listener Handlers, Command Listener Package Update |
-| Script execution | Receives remote execution messages and runs scripts through Windows or Unix executors. | Execution Listener, Execution Service, Script Executor, Unix Script Executor, Windows Script Executor |
-| Tool lifecycle | Installs, updates, runs, restarts, stops, connects, and uninstalls integrated endpoint tools. | Tool Installation Service, Tool Agent Update Service, Tool Run Manager, Tool Ops, Tool Restart Service, Tool Uninstall Service |
-| Observability | Collects logs and metrics, streams logs, reports hostname, heartbeat, timezone, and installed-agent state. | Logging Setup, Logging Nats Streaming, Machine Heartbeat Publisher, Machine Timezone Publisher, Hostname Report Publisher |
-| Durable delivery | Preserves execution and delivery outcomes across transient transport failures and restarts. | Result Store Core, Result Store Ledger, Result Outbox Run Manager |
-| Platform operations | Manages directories, permissions, processes, services, executable replacement, updates, and uninstallation. | Platform Directories, Platform System Service, Platform Binary Version And Writer, Platform Uninstaller |
-| Diagnostics and recovery | Checks local prerequisites, performs supported healing, and coordinates deactivation behavior. | Doctor Health Checks, Doctor Healing, Doctor Reporting, Deactivation Service |
-
-## Control-plane message flow
+## Architecture Overview
 
 ```mermaid
 flowchart LR
-    Platform["OpenFrame Control Plane"] --> Nats["NATS"]
-    Nats --> CommandListener["Command Listener"]
-    Nats --> ExecutionListener["Execution Listener"]
-    Nats --> RemoteListener["Remote Access Message Listener"]
-
-    CommandListener --> CommandHandlers["Command Handlers"]
-    ExecutionListener --> ExecutionService["Execution Service"]
-    RemoteListener --> ToolManager["Tool Run Manager"]
-
-    CommandHandlers --> ResultStore["Result Store"]
-    ExecutionService --> ResultStore
-    ResultStore --> Outbox["Result Outbox"]
-    Outbox --> Nats
-    Nats --> Platform
+    App["OpenFrame Client Application"] --> Cli["CLI Entrypoint"]
+    Cli --> Runtime["Client Runtime"]
+    Runtime --> Config["Configuration and Identity"]
+    Runtime --> Auth["Authentication and Registration"]
+    Runtime --> Messaging["NATS Messaging"]
+    Runtime --> Listeners["Command and Event Listeners"]
+    Runtime --> Services["Client Services"]
+    Runtime --> Platform["Platform Adapters"]
+    Runtime --> Logging["Logging and Metrics"]
+    Services --> Tools["Tool Management"]
+    Services --> Updates["Client and Tool Updates"]
+    Services --> Execution["Script Execution"]
+    Services --> Diagnostics["Doctor Diagnostics"]
+    Messaging --> Backend["OpenFrame Backend"]
 ```
 
-## Design boundaries
+## Runtime Composition
 
-Openframe Client Core separates concerns across focused modules:
+```mermaid
+flowchart TD
+    Config["Initial and Agent Configuration"] --> Auth["Agent Auth Service"]
+    Auth --> Token["Shared Token and Token Refresh Services"]
+    Token --> Nats["NATS Connection Manager"]
+    Nats --> Publisher["NATS Message Publisher"]
+    Nats --> Listeners["Execution and Command Listeners"]
+    Listeners --> Handlers["Command Handlers"]
+    Handlers --> Tools["Tool Installation and Update Services"]
+    Handlers --> Packages["Package Manager Services"]
+    Listeners --> Execution["Execution Service"]
+    Execution --> Executor["Unix or Windows Executor"]
+    Services["Client Services"] --> Platform["Platform Services"]
+    Platform --> Host["Operating System"]
+```
 
-- **Transport adapters** perform HTTP or NATS communication without owning lifecycle policy.
-- **Services** coordinate endpoint state, persistence, retries, and platform operations.
-- **Listeners** convert inbound NATS messages into typed command or execution workflows.
-- **Models** define serialized contracts for registrations, commands, updates, results, and telemetry.
-- **Platform modules** isolate Windows, macOS, and Unix filesystem, service, process, and privilege behavior.
-- **Durable stores** preserve execution and delivery results until the agent can report them successfully.
+## Core Components
 
-This separation allows the endpoint agent to continue operating through network disruption, controlled restart, update, and local process-management scenarios while preserving its registration and result-delivery state.
+The module is organized into the following functional areas:
+
+- **CLI and Runtime:** `cli-entrypoint`, `core-client-structs`, `service-core`, and `service-adapter` define startup, command dispatch, service lifecycle, and runtime composition.
+- **Configuration and Identity:** `config-core`, `model-initial-configuration`, `model-agent-configuration`, `initial-configuration-service`, `agent-configuration-service`, `machine-id-service`, and machine-information persistence manage local identity and credentials.
+- **Authentication and Registration:** `auth-client`, `agent-auth-service`, `registration-client`, `agent-registration-service`, `registration-processor`, and `initial-authentication-processor` coordinate enrollment and token acquisition.
+- **Messaging and Delivery:** `nats-connection-manager`, `nats-message-publisher`, `listener-command-core`, `listener-command-handlers`, `delivery-results-service`, `result-store-core`, and `result-outbox-run-manager` provide message transport, command processing, durable results, and recovery.
+- **Execution:** `model-execution`, `execution-service`, `executor-core`, `executor-unix`, and `executor-windows` normalize and execute remote scripts.
+- **Tool and Package Management:** tool installation, update, restart, uninstall, process control, package-manager discovery, package adoption, package updates, and connection-processing services manage client-side software.
+- **Updates and Recovery:** client update services, update state, last-known-good handling, cleanup, platform binary writers, and updater launchers support safe self-update and rollback.
+- **Diagnostics and Monitoring:** `doctor-core`, `doctor-checks`, `doctor-healing`, `monitoring-permissions`, and system-information components validate and repair client prerequisites.
+- **Logging and Metrics:** `logging-core`, `logging-parser`, `logging-source`, `logging-rotation`, `logging-nats-streaming`, `logging-shipping`, and `logging-metrics` provide local collection, normalization, rotation, metrics, and remote delivery.
+- **Platform Services:** directory, permission, service, process, user-session, filesystem, TLS, Windows, macOS, and operating-system update modules isolate host-specific behavior.
+
+## Core Components Documentation
+
+The detailed component documentation covers the following key areas:
+
+- [Core Client Structs](#core-client-structs)
+- [Authentication and Registration](#authentication-and-registration)
+- [Messaging and Delivery](#messaging-and-delivery)
+- [Execution](#execution)
+- [Tool and Package Management](#tool-and-package-management)
+- [Updates and Recovery](#updates-and-recovery)
+- [Diagnostics and Monitoring](#diagnostics-and-monitoring)
+- [Logging and Metrics](#logging-and-metrics)
+- [Platform Services](#platform-services)
+
+These component pages describe responsibilities, ownership, boundaries, collaborators, and runtime behavior for the corresponding Openframe Client Core subsystems.
+
+## Ownership and Dependencies
+
+Openframe Client Core is maintained in the OpenFrame OSS Library and consumed by the OpenFrame OSS Tenant client application. The tenant ecosystem records the related Rust artifact as `openframe_agent_lib` version `0.1.0`; the client’s OpenFrame OSS Library Maven dependencies are pinned to version `7.0.11`.

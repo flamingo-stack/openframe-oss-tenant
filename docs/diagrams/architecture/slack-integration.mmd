@@ -1,0 +1,9 @@
+flowchart LR
+    JUnit["JUnit Test Plan"] --> Listener["Slack Listener"]
+    Listener --> Counters["Atomic Counters"]
+    Listener --> Details["Concurrent Test Details"]
+    Listener --> Report["Summary and Details"]
+    Report --> Client["Slack Client"]
+    Client --> Bot["Slack Bot API"]
+    Client --> Webhook["Slack Webhook"]
+    Client --> Logs["Application Logs"]

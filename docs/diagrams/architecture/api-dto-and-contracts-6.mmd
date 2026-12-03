@@ -1,0 +1,9 @@
+sequenceDiagram
+    participant Browser as "Client Browser"
+    participant API as "OpenFrame API"
+    participant Provider as "Social Identity Provider"
+
+    Browser->>API: Send authorization code and redirect URI
+    API->>Provider: Exchange code with verifier
+    Provider-->>API: Return provider tokens
+    API-->>Browser: Return TokenResponse

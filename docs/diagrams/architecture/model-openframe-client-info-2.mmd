@@ -1,0 +1,13 @@
+flowchart TD
+    Check["Update Check"] --> CheckTime["Record Last Update Check"]
+    CheckTime --> Target["Set Target Version"]
+    Target --> Begin["Set Status Updating"]
+    Begin --> Apply["Apply Client Update"]
+    Apply --> Decision{"Update Successful?"}
+    Decision -->|"Yes"| Complete["Set Status Updated"]
+    Complete --> Version["Set Current Version"]
+    Version --> UpdatedTime["Record Last Updated"]
+    Decision -->|"No"| Failed["Set Status Failed"]
+    UpdatedTime --> Save["Save Client Info"]
+    Failed --> Save
+    Save --> Report["Expose Or Publish State"]

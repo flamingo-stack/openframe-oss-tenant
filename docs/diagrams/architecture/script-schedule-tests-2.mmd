@@ -1,0 +1,8 @@
+flowchart TD
+    RunId["Generate Run ID"] --> Name["Build Unique Schedule Name"]
+    Name --> Script["Create Test Script"]
+    Script --> Slot["Calculate Next 30-Minute Slot"]
+    Slot --> Schedule["Create Test Schedule"]
+    Schedule --> Shared["Store Script And Schedule State"]
+    Shared --> Ordered["Run Ordered Lifecycle Assertions"]
+    Ordered --> Cleanup["Delete Schedule Then Script"]

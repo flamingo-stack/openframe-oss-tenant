@@ -1,10 +1,9 @@
 flowchart LR
-    RegistrationFlow["Registration or email policy flow"] --> CorePolicy["Core email policy interfaces"]
-    CorePolicy --> AddressSource["Stored blocked email address source"]
-    CorePolicy --> DomainSource["Stored blocked email domain source"]
-    AddressSource --> AddressRepository["Blocked email address repository"]
-    DomainSource --> DomainRepository["Blocked email domain repository"]
-    AddressRepository --> MongoDB[("MongoDB")]
-    DomainRepository --> MongoDB
-    AddressSource -.->|"DataAccessException allows"| RegistrationFlow
-    DomainSource -.->|"DataAccessException allows"| RegistrationFlow
+    Registration["Registration Policy"] --> AddressSource["Stored Blocked Email Address Source"]
+    Registration --> DomainSource["Stored Blocked Email Domain Source"]
+    AddressSource --> AddressContract["Blocked Email Address Source Contract"]
+    DomainSource --> DomainContract["Blocked Email Domain Source Contract"]
+    AddressSource --> AddressRepository["Blocked Email Address Repository"]
+    DomainSource --> DomainRepository["Blocked Email Domain Repository"]
+    AddressRepository --> Mongo["MongoDB"]
+    DomainRepository --> Mongo

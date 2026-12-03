@@ -1,0 +1,6 @@
+flowchart LR
+    Application["OpenFrame Application"] --> DataLibrary["openframe-data-mongo-common 7.0.11"]
+    DataLibrary --> RepositoryContract["Package Catalog Repository Contract"]
+    RepositoryContract --> MongoPersistence["MongoDB Persistence"]
+    Application --> TenantProvider["Tenant ID Provider"]
+    TenantProvider --> TenantServices["Tenant-Aware Services"]

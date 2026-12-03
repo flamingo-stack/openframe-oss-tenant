@@ -1,0 +1,9 @@
+flowchart LR
+    GraphQL["GraphQL Relationship Field"] --> DGS["DGS DataLoader Registry"]
+    DGS --> Loader["Relationship Loader"]
+    Loader --> Service["Domain Service"]
+    Service --> Data["Relationship Data Store"]
+    Data --> Service
+    Service --> Loader
+    Loader --> DGS
+    DGS --> GraphQL

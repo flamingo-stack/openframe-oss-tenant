@@ -1,15 +1,9 @@
-sequenceDiagram
-    participant Caller as Token Caller
-    participant Shared as Shared Token Service
-    participant Dirs as Directory Manager
-    participant Crypto as Encryption Service
-    participant Disk as Secured Directory
-
-    Caller->>Shared: update(access token)
-    Shared->>Dirs: secured_dir()
-    Dirs-->>Shared: secured directory path
-    Shared->>Crypto: encrypt(access token)
-    Crypto-->>Shared: Base64 encoded ciphertext
-    Shared->>Disk: atomically persist shared_token.enc
-    Disk-->>Shared: write result
-    Shared-->>Caller: success or error
+flowchart TD
+    Service["Shared Token Service"] --> State["Directory Manager Handle"]
+    Service --> Path["Secured Directory plus FILE_NAME"]
+    Service --> Encrypt["shared_token::encrypt"]
+    Encrypt --> Key["shared_token::KEY"]
+    Encrypt --> Plaintext["Caller Supplied Token"]
+    Path --> Write["atomic_write"]
+    Encrypt --> Write
+    Write --> Result["Encrypted Token File"]

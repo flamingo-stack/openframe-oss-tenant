@@ -1,18 +1,23 @@
-sequenceDiagram
-    participant Producer
-    participant Store as Result Store
-    participant Manager as Outbox Manager
-    participant Publisher
-    participant Broker as NATS or JetStream
-
-    Producer->>Store: Persist key, subject, and payload
-    Producer->>Manager: Notify pending work
-    Manager->>Store: Read pending keys
-    Store-->>Manager: Key and subject pairs
-    Manager->>Store: Load payload for each key
-    Manager->>Publisher: Read maximum payload
-    Manager->>Publisher: Publish with timeout
-    Publisher->>Broker: Raw publish or acknowledged publish
-    Broker-->>Publisher: Flush or acknowledgement
-    Publisher-->>Manager: Success
-    Manager->>Store: Remove delivered key and payload
+flowchart TD
+    Wait["Wait for interval or notification"] --> Keys["Read pending keys"]
+    Keys --> KeysOk{"Pending keys read?"}
+    KeysOk -->|"No"| LogKeys["Log error and retry next cycle"]
+    KeysOk -->|"Yes"| Limit["Resolve publisher payload limit"]
+    Limit --> Load["Load next payload"]
+    Load --> Exists{"Payload exists?"}
+    Exists -->|"No"| RemoveMissing["Remove stale outbox entry"]
+    Exists -->|"Yes"| Size{"Within payload limit?"}
+    Size -->|"No"| Skip["Skip entry and continue"]
+    Size -->|"Yes"| Mode{"Subject requires stream acknowledgement?"}
+    Mode -->|"Yes"| Ack["Publish with acknowledgement"]
+    Mode -->|"No"| Raw["Publish raw payload"]
+    Ack --> Outcome{"Publish succeeds?"}
+    Raw --> Outcome
+    Outcome -->|"Yes"| Remove["Remove delivered entry"]
+    Outcome -->|"No or timeout"| Retry["Keep entry for next cycle"]
+    RemoveMissing --> Next["Process next entry"]
+    Skip --> Next
+    Remove --> Next
+    Retry --> Next
+    Next --> Load
+    LogKeys --> Wait

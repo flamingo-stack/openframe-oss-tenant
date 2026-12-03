@@ -1,0 +1,10 @@
+flowchart LR
+    Start["Start Test Phase"] --> Setup["Base Test Setup"]
+    Setup --> Select["Select Tests By JUnit Tags"]
+    Select --> LogFlow["Run Logs Checks"]
+    Select --> NotificationFlow["Run Notification Checks"]
+    LogFlow --> LogAssertions["Assert Query Results And Ordering"]
+    NotificationFlow --> OrderedCases["Run Ordered Inbox And Settings Cases"]
+    OrderedCases --> Cleanup["Restore Notification Settings"]
+    LogAssertions --> Finish["Report Results"]
+    Cleanup --> Finish

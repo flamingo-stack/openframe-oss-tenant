@@ -1,0 +1,11 @@
+flowchart TD
+    Device["Device MongoDB document"] --> Identity["Identity and tenancy"]
+    Device --> Operations["Operational metadata"]
+    Device --> Configuration["DeviceConfiguration"]
+    Device --> Health["DeviceHealth"]
+    Configuration --> SecuritySettings["SecuritySettings"]
+    Configuration --> Software["Installed software"]
+    Configuration --> Network["Network configuration"]
+    Health --> Alerts["Alert collection"]
+    Alerts --> Alert["Alert"]
+    Device --> DeviceType["DeviceType reference"]

@@ -1,0 +1,18 @@
+sequenceDiagram
+    participant Launcher as Windows Updater Launcher
+    participant Script as PowerShell Updater
+    participant Service as Windows Service
+    participant Files as Executable and State Files
+    participant Client as Updated Client
+    Launcher->>Script: Pass paths, service name, and target version
+    Script->>Files: Validate staged and target executables
+    Script->>Service: Stop service
+    Service-->>Script: Stopped state
+    Script->>Files: Move target to .prev and copy staged executable
+    Script->>Files: Remove old boot marker
+    Script->>Service: Start service
+    Service-->>Script: Running state
+    Client->>Files: Write target version to boot marker
+    Script->>Files: Read and compare boot marker
+    Script->>Files: Stamp verifying phase and remove staged file
+    Script-->>Launcher: Exit 0

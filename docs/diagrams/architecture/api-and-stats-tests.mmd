@@ -1,0 +1,11 @@
+flowchart LR
+    Runner["JUnit Test Runner"] --> ApiKeys["ApiKeysTest"]
+    Runner --> Stats["StatsTest"]
+    ApiKeys --> ApiClient["ApiKeyApi"]
+    ApiClient --> ApiEndpoints["API Key Endpoints"]
+    ApiEndpoints --> TenantApi["OpenFrame API"]
+    Stats --> TenantFile["openframe.all.tenants.json"]
+    Stats --> UrlHelper["setBaseUrl"]
+    UrlHelper --> DeviceApi["DeviceApi"]
+    DeviceApi --> TenantApis["Tenant Device APIs"]
+    Stats --> StatsFile["stats.txt"]

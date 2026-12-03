@@ -2,103 +2,193 @@
 
 ## Purpose
 
-Organization Publishing Repositories is the organization-to-ticket denormalization adapter supplied by the OpenFrame OSS Library. The OpenFrame OSS Tenant service consumes the `com.openframe.oss:openframe-data-mongo-sync` artifact at version `7.0.11`; this module turns an organization record into a tenant-scoped publishing event and keeps the copied organization name on related tickets current.
+The Organization Publishing Repositories module defines the event and projection boundary for organization changes in the OpenFrame data layer. It is supplied at runtime by the `com.openframe.oss:openframe-data-mongo-sync` library from OpenFrame OSS Library, pinned by this repository at version `7.0.11`.
 
-The module owns the publishing contract for aggregate type `organizations` and one projection, `organization-on-tickets`. It is deliberately narrow: organization records remain the source of truth, while tickets retain a query-friendly snapshot of the organization name.
+The module converts an organization document into a published organization event and maintains the denormalized organization name stored on tickets. It also provides the read model and reconciliation logic required to detect projection drift.
 
-## Architecture Overview
+All four components documented here come from the upstream library:
+
+- [OrganizationAggregateSpec](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/organization/publishing/OrganizationAggregateSpec.java)
+- [OrganizationEvent](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/organization/publishing/OrganizationEvent.java)
+- [OrganizationOnTicketsProjection](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/organization/publishing/OrganizationOnTicketsProjection.java)
+- [TicketOrganizationView](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/organization/publishing/TicketOrganizationView.java)
+
+## Module Role in the System
+
+An organization is the source aggregate. Its published representation is an `OrganizationEvent` with a stable aggregate type of `organizations`. The event is consumed by the `OrganizationOnTicketsProjection`, which copies the organization name into matching ticket records within the same tenant.
+
+The projection supports both incremental event handling and bounded batch repair. Reconciliation compares ticket copies with their current organization sources and reports mismatches without treating deleted source organizations as errors.
 
 ```mermaid
 flowchart LR
-    Organization["Organization source record"] --> Aggregate["OrganizationAggregateSpec"]
+    Organization["Organization document"] --> Aggregate["OrganizationAggregateSpec"]
     Aggregate --> Event["OrganizationEvent"]
     Event --> Projection["OrganizationOnTicketsProjection"]
-    Projection --> TicketRepository["TicketProjectionRepository"]
-    TicketRepository --> Tickets["Tenant ticket records"]
-    Tickets --> View["TicketOrganizationView"]
-    Organization --> OrganizationRepository["OrganizationRepository"]
-    OrganizationRepository --> Projection
-    View --> Projection
+    Projection --> TicketStore["Ticket projection repository"]
+    TicketStore --> TicketView["TicketOrganizationView"]
+    TicketView --> Reconcile["Reconciliation result"]
+    Organization --> SourceRepository["Organization repository"]
+    SourceRepository --> Reconcile
 ```
 
-`OrganizationAggregateSpec` connects the source aggregate, its published representation, and its projection. The projection uses tenant ID and organization ID together when it reads source organizations or updates tickets, preventing one tenant's organization data from being applied to another tenant's ticket set.
+## Architecture Overview
 
-## Components
+The module has four responsibilities distributed across four components:
 
 | Component | Responsibility |
 | --- | --- |
-| [`OrganizationAggregateSpec`](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/organization/publishing/OrganizationAggregateSpec.java) | Declares the `organizations` aggregate type, converts `Organization` documents to events, and registers the ticket projection. |
-| [`OrganizationEvent`](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/organization/publishing/OrganizationEvent.java) | Defines the public event payload: organization ID, name, default flag, and status. |
-| [`OrganizationOnTicketsProjection`](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/organization/publishing/OrganizationOnTicketsProjection.java) | Updates stale ticket name snapshots, supports bounded batch processing, and reconciles ticket snapshots against current source organizations. |
-| [`TicketOrganizationView`](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/organization/publishing/TicketOrganizationView.java) | Minimal ticket read model used during reconciliation: ticket ID, tenant ID, organization ID, and copied organization name. |
+| `OrganizationAggregateSpec` | Registers the aggregate type, maps an organization document to its public event, and declares the organization-to-ticket projection. |
+| `OrganizationEvent` | Defines the serialized event contract visible to consumers of the `events.organizations` stream. |
+| `OrganizationOnTicketsProjection` | Applies organization-name changes to tickets, estimates pending changes, performs batch updates, and reconciles copied values. |
+| `TicketOrganizationView` | Supplies the minimal ticket fields needed by projection reconciliation. |
 
-## Event Contract
+The implementation is Spring-managed. The aggregate specification and projection are components, and constructor injection supplies the organization and ticket repository dependencies.
 
-`OrganizationAggregateSpec.toEvent` maps a source organization into `OrganizationEvent`.
+## Event Publication
 
-| Event field | Source | Notes |
-| --- | --- | --- |
-| `organizationId` | Organization identifier | Identifies the organization within a tenant. |
-| `name` | Organization name | The projection copies this value to matching tickets. |
-| `isDefault` | Default-organization flag | Normalized to `false` when the source value is absent or false. The boxed field preserves the JSON property name `isDefault`. |
-| `status` | Organization status | Carries source lifecycle state for event consumers. |
+### Organization Aggregate Specification
 
-The event is a transport representation, not the organization document. In particular, projection application only needs the organization ID and name; the other fields remain available to other consumers of the published record.
+`OrganizationAggregateSpec` implements `AggregateSpec<Organization, OrganizationEvent>` and exposes the aggregate type `organizations` through its `TYPE` constant. Its `toEvent` method maps the following source fields:
 
-## Projection Flow
+- `organizationId` becomes the event organization identifier.
+- `name` becomes the organization name copied to tickets.
+- `isDefault` is normalized to a non-null Boolean. A null source value is published as `false`.
+- `status` preserves the source `OrganizationStatus` value.
+
+The specification declares exactly one projection, `OrganizationOnTicketsProjection`. This means organization events have a defined downstream repair target rather than being limited to transport-only publication.
+
+### Organization Event Contract
+
+`OrganizationEvent` implements `PublishedEvent` and is a Lombok-backed data transfer object with builder, no-argument, and all-argument construction support. Its fields are:
+
+| Field | Meaning |
+| --- | --- |
+| `organizationId` | Organization identity within the tenant. |
+| `name` | Current organization name. |
+| `isDefault` | Whether the organization is the tenant default. It is explicitly modeled as `Boolean` so serialized payloads retain the `isDefault` property name. |
+| `status` | Current organization status. |
+
+The event class comment identifies the payload as a proposal while the public field set is being finalized. Consumers should therefore treat event schema changes as a compatibility concern.
 
 ```mermaid
 sequenceDiagram
-    participant Publisher as "Publishing Framework"
-    participant Spec as "OrganizationAggregateSpec"
-    participant Projection as "OrganizationOnTicketsProjection"
-    participant Tickets as "TicketProjectionRepository"
-    Publisher->>Spec: Convert organization to event
-    Spec->>Publisher: OrganizationEvent and projection list
-    Publisher->>Projection: Apply tenant-scoped published record
-    Projection->>Tickets: Update stale ticket organization names
-    Tickets->>Projection: Modified ticket count
+    participant Source as "Organization source"
+    participant Spec as "Aggregate specification"
+    participant Stream as "Organization event stream"
+    participant Projection as "Ticket projection"
+
+    Source->>Spec: Organization changed
+    Spec->>Spec: Map source fields
+    Spec->>Stream: Publish OrganizationEvent
+    Stream->>Projection: Deliver tenant-scoped event
+    Projection->>Projection: Update copied ticket names
 ```
 
-When the framework applies a record, `OrganizationOnTicketsProjection` extracts the tenant ID, organization ID, and name. It then calls `updateOrganizationName`, which updates only tickets that match the tenant and organization IDs and whose stored name differs from the event name. The idempotent difference check avoids rewriting tickets that already contain the current snapshot.
+## Ticket Name Projection
 
-### Large Projection Handling
+### Incremental Application
 
-The projection also supports controlled work sizing:
+`OrganizationOnTicketsProjection.apply` reads the tenant identifier and organization event from a `PublishedRecord`. It calls `TicketProjectionRepository.updateOrganizationName` with the tenant, organization identifier, and event name. The update is tenant-scoped and returns the number of tickets changed, which is written to debug logs.
 
-1. `countChanges` asks how many matching tickets still need synchronization, subject to a caller-supplied limit.
-2. `applyBatch` reads a page of ticket IDs ordered by ID after an optional cursor.
-3. It updates the selected stale records and returns the last processed ID.
-4. A `null` cursor result indicates that no matching tickets remain.
+The projection updates the denormalized `organizationName` value on tickets. The source organization remains authoritative; ticket records hold a copy for query and access efficiency.
 
-The supporting ticket repository performs the count and ID-page reads from the MongoDB primary. This avoids making batching decisions from a lagging secondary read.
+### Change Counting
 
-## Reconciliation
+`countChanges` uses the same tenant, organization identifier, and name values as `apply`, but calls `countTicketsToUpdateOrganizationName`. The caller supplies a limit so the system can estimate or gate repair work without scanning an unbounded result set.
 
-Reconciliation detects ticket snapshots that no longer match their source organization name.
+### Batch Application
+
+`applyBatch` calls `updateOrganizationNameBatch` with a caller-provided `lastId` and `batchSize`. It returns the repository-provided continuation identifier, allowing large projection repairs to progress through deterministic batches instead of requiring one large write operation.
 
 ```mermaid
 flowchart TD
-    TicketViews["TicketOrganizationView batch"] --> Filter["Keep tickets with organization ID"]
-    Filter --> Sources["Load source organizations by tenant and organization IDs"]
-    Sources --> Compare["Compare source and copied names"]
-    Compare --> Match{"Names match?"}
-    Match -->|"yes"| Clean["No mismatch"]
-    Match -->|"no"| Mismatch["Report tenant, ticket, source ID, and difference"]
-    Sources --> Missing{"Source exists?"}
-    Missing -->|"no"| Retain["Keep copied value without mismatch"]
+    Start["Organization event received"] --> Count["Count tickets needing the new name"]
+    Count --> Decision{{"Changes within processing policy?"}}
+    Decision -->|"yes"| Apply["Apply tenant-scoped update"]
+    Decision -->|"no"| Batch["Apply bounded batches"]
+    Batch --> Cursor["Return next ticket cursor"]
+    Cursor --> Batch
+    Apply --> Complete["Projection update complete"]
+    Batch --> Complete
 ```
 
-The module loads source organizations for the reconciliation batch in one repository query and indexes them by `TenantScopedId`. It reports a mismatch only when the source organization exists and the source name differs from `TicketOrganizationView.organizationName`. A ticket whose source organization has been deleted is intentionally not reported: its copied value is retained rather than treated as a projection failure.
+## Reconciliation
 
-## Operational and Maintenance Notes
+### Reconciliation Inputs
 
-- Preserve the aggregate type string `organizations` and projection name `organization-on-tickets` when evolving this module, because they identify the publishing registration and projection behavior.
-- Keep all organization-to-ticket lookups tenant-scoped. Reconciliation explicitly uses the compound tenant and organization identity, even when organization identifiers repeat across tenants.
-- Do not rename the event's `isDefault` property without assessing event consumers. It is boxed specifically to preserve that serialized property name.
-- Projection updates change only `organizationName`; ticket ownership, status, and other ticket fields are outside this module's scope.
-- When adding event fields, distinguish between fields required for this projection and fields intended for other consumers. The current projection depends only on the event organization ID and name.
+`TicketOrganizationView` is a deliberately narrow read model. It contains only the fields required to compare a ticket's copied organization name with its source:
 
-## System Context
+- `id`: ticket identifier and MongoDB document identifier.
+- `tenantId`: tenant boundary used for every comparison.
+- `organizationId`: referenced organization identifier.
+- `organizationName`: copied organization name stored on the ticket.
 
-This module is part of the Mongo synchronous data layer delivered by the OpenFrame OSS Library and assembled into OpenFrame OSS Tenant services through the `openframe-data-mongo-sync` dependency. It complements organization persistence and ticket persistence by maintaining a denormalized ticket view. The OpenFrame API and client services can therefore query ticket-facing organization names without this projection becoming the source of organization truth.
+`OrganizationOnTicketsProjection` declares `Ticket` as the projected class and `TicketOrganizationView` as the projected view class. The reconciliation job can therefore read only the relevant ticket fields rather than loading complete ticket documents.
+
+### Comparison Algorithm
+
+The reconciliation process follows these steps:
+
+1. Ignore ticket views without an `organizationId`; they have no organization reference to compare.
+2. Return an all-match result when no referenced tickets remain.
+3. Collect the distinct tenant and organization identifiers from the batch.
+4. Load source organizations in one repository query using both identifier sets.
+5. Index the sources by `TenantScopedId`, preventing an organization from one tenant being compared with a same-named identifier in another tenant.
+6. Compare each ticket's copied name with its source organization's current name.
+7. Emit a `Mismatch` when the names differ.
+8. Ignore a missing source organization. The implementation intentionally treats a retained ticket copy as valid when its source organization has been deleted.
+
+Each mismatch includes the tenant, ticket identifier, source organization document identifier, and a human-readable difference message.
+
+```mermaid
+flowchart TD
+    Views["Ticket organization views"] --> Filter["Keep views with organization IDs"]
+    Filter --> Empty{{"Any referenced tickets?"}}
+    Empty -->|"no"| Match["Return all match"]
+    Empty -->|"yes"| Load["Load organizations by tenant and organization ID"]
+    Load --> Index["Index sources by TenantScopedId"]
+    Index --> Compare["Compare source and copied names"]
+    Compare --> Missing{{"Source organization exists?"}}
+    Missing -->|"no"| Ignore["Ignore deleted source"]
+    Missing -->|"yes"| Equal{{"Names equal?"}}
+    Equal -->|"yes"| Ignore
+    Equal -->|"no"| Mismatch["Record mismatch"]
+```
+
+## Tenant Isolation and Data Consistency
+
+Tenant identity is carried from the published record into update operations and reconciliation. Source organizations are indexed with `TenantScopedId`, combining `tenantId` and `organizationId`. This prevents cross-tenant collisions when organization identifiers are not globally unique.
+
+The projection uses two consistency modes:
+
+- **Eventual update:** published events update ticket copies after an organization change.
+- **Repair and verification:** change counting, batch updates, and reconciliation detect and correct stale copies.
+
+The source organization is authoritative for the name. A ticket copy that points to a deleted organization is not reported as a mismatch because the implementation preserves that copy by design.
+
+## Dependency Collaboration
+
+The module collaborates with the following abstractions supplied by the same upstream data library or its publishing API:
+
+- `OrganizationRepository` loads source organizations for reconciliation.
+- `TicketProjectionRepository` updates and counts denormalized ticket organization names.
+- `AggregateSpec` defines the aggregate-to-event mapping contract.
+- `Projection` defines incremental application, batching, projected view metadata, and reconciliation.
+- `PublishedRecord` supplies tenant context and the organization event.
+- `TenantScopedId` provides tenant-aware source lookup keys.
+- `ReconciliationResult` and `Mismatch` communicate projection drift.
+
+This repository consumes the implementation through the pinned `com.openframe.oss:openframe-data-mongo-sync:7.0.11` artifact; the source links above identify the upstream implementation rather than a duplicate local copy.
+
+## Operational Considerations
+
+- **Event schema:** Changes to `OrganizationEvent` affect consumers of the `events.organizations` payload and should be reviewed as public contract changes.
+- **Null default flag:** A missing source `isDefault` value becomes `false` in the event.
+- **Large tenants:** Use `countChanges` and `applyBatch` to bound work for organizations referenced by many tickets.
+- **Logging:** Incremental application emits debug-level counts and tenant context, which helps diagnose propagation without introducing an application-level success response.
+- **Deletion behavior:** Reconciliation does not flag tickets whose source organization no longer exists.
+- **Repository atomicity:** The module delegates update semantics, pagination, and query behavior to the organization and ticket repository abstractions.
+
+## Summary
+
+The Organization Publishing Repositories module connects organization changes to ticket read models. `OrganizationAggregateSpec` defines the `organizations` aggregate and maps source documents into `OrganizationEvent` payloads. `OrganizationOnTicketsProjection` propagates names within tenant boundaries and supplies bounded repair and reconciliation operations. `TicketOrganizationView` keeps reconciliation efficient by exposing only the ticket fields required for consistency checks.

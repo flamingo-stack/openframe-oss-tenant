@@ -1,7 +1,5 @@
 flowchart LR
-    ProcessingManager["Tool Connection Processing Manager"] -->|"calls publish()"| Publisher["Tool Connection Message Publisher"]
-    Publisher -->|"builds"| Message["Tool Connection Message"]
-    Publisher -->|"delegates to"| NatsPublisher["NATS Message Publisher"]
-    NatsPublisher -->|"publishes and flushes"| NatsBroker["NATS broker"]
-    NatsBroker -->|"subject"| Subject["machine.{machineId}.tool-connection"]
-    BackendListener["Backend Tool Connection Listener"] -->|"consumes"| NatsBroker
+    Processing["Tool Connection Processing"] -->|"machine ID, agent tool ID, tool type"| Publisher["Tool Connection Message Publisher"]
+    Publisher -->|"ToolConnectionMessage"| Nats["NATS Message Publisher"]
+    Nats -->|"publish operation"| Broker["NATS Broker"]
+    Broker -->|"machine-scoped event"| Consumer["Tool Connection Consumer"]

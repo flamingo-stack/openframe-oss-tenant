@@ -1,153 +1,190 @@
 # Model Agent Token Response
 
-Model Agent Token Response is the Rust wire model that represents a successful token grant returned to the OpenFrame endpoint agent. It belongs to the `openframe_client` crate supplied by the OpenFrame OSS Library (`openframe_agent_lib` version `v0.0.5`), which this repository assembles into its client runtime. The model is intentionally small: it carries the credentials needed for authenticated agent operation and optional lifetime metadata used to schedule proactive renewal.
+The Model Agent Token Response module defines the serialized authentication response exchanged when an OpenFrame client obtains or refreshes credentials. It is a small Rust data model in the OpenFrame client library, providing a stable representation for access and refresh tokens, the token scheme, and optional lifetime information.
 
-The implementation is defined in the OpenFrame OSS Library: [agent_token_response.rs](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/clients/openframe-client/src/models/agent_token_response.rs).
+The model is implemented by `AgentTokenResponse` in the upstream OpenFrame OSS Library client package and is consumed at runtime by this repository's OpenFrame client service.
 
-## Responsibilities
+## Purpose And Scope
 
-- Deserialize a successful token response from the agent authentication endpoint.
-- Preserve both the short-lived access credential and the renewable credential returned by the server.
-- Preserve the declared token scheme and, when supplied, the access-token lifetime.
-- Provide a cloneable value that authentication and refresh services can persist and use for refresh scheduling.
+The Model Agent Token Response module has one responsibility: represent token response data in a form that can be deserialized from an authentication endpoint and serialized when the client needs to pass the response through another boundary.
 
-The type does not issue tokens, validate JWT signatures, persist credentials, or make authorization decisions. Those responsibilities remain in the authentication client and the surrounding agent services.
+It does not perform authentication, persist credentials, refresh tokens, validate claims, or make network requests. Those behaviors belong to the surrounding authentication and configuration services in the client runtime. This module supplies the contract those services use to carry token values.
 
-## Contract
+## Ownership And Source
 
-`AgentTokenResponse` derives `Serialize`, `Deserialize`, `Debug`, and `Clone`. Its camel-case Serde policy maps Rust field names to the JSON contract below.
+| Item | Value |
+| --- | --- |
+| Runtime artifact | `openframe_agent_lib` |
+| Upstream source repository | [OpenFrame OSS Library](https://github.com/flamingo-stack/openframe-oss-lib) |
+| Source file | `clients/openframe-client/src/models/agent_token_response.rs` |
+| Defined type | `AgentTokenResponse` |
+| Language | Rust |
+| Serialization framework | Serde |
+| Local role | Authentication response data model |
 
-| Rust field | JSON field | Type | Meaning |
-| --- | --- | --- | --- |
-| `access_token` | `accessToken` | `String` | Current credential used by the agent for authenticated activity. Treat it as secret material. |
-| `refresh_token` | `refreshToken` | `String` | Credential used to request a replacement token pair. Treat it as secret material. |
-| `token_type` | `tokenType` | `String` | Server-declared token scheme. The model retains the value without interpreting or validating it. |
-| `expires_in` | `expiresIn` | `Option<i64>` | Optional lifetime supplied by the server. Absence is accepted by the model. |
+The source file is maintained by the OpenFrame OSS Library and is assembled into the client runtime consumed by this repository. The repository ecosystem records the related OpenFrame OSS Library Cargo dependency as `openframe_agent_lib` version `v0.0.5`.
 
-The model requires the three string fields during deserialization. `expiresIn` is the only optional property. It is an `i64`, so callers must handle it as signed data and should not assume the model itself validates its sign or unit.
+## Architecture Overview
+
+The model sits at the boundary between an authentication client and the services that retain or use the resulting credentials. Authentication code obtains a response, Serde maps wire-format fields to the Rust structure, and configuration or session code can then read the token values.
+
+```mermaid
+flowchart LR
+    AuthEndpoint["Authentication Endpoint"] -->|"Token Response JSON"| AuthClient["Authentication Client"]
+    AuthClient -->|"Serde Deserialize"| TokenModel["AgentTokenResponse"]
+    TokenModel -->|"Credential Values"| AuthService["Agent Authentication Service"]
+    TokenModel -->|"Token Persistence Input"| ConfigService["Agent Configuration Service"]
+    TokenModel -->|"Access Token"| AuthenticatedRequests["Authenticated Client Requests"]
+```
+
+The model is intentionally passive. It does not know whether the response came from initial authentication or refresh authentication, and it does not select a storage mechanism. Those decisions remain with the callers.
+
+## Data Model
+
+`AgentTokenResponse` is a public structure with four public fields:
+
+| Rust field | Wire name | Type | Required | Meaning |
+| --- | --- | --- | --- | --- |
+| `access_token` | `accessToken` | `String` | Yes | Credential used to authorize authenticated requests. |
+| `refresh_token` | `refreshToken` | `String` | Yes | Credential used to obtain a replacement access token. |
+| `token_type` | `tokenType` | `String` | Yes | Token scheme supplied by the authentication service, such as a bearer scheme. |
+| `expires_in` | `expiresIn` | `Option<i64>` | No | Optional lifetime value supplied by the authentication service. |
+
+The structure derives `Debug` and `Clone`, allowing diagnostics and value duplication where appropriate. It also derives `Serialize` and `Deserialize`, enabling conversion to and from supported Serde formats.
+
+### Wire-Format Mapping
+
+The structure uses `#[serde(rename_all = "camelCase")]`. Rust identifiers therefore map automatically to camelCase field names without per-field rename attributes.
 
 ```json
 {
-  "accessToken": "redacted-access-token",
-  "refreshToken": "redacted-refresh-token",
+  "accessToken": "access-token-value",
+  "refreshToken": "refresh-token-value",
   "tokenType": "Bearer",
   "expiresIn": 3600
 }
 ```
 
-Do not place real credentials in logs, documentation, error messages, or tests. In particular, the derived `Debug` implementation includes all fields, so logging the complete response could disclose both token values.
+A response may omit `expiresIn` or represent it as `null`, because `expires_in` is optional. The two token strings and the token type are not optional in the model; malformed or incomplete responses are expected to be rejected by deserialization or by validation performed by the calling authentication flow.
 
-## Architecture and Dependencies
+## Serialization Contract
 
-The response model is a boundary type between an HTTP token endpoint and local agent credential management. `AuthClient` posts form-encoded requests to the client OAuth token path, deserializes a successful JSON body into `AgentTokenResponse`, and returns it to `AgentAuthService`.
+The serialization contract is defined by the combination of the public fields and the Serde attributes:
 
-```mermaid
-flowchart LR
-    TokenEndpoint["Client OAuth Token Endpoint"] -->|"JSON token response"| AuthClient["AuthClient"]
-    AuthClient -->|"deserializes"| TokenResponse["AgentTokenResponse"]
-    TokenResponse -->|"returned to"| AuthService["AgentAuthService"]
-    AuthService -->|"updates"| ConfigService["Agent Configuration Service"]
-    ConfigService -->|"persists access and refresh tokens"| AgentConfig["Agent Configuration"]
-    AuthService -->|"updates"| SharedToken["Shared Token Service"]
-    SharedToken -->|"encrypts and writes"| SecureStore["shared_token.enc"]
-    TokenResponse -->|"lifetime metadata"| RefreshManager["Token Refresh Run Manager"]
-```
+1. Incoming camelCase fields are deserialized into snake_case Rust fields.
+2. Outgoing serialization uses camelCase field names.
+3. `expiresIn` is represented as an optional signed 64-bit integer.
+4. No authentication semantics are inferred from the values.
+5. The model does not redact values when formatted with `Debug`; callers should avoid logging instances containing live credentials.
 
-### Producing Components
+The last point is operationally important. Although `Debug` is useful during development, access and refresh tokens are secrets. Production logging should record authentication outcomes and safe metadata rather than the structure's raw representation.
 
-`AuthClient` obtains this model by posting to `clients/oauth/token` beneath its configured base URL. It has two grant paths:
+## Authentication Data Flow
 
-- **Client credentials grant:** `authenticate_with_secret` submits `grant_type=client_credentials` with the persisted client identifier and client secret. This is used for initial authentication and as the fallback when refresh authentication cannot succeed.
-- **Refresh-token grant:** `authenticate_with_refresh_token` submits `grant_type=refresh_token` and the persisted refresh token. This is the preferred reauthentication route.
-
-Both calls set `application/x-www-form-urlencoded`, notify `DeactivationService` of the HTTP status, reject non-success responses, and only deserialize `AgentTokenResponse` after success.
-
-### Consuming Components
-
-- **Agent Authentication Service** owns the authentication workflow. Initial authentication reads registered client credentials, requests a token response, and saves the resulting credentials. Reauthentication tries refresh-token authentication first and falls back to client credentials.
-- **Agent Configuration Service** stores the current `access_token` and `refresh_token` in `AgentConfiguration`. Its token update operation serializes writes with a lock before saving configuration.
-- **Shared Token Service** receives the access credential for shared use by local tools. It encrypts the value and atomically writes it to `shared_token.enc` in the agent secured directory.
-- **Token Refresh Run Manager** starts a background loop that reauthenticates proactively. It uses the returned response and request timing to calculate its next schedule; the optional `expires_in` field informs that calculation when supplied.
-- **Deactivation Service** observes token endpoint statuses through `AuthClient`. A suspended tenant changes refresh-loop behavior into delayed probes, while a successful request allows recovery.
-
-## Authentication and Refresh Flow
-
-The same response contract serves bootstrap authentication and routine credential renewal. Registration precedes these flows: it produces a machine identifier, client identifier, and client secret, which are persisted in `AgentConfiguration`. Initial authentication is skipped when configuration already contains a non-empty access token.
+The model participates in both initial authentication and token refresh flows. The surrounding client decides which request to make; this type represents the successful response in either case.
 
 ```mermaid
 sequenceDiagram
-    participant Registration as Registration Processor
-    participant Config as Agent Configuration Service
-    participant Auth as Agent Authentication Service
-    participant Client as Auth Client
-    participant Endpoint as Client OAuth Token Endpoint
-    participant Shared as Shared Token Service
-    participant Refresh as Token Refresh Run Manager
-
-    Registration->>Config: Save machine and client credentials
-    Auth->>Config: Read client credentials
-    Auth->>Client: Request client credentials grant
-    Client->>Endpoint: POST token form
-    Endpoint-->>Client: AgentTokenResponse JSON
-    Client-->>Auth: AgentTokenResponse
-    Auth->>Config: Persist access and refresh tokens
-    Auth->>Shared: Encrypt and write access token
-    Refresh->>Auth: Reauthenticate when scheduled
-    Auth->>Client: Try refresh token grant
-    Endpoint-->>Client: Replacement AgentTokenResponse JSON
-    Client-->>Auth: Replacement AgentTokenResponse
-    Auth->>Config: Replace persisted tokens
-    Auth->>Shared: Replace encrypted shared access token
+    participant Client as Client Runtime
+    participant Auth as Authentication Service
+    participant Server as Authentication Endpoint
+    participant Config as Configuration Store
+    Client->>Auth: Request initial authentication or refresh
+    Auth->>Server: Send authentication credentials
+    Server-->>Auth: Return camelCase token response
+    Auth->>Auth: Deserialize into AgentTokenResponse
+    Auth->>Config: Persist or update credential values
+    Auth-->>Client: Provide access token for authenticated work
 ```
 
-### Renewal Decision Process
+The sequence does not imply that the model itself performs persistence. It marks the data handoff between the authentication operation and the services responsible for credential lifecycle management.
 
-The refresh manager runs immediately at startup rather than trusting the stored token lifetime against the device clock. On successful reauthentication it calculates a future refresh schedule. If a refresh fails or times out, it retries after its configured short interval. If the agent is suspended because the tenant is gone, it waits for the deactivation service's next probe delay and uses reauthentication as the recovery probe.
+## Component Relationships
+
+The closest conceptual relationships in the supplied module tree are:
+
+- **Authentication client**: initiates an authentication request and receives token response data.
+- **Agent authentication service**: coordinates initial authentication and reauthentication behavior around the response.
+- **Agent configuration service**: exposes and updates access, refresh, and client credential values.
+- **Token refresh run manager**: schedules or runs refresh activity, using the response model as the representation of refreshed credentials.
+- **Agent registration response model**: represents a separate registration contract. It should not be conflated with `AgentTokenResponse`; registration establishes agent identity, while this model carries authentication tokens.
+
+These are architectural relationships inferred from the client module organization and naming supplied for this documentation run. The Model Agent Token Response module remains independent of their implementations.
+
+## Lifecycle And State Handling
+
+`AgentTokenResponse` is a value object rather than a state machine. Its lifecycle is normally:
 
 ```mermaid
-flowchart TD
-    Start["Refresh manager starts"] --> Immediate["Schedule immediate refresh"]
-    Immediate --> Suspended{"Tenant suspended?"}
-    Suspended -->|"yes"| Delay["Wait for next probe delay"]
-    Delay --> Reauth["Reauthenticate"]
-    Suspended -->|"no"| Wait["Wait for scheduled refresh"]
-    Wait --> Reauth
-    Reauth --> Success{"Response received?"}
-    Success -->|"yes"| Persist["Persist token pair and update shared access token"]
-    Persist --> Schedule["Schedule next refresh from response timing"]
-    Schedule --> Suspended
-    Success -->|"no"| Retry["Wait for retry interval"]
-    Retry --> Suspended
+stateDiagram-v2
+    [*] --> Received
+    Received --> Deserialized: Valid JSON shape
+    Received --> Rejected: Missing or invalid required field
+    Deserialized --> Stored: Configuration update succeeds
+    Deserialized --> InMemory: Caller retains response temporarily
+    Stored --> Used: Access token requested
+    InMemory --> Used: Access token requested
+    Used --> RefreshRequired: Lifetime expires or refresh is requested
+    RefreshRequired --> Received: New response returned
+    Rejected --> [*]
+    Used --> [*]
 ```
 
-## Persistence and Security Boundaries
+The model does not calculate expiration or transition between these states. It only makes the optional `expiresIn` value available to the lifecycle code that owns those decisions.
 
-The response contains two distinct credentials with different local destinations:
+## Error And Validation Boundaries
 
-1. The access and refresh values update `AgentConfiguration`, allowing the agent to authenticate again after restart.
-2. The access value is additionally encrypted by `SharedTokenService` and atomically written to the secured shared-token file so dependent local tools can use the current credential.
+The model itself has no methods or custom validation logic. Error handling is therefore divided across boundaries:
 
-`token_type` and `expires_in` remain part of the in-memory response contract. The response struct itself performs no encryption, redaction, expiry calculation, or persistence. Keeping those concerns outside the DTO makes the HTTP wire schema explicit, while services own secret storage and lifecycle behavior.
+- **Transport layer**: handles connectivity, HTTP status, and response body retrieval.
+- **Serde layer**: handles JSON shape and type conversion.
+- **Authentication service**: determines whether returned credentials are usable and coordinates retry or reauthentication behavior.
+- **Configuration service**: handles secure storage, corruption recovery, and token replacement.
+- **Request layer**: applies the access token to subsequent authenticated calls.
 
-## Failure Handling
+This separation keeps the data model predictable, but it also means callers must not treat successful deserialization as proof that a token is authorized or currently valid.
 
-| Stage | Behavior |
-| --- | --- |
-| HTTP transport failure | The authentication client returns an error with request context. No response model is created. |
-| Non-success token response | The authentication client reports an authentication or refresh failure. It does not attempt JSON decoding as `AgentTokenResponse`. |
-| Invalid success JSON | JSON conversion to `AgentTokenResponse` fails, and the authentication client returns a parse-context error. |
-| Refresh failure | Reauthentication falls back from the refresh-token grant to client credentials. The refresh manager retries unsuccessful reauthentication attempts at its configured interval. |
-| Tenant suspension | The deactivation-aware refresh loop delays work and treats later reauthentication as a recovery probe. |
-| Persisting new credentials | The configuration service serializes token updates; the shared-token writer encrypts the access value before atomic file replacement. |
+## Security Considerations
+
+Token responses contain credentials and should be handled as sensitive data:
+
+- Do not write complete `AgentTokenResponse` values to application logs.
+- Do not expose access or refresh tokens in diagnostics, metrics labels, or error messages.
+- Protect persisted token data with the client configuration service's secure storage conventions.
+- Treat refresh tokens as long-lived credentials and restrict their access accordingly.
+- Avoid copying the structure more often than necessary when handling secrets.
+- Use `token_type` according to the authentication service contract instead of assuming a scheme in generic model code.
+
+The model provides no masking, encryption, expiration enforcement, or revocation behavior. Those controls must be implemented by the authentication and configuration layers.
+
+## Implementation Summary
+
+The implementation is deliberately compact:
+
+```rust
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentTokenResponse {
+    pub access_token: String,
+    pub refresh_token: String,
+    pub token_type: String,
+    pub expires_in: Option<i64>,
+}
+```
+
+The derives provide the common value-object operations needed by the client, while the Serde naming rule keeps the Rust API idiomatic and the wire contract compatible with camelCase authentication payloads.
 
 ## Maintenance Guidance
 
-- Maintain the `camelCase` JSON names unless the server contract changes in lockstep. Changing a Rust field name without preserving its serialized JSON name breaks token response decoding.
-- Adding a required field is a wire-breaking change for servers that do not return it. Prefer `Option` for backward-compatible fields when the endpoint may omit them.
-- Do not add validation assumptions to this DTO without considering all grant responses. Validation and expiry policy belong in the authentication and scheduling layers.
-- Treat `access_token`, `refresh_token`, and any clone of the response as sensitive. Avoid debug logging and ensure test fixtures use clearly fake values.
-- Changes to `expires_in` semantics must be reviewed with the refresh scheduler, since refresh timing depends on the response and send timestamps rather than on the model alone.
+When changing this model, review all authentication and configuration paths that exchange token responses. In particular:
 
-## Scope in the OpenFrame Client
+1. Preserve wire compatibility unless the authentication API is changed at the same time.
+2. Update both deserialization and serialization expectations when adding or renaming fields.
+3. Keep secret values out of test snapshots and diagnostic output.
+4. Confirm that optionality matches the server contract before changing `expires_in`.
+5. Check refresh and initial-authentication flows separately, because both may consume the same model.
+6. Treat changes to field names as an API contract change, even when the Rust identifier remains similar.
 
-Model Agent Token Response is one of the OpenFrame endpoint client's protocol models. It connects the agent-side Rust implementation from the OpenFrame OSS Library to the tenant deployment in this repository: the library performs token exchange and local lifecycle management, while the deployed OpenFrame client service provides the runtime context and routing configuration for agent authentication.
+## Source Reference
+
+The authoritative implementation is available in the [OpenFrame OSS Library source file](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/models/agent_token_response.rs).

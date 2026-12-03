@@ -1,163 +1,221 @@
 # Model Delivery
 
-Model Delivery defines the endpoint client result protocol for delivered work. It supplies delivery correlation data, lifecycle outcomes, an optional error, and a machine-scoped result subject.
+The Model Delivery module defines the delivery protocol used by the OpenFrame client to identify a dispatched operation and report its lifecycle result. It is a small, serialization-focused Rust model under `openframe_agent_lib`, consumed by the client runtime that this repository executes.
 
-The implementation is supplied by the `openframe_client` Rust crate from the OpenFrame OSS Library. This repository consumes that library as `openframe_agent_lib` version `v0.0.5`. See [`delivery.rs`](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/clients/openframe-client/src/models/delivery.rs).
+The module does not perform dispatch, retries, persistence, or transport itself. Instead, it provides the shared data contract that connects delivery producers, operation handlers, result storage, and result publishers. The implementation is maintained in the OpenFrame OSS Library at [delivery.rs](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/models/delivery.rs).
 
-## Purpose
+## Purpose and Scope
 
-Model Delivery is a transport contract rather than an instruction handler. Endpoint listeners and operation handlers use it to report that work was accepted, completed, or failed. The `CLIENT_UPDATE` constant identifies the client-update delivery category.
+Model Delivery standardizes four related concerns:
 
-- **Acknowledged** means the client accepted a delivery.
-- **Done** means delivery work completed successfully.
-- **Failed** means delivery work could not complete and may include an error reason.
+- Identifying a delivery through its type, target, dispatch identifier, and optional sequence.
+- Representing whether a delivery was acknowledged, completed, or failed.
+- Encoding an optional human-readable error or status detail.
+- Deriving the NATS subject used to publish the result for a machine.
 
-## Architecture
+The model is used by the client-side delivery and result workflow. A handler can acknowledge receipt before work finishes, then publish a final completion or failure result. The separate `DeliveryResult` value makes that distinction explicit without embedding transport or execution behavior in the model.
+
+## Architecture Overview
+
+Model Delivery sits at the boundary between operation-specific services and the messaging/result infrastructure. Operation services create or receive a `DeliveryRef`, result handling creates a `DeliveryResultMessage`, and the publisher uses `delivery_result_subject` to route the serialized message.
 
 ```mermaid
 flowchart LR
-    Platform["Platform Delivery Services"] --> Broker["NATS Broker"]
-    Broker --> Listener["Endpoint Delivery Listener"]
-    Listener --> Handler["Operation Handler"]
-    Handler --> Model["Model Delivery"]
-    Model --> Store["Result Store and Ledger"]
-    Store --> Outbox["Result Outbox"]
-    Outbox --> Broker
-    Broker --> ResultListener["Platform Result Listener"]
+    Dispatch["Dispatched operation"] --> DeliveryRef["DeliveryRef"]
+    DeliveryRef --> Handler["Operation handler"]
+    Handler --> ResultMessage["DeliveryResultMessage"]
+    ResultMessage --> Serializer["Serde JSON serialization"]
+    Serializer --> Subject["Machine delivery-result subject"]
+    Subject --> Publisher["Result publisher"]
+    ResultMessage --> Ledger["Result ledger or outbox"]
 ```
 
-The endpoint client includes command listeners, result-store services, and a result outbox around this model. The OpenFrame client service contains complementary dispatch and result-listener components. Model Delivery stays focused on the common wire data exchanged between these components.
+The model belongs to the client library dependency rather than to a Java service in this repository. The tenant deployment supplies the client runtime and its messaging environment; the delivery types define the payload exchanged by that runtime.
 
-## Core Contract
+## Core Types
 
-### Delivery Reference
+### DeliveryRef
 
-`DeliveryRef` identifies the delivery represented by every result. Its fields serialize in camel case.
+`DeliveryRef` is the identity and routing context for one delivery. Its fields are serialized in camelCase:
 
-| Field | Serialized name | Meaning |
+| Field | Type | Meaning |
 | --- | --- | --- |
-| `delivery_type` | `type` | Delivery category, such as `CLIENT_UPDATE`. |
-| `target_id` | `targetId` | Identifier of the delivery target. |
-| `dispatch_id` | `dispatchId` | Identifier of the originating dispatch. |
-| `sequence` | `sequence` | Optional ordering or deduplication sequence; omitted when absent. |
+| `delivery_type` | `String` | Operation category. The wire name is `type`. |
+| `target_id` | `String` | Identifier of the target object or resource. |
+| `dispatch_id` | `String` | Identifier for the dispatch instance. |
+| `sequence` | `Option<i64>` | Optional ordering or retry sequence. It is omitted from JSON when absent. |
 
-The explicit `type` rename is a protocol requirement: consumers read and write `type`, not `deliveryType`.
+The type is `Clone`, `Debug`, `PartialEq`, `Eq`, `Serialize`, and `Deserialize`, making it suitable for message construction, comparison, logging, and wire transport.
 
-### Result Values
+The library declares these delivery-type constants:
 
-`DeliveryResult` uses screaming-snake-case serialization and accepts exactly these values:
+| Constant | Wire value | Intended operation |
+| --- | --- | --- |
+| `CLIENT_UPDATE_DELIVERY_TYPE` | `CLIENT_UPDATE` | OpenFrame client update delivery. |
+| `PACKAGE_UPDATE_DELIVERY_TYPE` | `PACKAGE_UPDATE` | Package update delivery. |
+| `PACKAGE_ADOPT_DELIVERY_TYPE` | `PACKAGE_ADOPT` | Package adoption delivery. |
 
-| Wire value | Meaning |
+`DELIVERY_RESULT_KIND` is the subject suffix `delivery.result`, not a delivery type. It identifies the result message category used by the subject builder.
+
+### DeliveryResult
+
+`DeliveryResult` is a closed result state serialized with screaming snake case:
+
+- `Acked` becomes `ACKED` and indicates that the delivery was received or accepted.
+- `Done` becomes `DONE` and indicates that processing reached a terminal successful or explicitly reported state.
+- `Failed` becomes `FAILED` and indicates that processing could not complete successfully.
+
+The enum is copyable and equality-comparable, which supports state checks and deterministic tests.
+
+### DeliveryResultMessage
+
+`DeliveryResultMessage` is the wire envelope containing:
+
+- `delivery`: the `DeliveryRef` that identifies the operation.
+- `result`: the `DeliveryResult` state.
+- `error`: an optional string with a failure reason or additional status detail. The field is omitted when absent.
+
+The message is serializable and deserializable and derives `Clone`, `Debug`, and `PartialEq`. It is therefore the primary payload for a delivery-result publication.
+
+## Constructors and Result Helpers
+
+The implementation exposes a general constructor and specialized helpers:
+
+| Function | Behavior |
 | --- | --- |
-| `ACKED` | The client accepted the delivery. |
-| `DONE` | The work completed successfully. |
-| `FAILED` | The work failed. |
+| `new(delivery, result, error)` | Creates a message with an explicitly selected result and optional error. |
+| `acked(delivery)` | Creates an `ACKED` message without an error. |
+| `done(delivery)` | Creates a `DONE` message without an error. |
+| `failed(delivery, reason)` | Creates a `FAILED` message and converts the supplied reason into a `String`. |
+| `not_supported(delivery, detail)` | Creates a `DONE` message whose error contains `NOT_SUPPORTED: ` followed by the supplied detail. |
 
-`DeliveryResultMessage` pairs the reference with a result and an optional `error`. The `error` field is omitted when no error exists. Its `acked`, `done`, and `failed` constructors create the conventional messages; `new` permits direct construction when necessary.
+`not_supported` deliberately uses `DONE` rather than `FAILED`. This communicates that the client handled the delivery and produced a terminal response, while the error field explains that the requested capability is unavailable.
 
-## Result Publication
+## Wire Representation
 
-`delivery_result_subject(machine_id)` creates the following subject. The fixed result kind is `delivery.result`.
+The following example illustrates the shape produced by serialization. Optional fields are shown only when populated.
+
+```json
+{
+  "delivery": {
+    "type": "PACKAGE_UPDATE",
+    "targetId": "tool-42",
+    "dispatchId": "dispatch-8f2",
+    "sequence": 3
+  },
+  "result": "FAILED",
+  "error": "package installation returned a non-zero exit code"
+}
+```
+
+For an acknowledgement without a sequence or error, the optional fields are omitted:
+
+```json
+{
+  "delivery": {
+    "type": "CLIENT_UPDATE",
+    "targetId": "client-17",
+    "dispatchId": "dispatch-9a1"
+  },
+  "result": "ACKED"
+}
+```
+
+The contract relies on Serde attributes rather than custom conversion logic. `DeliveryRef` uses camelCase field names, `delivery_type` is renamed to `type`, and `DeliveryResult` uses screaming snake case values.
+
+## Subject Derivation
+
+`delivery_result_subject(machine_id)` returns a machine-scoped subject in this form:
 
 ```text
-machine.<machine-id>.delivery.result
+machine.<machine_id>.delivery.result
 ```
+
+For example, a machine identifier of `machine-17` produces:
+
+```text
+machine.machine-17.delivery.result
+```
+
+The function only derives the subject string. Connection management, subscription setup, publication acknowledgement, and retry behavior remain responsibilities of the surrounding client services.
 
 ```mermaid
 sequenceDiagram
-    participant Platform as Platform Service
-    participant Broker as NATS Broker
-    participant Client as Endpoint Client
-    participant Store as Result Store
-    Platform->>Broker: Publish delivery
-    Broker->>Client: Deliver machine instruction
-    Client->>Store: Record acknowledgement result
-    Store->>Broker: Publish ACKED result
-    Client->>Client: Execute delivery work
-    Client->>Store: Record DONE or FAILED result
-    Store->>Broker: Publish final result
-    Broker->>Platform: Deliver machine result message
+    participant Operation as Operation handler
+    participant Model as Model Delivery
+    participant Store as Result store or outbox
+    participant Bus as NATS transport
+    Operation->>Model: Create DeliveryResultMessage
+    Model-->>Operation: Serialize delivery result
+    Operation->>Store: Record or enqueue result
+    Operation->>Model: Derive machine delivery-result subject
+    Model-->>Operation: machine.<machine_id>.delivery.result
+    Operation->>Bus: Publish serialized message
 ```
 
-The machine identifier scopes a result to the endpoint that emitted it. The complete `DeliveryRef` correlates lifecycle messages with a specific platform dispatch.
+## Delivery Lifecycle
 
-## Lifecycle and Recovery
+A typical lifecycle has two observable result points:
 
-An acknowledgment is not completion: it precedes the eventual `DONE` or `FAILED` result. The operation handler determines transitions; Model Delivery represents their outputs.
+1. A consumer accepts the delivery and emits `ACKED`.
+2. The operation reaches a terminal state and emits `DONE` or `FAILED`.
+
+The model does not enforce that sequence. It permits callers to construct any `DeliveryResultMessage`, so lifecycle ordering, duplicate suppression, persistence, and recovery must be implemented by the caller and the result-store components.
 
 ```mermaid
 stateDiagram-v2
-    [*] --> Pending
-    Pending --> Acked: Client accepts delivery
-    Acked --> Done: Work completes
-    Pending --> Failed: Acceptance fails
-    Acked --> Failed: Work fails
-    Done --> [*]
+    [*] --> Received
+    Received --> Acknowledged: ACKED
+    Received --> Completed: DONE
+    Received --> Failed: FAILED
+    Acknowledged --> Completed: work succeeds
+    Acknowledged --> Failed: work fails
+    Completed --> [*]
     Failed --> [*]
 ```
 
-The endpoint result-store ledger accepts a delivery with a subject and ledger state before settlement. Settlement records a `DeliveryResultMessage` and prunes excess entries. Recovery identifies deliveries left in flight by a restart and settles them as failed with an interruption reason.
+## Integration Responsibilities
 
-```mermaid
-flowchart TD
-    Received["Delivery Received"] --> Accepted["Ledger Accepts Delivery"]
-    Accepted --> Working["Handler Performs Work"]
-    Working --> Success{"Work Succeeded?"}
-    Success -->|"yes"| Completed["Create DONE Result"]
-    Success -->|"no"| Failed["Create FAILED Result"]
-    Completed --> Settled["Settle Result in Ledger"]
-    Failed --> Settled
-    Restart["Client Restart"] --> Recover["Recover In Flight Deliveries"]
-    Recover --> Interrupted["Settle Interrupted Delivery as FAILED"]
-```
+### Producers
 
-This path avoids silently losing an in-flight delivery when a client restarts and supports later result publication through the result outbox.
+A delivery producer supplies a `DeliveryRef` with stable identifiers. The `delivery_type` should use one of the defined operation constants when the operation belongs to a known delivery category. `target_id` identifies the affected resource, while `dispatch_id` distinguishes one dispatch from another. `sequence` should be populated only when the producer and consumer use sequence-aware ordering or retry semantics.
 
-## Integration Boundaries
+### Handlers
 
-| Boundary | Role |
-| --- | --- |
-| Endpoint command and update listeners | Interpret incoming work and construct lifecycle results. |
-| Result store ledger | Records acceptance and settlement for recovery. |
-| Result outbox manager | Publishes durable queued results. |
-| NATS message publisher | Sends serialized results to the machine-scoped subject. |
-| Platform delivery listeners | Correlate results to server-side delivery records. |
+Handlers use the helper constructors for consistent result creation. They should use `acked` when acceptance is the intended signal, `done` for terminal completion, and `failed` when processing cannot complete. They should preserve the original `DeliveryRef` in every result so downstream consumers can correlate the response.
 
-## Serialization Examples
+### Result Storage and Publishing
 
-A completed client-update result:
+Result storage may journal or queue a message before transport publication. Publishing code derives the machine subject and serializes the message. If the transport is unavailable, the surrounding outbox or retry mechanism is responsible for recovery; Model Delivery contains no retry policy.
 
-```json
-{
-  "delivery": {
-    "type": "CLIENT_UPDATE",
-    "targetId": "client-update-42",
-    "dispatchId": "dispatch-983",
-    "sequence": 7
-  },
-  "result": "DONE"
-}
-```
+### Consumers
 
-A failure retains the same reference and adds an error:
+Consumers should interpret `ACKED`, `DONE`, and `FAILED` as protocol states rather than as Rust-specific enum names. They should treat `error` as optional, and should not assume it is populated for every failed or unsupported operation. For unsupported operations, consumers can inspect the `NOT_SUPPORTED: ` prefix in the error detail.
 
-```json
-{
-  "delivery": {
-    "type": "CLIENT_UPDATE",
-    "targetId": "client-update-42",
-    "dispatchId": "dispatch-983"
-  },
-  "result": "FAILED",
-  "error": "download could not be completed"
-}
-```
+## Error and Compatibility Semantics
 
-## Maintenance Guidance
+- Missing `sequence` is valid and is represented by an omitted JSON property.
+- Missing `error` is valid and is represented by an omitted JSON property.
+- `FAILED` is the explicit processing-failure state.
+- `DONE` with an error can represent a terminal, handled condition such as unsupported functionality.
+- The delivery reference is always present in a result message, preserving correlation even when processing fails.
+- Adding new delivery types does not change the result envelope, but both producers and consumers must agree on the new `type` value.
+- Adding a new result state would be a wire-protocol change and requires coordinated consumer updates.
 
-- Treat serialized field names, result values, and the subject suffix as compatibility boundaries.
-- Preserve the `type` rename on `DeliveryRef`.
-- Add outcomes only with coordinated changes to client handlers, durable storage, and platform consumers.
-- Use `failed` to preserve a consistent failure reason.
-- Reuse the original `DeliveryRef` for every report about an existing delivery.
-- Keep error text useful for operators and free of credentials, tokens, or other sensitive material.
+## Operational Considerations
+
+When diagnosing delivery behavior, inspect the following values together:
+
+1. `delivery.type` to identify the operation family.
+2. `delivery.targetId` to identify the affected resource.
+3. `delivery.dispatchId` to correlate a single dispatch attempt.
+4. `delivery.sequence` when ordering or retries are involved.
+5. `result` to distinguish acceptance, completion, and failure.
+6. `error` for failure or unsupported-operation details.
+7. The derived `machine.<machine_id>.delivery.result` subject to verify routing.
+
+Because the subject is machine-scoped, an incorrect machine identifier routes an otherwise valid message to the wrong subject. Because correlation fields are strings, validation of identifier format remains outside this module.
+
+## Design Summary
+
+Model Delivery is intentionally minimal: it defines stable identifiers, result states, serialization rules, helper constructors, and subject derivation. It does not own transport, execution, persistence, retries, or lifecycle enforcement. This separation lets the OpenFrame client use the same delivery contract across client updates, package updates, and package adoption while allowing each surrounding service to apply its own operational behavior.

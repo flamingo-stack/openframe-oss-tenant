@@ -1,0 +1,11 @@
+flowchart LR
+    TicketInput["Ticket Operation"] --> Activity["Activity Service"]
+    TicketInput --> Status["Status Transition"]
+    Status --> Stamp["Resolver Stamp"]
+    Status --> History["Status History"]
+    TicketInput --> Number["Ticket Number Service"]
+    Filter["Ticket Filters"] --> Query["Ticket Query Service"]
+    Filter --> Restriction["Ticket IDs for Filter"]
+    Query --> Mongo["Ticket Repository"]
+    History --> Mongo
+    Activity --> Mongo

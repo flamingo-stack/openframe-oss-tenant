@@ -1,88 +1,131 @@
 # Assignment Dto
 
-Assignment Dto is a small test-support contract module supplied by the OpenFrame OSS Library's `openframe-test-service-core` artifact. It provides Jackson-deserializable Java DTOs that let integration tests model assignment query results: an assignable target and the cursor-wrapped edge that carries an assignment record.
+The Assignment Dto module defines the Java transport objects used by the OpenFrame test service to deserialize and move assignment data returned by the assignment GraphQL contract. It belongs to the `openframe-test-service-core` artifact in the OpenFrame OSS Library and is consumed at runtime by this repository's `openframe/services/openframe-test` service.
 
-The code runs with this repository's OpenFrame test service through the `com.openframe.oss:openframe-test-service-core` dependency. Its source lives in the OpenFrame OSS Library rather than this repository:
+The module contains two focused DTOs:
 
-- [Assignment Target](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/openframe-test-service-core/src/main/java/com/openframe/test/data/dto/assignment/AssignmentTarget.java)
-- [Item Assignment Edge](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/openframe-test-service-core/src/main/java/com/openframe/test/data/dto/assignment/ItemAssignmentEdge.java)
+- `AssignmentTarget` describes the assignable object referenced by an assignment.
+- `ItemAssignmentEdge` represents one item in a cursor-based assignment connection.
 
-## Purpose
+The DTOs use Lombok to provide boilerplate accessors and constructors, Jackson annotations for JSON compatibility, and tolerant deserialization so additional server fields do not break the test service.
 
-Tests that query assignments need a stable in-memory representation of a polymorphic assignment target and a cursor-based result edge. Assignment Dto deliberately ignores fields that are not represented in the DTOs, allowing test payloads to evolve without breaking deserialization when unrelated API fields are added.
+## Module Context
 
-## Architecture
+The Assignment Dto module is supplied by the pinned OpenFrame OSS Library dependency `com.openframe.oss:openframe-test-service-core:7.0.11`. Its source is maintained in the library repository rather than in this repository:
+
+- [AssignmentTarget source](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-test-service-core/src/main/java/com/openframe/test/data/dto/assignment/AssignmentTarget.java)
+- [ItemAssignmentEdge source](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-test-service-core/src/main/java/com/openframe/test/data/dto/assignment/ItemAssignmentEdge.java)
+
+The module is a data-contract layer, not a service or persistence layer. It does not issue requests, perform validation, resolve assignments, or mutate assignment state.
+
+## Architecture Overview
+
+Assignment data is modeled as a connection edge containing a node and a cursor. The node identifies the assigned target using a GraphQL `__typename` discriminator and fields appropriate to the target type.
 
 ```mermaid
 flowchart LR
-    AssignmentQuery["Assignment query response"] --> Edge["ItemAssignmentEdge"]
-    Edge -->|"node"| Assignment["ItemAssignment"]
-    Edge -->|"cursor"| Cursor["Pagination cursor"]
-    Assignment --> Target["AssignmentTarget"]
-    Target --> TypeName["GraphQL typename"]
-    Target --> TargetFields["Target identity and display fields"]
-    TestCode["Integration test code"] --> Edge
+    GraphQL["Assignment GraphQL response"] --> Edge["ItemAssignmentEdge"]
+    Edge --> Node["ItemAssignment node"]
+    Node --> Target["AssignmentTarget"]
+    Edge --> Cursor["Cursor string"]
+    Target --> Type["__typename discriminator"]
+    Target --> Identity["Target identity and display fields"]
 ```
 
-`ItemAssignmentEdge` follows the common connection-edge shape: `node` contains an `ItemAssignment` object and `cursor` preserves the opaque pagination position returned by the API. `ItemAssignment` is referenced by the edge but is not one of this module's supplied core components, so this module does not define or reinterpret its assignment-specific fields.
+The `ItemAssignment` type referenced by `ItemAssignmentEdge.node` is not defined in the supplied core components. This documentation therefore treats it as the surrounding assignment contract's node type and does not infer its fields or behavior.
 
-`AssignmentTarget` represents the object to which an assignment points. The `__typename` GraphQL discriminator is mapped to `typename`, so tests can distinguish target variants without custom JSON parsing.
-
-## Components
+## Core Components
 
 ### Assignment Target
 
-`AssignmentTarget` is a Lombok-generated data carrier with builder, no-argument constructor, all-argument constructor, getters, setters, equality, and string representation.
+`AssignmentTarget` is a Jackson-compatible representation of the assignable target referenced by an assignment. It is intentionally broad because the target may represent different GraphQL types. The `typename` property receives the GraphQL `__typename` value and can be used by callers to interpret the remaining optional fields.
 
-| Field | Purpose |
-| --- | --- |
-| `typename` | Value of the GraphQL `__typename` discriminator. The source comments note that a ticket target uses the trimmed type from the assignment schema. |
-| `id` | Target identifier. |
-| `ticketNumber` | Ticket number when the target is a ticket. |
-| `title` | Target title. |
-| `statusKind` | Target status classification. |
-| `name` | Target display name. |
-| `machineId` | Machine identifier when the target is device-related. |
-| `hostname` | Machine hostname when available. |
+The class is annotated with `@JsonIgnoreProperties(ignoreUnknown = true)`, which allows the service to accept target payloads containing fields introduced by the server or belonging to another target subtype. Lombok annotations provide a builder, no-argument and all-argument constructors, getters, setters, `equals`, `hashCode`, and `toString`.
 
-The class is annotated with `@JsonIgnoreProperties(ignoreUnknown = true)`. This makes decoding forward-compatible for additive response changes. `@JsonProperty("__typename")` is required because the JSON field name cannot map directly to the Java `typename` property using normal bean conventions.
+#### Assignment Target Fields
+
+| Java field | JSON name | Type | Role |
+| --- | --- | --- | --- |
+| `typename` | `__typename` | `String` | GraphQL runtime type discriminator for the target. |
+| `id` | `id` | `String` | Identifier of the target object. |
+| `ticketNumber` | `ticketNumber` | `Integer` | Ticket number when the target is ticket-shaped. |
+| `title` | `title` | `String` | Human-readable title when supplied by the target. |
+| `statusKind` | `statusKind` | `String` | Status classification when supplied by the target. |
+| `name` | `name` | `String` | Display or resource name when supplied by the target. |
+| `machineId` | `machineId` | `String` | Machine identifier when the target represents a device or machine. |
+| `hostname` | `hostname` | `String` | Hostname associated with a machine target. |
+
+The source comment notes that a ticket target in this assignment contract is the trimmed `assignment.graphqls` ticket type, not the AI-agent ticket type. Consumers should use `__typename` and only read fields applicable to that target shape.
 
 ### Item Assignment Edge
 
-`ItemAssignmentEdge` is the pagination wrapper around one assignment result.
+`ItemAssignmentEdge` models one entry in an assignment connection. It contains an `ItemAssignment node` and a `String cursor`. The node carries the assignment-specific data, while the cursor supports traversal through a paginated GraphQL result.
 
-| Field | Purpose |
-| --- | --- |
-| `node` | The `ItemAssignment` payload for this result. |
-| `cursor` | Cursor associated with this edge for connection pagination. |
+Like `AssignmentTarget`, the class uses `@JsonIgnoreProperties(ignoreUnknown = true)` and Lombok's data, builder, and constructor annotations. The DTO does not itself implement pagination or fetch additional pages; it only preserves the edge data returned by the API.
 
-It has the same Lombok and Jackson tolerance pattern as `AssignmentTarget`: tests can construct expected results using the builder or deserialize API responses using the no-argument constructor and setters.
+#### Item Assignment Edge Fields
+
+| Java field | Type | Role |
+| --- | --- | --- |
+| `node` | `ItemAssignment` | Assignment record represented by this edge. The definition is outside the supplied component set. |
+| `cursor` | `String` | Opaque pagination cursor associated with the edge. |
 
 ## Data Flow
 
+The expected data flow is a read-only transformation from a GraphQL response into Java DTO instances used by test-service flows.
+
 ```mermaid
 sequenceDiagram
-    participant Test as "Integration Test"
-    participant Api as "Assignment API"
-    participant Jackson as "Jackson Mapper"
+    participant API as "Assignment GraphQL API"
+    participant Jackson as "Jackson mapper"
     participant Edge as "ItemAssignmentEdge"
-    participant Target as "AssignmentTarget"
-    Test->>Api: Request assignment connection
-    Api->>Jackson: Return JSON edge payload
-    Jackson->>Edge: Populate node and cursor
-    Jackson->>Target: Map __typename and target fields
-    Edge-->>Test: Expose assignment node and cursor
-    Target-->>Test: Expose typed target details
+    participant Consumer as "Test service consumer"
+
+    API->>Jackson: Return assignment connection payload
+    Jackson->>Edge: Deserialize node and cursor
+    Jackson->>Edge: Map target __typename to typename
+    Edge->>Consumer: Expose assignment edge data
+    Consumer->>Consumer: Interpret target fields by typename
 ```
 
-## Design Considerations
+Unknown JSON properties are ignored during deserialization. This makes the DTO boundary resilient to additive API changes, but it also means that fields not represented by the DTO are intentionally unavailable to consumers.
 
-- **Polymorphic targets:** Consumers should inspect `typename` before asserting fields that only make sense for a particular target kind, such as `ticketNumber` or `hostname`.
-- **Nullable variant fields:** The structure combines ticket-oriented and machine-oriented fields. A test should treat fields outside the active target variant as optional.
-- **Pagination:** Preserve and use the edge cursor when a test validates multi-page assignment queries.
-- **Forward-compatible decoding:** Unknown response properties are intentionally ignored. Assertions should target the fields that the scenario requires rather than require a complete response shape.
-- **Test-only boundary:** These classes are fixtures/contracts for the test service. They do not implement assignment persistence, authorization, or query resolution.
+## Serialization And Deserialization Contract
 
-## Relationship to the Platform
+- Jackson maps the JSON property `__typename` to the Java field `typename` through `@JsonProperty("__typename")`.
+- All other declared fields use their Java names as JSON property names.
+- Both DTOs accept missing fields because their fields are reference types and no required-field validation is declared.
+- Both DTOs ignore unknown properties through `@JsonIgnoreProperties(ignoreUnknown = true)`.
+- Lombok-generated setters make the objects mutable after deserialization.
+- Lombok-generated builders support programmatic construction in tests and fixtures.
 
-Assignment Dto is part of the OpenFrame test service's DTO layer. Assignment behavior itself is exposed by the API layer and backed by platform data services; this module only provides Java objects for interpreting assignment responses during automated tests. The repository consumes the OpenFrame OSS Library at version `7.0.11`, where this artifact is supplied as `com.openframe.oss:openframe-test-service-core`.
+## Usage Considerations
+
+### Type-Aware Field Access
+
+`AssignmentTarget` is a polymorphic, flattened DTO rather than a sealed hierarchy. Consumers should inspect `typename` before relying on fields such as `ticketNumber`, `machineId`, or `hostname`. A null field generally indicates that the field was not present for the returned target shape, not necessarily that deserialization failed.
+
+### Cursor Handling
+
+Treat `cursor` as opaque. The DTO preserves it for connection pagination, but callers should not parse or construct cursor values unless the surrounding GraphQL client contract explicitly requires that behavior.
+
+### Compatibility Boundary
+
+Because unknown properties are ignored, the DTO is compatible with richer server responses. Conversely, adding a server field does not make that field available in Java until the DTO is updated. Changes to the assignment GraphQL contract should therefore be reviewed together with the DTO fields and assignment-related test flows.
+
+## Scope And Limitations
+
+The supplied components establish the shape of assignment target and edge data only. They do not define:
+
+- The `ItemAssignment` node implementation.
+- GraphQL query documents or mutation behavior.
+- Assignment creation, update, or deletion operations.
+- Pagination orchestration.
+- Target-type validation or business rules.
+- Persistence mappings.
+
+Those concerns belong to the surrounding test-service and API contract components in the OpenFrame OSS Library.
+
+## Summary
+
+Assignment Dto provides a small, tolerant contract layer for assignment test data. `ItemAssignmentEdge` preserves connection structure and pagination metadata, while `AssignmentTarget` provides a flexible target projection keyed by GraphQL `__typename`. Together they allow the OpenFrame test service to consume assignment responses without coupling the DTO layer to target-specific behavior.

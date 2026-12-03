@@ -1,0 +1,10 @@
+flowchart LR
+    AgentReport["Agent OS Update Report"] --> Parser["OS Update Parser"]
+    Parser --> EnumParser["ReportedEnumParser"]
+    EnumParser --> EnumValue["Known Java Enum"]
+    EnumParser --> UnknownValue["Null for Blank or Unknown"]
+    Parser --> ContextBuilder["ReportingDevice Builder"]
+    ContextBuilder --> Context["ReportingDevice"]
+    EnumValue --> Downstream["OS Update Processing"]
+    Context --> Downstream
+    UnknownValue --> Metrics["DeviceOsReportMetrics"]

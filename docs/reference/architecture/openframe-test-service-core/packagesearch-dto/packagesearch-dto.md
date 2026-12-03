@@ -1,129 +1,158 @@
 # Packagesearch Dto
 
-Packagesearch Dto is the test-side GraphQL representation of one cursor-addressable package-search result. It is supplied by the `openframe-test-service-core` library from OpenFrame OSS Library and is used by package-search integration tests to deserialize an edge returned by the API. Its only explicit component, `PackageSearchEdge`, pairs a package result with the opaque cursor required to continue pagination.
+The Packagesearch Dto module defines the test-service data-transfer object used to represent one package-search result edge. Its sole component, `PackageSearchEdge`, combines a package-search item with the cursor required to continue traversing a paginated result set.
 
-The implementation is available in [the OpenFrame OSS Library source](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/openframe-test-service-core/src/main/java/com/openframe/test/data/dto/packagesearch/PackageSearchEdge.java).
+The implementation belongs to the OpenFrame OSS Library test-service artifact and is consumed by the repository's OpenFrame test service. The source is maintained in the upstream library at [PackageSearchEdge.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-test-service-core/src/main/java/com/openframe/test/data/dto/packagesearch/PackageSearchEdge.java).
 
-## Responsibility and Boundaries
+## Module Scope
 
-`PackageSearchEdge` is a transport object, not a search implementation. It does not call package registries, validate package-manager choices, generate cursors, or calculate pagination metadata. Those responsibilities are separated across the runtime API and its test support:
-
-- The API-side `PackageSearchDataFetcher` accepts GraphQL pagination arguments and delegates search execution to `PackageSearchService`.
-- The API returns a counted connection whose edges contain a package item and cursor.
-- Packagesearch Dto deserializes each returned edge for test assertions.
-- Package-search tests use the cursor from the final edge as the next request's `after` value and verify ordering, page boundaries, and result-specific attributes.
+Packagesearch Dto is a deliberately small contract module. It does not perform package discovery, query execution, persistence, pagination, or API transport. Instead, it provides the object shape that test code can use when decoding or constructing a package-search edge.
 
 ```mermaid
 flowchart LR
-    TestCase["Package Search Test"] -->|"calls search query"| ApiClient["Test GraphQL client"]
-    ApiClient -->|"searchPackages"| DataFetcher["Package Search Data Fetcher"]
-    DataFetcher -->|"delegates search"| SearchService["Package Search Service"]
-    SearchService -->|"connection response"| ApiClient
-    ApiClient -->|"deserializes edges"| EdgeDto["Packagesearch Dto"]
-    EdgeDto -->|"contains"| ItemDto["Package Search Item"]
-    EdgeDto -->|"provides"| Cursor["Opaque cursor"]
-    Cursor -->|"after value"| ApiClient
+    SearchOperation["Package Search Operation"] --> Edge["PackageSearchEdge"]
+    Edge --> Item["PackageSearchItem"]
+    Edge --> Cursor["Pagination Cursor"]
+    Edge --> Consumer["OpenFrame Test Service"]
 ```
 
-## Component Model
+## PackageSearchEdge
 
-### Package Search Edge
+`PackageSearchEdge` is a Java DTO in the `com.openframe.test.data.dto.packagesearch` package. It has two properties:
 
-`PackageSearchEdge` contains two properties:
+| Property | Type | Purpose |
+|---|---|---|
+| `node` | `PackageSearchItem` | Holds the package-search result represented by the edge. The item type is referenced by this class but its implementation is not included in the supplied component set. |
+| `cursor` | `String` | Carries the opaque position marker used to continue pagination or identify the edge's position in a result connection. |
 
-| Property | Type | Meaning | Test use |
-|---|---|---|---|
-| `node` | `PackageSearchItem` | The package result at this position in the connection. | Assert package identity and manager-specific result fields. |
-| `cursor` | `String` | The opaque pagination position for this edge. | Pass the final edge cursor back as `after` to retrieve the next page. |
+The class is annotated with Lombok and Jackson metadata:
 
-The associated test-side item DTO carries `id`, `name`, `version`, `publisher`, `iconUrl`, `installCommand`, `packageType`, `popularity`, and `packageManager`. Consumers should treat those properties as response data whose availability differs by package manager, rather than assuming every field is present for every result.
+- `@Data` generates getters, setters, `equals`, `hashCode`, and `toString`.
+- `@Builder` enables fluent construction in tests and fixtures.
+- `@NoArgsConstructor` supplies a no-argument constructor for deserialization and framework use.
+- `@AllArgsConstructor` supplies a constructor accepting both fields.
+- `@JsonIgnoreProperties(ignoreUnknown = true)` allows JSON payloads to contain fields that this DTO does not model without failing deserialization.
+
+## Class Structure
 
 ```mermaid
 classDiagram
     class PackageSearchEdge {
         +PackageSearchItem node
         +String cursor
+        +PackageSearchEdge()
+        +PackageSearchEdge(PackageSearchItem node, String cursor)
+        +PackageSearchEdgeBuilder builder()
     }
+
     class PackageSearchItem {
-        +String id
-        +String name
-        +String version
-        +String publisher
-        +String iconUrl
-        +String installCommand
-        +String packageType
-        +Integer popularity
-        +String packageManager
+        <<referenced type>>
     }
-    PackageSearchEdge --> PackageSearchItem : node
+
+    PackageSearchEdge --> PackageSearchItem : contains node
 ```
 
-## Serialization Contract
+The generated methods shown in the diagram are supplied by Lombok rather than written explicitly in the source file. The exact members of `PackageSearchItem` are outside the supplied Packagesearch Dto component and should be documented with the component that defines that type.
 
-The class is annotated with `JsonIgnoreProperties(ignoreUnknown = true)`. This makes test deserialization forward-compatible with additive GraphQL response fields: unknown fields are ignored instead of causing a mapping failure. It does not relax expectations for the declared `node` or `cursor` properties, so tests that need reliable pagination should explicitly assert their expected cursor behavior.
+## Serialization And Deserialization
 
-Lombok supplies the no-argument constructor, all-argument constructor, getters, setters, equality helpers, builder, and textual representation. The DTO therefore supports both Jackson population and concise fixture creation:
-
-```java
-PackageSearchEdge edge = PackageSearchEdge.builder()
-        .node(item)
-        .cursor(cursor)
-        .build();
-```
-
-## Pagination Flow
-
-The edge is part of a GraphQL connection, alongside page information and the filtered result count. Packagesearch Dto models only the per-result edge; the containing connection DTO owns `edges`, `nodes`, `pageInfo`, and `filteredCount`.
+Jackson can deserialize a package-search edge into the DTO using the no-argument constructor and generated setters. Unknown JSON properties are ignored, which makes the DTO tolerant of response evolution.
 
 ```mermaid
 sequenceDiagram
-    participant Test as Package search test
-    participant Client as Test GraphQL client
-    participant API as Package search API
-    Test->>Client: Search with first and no after cursor
-    Client->>API: searchPackages request
-    API-->>Client: Connection with edges and page information
-    Client-->>Test: PackageSearchEdge list
-    Test->>Test: Read final edge cursor
-    Test->>Client: Search with first and after cursor
-    Client->>API: Next page request
-    API-->>Client: Next connection page
-    Client-->>Test: Next PackageSearchEdge list
+    participant Test as Test Service
+    participant Jackson as Jackson Mapper
+    participant Edge as PackageSearchEdge
+    participant Item as PackageSearchItem
+
+    Test->>Jackson: Read package-search edge JSON
+    Jackson->>Edge: Create edge with no-argument constructor
+    Jackson->>Item: Deserialize the node payload
+    Jackson->>Edge: Set node and cursor
+    Edge-->>Test: Return populated DTO
 ```
 
-A pagination test should preserve the cursor exactly as returned. Cursors are transport tokens, so callers should not parse, derive, or compare their internal structure. The expected behavioral checks are that the first page exposes its final edge cursor through page information, the follow-up page reports that it has a previous page, and concatenating pages neither skips nor repeats package entries.
+A representative payload shape is:
 
-## Package-Manager Field Expectations
+```json
+{
+  "node": {
+    "name": "example-package"
+  },
+  "cursor": "opaque-page-position"
+}
+```
 
-The package-search integration coverage establishes the following response-level distinctions that are relevant when inspecting `node`:
+The fields inside `node` are illustrative because the supplied component does not define `PackageSearchItem`. Consumers should follow the actual schema returned by the package-search contract rather than assume the example fields are exhaustive.
 
-| Package manager | Expected characteristics in search results |
-|---|---|
-| Homebrew | Has `packageType` of `FORMULA` or `CASK`, an install command, and popularity. Publisher and icon URL are absent. The package type is part of identity for opening details. |
-| Winget | Has publisher information and an exact-ID install command. Package type and popularity are absent. |
-| Chocolatey | The current deployment test configuration expects searches and detail lookups to be rejected because the manager is disabled. |
+## Construction Patterns
 
-These are test assertions, not default values synthesized by Packagesearch Dto. The edge merely exposes the data returned by the API.
+The Lombok builder supports readable fixture construction without requiring callers to know the generated all-arguments constructor signature.
 
-## Maintainer Guidance
+```java
+PackageSearchEdge edge = PackageSearchEdge.builder()
+    .node(packageSearchItem)
+    .cursor("opaque-page-position")
+    .build();
+```
 
-- Keep the property names aligned with the GraphQL edge shape. Renaming `node` or `cursor` changes the JSON binding contract.
-- Preserve the no-argument construction path for Jackson-based test clients.
-- Retain unknown-property tolerance when API schemas can evolve independently of the test library.
-- Do not encode pagination policy in this DTO. Page-size limits, directional arguments, and count calculation belong to the API connection and search service.
-- When adding fields to the associated item DTO, add assertions only where the applicable package manager guarantees the field.
+The generated all-arguments constructor is also available:
 
-## System Placement
+```java
+PackageSearchEdge edge = new PackageSearchEdge(packageSearchItem, "opaque-page-position");
+```
 
-Packagesearch Dto is delivered by the `com.openframe.oss:openframe-test-service-core` library, version `7.0.11`, which this repository consumes. It supports the package-search integration tests rather than a production request handler. The production path uses the API service core's package-search data fetcher and package-manager clients, while catalog synchronization and persistence are handled elsewhere in the platform.
+For deserialization-oriented code, the no-argument constructor and generated setters are available through `@NoArgsConstructor` and `@Data`.
+
+## Package Search Result Flow
+
+The DTO represents an edge rather than an entire connection. A package-search response can therefore contain multiple instances, each pairing one result node with its cursor.
 
 ```mermaid
 flowchart TD
-    CatalogSources["Package manager catalogs"] --> CatalogSync["Management catalog synchronization"]
-    CatalogSync --> CatalogStore["Package catalog storage"]
-    CatalogStore --> SearchService["Package Search Service"]
-    SearchService --> DataFetcher["Package Search Data Fetcher"]
-    DataFetcher --> GraphQL["GraphQL connection"]
-    GraphQL --> TestDtos["Packagesearch Dto"]
-    TestDtos --> IntegrationTest["Package search integration test"]
+    Request["Package Search Request"] --> Service["Package Search Test Flow"]
+    Service --> Response["Search Response"]
+    Response --> EdgeList["List of PackageSearchEdge"]
+    EdgeList --> EdgeNode["PackageSearchEdge.node"]
+    EdgeList --> EdgeCursor["PackageSearchEdge.cursor"]
+    EdgeCursor --> NextRequest["Next Page Request"]
+    EdgeNode --> Assertions["Test Assertions"]
 ```
+
+The DTO itself does not decide when to request the next page. It only exposes the cursor needed by the surrounding package-search flow.
+
+## Compatibility Characteristics
+
+`PackageSearchEdge` has several characteristics that make it suitable for integration and end-to-end test data:
+
+1. **Schema tolerance:** unknown JSON properties are ignored during deserialization.
+2. **Simple edge semantics:** one node and one cursor make the pagination boundary explicit.
+3. **Fixture-friendly construction:** the builder and all-arguments constructor support concise test setup.
+4. **Framework compatibility:** the no-argument constructor supports object mappers and reflective frameworks.
+5. **Value-style behavior:** Lombok-generated equality and string methods simplify assertions and diagnostics.
+
+## Boundaries And Responsibilities
+
+| Concern | Responsibility of Packagesearch Dto |
+|---|---|
+| Package-search query execution | None |
+| Package result representation | Holds the referenced `PackageSearchItem` |
+| Pagination state | Carries the `cursor` string |
+| JSON mapping | Provides Jackson-compatible metadata and constructors |
+| Validation | No validation annotations or business rules are declared |
+| Persistence | None |
+| Transport or controller behavior | None |
+
+Because the class declares no validation constraints, nullability and cursor format are enforced, if at all, by the package-search service or test assertions that use this DTO.
+
+## Operational Considerations
+
+- Treat `cursor` as opaque. The DTO stores it but does not parse, normalize, or generate it.
+- Keep `PackageSearchItem` compatible with the JSON shape expected by the package-search response.
+- When the upstream response adds fields to the edge, deserialization remains tolerant because unknown properties are ignored.
+- When changing the meaning or type of `node` or `cursor`, update the package-search contract and its tests together.
+- Use the upstream source link above for the authoritative implementation because this component is supplied by the pinned OpenFrame OSS Library artifact.
+
+## Summary
+
+Packagesearch Dto provides the minimal pagination-edge contract for package-search test flows. `PackageSearchEdge` wraps a `PackageSearchItem` in `node` and associates it with a `String` cursor. Lombok supplies the standard Java API, while Jackson configuration makes the DTO suitable for tolerant JSON deserialization. All query, pagination, validation, and business behavior remains outside this module.

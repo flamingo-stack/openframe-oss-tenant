@@ -1,17 +1,14 @@
 sequenceDiagram
-    participant Workflow as Update Workflow
-    participant Acl as Platform File Acl
-    participant Windows as Windows Command Tools
-    participant Binary as Target Executable
-    Workflow->>Acl: ensure writable target path
-    Acl->>Windows: clear attributes
-    Acl->>Windows: take ownership recursively
-    Acl->>Windows: grant Administrator and System control
-    Windows-->>Acl: command outcomes
-    Acl-->>Workflow: success with warnings when needed
-    Workflow->>Binary: replace or update executable
-    Workflow->>Acl: harden executable
-    Acl->>Windows: assign Administrators ownership
-    Acl->>Windows: replace inherited ACL entries
-    Windows-->>Acl: command outcomes
-    Acl-->>Workflow: success with warnings when needed
+    participant Caller as Client lifecycle code
+    participant ACL as Platform File Acl
+    participant Attr as attrib
+    participant Own as takeown
+    participant Perm as icacls
+    Caller->>ACL: ensure_writable(path)
+    ACL->>Attr: Clear read-only, system, and hidden attributes
+    Attr-->>ACL: Status or process error
+    ACL->>Own: Take ownership recursively
+    Own-->>ACL: Status or process error
+    ACL->>Perm: Grant full control recursively
+    Perm-->>ACL: Status or process error
+    ACL-->>Caller: Ok(())

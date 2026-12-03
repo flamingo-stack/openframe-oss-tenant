@@ -1,0 +1,19 @@
+sequenceDiagram
+    participant Test as "AssignmentsTest"
+    participant API as "Assignment API"
+    participant KB as "Knowledge Base API"
+    participant Ticket as "Ticket API"
+    participant Device as "Device API"
+
+    Test->>KB: Create folder and articles
+    Test->>Ticket: Create assignment target ticket
+    Test->>Device: Find optional QA Windows device
+    Test->>API: Read counts and typed assignment list
+    Test->>API: Assign ticket, articles, and optional device
+    API-->>Test: ItemAssignment DTOs and target data
+    Test->>API: Search, sort, page, and count assignments
+    API-->>Test: Connection page and per-type counts
+    Test->>API: Unassign one target or all targets of a type
+    API-->>Test: Updated assignment state
+    Test->>KB: Archive fixture folder and child articles
+    Test->>Ticket: Resolve and archive fixture ticket

@@ -1,96 +1,163 @@
 # Ai Dto
 
-Ai Dto is a small set of JSON data-transfer objects used by the OpenFrame test service when it reads AI-dialog responses. The types provide a stable, tolerant representation of an AI conversation's pagination, ownership metadata, user-selectable questions, and referenced context.
+## Overview
 
-The implementation is supplied by the `com.openframe.oss:openframe-test-service-core` library, version `7.0.11`, from the OpenFrame OSS Library. This repository assembles that library in the OpenFrame test service; the DTO source is maintained in the library rather than in this repository.
+The Ai Dto module contains the data-transfer objects and enumerations used by the OpenFrame test service to describe AI-assisted dialog data. It belongs to the `com.openframe.test.data.dto.ai` package in the upstream OpenFrame OSS Library and is consumed at runtime by this repository's `openframe/services/openframe-test` service.
 
-## Purpose and Boundaries
+The module models five concerns:
 
-Ai Dto is a test-side response model. It does not call an AI provider, select a model, resolve a ticket, or execute an action. Instead, it deserializes the fields a test needs in order to inspect an AI dialog:
+- Choices presented when an AI interaction requires clarification.
+- References to domain objects that enrich an AI message's context.
+- The supported kinds of contextual objects.
+- Cursor-based dialog result edges.
+- Ownership and model metadata for messages produced by an AI assistant.
 
-- a dialog connection item and its pagination cursor;
-- an assistant reply's resolved model and provider metadata;
-- a contextual entity reference that enriches prompt text; and
-- the alternatives included with an AI question.
-
-The module deliberately uses tolerant Jackson annotations on response-shaped objects. `AskOption`, `DialogEdge`, and `MessageOwner` ignore unrecognized JSON fields, so tests can continue reading known fields while the upstream response gains fields. `ContextItemReference` omits null fields during serialization.
+The implementation is intentionally lightweight. Lombok supplies builders, constructors, accessors, and value mutation methods, while Jackson annotations control compatibility and optional-field serialization.
 
 ## Architecture Overview
 
+Ai Dto is a leaf-level contract module. It does not perform orchestration, persistence, transport, or AI inference. Instead, higher-level test-service components can compose these types into request and response models for dialog workflows.
+
 ```mermaid
 flowchart LR
-    TestCode["Test code"] -->|"deserializes AI dialog response"| AiDto["Ai Dto"]
-    AiDto --> DialogEdge["DialogEdge"]
-    DialogEdge --> DialogResponse["Dialog response node"]
-    DialogResponse --> MessageOwner["MessageOwner"]
-    DialogResponse --> AskOption["AskOption list for questions"]
-    DialogResponse --> ContextReference["ContextItemReference"]
-    ContextReference --> ContextType["ContextItemType"]
+    Consumer["OpenFrame Test Service"] --> Contracts["AI Dialog Contracts"]
+    Contracts --> Ask["AskOption"]
+    Contracts --> Context["ContextItemReference"]
+    Context --> Types["ContextItemType"]
+    Contracts --> Edge["DialogEdge"]
+    Edge --> Response["DialogResponse"]
+    Contracts --> Owner["MessageOwner"]
+    Owner --> OwnerType["MessageOwnerType"]
 ```
 
-`DialogResponse` is represented as the node carried by `DialogEdge`, and the documented question payload is represented by an options collection of `AskOption` values. Those adjacent response types are referenced by the provided component documentation but are not core components of Ai Dto, so this page documents only the contract visible from the supplied code.
+`DialogResponse` and `MessageOwnerType` are referenced types outside the five components supplied for this module. Their definitions are therefore not documented as part of Ai Dto.
 
-## Core Contracts
+## Component Responsibilities
 
-| Contract | Responsibility | Serialization behavior |
-|---|---|---|
-| [AskOption](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/openframe-test-service-core/src/main/java/com/openframe/test/data/dto/ai/AskOption.java) | Represents one candidate offered with an AI question, using `label` and `description`. | Ignores unknown input fields. |
-| [ContextItemReference](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/openframe-test-service-core/src/main/java/com/openframe/test/data/dto/ai/ContextItemReference.java) | Identifies prompt-enriching context with a `type` and an `id`. | Excludes null properties from output. |
-| [ContextItemType](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/openframe-test-service-core/src/main/java/com/openframe/test/data/dto/ai/ContextItemType.java) | Limits context references to supported domain categories. | Java enum. |
-| [DialogEdge](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/openframe-test-service-core/src/main/java/com/openframe/test/data/dto/ai/DialogEdge.java) | Wraps a dialog response node with its pagination `cursor`. | Ignores unknown input fields. |
-| [MessageOwner](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/openframe-test-service-core/src/main/java/com/openframe/test/data/dto/ai/MessageOwner.java) | Records owner type and, for assistant messages, resolved model, display name, and provider. | Ignores unknown input fields. |
+### Ask Option
 
-## Context References
+`AskOption` represents one selectable alternative associated with an AI `ASK` interaction. It has two text properties:
 
-`ContextItemReference` pairs an identifier with `ContextItemType`. The supported categories are `DEVICE`, `SCRIPT`, `TICKET`, `ORGANIZATION`, `USER`, `KB_ARTICLE`, `POLICY`, `QUERY`, and `SCHEDULED_SCRIPT`.
+- `label`: the short name shown for the alternative.
+- `description`: additional explanation that helps distinguish the alternative.
 
-A context item enriches the prompt text only. In particular, a device reference does **not** select the machine on which an action executes: the source documentation states that execution target resolution comes from the dialog's ticket. Tests should therefore assert prompt context separately from target-selection behavior.
+The class uses `@JsonIgnoreProperties(ignoreUnknown = true)`, allowing deserialization to tolerate fields added by a newer producer. Lombok provides a no-argument constructor, an all-argument constructor, a builder, getters, setters, `equals`, `hashCode`, and `toString` through `@Data` and the related annotations.
 
-## Dialog Inspection Flow
+Source: [AskOption.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-test-service-core/src/main/java/com/openframe/test/data/dto/ai/AskOption.java)
+
+### Context Item Reference
+
+`ContextItemReference` identifies a domain object included as supporting context for an AI message. It contains:
+
+- `type`: a `ContextItemType` value describing the referenced domain category.
+- `id`: the identifier of the referenced object.
+
+The class uses `@JsonInclude(JsonInclude.Include.NON_NULL)`. Null properties are omitted when the object is serialized, which keeps incomplete or partially populated references compact. Unlike the dialog's ticket-derived execution target, a context reference only enriches prompt content; it does not select the machine on which an action runs.
+
+Source: [ContextItemReference.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-test-service-core/src/main/java/com/openframe/test/data/dto/ai/ContextItemReference.java)
+
+### Context Item Type
+
+`ContextItemType` constrains the categories that can be attached to a message as contextual references:
+
+| Value | Meaning |
+| --- | --- |
+| `DEVICE` | A managed device or machine. |
+| `SCRIPT` | A script definition. |
+| `TICKET` | A support ticket. |
+| `ORGANIZATION` | An organization or tenant-level object. |
+| `USER` | A user identity. |
+| `KB_ARTICLE` | A knowledge-base article. |
+| `POLICY` | A policy definition. |
+| `QUERY` | A query or query-derived context item. |
+| `SCHEDULED_SCRIPT` | A scheduled script definition. |
+
+The enum provides a stable vocabulary for consumers and avoids representing context categories as free-form strings.
+
+Source: [ContextItemType.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-test-service-core/src/main/java/com/openframe/test/data/dto/ai/ContextItemType.java)
+
+### Dialog Edge
+
+`DialogEdge` is the edge shape for cursor-based dialog results. It contains:
+
+- `cursor`: the pagination cursor associated with the edge.
+- `node`: the dialog payload represented by `DialogResponse`.
+
+The class is Jackson-tolerant through `@JsonIgnoreProperties(ignoreUnknown = true)` and supports both builder-based and constructor-based creation. It provides the DTO shape needed by a connection-style response without implementing pagination itself.
+
+Source: [DialogEdge.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-test-service-core/src/main/java/com/openframe/test/data/dto/ai/DialogEdge.java)
+
+### Message Owner
+
+`MessageOwner` describes who or what produced an AI message. Its required discriminator is:
+
+- `type`: a `MessageOwnerType` value.
+
+It also carries assistant-specific metadata:
+
+- `model`: the resolved model identifier.
+- `modelName`: a display name for that model.
+- `providerName`: the model provider's display name.
+
+The model fields are intended for assistant ownership records; they may be unset for other owner types. The class accepts unknown JSON properties so response evolution does not break existing test clients.
+
+Source: [MessageOwner.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-test-service-core/src/main/java/com/openframe/test/data/dto/ai/MessageOwner.java)
+
+## Data Relationships
+
+The DTO relationships are structural rather than behavioral. A contextual reference selects a typed domain object, a dialog edge wraps a dialog response for pagination, and a message owner records origin metadata for a message.
+
+```mermaid
+flowchart TD
+    Message["AI Message"] --> References["Context References"]
+    References --> Reference["ContextItemReference"]
+    Reference --> ReferenceType["ContextItemType"]
+    Message --> Ownership["MessageOwner"]
+    Ownership --> OwnerType["MessageOwnerType"]
+    DialogConnection["Dialog Connection"] --> DialogEdge["DialogEdge"]
+    DialogEdge --> DialogNode["DialogResponse"]
+    AskMessage["ASK Message"] --> Options["AskOption List"]
+```
+
+The diagram shows composition points implied by the DTO fields. It does not imply that the module owns the enclosing message, dialog, or connection classes.
+
+## Serialization And Compatibility
+
+The module uses Jackson annotations in two ways:
+
+1. `AskOption`, `DialogEdge`, and `MessageOwner` ignore unknown JSON properties during deserialization. This supports forward-compatible test responses when producers add fields.
+2. `ContextItemReference` omits null properties during serialization. Its output contains only populated reference attributes.
+
+All five types expose no custom validation, business rules, network calls, or persistence behavior. Consumers are responsible for validating identifiers, interpreting owner types, resolving referenced objects, and deciding how to handle missing optional values.
+
+## Usage Flow
+
+A typical dialog-oriented test flow can use these DTOs as follows:
 
 ```mermaid
 sequenceDiagram
-    participant Test as "Integration Test"
-    participant Api as "AI Dialog API"
-    participant Mapper as "JSON Mapper"
-    participant Dto as "Ai Dto"
+    participant Test as Test Scenario
+    participant Dialog as Dialog API
+    participant Mapper as DTO Mapper
 
-    Test->>Api: Request dialog data
-    Api->>Mapper: Return JSON response
-    Mapper->>Dto: Deserialize dialog edge and message fields
-    Dto->>Test: Expose cursor, owner, context, and options
-    Test->>Test: Assert expected dialog behavior
+    Test->>Mapper: Build context references
+    Mapper->>Dialog: Submit or query dialog data
+    Dialog-->>Mapper: Return dialog edges and message ownership
+    Mapper-->>Test: Expose typed AI test data
+    Test->>Test: Inspect ASK options or context
 ```
 
-### Pagination
+This flow describes the module's role as a contract layer. The supplied classes do not implement the `Dialog API`, mapper, or test scenario.
 
-`DialogEdge` provides the connection-style boundary: `cursor` identifies the edge position and `node` holds the dialog response. Test code can use the cursor to distinguish individual responses when inspecting a paginated dialog result, while assertions are made against fields on the node.
+## Construction And Consumer Guidance
 
-### Questions and Ambiguity
+- Prefer the generated builders when assembling nested AI test data, especially when only some optional properties are available.
+- Treat `ContextItemType` values as an explicit compatibility surface. Adding a new value may require updates in serializers, fixtures, and assertions.
+- Do not use a context reference as an execution-target selector. The source contract states that the execution target is resolved from the dialog's ticket.
+- Treat `MessageOwner` model metadata as assistant-specific. Consumers should not assume `model`, `modelName`, or `providerName` is populated for every owner type.
+- Preserve cursors from `DialogEdge` when implementing pagination tests; the DTO stores the cursor but does not advance or validate it.
+- Keep deserialization tolerant of additional producer fields, consistent with the existing Jackson annotations.
 
-When an AI response asks for clarification, each `AskOption` supplies a concise `label` and a supporting `description`. These options are useful diagnostics for a failed test: they reveal which alternatives the router considered plausible and help maintainers adjust an ambiguous test prompt so that the intended path proceeds without a follow-up question.
+## Module Boundaries
 
-### Message Attribution
-
-`MessageOwner` always carries its owner `type`. Assistant-originated messages may also contain:
-
-- `model`: the resolved model identifier;
-- `modelName`: the model display name; and
-- `providerName`: the provider display name.
-
-The optional assistant fields are populated from assistant settings when the message is saved. Tests that validate model routing can use these persisted values rather than inferring the selected model from response text.
-
-## Implementation Notes
-
-All five DTOs use Lombok to provide data accessors and builders. `AskOption`, `ContextItemReference`, `DialogEdge`, and `MessageOwner` also expose no-argument and all-argument constructors. This supports Jackson binding and concise fixture construction in test code.
-
-Maintain the established compatibility posture when extending a response contract:
-
-1. Keep fields narrowly focused on observable test behavior.
-2. Preserve tolerant deserialization for API response DTOs where forward compatibility is required.
-3. Treat context references as prompt metadata, not execution routing instructions.
-4. Assert structured fields such as cursors, options, and owner metadata instead of matching generated prose alone.
-
-## System Role
-
-Ai Dto belongs to the test data layer of the OpenFrame test service. It supports the AI-focused test suite by converting API responses into typed values that can be checked by tests for Fae and Mingo conversation scenarios. It is a consumer-facing test contract, separate from the runtime AI orchestration services and from the application API implementations that produce dialog responses.
+Ai Dto is part of the upstream artifact `com.openframe.oss:openframe-test-service-core`. In this repository, that library-backed test service is one of the OpenFrame tenant services. The module supplies test-facing Java contracts only; service orchestration, AI behavior, API transport, and persistence belong to surrounding components and are not represented by the supplied core components.

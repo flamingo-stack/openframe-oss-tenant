@@ -1,147 +1,234 @@
 # Result Outbox Run Manager
 
-The Result Outbox Run Manager is the OpenFrame Client background worker that delivers persisted result messages after the client regains a usable NATS connection. It drains the durable result outbox only after a publish succeeds, providing retry across transient transport failures and client restarts.
+The Result Outbox Run Manager is the background delivery loop for durable result records in the OpenFrame client. It reads pending entries from the Result Store and republishes them through a `ResultPublisher` until they are successfully delivered and removed. This provides a recovery path for results that could not be published during the original execution flow.
 
-The implementation belongs to the `openframe_agent_lib` Cargo dependency supplied by [OpenFrame OSS Library](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/clients/openframe-client/src/services/result_outbox_run_manager.rs). This repository runs that library as part of the OpenFrame Client service.
+The module is implemented in the OpenFrame OSS Library and is consumed at runtime by the OpenFrame client from the `openframe_agent_lib` artifact. The implementation source is available in [result_outbox_run_manager.rs](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/services/result_outbox_run_manager.rs).
 
-## Responsibilities
+## Purpose and Scope
 
-`ResultOutboxRunManager<P>` is generic over the `ResultPublisher` transport abstraction. Its public API is deliberately small:
+The Result Outbox Run Manager coordinates three concerns:
 
-| Component | Responsibility |
-| --- | --- |
-| `ResultOutboxRunManager` | Holds shared references to the durable result store, publisher, and wake-up notification. |
-| `new` | Constructs the manager from those dependencies without starting background work. |
-| `start` | Checks durability and, when available, spawns the asynchronous outbox-flush loop. |
+- Detecting whether durable result storage is enabled.
+- Waking on a periodic interval or an explicit notification.
+- Delivering pending result payloads with the correct acknowledgement mode, payload-size protection, and retry behavior.
 
-The manager does not execute scripts, create results, or decide result content. Producers persist a subject and serialized payload into the result store; this worker is responsible solely for safe deferred publication and deletion after successful delivery.
+It does not define the result journal format, persist result records, or implement the transport itself. Those responsibilities belong to the Result Store and the injected `ResultPublisher` implementation.
 
-## Architecture and Dependencies
+## Architecture Overview
+
+The manager is a small orchestration component. It owns shared references to a `ResultStore`, a publisher, and a Tokio `Notify`. Calling `start` creates an asynchronous task that continues until the client process stops.
 
 ```mermaid
 flowchart LR
-    Producer["Result-producing client component"] -->|"enqueue subject and bytes"| Store["Result Store"]
-    Store -->|"pending keys and payload"| Manager["Result Outbox Run Manager"]
-    Wake["Tokio Notify"] -->|"wake flush loop"| Manager
-    Timer["Periodic flush interval"] -->|"wake flush loop"| Manager
-    Manager -->|"max payload"| Publisher["Result Publisher"]
-    Manager -->|"raw or acknowledged publish"| Publisher
-    Publisher -->|"NATS or JetStream"| Broker["NATS broker"]
-    Manager -->|"remove after success"| Store
+    Client["OpenFrame Client"] --> Manager["Result Outbox Run Manager"]
+    Manager --> Store["Result Store"]
+    Manager --> Publisher["Result Publisher"]
+    Manager --> Notify["Tokio Notify"]
+    Store --> Durable["Durable Result Outbox"]
+    Publisher --> Transport["Result Transport"]
 ```
 
-### Result Store
+### Component Responsibilities
 
-The durable `ResultStore` is the manager's source of truth. It exposes a list of pending `(key, subject)` pairs, retrieves the corresponding bytes by key, and removes both metadata and payload in a write transaction. Durability is conditional: `ResultStore::open_or_degrade` can fall back to an unavailable store if it cannot open the local database. In that mode, `enabled()` is false and `start()` logs that the flusher is disabled rather than spawning a task.
+| Component | Responsibility in the Outbox Flow |
+|---|---|
+| `ResultOutboxRunManager` | Starts and coordinates the background flush loop. |
+| `ResultStore` | Reports whether durability is enabled, lists pending keys, loads payloads, and removes delivered or invalid entries. |
+| `ResultPublisher` | Exposes the maximum transport payload size and publishes raw or acknowledgement-required messages. |
+| `Notify` | Requests an immediate flush instead of waiting for the next periodic interval. |
+| `requires_stream_ack` | Selects whether a pending result uses acknowledgement-aware publishing. |
+| `OUTBOX_FLUSH_INTERVAL_SECS` | Controls the periodic flush interval. The value is supplied by the library configuration. |
+| `FLUSH_PUBLISH_TIMEOUT_SECS` | Bounds each publish attempt. The value is supplied by the library configuration. |
 
-At client startup, interrupted scheduled-script journal records are recovered into the outbox before the manager starts. The client completes this recovery and starts the manager before it enables execution listeners, so recovered work is eligible for delivery before new execution batches are accepted.
+## Construction and Lifecycle
 
-### Publisher Contract
+`ResultOutboxRunManager::new` receives `Arc` references to the store, publisher, and notification primitive. The manager does not create or replace these dependencies, which allows the client to share the same store and transport infrastructure with other services.
 
-The `ResultPublisher` dependency defines three asynchronous operations:
+`ResultOutboxRunManager::start` performs an early durability check:
 
-- `max_payload()` returns the broker's optional maximum payload size.
-- `publish_raw()` publishes and flushes an ordinary NATS message.
-- `publish_acked()` publishes through JetStream and waits for the broker acknowledgement.
+1. If `ResultStore::enabled` returns false, the manager logs that the result store is not durable and exits without spawning a task.
+2. If durability is enabled, it clones the dependencies and spawns a Tokio task.
+3. The task waits for either the configured interval or a notification.
+4. It reads and processes the current pending-key set.
+5. It repeats indefinitely.
 
-The concrete NATS publisher obtains its client from the NATS connection manager. A raw publish is flushed before it succeeds; an acknowledged publish additionally waits for the JetStream acknowledgement. The outbox manager therefore relies on the publisher to expose transport-level success, but independently applies a timeout to each call.
+```mermaid
+stateDiagram-v2
+    [*] --> NotStarted
+    NotStarted --> Disabled: store is not durable
+    NotStarted --> Waiting: start and store is durable
+    Waiting --> Flushing: interval tick or notification
+    Flushing --> Waiting: batch processing complete
+    Flushing --> Waiting: pending-key read fails
+    Disabled --> [*]
+```
 
-### Delivery Mode Selection
+The method returns immediately after scheduling the task. It does not provide a join handle or a synchronous completion result, so callers should treat startup as fire-and-forget.
 
-Delivery mode is determined from the stored subject, not the payload. Subjects ending in an execution acknowledgement, delivery result, or package-update-status kind require acknowledged streaming delivery. All other subjects use a raw NATS publish.
+## Flush Process
+
+Each flush cycle follows a bounded, ordered sequence:
+
+1. Wait for a timer tick or `Notify::notified`.
+2. Call `ResultStore::pending_keys`.
+3. If the pending-key lookup fails, log the error and abandon the current cycle.
+4. Query `ResultPublisher::max_payload` and normalize it through `payload_limit`.
+5. Process each `(key, subject)` pair.
+6. Load the payload associated with the key.
+7. Remove entries whose payload no longer exists.
+8. Skip entries larger than the permitted payload size.
+9. Choose acknowledgement-aware or raw publishing based on the subject.
+10. Apply the configured publish timeout.
+11. Remove successfully delivered entries.
+12. Leave failed or timed-out entries in the outbox for a later cycle.
 
 ```mermaid
 flowchart TD
-    Subject["Stored result subject"] --> Decision{{"Requires stream acknowledgement?"}}
-    Decision -->|"yes"| Stream["publish_acked through JetStream"]
-    Decision -->|"no"| Raw["publish_raw and flush"]
-    Stream --> Success["Remove durable outbox entry"]
-    Raw --> Success
+    Wait["Wait for interval or notification"] --> Keys["Read pending keys"]
+    Keys --> KeysOk{"Pending keys read?"}
+    KeysOk -->|"No"| LogKeys["Log error and retry next cycle"]
+    KeysOk -->|"Yes"| Limit["Resolve publisher payload limit"]
+    Limit --> Load["Load next payload"]
+    Load --> Exists{"Payload exists?"}
+    Exists -->|"No"| RemoveMissing["Remove stale outbox entry"]
+    Exists -->|"Yes"| Size{"Within payload limit?"}
+    Size -->|"No"| Skip["Skip entry and continue"]
+    Size -->|"Yes"| Mode{"Subject requires stream acknowledgement?"}
+    Mode -->|"Yes"| Ack["Publish with acknowledgement"]
+    Mode -->|"No"| Raw["Publish raw payload"]
+    Ack --> Outcome{"Publish succeeds?"}
+    Raw --> Outcome
+    Outcome -->|"Yes"| Remove["Remove delivered entry"]
+    Outcome -->|"No or timeout"| Retry["Keep entry for next cycle"]
+    RemoveMissing --> Next["Process next entry"]
+    Skip --> Next
+    Remove --> Next
+    Retry --> Next
+    Next --> Load
+    LogKeys --> Wait
 ```
 
-## Flush Lifecycle
+## Publishing Semantics
 
-Once started, the manager owns a Tokio task with two wake-up sources: the configured outbox flush interval and a shared `Notify`. A notification can prompt a flush between interval ticks; the interval ensures retry continues even when no additional notification is received.
+The manager uses the subject to select the transport operation:
+
+- Subjects for which `requires_stream_ack` is true use `ResultPublisher::publish_acked`.
+- All other subjects use `ResultPublisher::publish_raw`.
+
+Both operations receive the original subject and the loaded byte payload. Each operation is wrapped in a timeout created from `FLUSH_PUBLISH_TIMEOUT_SECS`. A successful publish is not considered fully settled until the corresponding outbox key is removed.
+
+This separation allows the same manager to handle result subjects with different delivery guarantees without embedding transport-specific rules in the outbox loop.
+
+## Reliability and Failure Handling
+
+### Pending-Key Lookup Failure
+
+If `pending_keys` fails, the manager logs an error and skips the current flush. It does not attempt to process a partial result set. The next timer tick or notification starts a new lookup.
+
+### Missing Payload
+
+If `load_payload` returns `Ok(None)`, the entry is treated as stale and removed. This prevents a key without an associated payload from remaining in the outbox indefinitely.
+
+### Payload Load Error
+
+If loading a payload returns an error, the manager logs a warning and breaks out of the current key-processing loop. Remaining entries are deferred to the next cycle. Breaking, rather than continuing, avoids repeatedly advancing through a store that may currently be unavailable or inconsistent.
+
+### Oversized Payload
+
+The manager compares the payload length with `payload_limit(publisher.max_payload().await)`. An oversized entry is logged and skipped without removal. This allows other healthy entries to proceed, while preserving the oversized record for later inspection or a future configuration change.
+
+### Publish Error
+
+A publisher error leaves the key in the outbox and processing continues with the next key. The entry is retried during a later interval or notification-triggered flush.
+
+### Publish Timeout
+
+A publish that exceeds `FLUSH_PUBLISH_TIMEOUT_SECS` is logged as timed out and retained for retry. The timeout prevents one unresponsive transport operation from holding the entire run manager indefinitely.
+
+### Removal Failure After Delivery
+
+If publishing succeeds but `ResultStore::remove` fails, the manager logs a warning. Because the entry could not be removed, it remains eligible for a later attempt and may be delivered again. Consumers of the result transport should therefore tolerate the duplicate-delivery behavior implied by durable retry processing.
+
+## Interaction With the Result Store
+
+The manager depends on the Result Store as an outbox abstraction rather than accessing its persistence layer directly. The relevant operations are:
+
+- `enabled` — determines whether a durable outbox is available.
+- `pending_keys` — returns pending keys and their subjects.
+- `load_payload` — retrieves the bytes for a key.
+- `remove` — deletes a key after successful delivery or stale-entry detection.
+
+The store owns persistence and recovery concerns. The manager owns scheduling, transport selection, timeouts, and per-entry delivery decisions.
 
 ```mermaid
 sequenceDiagram
-    participant Producer
+    participant Run as Result Outbox Run Manager
     participant Store as Result Store
-    participant Manager as Outbox Manager
-    participant Publisher
-    participant Broker as NATS or JetStream
+    participant Pub as Result Publisher
+    participant Bus as Result Transport
 
-    Producer->>Store: Persist key, subject, and payload
-    Producer->>Manager: Notify pending work
-    Manager->>Store: Read pending keys
-    Store-->>Manager: Key and subject pairs
-    Manager->>Store: Load payload for each key
-    Manager->>Publisher: Read maximum payload
-    Manager->>Publisher: Publish with timeout
-    Publisher->>Broker: Raw publish or acknowledged publish
-    Broker-->>Publisher: Flush or acknowledgement
-    Publisher-->>Manager: Success
-    Manager->>Store: Remove delivered key and payload
+    Run->>Store: pending_keys()
+    Store-->>Run: key and subject pairs
+    Run->>Pub: max_payload()
+    Pub-->>Run: transport limit
+    Run->>Store: load_payload(key)
+    Store-->>Run: payload bytes
+    Run->>Pub: publish_raw or publish_acked
+    Pub->>Bus: publish subject and bytes
+    Bus-->>Pub: success or failure
+    Pub-->>Run: publish outcome
+    Run->>Store: remove(key) after success
 ```
 
-For each flush cycle, the worker performs the following steps:
+## Concurrency Model
 
-1. Read all pending keys and their subjects from the store. If this operation fails, log an error and defer the entire cycle until another wake-up.
-2. Query the publisher for its payload ceiling and derive an effective limit with reserved transport headroom. When the broker limit is unavailable, the result-store fallback limit is used.
-3. Load each payload in the returned key order.
-4. If an entry's metadata exists but its payload is absent, attempt to remove the orphaned entry and continue with the next key.
-5. If a payload exceeds the effective limit, retain it, log a warning, and continue. This prevents the oversized entry from blocking later healthy results, but it remains pending until another component corrects or removes it.
-6. Select raw or acknowledged delivery from the subject and run the publish operation under the configured publish timeout.
-7. On successful publication, remove the entry. A removal failure is logged as a warning, so that already-delivered data can be retried after a restart or a later cycle.
-8. On a publish error or timeout, retain the entry and continue processing subsequent entries. The failed entry is retried on a future wake-up.
+The manager uses Tokio primitives and shared ownership:
 
-## Failure and Recovery Behavior
+- `Arc<ResultStore>` and `Arc<P>` allow the spawned task to outlive the `start` call safely.
+- `P` must implement `ResultPublisher`, `Send`, `Sync`, and `'static` for the spawned task.
+- `Arc<Notify>` provides a low-cost wake-up path for producers or coordinating services that know new outbox work is available.
+- The loop processes the returned keys sequentially. A slow publish can delay later entries, but the per-publish timeout bounds that delay.
 
-```mermaid
-flowchart TD
-    Load["Load payload"] --> Present{{"Payload present?"}}
-    Present -->|"no"| RemoveOrphan["Attempt to remove orphan"]
-    Present -->|"yes"| Size{{"Within payload limit?"}}
-    Size -->|"no"| KeepOversize["Keep entry and warn"]
-    Size -->|"yes"| Publish["Publish with timeout"]
-    Publish --> Outcome{{"Publish succeeded?"}}
-    Outcome -->|"yes"| Remove["Remove entry"]
-    Outcome -->|"no"| KeepRetry["Keep entry for next wake-up"]
-    Load -->|"store read error"| StopCycle["Stop processing this cycle"]
-```
+The implementation does not create one task per outbox record and does not expose parallel flush configuration. This keeps ordering and store mutation behavior straightforward, at the cost of serial processing within one cycle.
 
-The outbox supplies **at-least-once delivery semantics** from the agent's perspective. The entry is deleted only after a successful publisher call. However, if publication succeeds and the subsequent delete fails, the same message remains durable and may be sent again. Downstream consumers must therefore tolerate duplicate messages using their normal message identity or idempotency rules.
+## Operational Observability
 
-A payload-load error is handled differently from an individual publish failure: the manager stops processing the remaining keys in that cycle. This avoids proceeding through the queue after a storage-read failure. Conversely, a publish failure, publish timeout, missing payload, or oversized payload does not prevent attempts for later entries.
+The manager emits structured log messages through `tracing` for the principal lifecycle and failure states:
 
-## Startup Placement in the Client
+- Durable storage disabled.
+- Manager startup.
+- Pending-key lookup failures.
+- Payload-load failures.
+- Oversized payloads.
+- Publish failures.
+- Publish timeouts.
+- Successful delivery followed by outbox-removal failure.
 
-The OpenFrame Client starts the Result Outbox Run Manager after authentication and NATS connection establishment. Its relevant ordering is:
+The log fields include the outbox key, subject, payload size, and error details where those values are available. Operators can use these messages to distinguish storage failures, transport failures, configuration-size problems, and cleanup failures.
 
-```mermaid
-flowchart TD
-    Auth["Authenticate client"] --> Connect["Connect NATS and start watchdog"]
-    Connect --> Recover["Recover interrupted scheduled results"]
-    Recover --> StartOutbox["Start Result Outbox Run Manager"]
-    StartOutbox --> Listeners["Start execution listeners"]
-    Listeners --> Produce["New executions can persist results"]
-```
+## Design Invariants
 
-This placement matters for two reasons:
+The implementation maintains the following invariants during normal operation:
 
-- Recovery converts incomplete scheduled-script journal records into outbox results before the background flusher can send them.
-- Execution listeners start only after the flusher is active, allowing previously persisted and newly generated results to use the same delivery path.
+1. A result is removed only after its publish operation reports success, except for a key whose payload is already missing.
+2. A failed or timed-out publish remains retryable.
+3. An oversized result does not prevent other pending results from being attempted.
+4. A non-durable result store does not create a background flusher.
+5. Every publish attempt is bounded by the configured timeout.
+6. Stream-acknowledged subjects use the acknowledgement-aware publisher operation.
 
-## Operational Considerations
+## Configuration Considerations
 
-- **Disabled durability:** A log message stating that the result store is not durable means no flusher task was started. Investigate the local result-store database initialization and any corruption-quarantine logs.
-- **Repeated timeouts or publish errors:** Entries remain queued. Check NATS connectivity, authentication, JetStream availability for acknowledgement-required subjects, and publisher errors.
-- **Payload-limit warnings:** The entry is intentionally retained but skipped so it cannot block the rest of the outbox. The warning includes the outbox key and byte count, which should be used to identify the result producer or payload size issue.
-- **Delivered but not removed warnings:** The remote broker accepted the message, but local cleanup failed. Duplicate delivery is possible on the next cycle; investigate local database health and permissions.
-- **Wake-up latency:** New work can signal `Notify` for prompt processing. If that signal is missed or unavailable, the configured interval remains the retry mechanism.
+The module reads `OUTBOX_FLUSH_INTERVAL_SECS` and `FLUSH_PUBLISH_TIMEOUT_SECS` from the library's update configuration. Their values are not hard-coded in this module. Changes to those settings affect scheduling and retry responsiveness for every client using this manager.
 
-## Maintainer Guidance
+The effective payload limit is obtained from the publisher and passed through `payload_limit`. Consequently, transport capacity and outbox delivery behavior are coupled: a payload that cannot fit within the publisher's limit is retained and skipped rather than sent.
 
-When changing this module, preserve the ordering of the durability boundary: persist first, publish second, remove only after successful publication. Avoid changing acknowledged subjects to raw publication, because subjects selected by `requires_stream_ack` rely on a JetStream acknowledgement as the delivery completion signal.
+## Source Components
 
-The publisher timeout is intentionally scoped to an individual publish. It prevents one stalled transport operation from indefinitely blocking a flush task, while retained entries allow a later interval or notification to retry. Any change to payload handling should likewise preserve the current isolation property: a malformed or too-large entry must not block otherwise deliverable results.
+The module's public implementation surface consists of:
+
+- `ResultOutboxRunManager` — stores the shared dependencies for the background flusher.
+- `new` — constructs a manager from a result store, publisher, and notification handle.
+- `start` — validates durability and starts the asynchronous flush loop.
+
+The module runs as part of the OpenFrame client supplied by the OpenFrame OSS Library. The tenant repository consumes that client functionality through the pinned `openframe_agent_lib` dependency rather than defining a tenant-local implementation of the manager.

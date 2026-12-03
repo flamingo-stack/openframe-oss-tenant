@@ -1,0 +1,8 @@
+flowchart TD
+    request["Page Request"] --> parse["Parse Cursor"]
+    parse --> valid{"Cursor Valid?"}
+    valid -->|"No"| error["BadRequestException"]
+    valid -->|"Yes"| criteria["Build Tenant and Filter Criteria"]
+    criteria --> values["Query Rows With Sort Value"]
+    values --> nulls["Query Rows Without Sort Value"]
+    nulls --> page["Return Stable Page"]

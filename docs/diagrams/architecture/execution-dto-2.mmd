@@ -1,10 +1,10 @@
 sequenceDiagram
-    participant Test as "Integration Test"
-    participant API as "GraphQL API"
-    participant Mapper as "Response Deserialization"
-
-    Test->>API: Query schedule or script execution history
-    API->>Test: Connection response with nodes and cursors
-    Test->>Mapper: Deserialize response payload
-    Mapper->>Test: ScheduleRunEdge or ScriptExecutionEdge
-    Test->>Test: Assert status, counts, timing, and output
+    participant Service as "Test service"
+    participant Mapper as "Jackson mapper"
+    participant Edge as "Execution edge DTO"
+    participant Test as "Test consumer"
+    Service-->>Mapper: "Execution connection response"
+    Mapper->>Edge: "Create edge and node objects"
+    Edge-->>Test: "Expose node and cursor"
+    Test->>Test: "Inspect status, timing, counts, or output"
+    Test->>Test: "Use cursor for connection traversal"

@@ -1,15 +1,15 @@
 sequenceDiagram
-    participant Worker as Worker
-    participant Progress as InProgress
+    participant Caller
+    participant Tracker as InProgress
+    participant Counter as AtomicUsize
     participant Guard as InProgressGuard
     participant Observer as InProgressView
-    Worker->>Progress: begin()
-    Progress->>Progress: fetch_add(1, SeqCst)
-    Progress-->>Worker: guard
-    Observer->>Progress: is_active()
-    Progress->>Progress: load(SeqCst)
-    Progress-->>Observer: true while count is positive
-    Worker->>Guard: scope ends or panic unwinds
-    Guard->>Progress: Drop fetch_sub(1, SeqCst)
-    Observer->>Progress: is_active()
-    Progress-->>Observer: false after final guard drops
+    Caller->>Tracker: begin()
+    Tracker->>Counter: fetch_add(1)
+    Tracker-->>Caller: return guard
+    Caller->>Observer: is_active()
+    Observer->>Counter: load()
+    Counter-->>Observer: value greater than zero
+    Observer-->>Caller: true
+    Caller->>Guard: scope ends or guard is dropped
+    Guard->>Counter: fetch_sub(1)

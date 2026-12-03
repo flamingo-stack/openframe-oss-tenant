@@ -1,7 +1,6 @@
 flowchart LR
-    ExternalApi["External API tool endpoint"] -->|"JSON response"| Jackson["Jackson deserialization"]
-    Jackson --> Credentials["Tool Credentials Response"]
-    Jackson --> Endpoint["Tool Url Response"]
-    Credentials --> ApiKey["Tool API Key Response"]
-    TestService["OpenFrame test service"] -->|"uses"| Credentials
-    TestService -->|"uses"| Endpoint
+    Contract["OpenAPI Contract 1.1.0"] -->|"GET /api-docs"| Models["External Tool Dto Models"]
+    Models --> Url["ToolUrlResponse"]
+    Models --> Credentials["ToolCredentialsResponse"]
+    Credentials --> ApiKey["ToolApiKeyResponse"]
+    Models --> Tests["OpenFrame Test-Service Consumers"]

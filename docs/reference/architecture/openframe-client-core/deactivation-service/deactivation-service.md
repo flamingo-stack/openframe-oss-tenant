@@ -1,159 +1,263 @@
 # Deactivation Service
 
-The Deactivation Service protects a managed macOS or Windows endpoint after its OpenFrame tenant has been removed. It observes gateway HTTP outcomes, distinguishes a confirmed tenant deletion from ordinary connectivity failures, suspends managed tools only after repeated confirmation, and eventually requests a detached client uninstall if the deletion remains confirmed long enough.
+The Deactivation Service is the OpenFrame client safety controller for a tenant that is no longer available or no longer authorizes the client. It observes token-endpoint responses, detects repeated `410 Gone` and `403 Forbidden` responses, pauses managed tools and outbound activity when necessary, and can launch a detached client self-uninstall after a confirmed tenant-deletion interval.
 
-The implementation is supplied by the OpenFrame OSS Library as the Rust `openframe_agent_lib` dependency. This repository runs it through the OpenFrame Client; the authoritative implementation is [`deactivation_service.rs`](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/clients/openframe-client/src/services/deactivation_service.rs).
+The implementation is provided by the OpenFrame OSS Library and runs in this repository as part of the OpenFrame client. The source file is [deactivation_service.rs](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/services/deactivation_service.rs).
 
-## Scope and Platform Behavior
+## Purpose And Responsibilities
 
-The feature is compiled as enabled only for macOS and Windows. On other targets, construction is harmless, `is_suspended` remains false, and received gateway statuses do not change deactivation state.
+The Deactivation Service has four primary responsibilities:
 
-A `410 Gone` response is treated as a tenant-deletion signal. Successful responses are recovery signals. All other outcomes, including server errors, authentication failures, and timeouts, are intentionally neutral: they neither suspend outbound activity nor reset an existing deletion episode. This prevents a temporary network or service failure from being treated as tenant removal.
+- Observe gateway token-endpoint statuses through `on_gateway_status`.
+- Distinguish temporary responses from repeated tenant-gone or forbidden conditions.
+- Stop and restart managed tools through `ToolRunManager` without blocking the response-detection path.
+- Launch an idempotent, detached self-uninstall when a confirmed `410 Gone` condition reaches its deadline.
 
-The service does not itself perform gateway requests. A caller feeds each observed status to `on_gateway_status`. When the service is suspended, the surrounding client should use `is_suspended` to allow only its controlled backoff probes instead of normal outbound work.
+The service is enabled only on macOS and Windows. On other platforms, status handling is a no-op and `is_suspended` remains false. This prevents the client from attempting an unsupported self-uninstall workflow on Linux.
 
-## Architecture
+## Module Position
+
+The Deactivation Service is a stateful service within the OpenFrame client service layer. It does not make gateway requests itself. Instead, the client supplies response statuses, while the service coordinates local lifecycle actions.
 
 ```mermaid
 flowchart LR
-    Gateway["OpenFrame Gateway"] -->|"HTTP status"| Observer["Gateway Status Observer"]
-    Observer -->|"on_gateway_status"| Service["Deactivation Service"]
-    Service -->|"atomic suspension flag"| Outbound["Client Outbound Call Gate"]
-    Service -->|"supervisor commands"| Supervisor["Asynchronous Command Supervisor"]
-    Supervisor -->|"stop or restart"| Tools["Tool Run Manager"]
-    Service -->|"tenant gone marker"| SecureDir["Secured Directory"]
-    Supervisor -->|"detached uninstall"| ClientService["OpenFrame Client Service"]
-    ClientService -->|"best effort deregistration"| Platform["OpenFrame Platform"]
+    Gateway["Token Endpoint"] -->|"HTTP status"| Service["Deactivation Service"]
+    Service -->|"is_suspended"| Client["OpenFrame Client"]
+    Service -->|"StopTools or RestartTools"| Manager["Tool Run Manager"]
+    Service -->|"Uninstall"| Launcher["Detached Uninstall Launcher"]
+    Launcher --> Installer["Client Service and Installation"]
 ```
 
-### Runtime collaborators
+The implementation belongs to the upstream `openframe_agent_lib` artifact. The tenant repository supplies the runtime environment, configuration, and client application that assemble and run this library code.
 
-| Collaborator | Role in the deactivation path |
-|---|---|
-| Gateway-status observer | Supplies HTTP statuses. The service only reacts to `410 Gone` and successful statuses. |
-| `DirectoryManager` | Supplies the secured directory used to persist the first deletion timestamp. |
-| `ToolRunManager` | Receives serialized stop and restart actions from the supervisor. Stopping sets its deactivation stop flag, signals shutdown, and attempts to stop every installed tool. Restarting clears shutdown state, starts installed service tools, then resumes its normal run loop. |
-| Client service uninstall flow | Invoked by a detached `openframe-client uninstall` process. The uninstall flow checks administrative privileges and, when not reinstalling, initializes deregistration and performs platform-specific macOS or Windows cleanup. |
-| Deregistration Service | Performs best-effort platform deregistration from persisted machine credentials during uninstall, with a final retry before exit when reporting has not succeeded. |
+## Core Components
 
-The command channel is deliberately separated from status detection. The short status-handling path updates state and enqueues a command, while the asynchronous supervisor carries out potentially slow tool control and uninstall work. Calling `start` transfers the receiver into that supervisor and is idempotent: later calls do nothing.
+| Component | Role |
+| --- | --- |
+| `DeactivationService` | Owns lifecycle state, synchronization, command delivery, and the secured-directory marker location. |
+| `new` | Creates the service, command channel, initial state, and persisted marker state. |
+| `is_suspended` | Provides a fast, atomic read indicating whether outbound activity should be gated. |
+| `on_gateway_status` | Accepts a token-endpoint status and routes it to the appropriate state transition. |
+| `next_probe_delay` | Returns the current suspension probe delay and advances exponential backoff. |
+| `start` | Starts the asynchronous supervisor that executes stop, restart, and uninstall commands. |
+| `request_uninstall` | Idempotently queues the terminal detached self-uninstall command. |
 
-## State, Persistence, and Timing
+## State Model
 
-The service owns a mutex-protected state machine plus an atomic suspension flag for fast checks by outbound-call code.
-
-| State element | Meaning |
-|---|---|
-| Phase | `Healthy` initially, then `Suspended` after the configured threshold of consecutive deletion confirmations. |
-| Consecutive deletion count | Counts `410 Gone` responses in the current episode and resets on a successful response. |
-| First deletion timestamp | The first `410 Gone` timestamp for the current episode. It is written as RFC 3339 text to `tenant_gone_since` in the secured directory. |
-| Probe backoff | Starts at 60 seconds and doubles per requested delay until capped at 30 minutes. Recovery resets it to 60 seconds. |
-| Process start instant | Enforces a one-hour post-restart grace period before self-uninstall. |
-| Uninstall trigger flag | Makes `request_uninstall` idempotent. |
-
-The persisted marker allows the deletion duration to survive client restarts. Loading a marker alone cannot uninstall the client: a fresh `410 Gone` is still required. A malformed marker is logged and ignored, effectively beginning a new deletion window when the next confirmation arrives. A successful gateway response clears both the in-memory timestamp and the marker file.
-
-The effective safeguards are:
-
-1. Five consecutive `410 Gone` statuses are required before suspension and tool shutdown.
-2. The tenant must remain gone for at least two hours from the first observed `410 Gone`.
-3. The current process must have been running for at least one hour, even when the persisted timestamp is already beyond the two-hour deadline.
-4. The deadline is evaluated only while processing a fresh `410 Gone` after suspension.
-
-The wall-clock timestamp maintains the deletion interval across restarts. The monotonic process-start interval prevents a clock change or reboot near the deadline from allowing a single confirmation to remove the client prematurely. On platforms where a monotonic clock pauses during system sleep, this can delay uninstall but cannot shorten the grace period.
-
-## Deactivation Lifecycle
+The service maintains a healthy or suspended phase and several counters that are protected by an asynchronous mutex. The atomic `suspended` flag mirrors the externally relevant phase so callers can check it without taking the state lock.
 
 ```mermaid
 stateDiagram-v2
     [*] --> Healthy
-    Healthy --> Healthy: "Success or neutral outcome"
-    Healthy --> TrackingGone: "First 410 Gone"
-    TrackingGone --> TrackingGone: "410 count below five"
-    TrackingGone --> Healthy: "Successful response clears marker"
-    TrackingGone --> Suspended: "Fifth consecutive 410 Gone"
-    Suspended --> Suspended: "Further 410 Gone and backoff probe"
-    Suspended --> Healthy: "Successful response restarts tools"
-    Suspended --> UninstallRequested: "Two hour duration and one hour grace met"
-    UninstallRequested --> [*]
+    Healthy --> Healthy: 2xx response
+    Healthy --> Suspended: Five 410 responses
+    Healthy --> Suspended: Five 403 responses
+    Suspended --> Suspended: 410 or 403 response
+    Suspended --> Healthy: 2xx response
+    Suspended --> Uninstalling: Five 410 responses after deadline
+    Uninstalling --> [*]
 ```
 
-### Status-processing flow
+A `410 Gone` sequence and a `403 Forbidden` sequence have separate counters. A successful response resets both counters and clears the suspended state. Other statuses are ignored by `on_gateway_status` and therefore do not advance or reset either sequence.
+
+## Status Processing
+
+### Successful Responses
+
+A successful status is treated as gateway recovery:
+
+1. The `410` and `403` counters are reset.
+2. The persisted tenant-gone marker is removed, if present.
+3. The probe backoff returns to 60 seconds.
+4. If the service was suspended, the atomic suspension flag is cleared.
+5. A `RestartTools` command is sent to the supervisor.
+
+A successful response received before suspension still clears a previously persisted `410` marker. This handles recovery during the confirmation window.
+
+### Forbidden Responses
+
+Each `403 Forbidden` increments `consecutive_forbidden`. Five consecutive `403` responses suspend the client and queue `StopTools`.
+
+The forbidden path is a pause-only path. It does not establish `gone_since` and does not independently trigger self-uninstall. A later successful response restores normal operation.
+
+### Gone Responses
+
+Each `410 Gone` increments `consecutive_gone`. The first `410` in an episode records the current UTC timestamp in the secured directory using the `tenant_gone_since` marker file. Five consecutive `410` responses suspend the client and queue `StopTools`.
+
+The persisted timestamp allows the tenant-gone interval to survive a client restart. On startup, the marker is loaded when the platform feature is enabled. A malformed marker is ignored and logged, which effectively starts a new timing window once fresh `410` responses are observed.
+
+## Confirmation And Suspension Flow
+
+The service requires five consecutive responses before stopping tools. The confirmation threshold applies independently to `410` and `403` responses, so intermittent statuses do not accidentally combine into a single threshold.
 
 ```mermaid
 flowchart TD
-    Status["Receive gateway HTTP status"] --> Enabled{"Feature enabled?"}
-    Enabled -->|"no"| Ignore["Return without changing state"]
-    Enabled -->|"yes"| Gone{"Status is 410 Gone?"}
-    Gone -->|"yes"| RecordGone["Record first deletion time and increment count"]
-    Gone -->|"no"| Success{"Status is successful?"}
-    Success -->|"no"| Neutral["Leave state unchanged"]
-    Success -->|"yes"| Recover["Clear count, marker, and probe backoff"]
-    RecordGone --> Threshold{"Five consecutive confirmations?"}
-    Threshold -->|"no"| Deadline["Evaluate uninstall only if already suspended"]
-    Threshold -->|"yes"| Suspend["Set suspended flag and queue tool stop"]
-    Suspend --> Deadline
-    Deadline --> Due{"Deletion and restart grace complete?"}
-    Due -->|"no"| Wait["Await later controlled probe"]
-    Due -->|"yes"| Request["Queue idempotent self-uninstall"]
-    Recover --> WasSuspended{"Tools were suspended?"}
-    WasSuspended -->|"yes"| Restart["Clear suspension flag and queue tool restart"]
-    WasSuspended -->|"no"| Finish["Recovery complete"]
+    Status["Gateway Status"] --> Enabled{{"Supported Platform?"}}
+    Enabled -->|"No"| Ignore["Ignore Status"]
+    Enabled -->|"Yes"| Classify{{"Status Class"}}
+    Classify -->|"2xx"| Recover["Reset Counters and Recover"]
+    Classify -->|"403"| Forbidden["Increment Forbidden Counter"]
+    Classify -->|"410"| Gone["Persist or Reuse Gone Timestamp"]
+    Classify -->|"Other"| Transient["No State Change"]
+    Forbidden --> ForbiddenThreshold{{"Five Consecutive 403s?"}}
+    Gone --> GoneThreshold{{"Five Consecutive 410s?"}}
+    ForbiddenThreshold -->|"No"| Wait["Continue Monitoring"]
+    ForbiddenThreshold -->|"Yes"| Suspend["Suspend and Stop Tools"]
+    GoneThreshold -->|"No"| Wait
+    GoneThreshold -->|"Yes"| Suspend
+    Recover --> Resume["Resume Calls and Restart Tools"]
 ```
 
-## Component Interaction
+## Probe Backoff
 
-### Initial construction
+While suspended, the client can use `next_probe_delay` to schedule the next gateway probe. The method returns the current delay and then doubles the stored delay, capped at ten minutes:
 
-`new` creates an unbounded internal command channel, captures the secured-directory path, initializes healthy state, and records the monotonic process-start time. When enabled, it also tries to load the persisted deletion marker. A loaded marker is informational only until a new `410 Gone` reconfirms the condition.
+| Probe | Returned Delay | Next Stored Delay |
+| --- | --- | --- |
+| First | 60 seconds | 120 seconds |
+| Second | 120 seconds | 240 seconds |
+| Third | 240 seconds | 480 seconds |
+| Later | Doubled value | No more than 10 minutes |
 
-### Suspension
+Any successful response resets the sequence to the initial 60-second delay. Entering suspension also resets the delay, ensuring every new suspension episode begins with a prompt confirmation probe.
 
-On the first `410 Gone`, the service writes the current UTC timestamp if no timestamp exists. Each `410 Gone` increments a saturating counter. When the count reaches five from the healthy phase, it transitions to suspended, resets probe backoff to 60 seconds, atomically enables the outbound-call gate, and queues `StopTools`.
+## Asynchronous Command Supervisor
 
-The supervisor calls `ToolRunManager.stop_all`. That operation serializes with tool execution, marks tools as stopped, signals a shutdown, clears its running-tool set, enumerates installed tools, and attempts to stop each one. Individual tool-stop failures are logged without cancelling the remainder of the shutdown sequence.
-
-### Controlled probing
-
-While suspended, the host client asks `next_probe_delay` before issuing its next gateway probe. The method returns the current delay and doubles the retained delay up to the 30-minute maximum. The service does not schedule probes itself, so the caller must both honor the delay and continue reporting probe statuses.
-
-### Recovery
-
-Any successful gateway status resets the deletion counter, clears the timestamp and marker, and restores the initial probe delay. If suspension had occurred, it atomically reopens the outbound-call gate and queues `RestartTools`. The supervisor then calls `ToolRunManager.restart_all`, which clears the deactivation shutdown state, restarts installed service tools where possible, and resumes managed-tool execution. A successful response before the fifth deletion confirmation merely clears tracking; tools were never stopped.
-
-### Terminal uninstall
-
-Once the elapsed-deletion and post-restart-grace conditions are both met on a fresh `410 Gone`, `request_uninstall` sets the one-way trigger and queues `Uninstall`. The supervisor resolves the client install location and launches a detached uninstall process. Because removal is terminal, launch failures are retried up to three times with a 30-second delay. Failure to launch after all attempts is logged; the service does not automatically clear the terminal trigger or resume tools.
+Detection and action execution are intentionally separated. `on_gateway_status` updates state and queues a command; `start` owns the receiver and runs a Tokio task that executes the command.
 
 ```mermaid
 sequenceDiagram
-    participant Caller as Gateway Status Observer
+    participant Gateway as Token Endpoint
     participant Service as Deactivation Service
-    participant Supervisor as Command Supervisor
+    participant Supervisor as Deactivation Supervisor
     participant Tools as Tool Run Manager
-    participant Client as Detached Client Uninstall
-    Caller->>Service: "410 Gone"
-    Service->>Service: "Persist first timestamp and increment count"
-    Caller->>Service: "Fifth consecutive 410 Gone"
-    Service->>Supervisor: "Queue StopTools"
-    Supervisor->>Tools: "stop_all()"
-    Caller->>Service: "Fresh 410 after duration and grace"
-    Service->>Supervisor: "Queue Uninstall"
-    Supervisor->>Client: "Launch uninstall process"
-    Client->>Client: "Best effort deregistration and platform cleanup"
+    participant Uninstall as Detached Uninstall
+
+    Gateway->>Service: Provide HTTP status
+    Service->>Service: Update counters and phase
+    Service->>Supervisor: Queue StopTools
+    Supervisor->>Tools: stop_all()
+    Tools-->>Supervisor: Completion or error
+    Supervisor-->>Service: Log action outcome
+    Gateway->>Service: Provide successful status
+    Service->>Supervisor: Queue RestartTools
+    Supervisor->>Tools: restart_all()
+    Service->>Supervisor: Queue Uninstall when due
+    Supervisor->>Uninstall: Spawn detached uninstall
 ```
 
-## Failure Semantics and Operational Considerations
+`start` is safe to call more than once. The command receiver is stored in an option protected by a standard mutex; only the first successful call takes the receiver and starts the supervisor. If the receiver has already been taken, subsequent calls return without creating another supervisor.
 
-- **Transient gateway failures do not suspend the device.** Only `410 Gone` advances deletion handling, and only a successful response proves recovery.
-- **Tool management is best effort.** The supervisor logs failures from stopping or restarting tools. Its command loop continues so that later recovery or uninstall actions can still execute.
-- **Marker persistence is best effort.** Inability to write the marker is logged. The in-memory timer still governs the current process, but a restart cannot recover an unwritten timestamp.
-- **A marker is not authorization to uninstall.** A client must observe a fresh deletion response, reach suspension, meet both time floors, and invoke the idempotent request path.
-- **Uninstall requires platform support and privileges.** The detached process calls the normal client uninstall workflow, which requires administrator or root privileges. The deactivation detector is disabled on Linux because Linux client self-uninstall is unsupported.
-- **Normal uninstall reporting remains best effort.** Deregistration is skipped when credentials are absent and is also skipped for a reinstall flow. Failure to report deregistration does not prevent platform-specific local uninstall cleanup.
+The supervisor logs failures from `stop_all` and `restart_all`, but continues receiving later commands. Uninstall launch failures are retried separately because self-uninstallation is terminal and may fail transiently while the current installation is being replaced or released.
 
-## Maintenance Guidance
+## Self-Uninstall Policy
 
-When changing this service, preserve the separation between status observation and side effects. State decisions occur under the asynchronous mutex, but tool lifecycle work and detached-process creation must remain on the supervisor path after the state lock is released. This keeps inbound status processing responsive and avoids holding state while platform operations run.
+Self-uninstall is available only for a confirmed, sustained `410 Gone` condition. The decision is made only when processing a fresh `410`, after the service has confirmed at least five consecutive `410` responses.
 
-Changes to confirmation thresholds, duration limits, marker format, or platform support affect removal safety. Test at minimum: repeated deletion confirmations, a successful recovery before and after suspension, marker loading across restart, the post-restart grace floor, duplicate uninstall requests, supervisor startup idempotency, and failed detached-uninstall launches.
+The uninstall decision requires both conditions below:
+
+- At least two hours have elapsed since the first `410` in the current episode, based on the persisted UTC marker.
+- At least one hour has elapsed since the current process started, providing a post-restart grace period.
+
+The two clocks serve different purposes. The wall-clock marker preserves the tenant-gone deadline across restarts, while the monotonic process-start grace prevents a reboot near the deadline from allowing one newly observed `410` to immediately remove the client.
+
+```mermaid
+flowchart TD
+    Gone["Fresh 410"] --> Count{{"At Least Five Consecutive?"}}
+    Count -->|"No"| Continue["Continue Suspended Monitoring"]
+    Count -->|"Yes"| Duration{{"Two Hours Since First 410?"}}
+    Duration -->|"No"| Continue
+    Duration -->|"Yes"| Grace{{"One Hour Since Process Start?"}}
+    Grace -->|"No"| Defer["Defer Until a Later Fresh 410"]
+    Grace -->|"Yes"| Request["Request Uninstall"]
+    Request --> Guard{{"Already Triggered?"}}
+    Guard -->|"Yes"| End["No Additional Action"]
+    Guard -->|"No"| Queue["Queue Uninstall Command"]
+    Queue --> Spawn["Retry Detached Spawn up to Three Times"]
+```
+
+`request_uninstall` is idempotent. It sets `uninstall_triggered` while holding the state lock, logs the terminal event, and sends one `Uninstall` command. Repeated requests after that point return without queuing additional uninstall commands.
+
+The detached launcher obtains the installation location from the client service layer and calls the platform uninstall facility. It makes up to three launch attempts, waiting 30 seconds between attempts. If all attempts fail, the service logs the failure; it does not clear the terminal trigger or attempt to resume normal operation.
+
+## Persistence And Recovery
+
+The marker file is stored in the directory returned by `DirectoryManager::secured_dir()`:
+
+```text
+secured directory/tenant_gone_since
+```
+
+The marker contains an RFC 3339 timestamp. The persistence helpers have the following behavior:
+
+- `load_marker` reads and parses the timestamp during construction on supported platforms.
+- `save_marker` writes the first `410` timestamp and logs write failures.
+- `remove_marker` deletes the marker after a successful response and logs deletion failures.
+- A missing or invalid marker does not prevent the service from starting.
+
+The marker is episode-specific. A successful gateway response ends the episode, resets counters, and removes the marker. A subsequent `410` begins a new episode with a new timestamp.
+
+## Integration Requirements
+
+The host client should integrate the service in this order:
+
+1. Construct a `DirectoryManager`.
+2. Construct the `DeactivationService` with `new`.
+3. Construct the `ToolRunManager`.
+4. Call `start` once, after the tool run manager exists.
+5. Feed token-endpoint statuses to `on_gateway_status`.
+6. Consult `is_suspended` before issuing outbound work that should be gated.
+7. While suspended, use `next_probe_delay` to schedule confirmation probes.
+
+The service itself does not own the gateway client, token refresh loop, or tool execution implementation. Those surrounding services are responsible for supplying statuses, honoring the suspension flag, and providing the tool manager used by the supervisor.
+
+## Concurrency And Safety
+
+- Mutable state is serialized with Tokio's asynchronous mutex.
+- The suspension flag uses acquire/release atomic ordering for low-cost cross-task reads.
+- Commands use an unbounded Tokio channel so status handling does not wait for tool shutdown or uninstall execution.
+- The uninstall trigger is guarded under the same state lock as the counters, preventing duplicate terminal actions.
+- The detector drops the state lock before calling `request_uninstall`, avoiding lock re-entry and keeping command dispatch outside the critical section.
+- Tool stop, tool restart, and uninstall work execute away from the status-detection path.
+
+## Observability
+
+Events use the `deactivation` tracing target. Important reasons include:
+
+| Reason | Meaning |
+| --- | --- |
+| `marker_loaded` | A persisted tenant-gone timestamp was found at startup. |
+| `backoff_started` | The first `410` of a new episode was recorded. |
+| `calls_stopped` | The tenant-gone threshold was confirmed and outbound activity was gated. |
+| `forbidden_paused` | Five consecutive `403` responses caused suspension. |
+| `recovered` | A successful response restored healthy operation. |
+| `grace_deferred` | The uninstall deadline was reached, but the post-restart grace was still active. |
+| `self_destroy_triggered` | The service queued the terminal uninstall command. |
+
+Operational logs should be interpreted together with the persisted marker and the client process start time. A suspended client is not necessarily uninstalling: a `403` suspension never establishes the tenant-gone deadline, and a `410` suspension still requires both timing conditions.
+
+## Failure And Recovery Scenarios
+
+### Temporary Gateway Failure
+
+Statuses other than `410`, `403`, and successful statuses do not change deactivation state. The surrounding client can continue its normal retry behavior.
+
+### Intermittent Tenant-Gone Responses
+
+A successful response resets the `410` counter and clears the marker. The client must therefore observe five consecutive `410` responses before suspension, preventing isolated responses from stopping tools.
+
+### Gateway Recovery While Suspended
+
+A successful response clears suspension, resets probe backoff, removes the marker, and queues a tool restart. If restarting tools fails, the supervisor logs the error while remaining available for future commands.
+
+### Restart During a Gone Episode
+
+The persisted marker preserves the elapsed tenant-gone time, but the one-hour process-start grace still applies. This prevents an immediate uninstall after a restart close to the two-hour wall-clock deadline.
+
+### Uninstall Spawn Failure
+
+The detached uninstall is attempted up to three times with 30-second delays. If every attempt fails, the terminal state remains triggered and the failure is logged for diagnosis. The service does not create a second uninstall command.
+
+## Source And Ownership
+
+The Deactivation Service is a runtime component of the OpenFrame client supplied by the OpenFrame OSS Library at version `7.0.11` in this repository's dependency graph. Its implementation and tests are maintained in the upstream library source file identified above; this document describes how that library component behaves when assembled into the OpenFrame client.

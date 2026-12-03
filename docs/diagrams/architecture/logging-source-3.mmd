@@ -1,0 +1,7 @@
+stateDiagram-v2
+    [*] --> Committed
+    Committed --> Pending: read
+    Pending --> Pending: read more
+    Pending --> Committed: commit
+    Pending --> Committed: rollback
+    Committed --> Committed: no new data

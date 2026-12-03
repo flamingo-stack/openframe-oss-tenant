@@ -1,0 +1,14 @@
+sequenceDiagram
+    participant Event as Fleet Software Event
+    participant Cache as Fleet Host Software Cache
+    participant Tools as Integrated Tool Repository
+    participant Fleet as Fleet MDM API
+    Event->>Cache: Request tenant, host, and commit
+    Cache->>Cache: Check two-minute commit-aware cache
+    Cache->>Tools: Find Fleet server integration
+    Tools-->>Cache: API token and tool configuration
+    Cache->>Fleet: Request page of up to 100 titles
+    Fleet-->>Cache: Titles and pagination metadata
+    Cache->>Fleet: Request next page when available
+    Fleet-->>Cache: Remaining titles
+    Cache-->>Event: Return complete title list

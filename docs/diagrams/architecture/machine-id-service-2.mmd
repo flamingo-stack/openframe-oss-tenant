@@ -1,14 +1,16 @@
 flowchart TD
-    Start["Caller invokes get or create"] --> Cached{"Cached value available?"}
-    Cached -->|"yes"| ReturnCached["Return cached identifier"]
-    Cached -->|"no"| ReadFile["Read and trim machine id file"]
-    ReadFile --> Valid{"Readable and non empty?"}
-    Valid -->|"yes"| CacheStored["Cache stored identifier"]
-    CacheStored --> ReturnStored["Return stored identifier"]
-    Valid -->|"no"| Generate["Generate version 4 UUID"]
-    Generate --> EnsureParent["Create parent directory if needed"]
-    EnsureParent --> WriteFile["Write machine id file"]
-    WriteFile --> WriteOk{"Write succeeded?"}
-    WriteOk -->|"yes"| CacheNew["Cache generated identifier"]
-    CacheNew --> ReturnNew["Return generated identifier"]
-    WriteOk -->|"no"| ReturnError["Return contextual error"]
+    Start["get_or_create"] --> Cached{{"Cached ID available?"}}
+    Cached -->|"Yes"| ReturnCached["Return cached UUID"]
+    Cached -->|"No"| ReadFile["Read machine_id file"]
+    ReadFile --> Valid{{"File contains valid UUID?"}}
+    Valid -->|"Yes"| UseFile["Use file UUID"]
+    Valid -->|"No"| Recovery["Read persisted machine information"]
+    Recovery --> RecoveryValid{{"Saved UUID is valid?"}}
+    RecoveryValid -->|"Yes"| Restore["Write and use saved UUID"]
+    RecoveryValid -->|"No"| Generate["Generate UUID v4"]
+    Generate --> Write["Atomically write primary file"]
+    Restore --> Save["Save recovery copy"]
+    UseFile --> Save
+    Write --> Save
+    Save --> Cache["Populate process cache"]
+    Cache --> Return["Return active UUID"]

@@ -1,124 +1,184 @@
 # Notification Dto
 
-Notification Dto is the test-side transport model for one item in a cursor-paginated notification result. It is implemented by `NotificationEdge` in the OpenFrame OSS Library's `com.openframe.oss:openframe-test-service-core` artifact, version `7.0.11`, which this repository consumes. The component is executed by this repository's OpenFrame test service rather than defined in the tenant source tree.
+The Notification Dto module defines the notification edge model used by the OpenFrame test service. It represents one item in a cursor-based notification connection: the `node` contains the notification payload, while `cursor` identifies the item’s position for pagination.
 
-The source model pairs a deserialized notification payload (`node`) with its opaque pagination position (`cursor`). It lets integration tests inspect both the returned notification and the cursor required to continue a paginated GraphQL query.
+The module contains one documented component, `NotificationEdge`, from the `openframe-test-service-core` artifact in the OpenFrame OSS Library. The referenced `Notification` type is not included in the supplied component set, so this document describes it only as the payload type held by the edge.
 
-## Source and Scope
+## Module Scope
 
-- **Source component:** [`NotificationEdge`](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/openframe-test-service-core/src/main/java/com/openframe/test/data/dto/notification/NotificationEdge.java)
-- **Java package:** `com.openframe.test.data.dto.notification`
-- **Owning library:** OpenFrame OSS Library
-- **Runtime role:** DTO used by the OpenFrame test-service-core notification test client and notification tests.
+| Item | Details |
+| --- | --- |
+| Module | Notification Dto |
+| Artifact | `com.openframe.oss:openframe-test-service-core` |
+| Package | `com.openframe.test.data.dto.notification` |
+| Component | `NotificationEdge` |
+| Runtime role | Test-service data-transfer model |
+| Serialization | Jackson-compatible JSON model |
+| Pagination model | Node plus cursor |
 
-Notification Dto does not create, persist, mark read, or dispatch notifications. It represents the edge shape returned to test code. Notification lifecycle behavior belongs to the notification API, its data fetchers and services, persistence repositories, and notification infrastructure.
+## Architecture Overview
 
-## Data Contract
+Notification Dto is a small boundary model rather than a service or persistence component. A notification query or test flow can produce a connection edge, serialize it as JSON, and pass it to consumers that inspect the notification payload and pagination cursor.
 
-`NotificationEdge` is a mutable Java data class with two properties:
+```mermaid
+flowchart LR
+    Query["Notification Query Or Test Flow"] --> Edge["NotificationEdge"]
+    Edge --> Node["Notification Payload"]
+    Edge --> Cursor["Pagination Cursor"]
+    Edge --> Json["Jackson JSON Serialization"]
+    Json --> Consumer["Test-Service Consumer"]
+```
 
-| Property | Java type | Meaning | Test usage |
-|---|---|---|---|
-| `node` | `Notification` | The notification object returned for this edge. | Assert notification fields and behavior exposed by the API. |
-| `cursor` | `String` | Opaque cursor associated with this position in the result set. | Request the subsequent page or verify pagination progression. |
+The module does not define query execution, storage, transport, or notification business rules. Those responsibilities remain outside this DTO and are represented here only as the surrounding context in which the edge can be used.
 
-The model is annotated with Lombok `@Data`, `@Builder`, `@NoArgsConstructor`, and `@AllArgsConstructor`. Consequently, tests and JSON tooling can use a no-argument constructor, a complete constructor, builder-style construction, and generated accessors, mutators, equality, hash-code, and string conversion.
+## Component Structure
 
-`@JsonIgnoreProperties(ignoreUnknown = true)` makes client-side deserialization forward-compatible: extra properties in a notification-edge response are ignored instead of causing a test DTO binding failure. This tolerance applies to fields of the edge itself; it does not change how the nested `Notification` model handles unknown fields.
+### NotificationEdge
+
+`NotificationEdge` is a mutable Java data-transfer object with two fields:
+
+| Field | Type | Purpose |
+| --- | --- | --- |
+| `node` | `Notification` | Holds the notification represented by this connection edge. |
+| `cursor` | `String` | Holds the opaque position marker used to continue pagination. |
+
+The class is annotated with Lombok and Jackson annotations:
+
+- `@Data` generates accessors and common object methods.
+- `@Builder` provides a builder-based construction style.
+- `@NoArgsConstructor` provides a no-argument constructor.
+- `@AllArgsConstructor` provides a constructor for both fields.
+- `@JsonIgnoreProperties(ignoreUnknown = true)` allows deserialization to tolerate JSON properties that are not represented by the class.
+
+```java
+package com.openframe.test.data.dto.notification;
+
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Data;
+import lombok.NoArgsConstructor;
+
+@Data
+@Builder
+@NoArgsConstructor
+@AllArgsConstructor
+@JsonIgnoreProperties(ignoreUnknown = true)
+public class NotificationEdge {
+    private Notification node;
+    private String cursor;
+}
+```
+
+## Data Flow
+
+The edge separates the notification payload from its pagination metadata. This lets a consumer process the current notification while retaining the cursor needed to request the next page.
+
+```mermaid
+flowchart TD
+    Start["Notification Connection Result"] --> Build["Create NotificationEdge"]
+    Build --> AssignNode["Assign Notification To node"]
+    Build --> AssignCursor["Assign Position Marker To cursor"]
+    AssignNode --> EdgeData["Complete Edge"]
+    AssignCursor --> EdgeData
+    EdgeData --> Serialize["Serialize Or Consume Edge"]
+    Serialize --> Next["Use cursor For Next-Page Request"]
+```
+
+The cursor is modeled as a `String` and should therefore be treated as an opaque value. This class does not parse, validate, generate, or advance the cursor.
+
+## Component Interaction
+
+`NotificationEdge` has a deliberately narrow interaction surface. It depends on the `Notification` payload type and on framework-provided serialization and code-generation behavior.
 
 ```mermaid
 classDiagram
     class NotificationEdge {
         +Notification node
         +String cursor
+        +getNode() Notification
+        +setNode(Notification) void
+        +getCursor() String
+        +setCursor(String) void
     }
     class Notification {
-        <<test DTO>>
+        <<payload type>>
     }
     NotificationEdge --> Notification : contains
 ```
 
-## Architecture
+The generated accessor methods shown in the diagram are supplied by Lombok through `@Data`; they are not handwritten in the source file.
 
-Notification Dto occupies the boundary between GraphQL response JSON and Java-based integration assertions. The response is conceptually a connection: a collection of edges, where each edge combines a domain item with cursor metadata. The broader test library contains notification query and API client helpers, a notification connection DTO, and notification-focused tests; Notification Dto is the per-item element in that arrangement.
+## Serialization Behavior
 
-```mermaid
-flowchart LR
-    TestCase["Notification integration test"] --> TestApi["Notification API test client"]
-    TestApi --> GraphqlApi["Notification GraphQL API"]
-    GraphqlApi --> JsonResponse["Connection response JSON"]
-    JsonResponse --> ConnectionDto["Notification connection DTO"]
-    ConnectionDto --> NotificationDto["Notification Dto"]
-    NotificationDto --> NodeDto["Notification test DTO"]
-    NotificationDto --> CursorValue["Opaque cursor"]
-    NodeDto --> Assertions["Notification assertions"]
-    CursorValue --> NextQuery["Next-page query"]
-    NextQuery --> TestApi
+Jackson can serialize the two declared fields as part of the edge representation. During deserialization, unknown JSON properties are ignored because of `@JsonIgnoreProperties(ignoreUnknown = true)`. This makes the DTO tolerant of additional response metadata introduced by an upstream producer.
+
+A representative shape, based only on the declared fields, is:
+
+```json
+{
+  "node": {},
+  "cursor": "opaque-position-token"
+}
 ```
 
-### Component Relationships
+The contents of `node` depend on the separately defined `Notification` type and are intentionally not expanded here.
 
-| Component | Relationship to Notification Dto |
-|---|---|
-| `Notification` test DTO | Is stored in `node` and represents the returned notification data. |
-| `NotificationConnection` test DTO | Groups notification edges and connection-level pagination information. |
-| `NotificationQueries` | Defines notification GraphQL operations whose edge selections map into this DTO shape. |
-| `NotificationApi` | Sends notification operations and deserializes their responses for tests. |
-| `NotificationsTest` | Exercises notification behavior and consumes the test-library API and DTOs. |
-| Notification API data fetcher | Produces notification query results in the service layer; it is outside this DTO's implementation boundary. |
+## Construction And Usage Pattern
 
-## Deserialization and Pagination Flow
+The Lombok builder supports explicit construction when both the notification payload and cursor are available.
 
-The DTO has no operational methods: its role begins after the API returns JSON and ends when the test evaluates the resulting objects. The following process describes its expected use in a cursor-based test flow.
-
-```mermaid
-sequenceDiagram
-    participant TestCase as Notification Test
-    participant ApiClient as Notification API Client
-    participant ApiService as Notification GraphQL API
-    participant Mapper as JSON Mapper
-    participant EdgeDto as Notification Dto
-    TestCase->>ApiClient: Request notification page
-    ApiClient->>ApiService: Execute GraphQL query
-    ApiService-->>ApiClient: Return connection JSON
-    ApiClient->>Mapper: Deserialize response
-    Mapper->>EdgeDto: Set node and cursor
-    EdgeDto-->>TestCase: Return parsed edge
-    TestCase->>TestCase: Assert node data
-    TestCase->>ApiClient: Reuse cursor for next page
+```java
+NotificationEdge edge = NotificationEdge.builder()
+    .node(notification)
+    .cursor(cursor)
+    .build();
 ```
 
-## Implementation Behavior
+The generated no-argument and all-argument constructors support framework binding and direct construction respectively. The generated getters and setters support ordinary JavaBean-style access.
 
-### JSON Compatibility
+## Pagination Process
 
-A response can include newly introduced edge-level fields without breaking the DTO mapping because unknown fields are ignored. This makes tests resilient to additive API evolution while preserving checks for fields the DTO explicitly models.
+The module participates in cursor-based pagination as an edge-level contract:
 
-### Cursor Handling
+1. A notification-producing operation obtains a notification and its position marker.
+2. The operation places them in a `NotificationEdge` instance.
+3. A consumer reads `node` to process the current item.
+4. The consumer retains `cursor` when another page may be requested.
+5. A subsequent operation uses that cursor according to the surrounding notification API’s pagination contract.
 
-Treat `cursor` as an opaque server-generated value. Notification Dto neither interprets nor transforms it. A test should carry the exact returned string into the next query's pagination argument, rather than deriving ordering or identifiers from it.
+```mermaid
+stateDiagram-v2
+    [*] --> EdgeCreated
+    EdgeCreated --> PayloadConsumed
+    PayloadConsumed --> CursorRetained
+    CursorRetained --> NextPageRequested
+    NextPageRequested --> EdgeCreated
+    CursorRetained --> [*]
+```
 
-### Construction Options
+`NotificationEdge` itself does not control the transition between pages; it only carries the data required by the surrounding flow.
 
-The generated Lombok API supports two practical test patterns:
+## Dependency And Ownership Boundaries
 
-- Deserialize API responses through Jackson using the no-argument constructor and property setters.
-- Construct expected values with the builder or all-arguments constructor when an isolated test needs an edge fixture.
+The component has three direct boundaries:
 
-For fixtures, keep the `node` and `cursor` internally consistent with the GraphQL connection scenario being tested. The cursor is pagination metadata, not a notification attribute.
+- **Payload boundary:** `NotificationEdge` references `Notification`, whose definition was not part of the supplied core components.
+- **Serialization boundary:** Jackson interprets the DTO during JSON serialization and deserialization.
+- **Code-generation boundary:** Lombok supplies constructors, accessors, builder support, and common methods at compile time.
 
-## Maintenance Guidance
+No repository-local persistence or service dependency is declared in the supplied source. The source file belongs to the OpenFrame OSS Library and is consumed by this repository’s OpenFrame test service.
 
-When changing Notification Dto, preserve the contract between GraphQL selection output and the Java test model:
+## Design Considerations
 
-1. Keep `node` aligned with the notification object returned by the notification query.
-2. Keep `cursor` as a string unless the wire contract changes.
-3. Retain the no-argument construction path and Jackson property binding support for API-response deserialization.
-4. Consider whether additive server fields should remain ignored. Removing unknown-property tolerance can turn non-breaking API additions into test-client failures.
-5. Update the notification query selection and tests together whenever a new DTO field is introduced; a DTO field cannot be populated if the query does not request it.
+- Keep `cursor` opaque. Pagination encoding and validation belong to the producer or pagination layer.
+- Treat `node` as the primary business payload and avoid placing pagination logic in this DTO.
+- Preserve unknown-property tolerance when compatibility with evolving response payloads is required.
+- If the `Notification` model changes, review serialization compatibility for any tests or clients that consume notification edges.
+- Because `@Data` makes the object mutable, callers should avoid sharing an instance across concurrent mutation boundaries without appropriate synchronization or copying.
 
-## Boundaries and Dependencies
+## Source Reference
 
-Notification Dto depends only on the test-library `Notification` model and Jackson/Lombok annotations. It has no database, broker, HTTP, or application-service dependency of its own. It is therefore a low-level compatibility boundary: changes primarily affect response parsing, fixture construction, equality assertions, and pagination tests.
+The implementation is maintained in the OpenFrame OSS Library:
 
-The tenant repository packages and runs the library as part of its testing capabilities. The authoritative implementation remains in the OpenFrame OSS Library source linked above.
+[NotificationEdge.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-test-service-core/src/main/java/com/openframe/test/data/dto/notification/NotificationEdge.java)

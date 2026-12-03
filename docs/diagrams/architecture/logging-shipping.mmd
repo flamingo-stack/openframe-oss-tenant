@@ -1,8 +1,6 @@
 flowchart LR
-    Producer["OpenFrame Client component"] -->|"send log string"| Sender["LogShipper sender"]
-    Sender -->|"bounded queue, capacity 1000"| Receiver["Background shipping task"]
-    Receiver -->|"accumulate"| Buffer["In-memory batch"]
-    Buffer -->|"100 entries or quiet timeout"| Payload["LogBatch JSON payload"]
-    Payload -->|"HTTP POST"| Endpoint["Configured log endpoint"]
-    Endpoint -->|"success status"| Delivered["Batch accepted"]
-    Endpoint -->|"transport or status error"| ErrorLog["Tracing error event"]
+    Producer["Log Producer"] -->|"send(log)"| Shipper["LogShipper"]
+    Shipper -->|"bounded channel, capacity 1000"| Worker["Background Shipping Task"]
+    Worker -->|"collect up to 100 logs"| Batch["LogBatch"]
+    Batch -->|"HTTP POST with JSON"| Endpoint["Configured Logging Endpoint"]
+    Worker -->|"tracing::error on failure"| Diagnostics["Runtime Diagnostics"]

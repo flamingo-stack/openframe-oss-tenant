@@ -1,0 +1,9 @@
+stateDiagram-v2
+    [*] --> Connecting
+    Connecting --> Subscribed: "Current client and subscription ready"
+    Connecting --> Waiting: "Connection or subscribe error"
+    Subscribed --> Handling: "Message received"
+    Handling --> Subscribed: "Launch task spawned"
+    Subscribed --> Waiting: "Stream ended"
+    Subscribed --> Waiting: "NATS client replaced"
+    Waiting --> Connecting: "Reconnection delay elapsed"

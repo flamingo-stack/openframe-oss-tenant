@@ -1,12 +1,14 @@
 flowchart TD
-    Start["Timezone supplied to publisher"] --> MachineId["Read machine identifier"]
-    MachineId --> IdCheck{"Identifier available?"}
-    IdCheck -->|"no"| ConfigError["Return configuration error"]
-    IdCheck -->|"yes"| Build["Create timezone message"]
-    Build --> Serialize["Serialize JSON bytes"]
-    Serialize --> Subject["Build machine-specific subject"]
-    Subject --> Publish["Publish with JetStream acknowledgement"]
-    Publish --> AckCheck{"Acknowledgement received?"}
-    AckCheck -->|"no"| PublishError["Return publish error"]
-    AckCheck -->|"yes"| Log["Log successful report"]
-    Log --> Complete["Complete successfully"]
+    Start["Receive timezone string"] --> Identity["Read machine ID"]
+    Identity --> IdentityCheck{{"Machine ID available?"}}
+    IdentityCheck -->|"No"| ConfigError["Return configuration error"]
+    IdentityCheck -->|"Yes"| Build["Build timezone message"]
+    Build --> Encode["Serialize message as JSON"]
+    Encode --> EncodeCheck{{"Serialization succeeds?"}}
+    EncodeCheck -->|"No"| SerializationError["Return serialization error"]
+    EncodeCheck -->|"Yes"| Subject["Create machine-scoped subject"]
+    Subject --> Publish["Publish with acknowledgement"]
+    Publish --> PublishCheck{{"Acknowledgement succeeds?"}}
+    PublishCheck -->|"No"| PublishError["Return NATS error"]
+    PublishCheck -->|"Yes"| Log["Write informational log"]
+    Log --> Done["Return success"]

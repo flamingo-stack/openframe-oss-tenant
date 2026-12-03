@@ -1,0 +1,8 @@
+flowchart LR
+    Caller["RMM workflow caller"] --> Resolver["Schedule Criteria Device Resolver"]
+    Caller --> Wipe["Device Wipe Recorder"]
+    Resolver --> Criteria["Schedule device criteria"]
+    Resolver --> Repository["Machine repository"]
+    Wipe --> Repository
+    Wipe --> Cleanup["Deleted machine cleanup"]
+    Repository --> Mongo["MongoDB machine data"]

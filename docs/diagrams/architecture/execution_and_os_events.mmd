@@ -1,0 +1,9 @@
+flowchart LR
+    Result["Execution Result"] --> Rmm["RMM Result Base"]
+    Command["Command Specialization"] --> Rmm
+    Script["Script Specialization"] --> Rmm
+    Rmm --> Logs["Normalized Execution Log"]
+    Update["OS Update History"] --> OsType["Install or Uninstall Classification"]
+    OsType --> Logs
+    Command --> CommandStore["Command Execution Lookup"]
+    Script --> ScriptStore["Script and Execution Lookup"]

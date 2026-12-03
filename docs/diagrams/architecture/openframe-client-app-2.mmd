@@ -1,0 +1,14 @@
+sequenceDiagram
+    participant JVM as Java Process
+    participant App as ClientApplication
+    participant Spring as SpringApplication
+    participant Context as Application Context
+    participant Client as Client Components
+
+    JVM->>App: Invoke main(args)
+    App->>Spring: run(ClientApplication.class, args)
+    Spring->>Context: Create and configure context
+    Context->>Context: Apply Spring Boot auto-configuration
+    Context->>Client: Scan configured packages
+    Context-->>Spring: Context refreshed
+    Spring-->>App: Application running

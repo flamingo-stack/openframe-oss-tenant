@@ -1,0 +1,8 @@
+flowchart LR
+    Engine["Package Adoption Engine"] -->|"PackageAdoptStatusMessage"| Listener["Package Adopt Status Listener"]
+    Listener --> Processor["Package Adopt Status Processor"]
+    Processor --> MachineRepo["Machine Repository"]
+    Processor --> RequestRepo["Package Update Request Repository"]
+    Processor --> DeviceStateRepo["Package Update Device State Repository"]
+    Processor --> Recorder["Package Update Execution Recorder"]
+    Processor --> Tracker["Delivery Tracker"]

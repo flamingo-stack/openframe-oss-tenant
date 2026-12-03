@@ -1,120 +1,246 @@
 # Api Controllers
 
-## Purpose
+The Api Controllers module is the HTTP boundary for the OpenFrame API service. It is implemented in the `com.openframe.api.controller` package of the `com.openframe.oss:openframe-api-service-core` library and is executed by this repository's `openframe/services/openframe-api` application.
 
-Api Controllers is the REST boundary supplied by the `com.openframe.oss:openframe-api-service-core` library and run by the tenant repository's OpenFrame API service. It exposes focused operational endpoints for agent bootstrap data, API-key administration, device and organization mutations, invitations, knowledge-base image delivery, user and SSO administration, release metadata, and basic service health.
+The controllers translate HTTP requests into service calls, apply request validation and selected authorization rules, shape service results into HTTP responses, and attach audit metadata to security-sensitive operations. They deliberately keep domain and persistence decisions in injected services.
 
-The controllers are deliberately thin: they bind HTTP requests, validate request bodies where annotated, obtain the authenticated principal when needed, select HTTP status codes, and delegate domain work to services. GraphQL read functionality and the public external API are separate parts of the API service ecosystem; this module is the REST controller surface represented by the provided source files.
+## Module Scope
 
-## Runtime Position
+The module contains 16 Spring MVC controllers covering:
 
-The tenant deployment routes requests with the `/api/**` path through OpenFrame Gateway to the OpenFrame API service. The controller mappings below are service-relative, so a deployment routed through that gateway presents them beneath the gateway API path. Authentication and principal resolution are configured outside this module; controllers that accept `AuthPrincipal` use it to scope or attribute work.
+- Agent credentials and registration secrets.
+- User-owned API keys and the current authenticated user.
+- Device status and forced client or tool-agent operations.
+- Invitations, organizations, and SSO configuration.
+- Knowledge Base image upload and download redirects.
+- OpenFrame Client configuration and release-version discovery.
+- Liveness checking.
+
+The implementation comes from the OpenFrame OSS Library at version `7.0.11` in this repository's dependency graph. The component source files are linked individually below because the controller implementation is supplied by that library rather than maintained in this repository.
+
+## Architecture Overview
+
+The API service application hosts these controllers. Spring MVC performs route selection, JSON binding, validation, and response serialization. Controllers then delegate to application services, which use shared security, audit, data, storage, and messaging components as needed.
 
 ```mermaid
 flowchart LR
-    Client["Browser or API Client"] --> Gateway["OpenFrame Gateway"]
-    Gateway --> ApiService["OpenFrame API Service"]
-    ApiService --> Controllers["Api Controllers"]
-    Controllers --> Security["Authentication and AuthPrincipal"]
-    Controllers --> Domain["Domain Services"]
-    Domain --> Storage["Tenant Data and Supporting Services"]
+    Client["API Client"] --> Gateway["OpenFrame Gateway"]
+    Gateway --> App["OpenFrame API Application"]
+    App --> Controllers["Api Controllers"]
+    Controllers --> Security["Spring Security and Auth Principal"]
+    Controllers --> Services["Application Services"]
+    Controllers --> Audit["Audit Interceptors and Audit Runner"]
+    Services --> Data["Data and Domain Services"]
+    Services --> Storage["Object Storage Services"]
+    Services --> Messaging["Messaging and Agent Operations"]
+    Services --> Response["DTOs and HTTP Responses"]
 ```
 
-## Architectural Characteristics
+The gateway configuration routes `/api/**` requests to the API service. The controllers themselves use paths such as `/api-keys`, `/organizations`, and `/health`; the externally visible prefix depends on the gateway and deployment configuration.
 
-- **HTTP adaptation:** Spring MVC annotations define route, verb, response status, request-body validation, request parameters, and path parameters.
-- **Delegation:** business rules, persistence, authorization ownership checks, token handling, and signed-object URL creation belong to injected services rather than controllers.
-- **Tenant-aware identity:** `ApiKeyController`, `MeController`, `KnowledgeBaseImageController`, and user-deletion or ownership-transfer operations obtain the authenticated `AuthPrincipal` where the endpoint needs caller context.
-- **Explicit lifecycle semantics:** creation routes commonly return `201 Created`; mutations with no payload return `204 No Content`; the release-version route returns `404 Not Found` when no version exists.
-- **Conditional media support:** the Knowledge Base image controller is enabled only when `storage.s3.disabled` is `false`.
+## Request Processing Model
 
-## Controller Groups
+Most endpoints follow the same sequence:
 
-### Agent and Client Operations
-
-| Controller | Service-relative routes | Responsibility |
-|---|---|---|
-| [Agent Log Key Controller](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/openframe-api-service-core/src/main/java/com/openframe/api/controller/AgentLogKeyController.java) | `GET /agent/log-key` | Retrieves the current agent log key through `AgentLogKeyService`. |
-| [Agent Registration Secret Controller](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/openframe-api-service-core/src/main/java/com/openframe/api/controller/AgentRegistrationSecretController.java) | `GET /agent/registration-secret/active`, `GET /agent/registration-secret`, `POST /agent/registration-secret/generate` | Returns the active or complete registration-secret set and generates a new secret. Generation returns `201 Created`. |
-| [OpenFrame Client Configuration Controller](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/openframe-api-service-core/src/main/java/com/openframe/api/controller/OpenFrameClientConfigurationController.java) | `GET /openframe-client/configuration` | Returns the client configuration query result used by OpenFrame Client consumers. |
-| [Release Version Controller](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/openframe-api-service-core/src/main/java/com/openframe/api/controller/ReleaseVersionController.java) | `GET /release-version` | Maps the current release version to a response DTO, or returns `404 Not Found` when no version is available. |
-| [Force Agent Controller](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/openframe-api-service-core/src/main/java/com/openframe/api/controller/ForceAgentController.java) | `POST /force/...` | Dispatches targeted or all-device client updates, tool-agent installation, updates, reinstallation, client uninstallation, and feature-flag actions. |
-
-The Force Agent Controller provides these operation families:
-
-- `POST /force/tool-agent/install` and `/all` delegate installation for selected machines or every applicable machine.
-- `POST /force/client/update` and `/all` dispatch client updates.
-- `POST /force/tool-agent/update` and `/all` dispatch tool-agent updates.
-- `POST /force/tool-agent/reinstall` and `/all` translate a reinstallation request into the installation-service reinstallation path.
-- `POST /force/client/uninstall` and `/force/client/feature-flags` dispatch their respective commands.
-
-### Identity, Access, and Administration
-
-| Controller | Service-relative routes | Responsibility |
-|---|---|---|
-| [Api Key Controller](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/openframe-api-service-core/src/main/java/com/openframe/api/controller/ApiKeyController.java) | `GET`, `POST /api-keys`; `GET`, `PUT`, `DELETE /api-keys/{keyId}`; `POST /api-keys/{keyId}/regenerate` | Manages the current user's API keys through `ApiKeyService`. Create returns `201 Created`; delete returns `204 No Content`. The authenticated user ID is passed to every operation. |
-| [Me Controller](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/openframe-api-service-core/src/main/java/com/openframe/api/controller/MeController.java) | `GET /me` | Returns identity, roles, tenant ID, and the resolved super-user flag for the authenticated user. It returns a structured `401` response if no principal is present. |
-| [SSO Config Controller](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/openframe-api-service-core/src/main/java/com/openframe/api/controller/SSOConfigController.java) | `GET /sso/providers`, `GET /sso/providers/available`, and CRUD-style routes under `/sso/{provider}` | Lists enabled and available SSO providers, reads provider configuration, creates or updates configuration, toggles a provider, and deletes configuration. |
-| [User Controller](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/openframe-api-service-core/src/main/java/com/openframe/api/controller/UserController.java) | `GET /users`, `GET`, `PUT`, `DELETE /users/{id}`, `POST /users/{id}/transfer-ownership` | Lists and updates users, performs soft deletion attributed to the current user, and transfers ownership. Ownership transfer has the `OWNER` authority requirement. |
-| [Invitation Controller](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/openframe-api-service-core/src/main/java/com/openframe/api/controller/InvitationController.java) | `POST`, `GET /invitations`; `DELETE /invitations/{id}`; `POST /invitations/{id}/resend` | Creates, pages through, revokes, and renews invitations. Create and resend return `201 Created`; revocation returns `204 No Content`. |
-
-### Organization and Device Lifecycle
-
-| Controller | Service-relative routes | Responsibility |
-|---|---|---|
-| [Organization Controller](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/openframe-api-service-core/src/main/java/com/openframe/api/controller/OrganizationController.java) | `POST /organizations`, `PUT /organizations/{id}`, `GET /organizations/{id}/can-archive`, `PATCH /organizations/{id}/status` | Handles organization command operations and archive eligibility. It verifies that the organization exists before operations requiring an ID, converting an unknown organization into a domain `NotFoundException`. |
-| [Device Controller](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/openframe-api-service-core/src/main/java/com/openframe/api/controller/DeviceController.java) | `PATCH /devices/{machineId}` | Validates an `UpdateDeviceStatusRequest` and delegates status changes by machine ID. Successful requests return `204 No Content`. |
-
-The organization archive flow is intentionally split. `GET /organizations/{id}/can-archive` exposes a preflight query, while `PATCH /organizations/{id}/status` asks the command service to apply the requested state. The controller documentation states that archiving can result in a conflict when active devices remain linked, preserving the domain rule at mutation time.
-
-### Knowledge Base Images and Health
-
-| Controller | Service-relative routes | Responsibility |
-|---|---|---|
-| [Knowledge Base Image Controller](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/openframe-api-service-core/src/main/java/com/openframe/api/controller/KnowledgeBaseImageController.java) | `POST /knowledge-base/images`, `GET /knowledge-base/images/{id}` | Creates direct-upload instructions for an authenticated user and resolves a stable image URL to a short-lived signed download URL. |
-| [Health Controller](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/openframe-api-service-core/src/main/java/com/openframe/api/controller/HealthController.java) | `GET /health` | Provides a lightweight liveness-style response with HTTP `200 OK` and the body `OK`. |
-
-The image upload path does not carry file bytes through the controller. The upload request supplies file metadata, `KnowledgeBaseImageService` creates the image record and signed upload target, and the controller returns the permanent application image path, signed upload URL, and content-length-range header requirement. A later image request receives a `302 Found` redirect to a newly generated download URL. The redirect is privately cacheable for one minute less than the signed URL lifetime, with a minimum duration of zero minutes.
+1. Spring selects a controller method from the HTTP method and path.
+2. Path variables, query parameters, authentication principals, and JSON bodies are bound to method arguments.
+3. `@Valid` request objects are validated before service execution.
+4. Method-level security annotations, where present, enforce role or authority checks.
+5. The controller delegates to one service method and maps the result to a response.
+6. `@ResponseStatus`, `ResponseEntity`, or Spring's default status handling determines the HTTP response.
+7. Audited methods record security-sensitive actions and selected result or request details.
 
 ```mermaid
 sequenceDiagram
-    participant User as "Authenticated User"
-    participant ImageApi as "Knowledge Base Image Controller"
-    participant ImageService as "Knowledge Base Image Service"
-    participant Storage as "Object Storage"
-    User->>ImageApi: POST image metadata
-    ImageApi->>ImageService: Create upload
-    ImageService->>Storage: Create signed PUT URL
-    ImageService->>ImageApi: Image ID, upload URL, constraints
-    ImageApi->>User: 201 upload instructions
-    User->>Storage: Upload image bytes
-    User->>ImageApi: GET permanent image URL
-    ImageApi->>ImageService: Generate signed download URL
-    ImageService->>Storage: Create signed GET URL
-    ImageApi->>User: 302 redirect with private cache policy
+    participant Client as "API Client"
+    participant MVC as "Spring MVC"
+    participant Controller as "Controller"
+    participant Service as "Application Service"
+    participant Store as "Data or Storage"
+
+    Client->>MVC: HTTP request
+    MVC->>Controller: Bind path, query, principal, and body
+    MVC->>Controller: Validate request and authorize method
+    Controller->>Service: Delegate operation
+    Service->>Store: Read or mutate state
+    Store-->>Service: Domain result
+    Service-->>Controller: DTO or operation result
+    Controller-->>MVC: HTTP status and response body
+    MVC-->>Client: HTTP response
 ```
 
-## Request Processing Flow
+## Endpoint Catalog
 
-The common controller pattern is consistent across the module. Exact authorization rules and domain validation remain service and security concerns except where the controller explicitly enforces them.
+### Health and Identity
+
+| Controller | Endpoint | Behavior | Response |
+|---|---|---|---|
+| `HealthController` | `GET /health` | Logs that the health check was called and returns a constant readiness-style response. | `200 OK`, body `OK` |
+| `MeController` | `GET /me` | Returns the authenticated principal's identity, roles, tenant, and super-user status. | `200 OK`; `401` with an error object when no principal is available |
+
+`MeController` obtains identity from `AuthPrincipal` and uses `SuperUserResolver` for the elevated-status flag. It does not expose a service-backed user lookup.
+
+### Agent Credentials and Registration
+
+| Controller | Endpoint | Behavior | Security and status |
+|---|---|---|---|
+| `AgentKeyController` | `GET /agent/keys/{type}` | Returns the current tenant agent key for the requested `AgentKeyType`. | Controller-wide `ADMIN` authority; normal success response |
+| `AgentKeyController` | `POST /agent/keys/{type}/rotate` | Rotates the selected tenant agent key and returns the replacement. | Controller-wide `ADMIN` authority; `201 Created` |
+| `AgentLogKeyController` | `GET /agent/log-key` | Returns the current log key through `AgentLogKeyService`. | Audited as `AGENT_LOG_KEY_VIEW`; normal success response |
+| `AgentRegistrationSecretController` | `GET /agent/registration-secret/active` | Returns the active registration secret. | Normal success response |
+| `AgentRegistrationSecretController` | `GET /agent/registration-secret` | Lists all registration secrets. | Normal success response |
+| `AgentRegistrationSecretController` | `POST /agent/registration-secret/generate` | Generates a new registration secret and logs the operation. | `201 Created` |
+
+`AgentKeyController` uses a typed path variable, so unsupported key types are rejected during path-variable conversion rather than silently treated as arbitrary strings. The key and secret controllers delegate storage, generation, and rotation to their respective services.
+
+### API Key Management
+
+`ApiKeyController` exposes user-scoped API key operations under `/api-keys`:
+
+| Endpoint | Behavior | Status and audit action |
+|---|---|---|
+| `GET /api-keys` | Lists keys belonging to the authenticated principal. | `200 OK` |
+| `POST /api-keys` | Validates and creates a key for the authenticated principal. | `201 Created`; `API_KEY_CREATE` |
+| `GET /api-keys/{keyId}` | Reads one key for the authenticated principal. | `200 OK` |
+| `PUT /api-keys/{keyId}` | Validates and updates key metadata and state. | `200 OK`; `API_KEY_UPDATE` |
+| `DELETE /api-keys/{keyId}` | Deletes a key for the authenticated principal. | `204 No Content`; `API_KEY_DELETE` |
+| `POST /api-keys/{keyId}/regenerate` | Replaces the key material while returning the newly generated representation. | Normal success response; `API_KEY_ROTATE` |
+
+Every operation except the health endpoint and anonymous fallback obtains `AuthPrincipal` from Spring Security. The controller passes the principal ID to `ApiKeyService`, making tenant or user ownership enforcement part of the service call rather than a client-controlled request field. Audit expressions capture the key identifier, name, expiration, enabled state, and generated key identifier where appropriate.
+
+### Device and Forced Agent Operations
+
+`DeviceController` provides an internal device mutation:
+
+- `PATCH /devices/{machineId}` validates `UpdateDeviceStatusRequest`, logs the transition, and calls `DeviceService.updateStatusByMachineId`.
+- The endpoint returns `204 No Content` and does not expose a response body.
+
+`ForceAgentController` is a command boundary for operations that cause clients or tool agents to change state:
+
+| Endpoint | Delegated operation |
+|---|---|
+| `POST /force/tool-agent/install` | Install a tool agent for selected machines |
+| `POST /force/client/update` | Update a client |
+| `POST /force/tool-agent/update` | Update a tool agent |
+| `POST /force/client/uninstall` | Uninstall a client |
+| `POST /force/client/feature-flags` | Apply client feature flags |
+| `POST /force/client/update/all` | Update all clients |
+| `POST /force/tool-agent/install/all` | Install a tool agent across the applicable scope |
+| `POST /force/tool-agent/update/all` | Update a tool agent across the applicable scope |
+| `POST /force/tool-agent/reinstall` | Reinstall a tool agent for supplied machines |
+| `POST /force/tool-agent/reinstall/all` | Reinstall a tool agent across the applicable scope |
+
+The force controller selects the service based on the operation and returns the service's result DTO. The reinstall path adapts `ForceToolReinstallationRequest` into a `ForceToolInstallationRequest` before delegating, keeping reinstall behavior centralized in the installation service.
+
+### Invitations, Users, and Organizations
+
+| Controller | Endpoint family | Responsibility |
+|---|---|---|
+| `InvitationController` | `/invitations` | Create, page, revoke, and resend invitations. Paging defaults to page `0` and size `20`; create and resend return `201`, while revoke returns `204`. |
+| `UserController` | `/users` | Page users, retrieve a user, update a user, delete a user, and transfer ownership. Paging defaults to page `0` and size `20`. Transfer ownership requires `OWNER`. Deleting the current principal uses the self-account path; deleting another user uses the administrative service path. |
+| `OrganizationController` | `/organizations` | Create and update organizations, check archive eligibility, and update organization status. Mutations are validated and return `201`, `200`, or `204` as appropriate. |
+
+Before organization updates, status changes, and archive checks, `OrganizationController` explicitly verifies that the organization exists. It converts the data-layer absence into `ORGANIZATION_NOT_FOUND` rather than allowing a domain-level bad-argument response to surface as an incorrect `400`.
+
+The controller documentation comments distinguish organization mutation from public read operations, which are handled elsewhere in the API surface. This module therefore owns the command-side organization boundary rather than the complete organization query model.
+
+### SSO Configuration
+
+`SSOConfigController` manages provider discovery and provider configuration under `/sso`:
+
+| Endpoint | Behavior |
+|---|---|
+| `GET /sso/providers` | Lists enabled providers for login components. |
+| `GET /sso/providers/available` | Lists provider strategies available to administrators. |
+| `GET /sso/{provider}` | Reads an administrator-facing provider configuration. |
+| `POST /sso/{provider}` | Creates or upserts provider configuration. |
+| `PUT /sso/{provider}` | Updates or upserts provider configuration. |
+| `PATCH /sso/{provider}/toggle?enabled={boolean}` | Enables or disables a provider. |
+| `DELETE /sso/{provider}` | Removes provider configuration or handles the special OpenFrame login provider path. |
+
+The controller uses `AuditedMethodRunner` for conditional and change-aware audit recording. Secret reads are audited only when a client secret is present. Configuration writes record settings for new configurations, while toggles and deletion select different audit actions when the provider represents the built-in OpenFrame password login.
+
+### Knowledge Base Images
+
+`KnowledgeBaseImageController` is active only when `storage.s3.disabled` is `false`. It implements an indirection pattern for markdown image URLs:
+
+1. `POST /knowledge-base/images` validates file metadata and asks `KnowledgeBaseImageService` for an upload record and signed upload URL.
+2. The response includes a permanent application URL, the signed upload URL, and a content-length-range header.
+3. `GET /knowledge-base/images/{id}` creates a fresh signed download URL.
+4. The controller returns `302 Found` with a private cache lifetime just shorter than the signature lifetime.
+5. Image bytes are served directly by object storage rather than through the API process.
+
+This design keeps embedded markdown URLs stable while allowing the storage signature to rotate. Uploads and image reads are user-associated through `AuthPrincipal` for the creation path.
+
+### Runtime Configuration and Release Discovery
+
+| Controller | Endpoint | Behavior |
+|---|---|---|
+| `OpenFrameClientConfigurationController` | `GET /openframe-client/configuration` | Returns the client configuration from `OpenFrameClientConfigurationQueryService`. |
+| `ReleaseVersionController` | `GET /release-version` | Maps the optional release-version domain object to `ReleaseVersionResponse`; returns `404 Not Found` when no version is available. |
+
+These endpoints are query-only boundaries. The controller layer performs only response mapping and optional-result status selection.
+
+## Security and Audit Boundaries
+
+Security behavior is intentionally not uniform across every controller and must be checked against the endpoint's deployment role:
+
+- `AgentKeyController` applies `@PreAuthorize("hasAuthority('ADMIN')")` to the entire controller.
+- `UserController.transferOwnership` requires `OWNER`.
+- `ApiKeyController` scopes service calls with the authenticated principal ID.
+- `MeController` handles a missing principal explicitly with a structured `401` response.
+- `AgentLogKeyController`, `ApiKeyController`, SSO configuration methods, and selected configuration changes use audit annotations or `AuditedMethodRunner`.
+- Request DTOs marked `@Valid` establish input validation at the MVC boundary.
+- Internal-operation logging is present on device and organization mutations, secret generation, and release-version lookup, but logs do not replace authorization or audit records.
+
+The supplied controller sources do not show a common class-level authorization annotation for every route. Effective access therefore also depends on the application's global Spring Security configuration and gateway exposure rules.
+
+## Dependency Relationships
 
 ```mermaid
 flowchart TD
-    Request["HTTP Request"] --> Route["Spring MVC Route Match"]
-    Route --> Bind["Bind Path, Query, or Request Body"]
-    Bind --> Validate["Validate Annotated Request DTO"]
-    Validate --> Principal["Resolve AuthPrincipal When Required"]
-    Principal --> Controller["Controller Method"]
-    Controller --> Service["Delegated Domain Service"]
-    Service --> Result["Response DTO, Empty Response, or Error"]
-    Result --> Status["HTTP Status and Response"]
+    Routes["HTTP Routes"] --> Controllers["Api Controllers"]
+    Controllers --> Principal["AuthPrincipal and Method Security"]
+    Controllers --> ApiServices["API Application Services"]
+    Controllers --> CoreServices["OpenFrame Core Services"]
+    Controllers --> AuditServices["Audit Services"]
+    Controllers --> StorageServices["Storage URL Services"]
+    ApiServices --> Domain["Domain and Data Services"]
+    ApiServices --> AgentOps["Agent and Messaging Operations"]
+    StorageServices --> ObjectStore["Object Storage"]
+    AuditServices --> AuditStore["Audit Records"]
 ```
 
-## Maintenance Notes
+Important injected collaborators include `ApiKeyService`, `AgentKeyService`, `AgentLogKeyService`, `AgentRegistrationSecretService`, `DeviceService`, force-operation services, `InvitationService`, `KnowledgeBaseImageService`, `SuperUserResolver`, `OpenFrameClientConfigurationQueryService`, `OrganizationCommandService`, `OrganizationService`, `ReleaseVersionQueryService`, `SSOConfigService`, and `UserService`.
 
-- Keep controllers focused on protocol concerns. New business decisions should be implemented in the corresponding service layer and exposed through a small controller method.
-- Preserve caller scoping when extending API-key and account-affecting operations: the existing design passes the authenticated principal ID to services rather than accepting it from the client.
-- Apply `@Valid` to newly introduced request DTOs when they define validation constraints, matching the existing create and update endpoints.
-- Treat force routes as command dispatch endpoints. Their returned response types come from the invoked force service and may represent a request accepted for downstream agent processing rather than synchronous device completion.
-- The API service has adjacent GraphQL data-fetcher and data-loader modules for read models. Avoid duplicating that query surface in REST controllers without a clear REST integration requirement.
-- The controller source is provided by OpenFrame OSS Library version `7.0.11` in the tenant build. Changes to controller behavior therefore belong in that library dependency unless the tenant repository updates the pinned artifact.
+## Operational Notes
+
+- The runtime service consumes the OpenFrame OSS Library artifact `com.openframe.oss:openframe-api-service-core` at pinned version `7.0.11` according to the repository ecosystem metadata.
+- Controller paths are application paths. The gateway's `/api/**` route and any ingress prefix determine the public URL presented to clients.
+- Signed image URLs, agent credentials, API keys, and SSO secrets are sensitive outputs. Integrations should avoid logging response bodies or persisting them beyond their intended use.
+- `201 Created` is used for several command endpoints even when the controller does not emit a `Location` header. Clients should rely on the documented response body and status rather than assuming a location header.
+- Pagination defaults are implemented in controller method parameters for invitation and user listing endpoints.
+
+## Source Components
+
+All implementation links below are verified source links from the OpenFrame OSS Library snapshot supplied with this module:
+
+- [AgentKeyController](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-api-service-core/src/main/java/com/openframe/api/controller/AgentKeyController.java)
+- [AgentLogKeyController](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-api-service-core/src/main/java/com/openframe/api/controller/AgentLogKeyController.java)
+- [AgentRegistrationSecretController](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-api-service-core/src/main/java/com/openframe/api/controller/AgentRegistrationSecretController.java)
+- [ApiKeyController](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-api-service-core/src/main/java/com/openframe/api/controller/ApiKeyController.java)
+- [DeviceController](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-api-service-core/src/main/java/com/openframe/api/controller/DeviceController.java)
+- [ForceAgentController](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-api-service-core/src/main/java/com/openframe/api/controller/ForceAgentController.java)
+- [HealthController](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-api-service-core/src/main/java/com/openframe/api/controller/HealthController.java)
+- [InvitationController](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-api-service-core/src/main/java/com/openframe/api/controller/InvitationController.java)
+- [KnowledgeBaseImageController](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-api-service-core/src/main/java/com/openframe/api/controller/KnowledgeBaseImageController.java)
+- [MeController](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-api-service-core/src/main/java/com/openframe/api/controller/MeController.java)
+- [OpenFrameClientConfigurationController](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-api-service-core/src/main/java/com/openframe/api/controller/OpenFrameClientConfigurationController.java)
+- [OrganizationController](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-api-service-core/src/main/java/com/openframe/api/controller/OrganizationController.java)
+- [ReleaseVersionController](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-api-service-core/src/main/java/com/openframe/api/controller/ReleaseVersionController.java)
+- [SSOConfigController](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-api-service-core/src/main/java/com/openframe/api/controller/SSOConfigController.java)
+- [UserController](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-api-service-core/src/main/java/com/openframe/api/controller/UserController.java)
+
+## Maintenance Guidance
+
+When adding or changing an endpoint, update the route catalog, response-status description, security and audit notes, and the relevant source link. Preserve the controller boundary: validation, authorization metadata, HTTP mapping, and delegation belong here; domain rules, persistence, messaging workflows, and signed-URL construction belong in the injected services.

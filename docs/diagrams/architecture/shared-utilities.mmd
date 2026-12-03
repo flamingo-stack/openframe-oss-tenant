@@ -1,0 +1,10 @@
+flowchart LR
+    Tenant["OpenFrame OSS Tenant"] --> Core["openframe-core 7.0.11"]
+    Core --> Assets["AssetsBaseUrlProvider"]
+    Core --> Disconnect["ClientDisconnectClassifier"]
+    Core --> Text["PlainText"]
+    Core --> Strings["Strings"]
+    Assets --> Resolver["Download link resolution"]
+    Disconnect --> Reactive["Reactive and Netty error handling"]
+    Text --> Notifications["Notification and push text"]
+    Strings --> Inputs["Canonical user or configuration input"]

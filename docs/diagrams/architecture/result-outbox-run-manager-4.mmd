@@ -1,10 +1,17 @@
-flowchart TD
-    Load["Load payload"] --> Present{{"Payload present?"}}
-    Present -->|"no"| RemoveOrphan["Attempt to remove orphan"]
-    Present -->|"yes"| Size{{"Within payload limit?"}}
-    Size -->|"no"| KeepOversize["Keep entry and warn"]
-    Size -->|"yes"| Publish["Publish with timeout"]
-    Publish --> Outcome{{"Publish succeeded?"}}
-    Outcome -->|"yes"| Remove["Remove entry"]
-    Outcome -->|"no"| KeepRetry["Keep entry for next wake-up"]
-    Load -->|"store read error"| StopCycle["Stop processing this cycle"]
+sequenceDiagram
+    participant Run as Result Outbox Run Manager
+    participant Store as Result Store
+    participant Pub as Result Publisher
+    participant Bus as Result Transport
+
+    Run->>Store: pending_keys()
+    Store-->>Run: key and subject pairs
+    Run->>Pub: max_payload()
+    Pub-->>Run: transport limit
+    Run->>Store: load_payload(key)
+    Store-->>Run: payload bytes
+    Run->>Pub: publish_raw or publish_acked
+    Pub->>Bus: publish subject and bytes
+    Bus-->>Pub: success or failure
+    Pub-->>Run: publish outcome
+    Run->>Store: remove(key) after success

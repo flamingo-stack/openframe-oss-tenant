@@ -1,136 +1,214 @@
 # Platform Windows Path Migration
 
-Platform Windows Path Migration is a small, Windows-specific repair routine in the OpenFrame client agent. It corrects a historical registry-type error in the machine `Path` value: earlier agent versions could write that value as `REG_SZ` rather than `REG_EXPAND_SZ`. When a path contains environment-variable references such as `%SystemRoot%`, the string type prevents Windows from expanding them, which can leave system commands unavailable through the process path.
+## Overview
 
-The module is implemented by [`run`](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/clients/openframe-client/src/platform/windows_path_migration.rs) in the `openframe_agent_lib` library, version `v0.0.5`, consumed by this repository's OpenFrame client deployment. It is intentionally idempotent: it only changes a `Path` value that is both an ordinary registry string and contains a percent sign.
+The Platform Windows Path Migration module performs a one-time, startup-safe repair of the Windows machine-wide `Path` environment variable. It corrects a registry type regression introduced when an earlier OpenFrame version wrote the value as `REG_SZ` instead of preserving its intended `REG_EXPAND_SZ` type.
 
-## Responsibilities and Boundaries
+The distinction matters when `Path` contains expandable variables such as `%SystemRoot%`. A `REG_EXPAND_SZ` value allows Windows and compatible process launchers to expand those variables. If the value is stored as `REG_SZ`, expansion can be lost and standard system utilities such as `ping.exe` or `ipconfig.exe` may no longer be found through the process search path.
 
-Platform Windows Path Migration has one narrowly scoped responsibility:
+The module exposes one public operation, `run`, from the upstream OpenFrame client library. The implementation is Windows-specific and uses the `winreg` crate to inspect and, when necessary, rewrite the machine environment registry value.
 
-- Open the machine environment registry key with read and write access.
-- Read the raw `Path` registry value so its registry type and UTF-16 bytes are available.
-- Preserve the existing path text while changing only its value type from `REG_SZ` to `REG_EXPAND_SZ` when migration is warranted.
-- Log success or a non-fatal warning; it does not propagate migration failures to its caller.
+## Module Context
 
-It does not add, remove, reorder, or otherwise normalize individual path entries. It does not expand variables itself, restart Windows, or update process-level environment blocks. Windows performs variable expansion when consuming an `REG_EXPAND_SZ` value.
+Platform Windows Path Migration belongs to the OpenFrame client platform layer. It is not a general-purpose path builder and it does not modify the textual entries in the path. Its responsibility is narrower: preserve the existing path text while restoring the registry metadata that tells Windows the text contains expandable environment variables.
 
-## Context in the Client Agent
+The implementation is supplied by the `openframe_agent_lib` artifact from OpenFrame OSS Library. The source file is available at [windows_path_migration.rs](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/platform/windows_path_migration.rs).
 
-The module belongs to the Rust OpenFrame client library supplied by OpenFrame OSS Library. It operates on local Windows state and has no network, message-bus, service-management, or API dependency. Its error-handling boundary ensures that an inaccessible registry key or failed write is reported through `tracing` without independently stopping the agent.
+At runtime, the module sits beside other platform services in the OpenFrame client. Those services may depend on normal Windows process lookup, but this module has no network, message-bus, service, or application-level data dependency.
+
+## Responsibilities
+
+The module has four responsibilities:
+
+1. Open the machine environment registry key with read and write access.
+2. Read the raw `Path` registry value and inspect its registry type.
+3. Detect the specific repair condition: a `REG_SZ` value whose text contains a percent-delimited variable reference.
+4. Rewrite the same UTF-16 path text as `REG_EXPAND_SZ`, while logging success or failure.
+
+It deliberately does not:
+
+- Add, remove, reorder, or normalize path entries.
+- Expand variables itself.
+- Change the user-level environment path.
+- Broadcast an environment-change notification.
+- Retry failed registry operations.
+- Return an error to its caller.
+
+## Architecture
+
+The module is a small adapter between the OpenFrame client startup path and the Windows Registry. The caller invokes `run`; the module owns the registry access, type decision, UTF-16 conversion, and error containment.
 
 ```mermaid
 flowchart LR
-    ClientHost["OpenFrame Client Agent"] --> Migration["Platform Windows Path Migration"]
-    Migration --> RegistryApi["Windows Registry API"]
-    RegistryApi --> MachinePath["Machine Path Registry Value"]
-    Migration --> Tracing["Tracing Logs"]
-    Tracing --> Operator["Agent Diagnostics"]
+    Caller["OpenFrame Client Startup"] --> Runner["windows_path_migration::run"]
+    Runner --> Registry["HKLM Environment Registry Key"]
+    Registry --> RawPath["Raw Path Value"]
+    RawPath --> Decision{{"REG_SZ with percent variable?"}}
+    Decision -->|"No"| NoOp["No Change"]
+    Decision -->|"Yes"| Rewrite["Write REG_EXPAND_SZ"]
+    Rewrite --> Registry
+    Runner --> Logs["Tracing Info or Warning"]
 ```
 
-The migration module is one platform utility among adjacent client capabilities such as directory management, permissions, service control, binary replacement, and Windows cleanup. Its direct concern is limited to the registry value at `HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment`, named `Path`.
+The parent client library supplies the caller and the platform module boundary. The Windows Registry supplies the persisted state. The `winreg` dependency supplies `RegKey`, `RegValue`, registry constants, and raw value access. The `tracing` dependency supplies informational and warning logs. The `anyhow` dependency provides the internal fallible operation used to consolidate registry and conversion failures.
 
-## Dependency Model
+## Registry Target
 
-The implementation relies on three local dependencies:
+The target is the machine-level environment key:
 
-| Dependency | Role in Platform Windows Path Migration |
-| --- | --- |
-| `winreg` | Opens the local-machine registry key, reads the untyped value representation, and writes the corrected value. |
-| `anyhow` | Carries registry and conversion failures through the internal closure. |
-| `tracing` | Emits informational events for a repair and warnings when a check or repair fails. |
-
-```mermaid
-flowchart TD
-    Run["run()"] --> Registry["winreg Registry Access"]
-    Run --> Errors["anyhow Result Boundary"]
-    Run --> Logs["tracing Events"]
-    Registry --> RawValue["Raw Path Value"]
-    RawValue --> Decision["Type and Content Decision"]
-    Decision --> Write["Corrected Registry Value"]
-    Errors --> Logs
+```text
+HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\Session Manager\Environment
 ```
 
-## Migration Decision
+Within that key, the module reads the value named `Path`. The key is opened with both `KEY_READ` and `KEY_WRITE`, because the same invocation may need to inspect and repair the value.
 
-The routine reads the raw value rather than using a convenience string getter. This is necessary because the type is the condition being repaired. It returns without writing in either of these cases:
+The module does not use a fixed expected path string. It obtains the current raw bytes from Windows and preserves the decoded text when changing only the registry value type.
 
-1. The value type is already anything other than `REG_SZ`, including the desired `REG_EXPAND_SZ`.
-2. The decoded `Path` text does not contain `%`, so there is no evidence that variable expansion is required.
+## Repair Condition
 
-Only the combination of `REG_SZ` and a percent sign triggers a conversion. This limits the change to the historical failure case while making repeated calls safe.
+The repair is performed only when both conditions are true:
 
-```mermaid
-flowchart TD
-    Start["Run Migration"] --> OpenKey["Open Machine Environment Key"]
-    OpenKey --> ReadPath["Read Raw Path Value"]
-    ReadPath --> TypeCheck{"Value Type Is REG_SZ?"}
-    TypeCheck -->|"no"| NoChangeType["Return Without Changes"]
-    TypeCheck -->|"yes"| Decode["Decode UTF-16LE Bytes"]
-    Decode --> VariableCheck{"Contains Percent Sign?"}
-    VariableCheck -->|"no"| NoChangeText["Return Without Changes"]
-    VariableCheck -->|"yes"| Encode["Encode Text as UTF-16LE"]
-    Encode --> Terminator["Append UTF-16 Terminator"]
-    Terminator --> Write["Write REG_EXPAND_SZ Value"]
-    Write --> Success["Log Successful Repair"]
-    OpenKey -->|"failure"| Warning["Log Warning and Continue"]
-    ReadPath -->|"failure"| Warning
-    Write -->|"failure"| Warning
-```
+- The raw registry type is `REG_SZ`.
+- The decoded path contains at least one percent character.
 
-## Data Handling and Preservation
+The second condition is a conservative indicator that the value may contain an environment-variable reference such as `%SystemRoot%`. If a `REG_SZ` path contains no percent character, the module leaves it unchanged because there is no evidence that expansion semantics are needed.
 
-The raw registry byte array is interpreted as little-endian UTF-16 code units and decoded lossily. A trailing null character is removed from the decoded string. For the write, the resulting text is re-encoded as UTF-16 little-endian and receives a two-byte null terminator, the expected representation for a Windows string registry value.
+Any value whose type is already something other than `REG_SZ`, including the desired `REG_EXPAND_SZ`, is treated as already suitable and returns without writing. This makes repeated startup calls idempotent after a successful repair.
 
-The operation preserves the logical text that it decoded. The intended mutation is therefore restricted to registry metadata and value encoding:
+## Data Conversion
 
-| Before | After |
-| --- | --- |
-| Registry type: `REG_SZ` | Registry type: `REG_EXPAND_SZ` |
-| Text: existing `Path` content containing `%...%` | Text: same decoded `Path` content |
-| Byte representation: existing raw string data | Byte representation: UTF-16 little-endian with a null terminator |
+Windows stores the raw path as UTF-16 little-endian bytes terminated by a UTF-16 null character. The implementation converts the raw bytes as follows:
 
-## Runtime Interaction
+1. Group the byte buffer into two-byte chunks.
+2. Interpret each complete chunk as a little-endian `u16`.
+3. Decode the resulting units with lossy UTF-16 conversion.
+4. Remove trailing null characters.
+5. Copy the resulting path text into a new UTF-16 little-endian byte buffer.
+6. Append a two-byte UTF-16 null terminator.
 
-The following sequence describes the successful repair path. No request is sent to an OpenFrame server, and no external state is updated.
+The text is not otherwise transformed. In particular, existing separators, variable names, quoting, duplicate entries, and ordering are retained.
+
+## Execution Flow
 
 ```mermaid
 sequenceDiagram
-    participant Agent as OpenFrame Client Agent
-    participant Migration as Platform Windows Path Migration
-    participant Registry as Windows Registry
-    participant Logs as Tracing
-    Agent->>Migration: run()
-    Migration->>Registry: Open environment key with read and write access
-    Registry-->>Migration: Key handle
-    Migration->>Registry: Read raw Path value
-    Registry-->>Migration: REG_SZ and UTF-16 bytes
-    Migration->>Migration: Decode and verify variable marker
-    Migration->>Logs: Log repair start
-    Migration->>Registry: Write Path as REG_EXPAND_SZ
-    Registry-->>Migration: Write complete
-    Migration->>Logs: Log repair success
-    Migration-->>Agent: Return
+    participant Start as OpenFrame Client Startup
+    participant Run as Path Migration Runner
+    participant Reg as Windows Registry
+    participant Trace as Tracing Logger
+    Start->>Run: run()
+    Run->>Reg: Open machine Environment key
+    Reg-->>Run: Key handle or error
+    Run->>Reg: Read raw Path value
+    Reg-->>Run: Type and UTF-16 bytes
+    alt Type is not REG_SZ
+        Run-->>Start: Return without change
+    else Type is REG_SZ
+        Run->>Run: Decode path and inspect percent characters
+        alt No percent character
+            Run-->>Start: Return without change
+        else Expandable variable detected
+            Run->>Trace: Log repair start
+            Run->>Reg: Write same text as REG_EXPAND_SZ
+            Reg-->>Run: Success or error
+            alt Write succeeds
+                Run->>Trace: Log repair success
+            else Write fails
+                Run->>Trace: Log warning
+            end
+            Run-->>Start: Return
+        end
+    end
 ```
 
-## Failure Semantics and Operational Notes
+## Operational Behavior
 
-All work is performed inside an internal result-producing closure. A failure to open the key, read the value, or write the replacement is caught at the module boundary and produces a warning containing the error. The public `run` function returns no result, so callers cannot distinguish a no-op from a failed repair through its return value; operators must use the agent's tracing output for that distinction.
+### Already-Correct Installation
 
-This behavior deliberately makes the migration best-effort. It reduces the risk that a legacy `Path` inconsistency prevents unrelated agent startup work. Conversely, a warning means the machine may retain the incorrect type and may need an administrator to inspect registry permissions, policy restrictions, or the current `Path` value.
+When the value is `REG_EXPAND_SZ`, `run` exits without changing it. This is the normal path after a successful migration and prevents unnecessary registry writes on every startup.
 
-## Maintenance Considerations
+### Non-Expandable String
 
-- Keep the operation type-aware. Replacing the raw registry read with a string-only read would hide the condition that determines whether a repair is needed.
-- Do not rewrite a `Path` value solely because it is `REG_SZ`; the module requires a percent sign as evidence of an unexpanded variable reference.
-- Preserve UTF-16 little-endian encoding and the terminating null when writing registry data.
-- Retain non-fatal error handling unless agent startup is explicitly changed to treat this migration as mandatory.
-- Test the three primary outcomes: an already-expanded value, a plain `REG_SZ` value without percent signs, and a variable-bearing `REG_SZ` value that is rewritten as `REG_EXPAND_SZ`.
+When the value is `REG_SZ` but contains no percent character, `run` also exits without changing it. The module treats the absence of a variable marker as evidence that the existing representation does not require this migration.
 
-## Source and Ownership
+### Legacy Expandable String
 
-The executable logic is maintained in OpenFrame OSS Library rather than in this repository. The OpenFrame OSS Tenant repository packages and deploys the client ecosystem that consumes the library.
+When the value is `REG_SZ` and contains a percent character, the module logs that it is repairing the registry type, writes the preserved text as `REG_EXPAND_SZ`, and logs successful completion.
 
-- Source: [`windows_path_migration.rs`](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/clients/openframe-client/src/platform/windows_path_migration.rs)
-- Consumed library artifact: `openframe_agent_lib` version `v0.0.5`
-- Scope: local Windows machine environment configuration
+### Registry Access Failure
+
+The entire operation is wrapped in an internal fallible closure. Failures opening the key, reading `Path`, decoding or preparing the value, or writing the replacement are caught by `run`. The function emits a warning containing the error and returns normally rather than propagating an error to the startup caller.
+
+This behavior favors client startup continuity over making the migration a hard prerequisite. A failed migration may still leave Windows process lookup impaired, so the warning is the primary operational signal.
+
+## Logging
+
+The module uses two log levels:
+
+- `info`: emitted immediately before changing `REG_SZ` to `REG_EXPAND_SZ` and after a successful write.
+- `warn`: emitted when any part of the check or repair fails.
+
+A no-op path produces no migration-specific log message. Operators should therefore distinguish silence from a failure warning: silence means that no repair was required or that the value did not meet the migration predicate.
+
+## Safety And Idempotency
+
+The migration is designed to be safe to call during every Windows client startup:
+
+- It writes only the machine `Path` value.
+- It changes the registry type only when the value is a legacy `REG_SZ` containing a possible variable reference.
+- It preserves the decoded path text.
+- It stops after the first successful repair.
+- It does not recursively invoke process creation or service management.
+- It does not modify unrelated registry values.
+
+The implementation is not transactional across external observers. A process that reads the value during the rewrite may observe the old or new registry representation, depending on Windows registry behavior. The code also does not explicitly notify already-running processes, so processes that have already inherited an environment block may retain their previous environment until restarted.
+
+## Failure Modes And Diagnostics
+
+| Failure or condition | Result | Diagnostic signal |
+| --- | --- | --- |
+| Environment key cannot be opened | No repair | Warning with the registry error |
+| `Path` value cannot be read | No repair | Warning with the registry error |
+| Value type is already `REG_EXPAND_SZ` | No-op | No migration log |
+| Value type is not `REG_SZ` | No-op | No migration log |
+| `REG_SZ` value has no percent character | No-op | No migration log |
+| Expandable `REG_SZ` is found | Type is rewritten | Informational start and success logs |
+| Replacement write fails | Original value remains subject to Windows write semantics | Warning with the write error |
+
+For diagnosis, inspect the OpenFrame client logs for the warning emitted by `run`, then verify the raw registry type and the presence of variable references in the machine-level `Path`. A successful repair should show an expandable string type while retaining the prior path text.
+
+## Security And Permissions
+
+The target is under `HKEY_LOCAL_MACHINE`, so the process must have sufficient permission to open the environment key for writing. Read-only access is sufficient to determine that a repair may be needed, but it is not sufficient to complete the migration.
+
+Because the function logs the underlying error but does not expose it to its caller, deployment and service-installation diagnostics should ensure that the OpenFrame client has the required Windows privileges. The module does not attempt privilege elevation itself.
+
+## Integration Considerations
+
+The migration should run early enough in the Windows client lifecycle that later child processes can inherit a corrected environment. It is especially relevant before operations that locate system executables through `Path`, including script execution, health checks, installers, and tool management.
+
+The module is independent of the client’s network configuration, authentication state, NATS connectivity, and remote command payloads. A registry repair can therefore be performed before those subsystems are fully initialized. Conversely, repairing the registry does not retroactively change environment blocks already captured by running processes.
+
+## Testing And Verification Guidance
+
+A focused test plan should cover the decision matrix rather than only the successful write:
+
+1. A `REG_EXPAND_SZ` path remains unchanged.
+2. A `REG_SZ` path without percent characters remains unchanged.
+3. A `REG_SZ` path containing a variable marker becomes `REG_EXPAND_SZ`.
+4. Existing UTF-16 path text, including non-ASCII characters, is preserved.
+5. Missing keys and values produce warnings without terminating the client.
+6. Insufficient write permissions produce warnings without an uncaught error.
+7. A second invocation after successful repair performs no additional write.
+
+Verification should use an isolated Windows test environment or a controlled registry fixture. Tests must avoid modifying a developer workstation’s machine-level environment path.
+
+## Limitations
+
+The module uses the presence of `%` as a heuristic rather than parsing environment-variable syntax. A literal percent character is therefore enough to trigger the repair attempt. The implementation also assumes that the raw registry bytes represent UTF-16 code units and ignores any incomplete trailing byte when forming two-byte chunks.
+
+The module repairs the registry representation only. It does not validate whether referenced variables exist, whether each path entry points to a valid directory, or whether the resulting path is suitable for every child process. Those concerns remain outside the scope of Platform Windows Path Migration.
+
+## Summary
+
+Platform Windows Path Migration is a narrowly scoped compatibility repair for older OpenFrame client installations. Its `run` function checks the machine-level Windows `Path`, identifies expandable content stored with the wrong registry type, and rewrites only the type from `REG_SZ` to `REG_EXPAND_SZ` while preserving the path text. The operation is repeatable, guarded by a conservative predicate, and non-fatal when registry access or writing fails.

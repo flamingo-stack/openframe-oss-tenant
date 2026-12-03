@@ -1,161 +1,232 @@
 # Platform App Close
 
-Platform App Close is a small, platform-specific lifecycle helper in the OpenFrame client agent. It asks selected GUI applications to exit before a forced upgrade and, where supported, starts the application again afterward. The implementation is supplied by the `openframe_agent_lib` Cargo dependency from OpenFrame OSS Library and is run by this repository's OpenFrame client deployment.
+## Introduction
 
-The module deliberately treats both operations as best effort. A failed close request is logged rather than escalated, and a relaunch reports success only when the operating-system launcher succeeds. It does not discover processes, decide which application requires an upgrade, persist update state, or terminate processes forcibly.
+The Platform App Close module provides the cross-platform lifecycle boundary used to stop desktop applications before an operation such as a forced upgrade and, where the operating system supports it, relaunch them afterward. It exposes two asynchronous operations:
 
-**Source:** [app_close.rs in OpenFrame OSS Library](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/clients/openframe-client/src/platform/app_close.rs)
+- `ask_to_close` requests a graceful exit for a set of process IDs.
+- `reopen` launches an application image again in the appropriate interactive user context.
 
-## Responsibilities and Boundaries
+The implementation belongs to the OpenFrame client library consumed by the OpenFrame client service. Its source is in the [OpenFrame OSS Library `app_close.rs`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/platform/app_close.rs). The dependency is consumed in this repository through the `openframe_agent_lib` client artifact.
 
-| Responsibility | Mechanism | Boundary |
-|---|---|---|
-| Request a graceful application close | `ask_to_close` receives process IDs and sends an operating-system-appropriate close request. | The caller selects the processes and handles the upgrade itself. |
-| Restore a user-facing application after an upgrade | `reopen` receives an application image path plus optional session and user context. | The module does not verify that a new process remains running after launch. |
-| Preserve observability | Structured `info` events record successful relaunches; structured `warn` events record close and relaunch failures. | It does not return diagnostics to the caller beyond the relaunch boolean. |
-| Maintain platform safety | Windows, macOS, and other Unix-like targets use separate implementations. | Unsupported platforms do not attempt a relaunch. |
+## Purpose And Scope
 
-## Architecture
+Platform App Close isolates operating-system-specific process and application-launch behavior from higher-level client workflows. It does not implement forced termination, application discovery, update downloading, binary replacement, or retry orchestration. Instead, it provides a best-effort close request and a boolean relaunch result that callers can combine with those workflows.
 
-Platform App Close sits at the operating-system boundary of the client agent's forced-upgrade workflow. Upstream update orchestration supplies the process IDs, executable or application image path, and user/session context. The module then delegates to a platform-specific mechanism.
+The module has three platform branches:
+
+| Operation | Windows | macOS | Other Unix-like platforms |
+| --- | --- | --- | --- |
+| `ask_to_close` | Runs PowerShell as the current user and calls `CloseMainWindow` for each process ID. | Sends `SIGTERM` through `sysinfo`. | Sends `SIGTERM` through `sysinfo`. |
+| `reopen` | Launches the application in a selected session and user context. | Resolves the console user and launches the image as that user. | Logs that relaunching is unsupported and returns `false`. |
+
+## Architecture Overview
+
+The module is a thin adapter over shared client abstractions and operating-system facilities. Compile-time configuration selects the implementation rather than branching at runtime.
 
 ```mermaid
 flowchart LR
-    UpgradeFlow["Client update workflow"] -->|"process IDs and image path"| AppClose["Platform App Close"]
-    AppClose -->|"Windows close request"| PowerShell["PowerShell user script"]
-    AppClose -->|"Unix close request"| SysInfo["sysinfo process signal API"]
-    AppClose -->|"macOS relaunch"| MacSession["macOS console-user launcher"]
-    AppClose -->|"Windows relaunch"| WindowsSession["Windows session launcher"]
-    PowerShell --> WindowsApps["Windows GUI applications"]
-    SysInfo --> UnixApps["Unix GUI applications"]
-    MacSession --> MacApps["macOS application"]
-    WindowsSession --> WindowsApps
-    AppClose --> Telemetry["Structured tracing events"]
+    Workflow["Client Lifecycle Workflow"] --> Close["ask_to_close"]
+    Workflow --> Reopen["reopen"]
+    Close --> WindowsClose["Windows PowerShell CloseMainWindow"]
+    Close --> UnixSignal["Unix SIGTERM"]
+    Reopen --> WindowsLaunch["Windows Session Launch"]
+    Reopen --> MacLaunch["macOS Console User Launch"]
+    Reopen --> Unsupported["Unsupported Platform Result"]
 ```
 
-### Public Operations
+### Component Responsibilities
 
-| Function | Inputs | Output | Platform behavior |
-|---|---|---|---|
-| `ask_to_close` | Slice of process IDs | No result value | Windows asks each process to close its main window. Non-Windows targets send `SIGTERM` through `sysinfo`. |
-| `reopen` | Image path, optional session ID, optional user name | `true` when the launcher succeeds or the macOS launch remains active past the wait; otherwise `false` | macOS launches as the current console user; Windows launches into the supplied session and user context; other targets return `false`. |
+| Component | Responsibility | Primary Boundary |
+| --- | --- | --- |
+| `ask_to_close` | Requests that each identified application exit gracefully. | Process IDs and platform close mechanism |
+| `reopen` | Starts an application image after it has been closed. | Application path and interactive user context |
+| Windows executor | Executes the close script with user-level privileges and a timeout. | PowerShell process execution |
+| Unix process inspection | Resolves process IDs and sends `SIGTERM`. | `sysinfo` process model |
+| macOS user-session helpers | Finds the console user and launches the application as that user. | Interactive macOS session |
+| Windows user-session helper | Starts the application in a selected session and optional user context. | Interactive Windows session |
 
-## Close Request Flow
+## Public Operations
 
-`ask_to_close` is asynchronous but intentionally non-failing at its API boundary. That design lets an update coordinator continue according to its own timeout and recovery policy while retaining warning logs for operations the module could not request.
+### `ask_to_close`
+
+`ask_to_close` accepts a slice of unsigned process IDs and returns after issuing a close request for each target. It has no success return value because the operation is deliberately best effort: a missing process, an application that ignores the request, or a platform execution error is reported through logging rather than surfaced as a structured result.
+
+The function does not guarantee that processes have exited when it returns. Callers that need a quiescent application state must perform a separate process-state check or wait before continuing.
+
+#### Windows Behavior
+
+On Windows, the function builds one PowerShell argument for each process ID and executes this script with the shared executor:
+
+```rust
+foreach ($id in $args) {
+    $process = Get-Process -Id $id -ErrorAction SilentlyContinue
+    if ($process) { [void]$process.CloseMainWindow() }
+}
+```
+
+The script uses user-level privileges and a 30-second execution timeout. `CloseMainWindow` is a graceful close-button request. It does not forcibly terminate the process, and applications without a main window, including tray-style applications, may ignore it.
+
+If the executor returns a nonzero return code, the module logs the return code and trimmed standard error at warning level. Individual missing process IDs are ignored by PowerShell.
+
+#### Unix Behavior
+
+On non-Windows targets, the function creates a `sysinfo::System`, refreshes process information, and resolves each supplied process ID. For every process that can be found, it sends `Signal::Term`.
+
+A `false` result from `kill_with` is logged with the affected process ID. A process that is no longer present produces no close warning because the lookup returns no process. `SIGTERM` is a request to quit; it is not a kill signal and does not guarantee immediate termination.
+
+### `reopen`
+
+`reopen` accepts an application path plus optional session and user information and returns `true` only when the selected platform considers the launch successful.
+
+The `image` argument is passed as the executable or application image to launch. The caller owns validation of that path and any preceding application-discovery or update logic.
+
+#### macOS Behavior
+
+On macOS, the module resolves the current console user with `get_console_user`. If no console user is available, it logs a warning and returns `false`.
+
+When a user is available, it launches the image through `launch_as_user` with no additional arguments. It waits for up to 10 seconds for the launcher child process. A successful launcher exit or a timeout is treated as a successful relaunch request, because macOS Launch Services may retain responsibility for starting the application after the launcher returns. A failed launcher exit or wait error logs a warning and returns `false`.
+
+The supplied session and user parameters are intentionally ignored on macOS. The console user is the authoritative interactive user for this implementation.
+
+#### Windows Behavior
+
+On Windows, the module calls `launch_app_in_session` with the image, optional session identifier, and optional user name. If that helper returns a process ID, the module logs the relaunch and returns `true`. If it returns an error, the module logs the image and error details and returns `false`.
+
+The Windows implementation therefore reports successful launcher creation rather than waiting for the application to finish initialization.
+
+#### Unsupported Platforms
+
+On targets other than Windows and macOS, `reopen` logs that relaunching is unsupported and returns `false`. The function remains available with the same signature so higher-level code can compile consistently across targets.
+
+## Close And Reopen Flow
+
+A typical lifecycle uses the two operations as separate phases. Closing is a request, not a synchronization barrier; reopening should occur only after the surrounding workflow has determined that the old process is no longer blocking the operation.
 
 ```mermaid
 flowchart TD
-    Start["Update coordinator supplies process IDs"] --> Platform{"Target platform?"}
-    Platform -->|"Windows"| BuildArgs["Convert process IDs to script arguments"]
-    BuildArgs --> RunScript["Run PowerShell as user"]
-    RunScript --> FindProcess["Find each process"]
-    FindProcess --> CloseWindow["Request CloseMainWindow"]
-    CloseWindow --> ScriptResult{"Script returned zero?"}
-    ScriptResult -->|"No"| LogCloseWarning["Log close warning with return code and stderr"]
-    ScriptResult -->|"Yes"| CloseDone["Close request complete"]
-    Platform -->|"Non-Windows"| Refresh["Refresh process information"]
-    Refresh --> SignalTerm["Send SIGTERM to each known process"]
-    SignalTerm --> SignalResult{"Signal request refused?"}
-    SignalResult -->|"Yes"| LogSignalWarning["Log process-specific warning"]
-    SignalResult -->|"No"| CloseDone
+    Start["Application Lifecycle Operation"] --> Identify["Identify Target Process IDs"]
+    Identify --> Ask["Call ask_to_close"]
+    Ask --> Wait["Wait Or Verify Process State"]
+    Wait --> Operation["Perform Update Or Replacement"]
+    Operation --> ReopenCheck{"Relaunch Required?"}
+    ReopenCheck -->|"Yes"| Launch["Call reopen"]
+    ReopenCheck -->|"No"| Complete["Continue Lifecycle"]
+    Launch --> LaunchResult{"Launch Accepted?"}
+    LaunchResult -->|"Yes"| Complete
+    LaunchResult -->|"No"| Failure["Record Warning And Handle Failure"]
 ```
 
-### Windows Close Semantics
+## Platform Interaction Details
 
-The Windows implementation constructs a PowerShell script, runs it with `Privilege::User`, and gives it a 30-second timeout. For every supplied process ID, the script obtains the process if it still exists and invokes `CloseMainWindow`. This is a request to the application's primary window rather than a forced process kill. As noted by the source, tray applications can ignore the message. A nonzero script return code produces a warning containing the return code and trimmed standard error.
-
-### Non-Windows Close Semantics
-
-The non-Windows implementation refreshes process details through `sysinfo`, then calls `kill_with(Signal::Term)` for each process currently visible by ID. A `false` result is logged as a warning. Missing processes and unavailable signal outcomes do not produce a close failure result, which is consistent with a process that exited while the upgrade workflow was preparing.
-
-## Relaunch Flow
-
-Relaunching is explicitly platform-dependent. The function accepts session and user values so the Windows implementation can restore the application to the originating interactive context. macOS instead finds the active console user and does not use the supplied session or user parameters.
-
-```mermaid
-flowchart TD
-    Begin["Upgrade finishes and supplies image path"] --> Target{"Target platform?"}
-    Target -->|"macOS"| ConsoleUser{"Console user available?"}
-    ConsoleUser -->|"No"| MacNoUser["Log warning and return false"]
-    ConsoleUser -->|"Yes"| MacLaunch["Launch as console user"]
-    MacLaunch --> MacStarted{"Launcher started?"}
-    MacStarted -->|"No"| MacLaunchFail["Log warning and return false"]
-    MacStarted -->|"Yes"| MacWait["Wait up to 10 seconds for launcher"]
-    MacWait --> MacStatus{"Launcher reports nonzero exit?"}
-    MacStatus -->|"Yes"| MacExitFail["Log warning and return false"]
-    MacStatus -->|"No"| MacSuccess["Log relaunch and return true"]
-    Target -->|"Windows"| WinLaunch["Launch in supplied user session"]
-    WinLaunch --> WinResult{"Launcher returned process ID?"}
-    WinResult -->|"Yes"| WinSuccess["Log process ID and return true"]
-    WinResult -->|"No"| WinFailure["Log warning and return false"]
-    Target -->|"Other"| Unsupported["Log unsupported relaunch and return false"]
-```
-
-### macOS Details
-
-On macOS, `reopen` obtains the console user and invokes the platform user-session launcher with the image path and no additional arguments. The module waits for up to 10 seconds for the launcher child:
-
-- A nonzero child exit status is treated as failure.
-- An error while waiting is treated as failure.
-- A successful exit, a still-running launcher after the timeout, or a wait result not matching either failure branch is treated as success.
-
-This accommodates application launch mechanisms that hand work to Launch Services and either exit quickly or remain active while the application starts. The success condition means the launch request was accepted; it is not a health check of the relaunched application.
-
-### Windows Details
-
-On Windows, `reopen` calls the Windows user-session launcher with the image path and optional session and user inputs. A returned process ID is logged with the image and session and yields `true`. A launcher error is logged and yields `false`. Process exit status is not awaited by this module.
-
-## Component Interaction
-
-The module has two direct integration surfaces: the cross-platform script executor for Windows close requests and platform user-session launchers for reopening. It also relies on `sysinfo` for non-Windows signalling and `tracing` for structured logs.
+### Windows Close Path
 
 ```mermaid
 sequenceDiagram
-    participant Coordinator as Upgrade coordinator
-    participant Close as Platform App Close
-    participant OS as Operating system
-    participant Launcher as User session launcher
-    Coordinator->>Close: ask_to_close(process IDs)
-    alt Windows target
-        Close->>OS: PowerShell CloseMainWindow requests
-        OS-->>Close: Script result
-    else Non-Windows target
-        Close->>OS: SIGTERM per visible process
-        OS-->>Close: Signal outcome
-    end
-    Close-->>Coordinator: Close request finished
-    Coordinator->>Coordinator: Replace application binary
-    Coordinator->>Close: reopen(image, session, user)
-    alt macOS or Windows target
-        Close->>Launcher: Launch application for interactive user
-        Launcher-->>Close: Launch success or error
-    else Other target
-        Close->>Close: Log unsupported relaunch
-    end
-    Close-->>Coordinator: Relaunch boolean
+    participant Caller as Client Workflow
+    participant Close as ask_to_close
+    participant Exec as Shared Executor
+    participant PowerShell as PowerShell
+    participant App as Target Application
+    Caller->>Close: Provide process IDs
+    Close->>Exec: Execute user-level script with 30-second timeout
+    Exec->>PowerShell: Pass process IDs as arguments
+    PowerShell->>App: Request CloseMainWindow
+    PowerShell-->>Exec: Return code and diagnostics
+    Exec-->>Close: Execution result
+    Close-->>Caller: Complete with warning logging on failure
 ```
 
-## Operational Considerations
+### Unix Close Path
 
-- **Use graceful semantics:** Do not interpret `ask_to_close` as confirmation that an application has exited. The caller should independently wait for file locks or processes as required before replacing a binary.
-- **Expect races:** A supplied process can exit before it is signalled. The implementation treats that as non-fatal.
-- **Preserve interactive context:** Windows callers should pass the process session and user when known, because relaunching must target the user session rather than the agent's service context.
-- **Handle macOS login state:** Relaunch fails when no console user is available, such as when no user is interactively logged in.
-- **Plan for Linux behavior:** Linux and other targets that are neither macOS nor Windows can receive a close request but cannot be reopened by this module.
-- **Use logs for diagnosis:** Search the agent's structured logs for the image path, process ID, return code, standard error, session, or launcher error emitted by this module.
+```mermaid
+sequenceDiagram
+    participant Caller as Client Workflow
+    participant Close as ask_to_close
+    participant Sysinfo as Process Snapshot
+    participant App as Target Application
+    Caller->>Close: Provide process IDs
+    Close->>Sysinfo: Refresh process information
+    Close->>App: Send SIGTERM for each resolved process
+    App-->>Close: Signal result
+    Close-->>Caller: Complete with warning logging when needed
+```
 
-## Failure Model
+### Relaunch Path
 
-| Scenario | Module response | Caller implication |
-|---|---|---|
-| Windows close script exits nonzero | Warning only | Determine whether to retry, wait, postpone, or use a separate recovery strategy. |
-| Non-Windows process refuses `SIGTERM` | Warning for that process ID | Continue observing process exit before file replacement. |
-| macOS has no console user | `reopen` returns `false` | Defer restoration until an interactive user is available, if required. |
-| macOS launcher fails or exits unsuccessfully | `reopen` returns `false` | Report or retry according to the update policy. |
-| Windows session launcher fails | `reopen` returns `false` | Preserve update outcome and surface a user-session launch failure. |
-| Unsupported relaunch target | `reopen` returns `false` | The coordinator must not assume application restoration on that platform. |
+```mermaid
+flowchart TD
+    Relaunch["Call reopen With Application Image"] --> Platform{"Target Platform?"}
+    Platform -->|"macOS"| Console["Resolve Console User"]
+    Console --> UserFound{"Console User Found?"}
+    UserFound -->|"No"| MacFailure["Log Warning And Return False"]
+    UserFound -->|"Yes"| LaunchUser["Launch As Console User"]
+    LaunchUser --> WaitLaunch["Wait Up To 10 Seconds"]
+    WaitLaunch --> MacResult["Return Based On Launcher Result"]
+    Platform -->|"Windows"| Session["Launch In User Session"]
+    Session --> WinResult["Return Based On Launch Result"]
+    Platform -->|"Other"| Unsupported["Log Unsupported And Return False"]
+```
 
-## Maintenance Guidance
+## Error Handling And Observability
 
-When changing Platform App Close, keep the module's role narrow: request a graceful exit, delegate launch to the platform session helpers, and provide precise structured telemetry. Do not add forced termination, update-state persistence, or process discovery here; those concerns belong to the surrounding client update, process-management, and platform modules. Changes should be validated on each conditional compilation target because both behavior and available dependencies differ across Windows, macOS, and other Unix-like systems.
+The module uses `tracing` for operational diagnostics:
+
+- `warn` records inability to request closure, missing macOS console users, failed launchers, wait errors, unsuccessful Windows launches, and unsupported relaunch platforms.
+- `info` records successful macOS and Windows relaunch requests.
+- Windows close failures include the executor return code and trimmed standard error.
+- Process-specific Unix close failures include the process ID.
+- Relaunch messages include the application image and, on Windows success, the selected session and resulting process ID.
+
+Because `ask_to_close` returns no result, callers must use logs or independently inspect process state when they need diagnostics. Because `reopen` returns only a boolean, callers should treat `false` as a launch failure or unsupported-platform outcome rather than as a detailed error classification.
+
+## Concurrency And Timing Considerations
+
+Both operations are asynchronous, but their platform work has different timing characteristics:
+
+- Windows close execution is bounded by a 30-second executor timeout.
+- macOS relaunch waiting is bounded by 10 seconds. A timeout is considered successful because the launcher may have handed the application to Launch Services.
+- Unix close requests are issued during one refreshed process snapshot. The snapshot can become stale if processes exit or change while the loop runs.
+- Neither operation provides a lock, process-drain wait, retry policy, or idempotency token. Those concerns belong to the caller or the surrounding update workflow.
+
+## Security And Permission Model
+
+The Windows close script explicitly runs with user-level privileges. This avoids elevating the close request while still allowing the client to request closure for applications in the relevant user context.
+
+Relaunch behavior is user-session aware:
+
+- macOS launches as the detected console user rather than as an arbitrary service account.
+- Windows delegates session and user selection to the platform user-session helper.
+- Other platforms do not attempt a privileged or detached fallback.
+
+The module does not accept shell source from callers. The Windows script is a compile-time constant, while process IDs are passed as executor arguments. The application image is passed to platform launch helpers rather than interpolated into the PowerShell close script.
+
+## Integration Guidance
+
+Higher-level update or lifecycle code should:
+
+1. Determine which application processes must be closed.
+2. Call `ask_to_close` with those process IDs.
+3. Verify that processes have exited before replacing files that they may hold open.
+4. Perform the update, replacement, or other lifecycle operation.
+5. Call `reopen` with the resulting application image when relaunching is required.
+6. Handle a `false` relaunch result according to the surrounding recovery policy.
+
+The module should not be used as evidence that an application is stopped immediately after `ask_to_close` returns. It should also not be treated as a cross-platform guarantee that an application can be relaunched: unsupported targets intentionally return `false`.
+
+## Testing Considerations
+
+Tests or platform validation should cover the following observable contracts:
+
+- Windows receives every supplied process ID as a close-script argument.
+- Windows close executor failures are logged without turning `ask_to_close` into a structured failure.
+- Unix targets send `SIGTERM` only to processes resolved from the refreshed snapshot.
+- macOS returns `false` when no console user is available.
+- macOS treats a successful launcher handoff and a launcher wait timeout as successful relaunch requests.
+- Windows returns `true` when session launch returns a process ID and `false` when it fails.
+- Unsupported targets return `false` from `reopen`.
+- Relaunch logging identifies the application image and does not expose sensitive credentials.
+
+## Source And Version Context
+
+The implementation documented here is supplied by the OpenFrame OSS Library source file linked above. In this repository's generated ecosystem metadata, the related Rust client artifact is published as `openframe_client` and the OpenFrame OSS Library dependency is consumed at the pinned library release line `7.0.11`. The source link above identifies the exact revision represented by the provided component code.

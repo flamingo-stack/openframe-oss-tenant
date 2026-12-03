@@ -1,0 +1,9 @@
+flowchart TD
+    Access["Access Change"] --> Identity["Identity Event"]
+    Google["Google Workspace Audit"] --> Cloud["Cloud Audit Event"]
+    Microsoft["Microsoft 365 Audit"] --> Cloud
+    Mesh["MeshCentral Event"] --> Tool["Tool Audit Event"]
+    Session["Remote Session Audit"] --> Tool
+    Identity --> Output["Normalized Audit Message"]
+    Cloud --> Output
+    Tool --> Output

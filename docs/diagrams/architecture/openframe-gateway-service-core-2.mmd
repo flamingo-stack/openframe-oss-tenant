@@ -1,8 +1,13 @@
 flowchart TD
-    Request["Incoming request"] --> Metrics["Record client version metrics"]
-    Metrics --> Gate{"Upgrade required?"}
-    Gate -->|"yes"| Upgrade["Return 426 response"]
-    Gate -->|"no"| ApiPath{"External API path?"}
-    ApiPath -->|"yes"| ApiKey["Validate API key and rate limit"]
-    ApiKey --> Forward["Authorize and route upstream"]
-    ApiPath -->|"no"| Forward
+    Start["Incoming HTTP or WebSocket request"] --> Origin["Remove unsafe null Origin"]
+    Origin --> ClientMetrics["Record client build metrics"]
+    ClientMetrics --> Upgrade["Apply mobile upgrade gate"]
+    Upgrade --> Security["Resolve JWT and authorities"]
+    Security --> ApiKey["Authenticate external API key when applicable"]
+    ApiKey --> Route["Select gateway route and upstream"]
+    Route --> HttpOrWs{"HTTP or WebSocket?"}
+    HttpOrWs -->|"HTTP"| Proxy["Proxy request"]
+    HttpOrWs -->|"WebSocket"| WsPolicy["Decorate, authorize, and relay session"]
+    Proxy --> Audit["Audit and traffic observations"]
+    WsPolicy --> Audit
+    Audit --> End["Return response or close session"]

@@ -1,13 +1,11 @@
 sequenceDiagram
-    participant Platform as Platform Service
-    participant Broker as NATS Broker
-    participant Client as Endpoint Client
-    participant Store as Result Store
-    Platform->>Broker: Publish delivery
-    Broker->>Client: Deliver machine instruction
-    Client->>Store: Record acknowledgement result
-    Store->>Broker: Publish ACKED result
-    Client->>Client: Execute delivery work
-    Client->>Store: Record DONE or FAILED result
-    Store->>Broker: Publish final result
-    Broker->>Platform: Deliver machine result message
+    participant Operation as Operation handler
+    participant Model as Model Delivery
+    participant Store as Result store or outbox
+    participant Bus as NATS transport
+    Operation->>Model: Create DeliveryResultMessage
+    Model-->>Operation: Serialize delivery result
+    Operation->>Store: Record or enqueue result
+    Operation->>Model: Derive machine delivery-result subject
+    Model-->>Operation: machine.<machine_id>.delivery.result
+    Operation->>Bus: Publish serialized message

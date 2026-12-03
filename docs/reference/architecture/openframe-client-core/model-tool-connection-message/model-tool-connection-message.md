@@ -1,137 +1,197 @@
 # Model Tool Connection Message
 
-Model Tool Connection Message is the compact, cross-language event payload used by the OpenFrame client to report that a locally installed tool is connected to a machine. It belongs to the Rust `openframe_client` library supplied by OpenFrame OSS Library and is run by this repository’s client deployment. The model establishes the wire-level link between a tool category and the platform-specific tool-agent identifier; the machine identity is carried by the NATS subject rather than by the payload.
+The Model Tool Connection Message module defines the wire-level message used by the OpenFrame client to describe a tool connection. It is a small Rust data-transfer model with two required string fields: the tool's type and its agent-specific identifier.
 
-The authoritative Rust definition is [`tool_connection_message.rs`](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/clients/openframe-client/src/models/tool_connection_message.rs).
+The model is implemented in the OpenFrame OSS Library and is consumed at runtime by this repository's OpenFrame client. Its source is the `openframe_agent_lib` artifact at [tool_connection_message.rs](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/models/tool_connection_message.rs).
 
-## Purpose and Scope
+## Purpose
 
-A tool connection must allow the backend to associate an OpenFrame machine with an integrated tool. Model Tool Connection Message contains exactly the two values needed for that association:
+The Model Tool Connection Message provides a stable serialization boundary between client-side tool-connection processing and the service or messaging infrastructure that receives the message. It carries enough information to identify the connected tool without embedding connection-management behavior in the model itself.
 
-| Wire property | Rust field | Meaning |
-|---|---|---|
-| `toolType` | `tool_type` | Non-empty category of the connected tool. The client-side processing manager skips tools that do not provide a type because the backend rejects an empty value. |
-| `agentToolId` | `agent_tool_id` | Identifier assigned to the tool agent that is connected to the machine. |
+The module is intentionally limited in scope:
 
-The Rust structure derives `Serialize` and `Deserialize` and applies Serde’s `camelCase` rename policy. Therefore, the Rust field names are implementation details; JSON producers and consumers exchange `toolType` and `agentToolId`.
+- It defines one public data structure, `ToolConnectionMessage`.
+- It supports serialization and deserialization through Serde.
+- It uses camelCase field names on the wire.
+- It does not validate identifiers, open connections, publish messages, or persist state.
 
-```json
-{
-  "toolType": "example-tool-type",
-  "agentToolId": "example-agent-tool-id"
+## Component Overview
+
+The module contains the following component:
+
+| Component | Kind | Responsibility |
+| --- | --- | --- |
+| `ToolConnectionMessage` | Rust struct | Represents a tool connection event or payload with a tool type and agent tool identifier. |
+
+The structure is declared with both `Serialize` and `Deserialize`, allowing it to be used for outbound payloads and inbound payload interpretation. The `Debug` implementation supports diagnostic logging and test inspection.
+
+## Data Model
+
+`ToolConnectionMessage` contains two required public fields:
+
+| Field | Rust Type | Serialized Name | Meaning |
+| --- | --- | --- | --- |
+| `tool_type` | `String` | `toolType` | The category or type of tool associated with the connection. |
+| `agent_tool_id` | `String` | `agentToolId` | The identifier assigned to the tool by the agent or client installation. |
+
+Both fields are owned strings. The model therefore owns its payload values after construction and does not borrow data from the caller.
+
+### Rust Definition
+
+```rust
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ToolConnectionMessage {
+    pub tool_type: String,
+    pub agent_tool_id: String,
 }
 ```
 
-This model does not include the machine identifier, a timestamp, delivery status, credentials, endpoint information, or a result. Those responsibilities belong to the NATS routing envelope, connection-processing workflow, local connection state, and backend service respectively.
+The `rename_all = "camelCase"` attribute changes the external representation without changing Rust naming conventions. Consumers should therefore use `toolType` and `agentToolId` in serialized JSON or equivalent Serde-supported formats.
+
+## Serialization Contract
+
+A representative serialized payload has this shape:
+
+```json
+{
+  "toolType": "example-tool",
+  "agentToolId": "agent-tool-123"
+}
+```
+
+The example illustrates the field names and structure defined by the model. The module does not prescribe particular values, formats, prefixes, or allowed enumerations for either string.
+
+Deserialization expects the corresponding camelCase names. Because the fields are non-optional, a payload that omits either required property cannot be fully deserialized into `ToolConnectionMessage` without additional Serde configuration outside this module.
 
 ## Architecture
 
-The model is part of the OpenFrame client’s tool-connection path. The Rust client discovers installed tools, resolves their command parameters, and uses the message publisher to serialize and publish the connection event. The Java client service consumes the event and records the machine-to-tool relationship.
+The model sits between tool-connection orchestration and transport or service boundaries. The surrounding processing components are responsible for deciding when a message is needed, populating its values, and publishing it. The model only defines the shared payload contract.
 
 ```mermaid
 flowchart LR
-    InstalledTools["Installed Tools Service"] --> ProcessingManager["Tool Connection Processing Manager"]
-    Parameters["Tool Command Parameters Resolver"] --> ProcessingManager
-    LocalConnections["Tool Connection Service"] --> ProcessingManager
-    ProcessingManager --> Publisher["Tool Connection Message Publisher"]
-    Publisher --> Message["Model Tool Connection Message"]
-    Message --> Nats["NATS subject: machine.*.tool-connection"]
-    Nats --> Listener["Tool Connection Listener"]
-    Listener --> BackendService["Backend Tool Connection Service"]
-    BackendService --> PlatformState["Machine Tool Connection State"]
+    ToolState["Tool Connection State"] --> Processing["Tool Connection Processing"]
+    Processing --> Model["ToolConnectionMessage"]
+    Model --> Serialization["Serde Serialization"]
+    Serialization --> Transport["Client Transport or Message Bus"]
+    Transport --> Consumer["OpenFrame Service Consumer"]
 ```
 
-### Component Responsibilities
+In the OpenFrame client module tree, the model is adjacent to the broader tool-connection domain, including the tool connection model, the tool connection service, the tool connection processing manager, and the tool connection message publisher. Those components provide the operational context; `ToolConnectionMessage` remains the data contract used at the message boundary.
 
-- **Model Tool Connection Message** is a transport DTO. It owns field names and JSON serialization compatibility, but contains no behavior or validation logic.
-- **Tool Connection Processing Manager** coordinates connection publication for installed tools. At startup it iterates installed tools; for a newly installed tool it can trigger processing immediately. It prevents simultaneous work for the same tool and can wake an existing processing loop for a prompt re-publication.
-- **Tool Connection Message Publisher** builds a machine-specific topic and publishes the model through the client’s NATS publisher. Its public `publish` operation accepts the machine ID separately from `agentToolId` and `toolType`, reinforcing that machine identity is encoded in routing rather than in the body.
-- **Tool Connection Service** persists local `ToolConnection` records. A record holds the tool-agent ID, agent-tool ID, and whether it has been published; records are keyed for replacement by tool-agent ID.
-- **Tool Connection Listener** in the Java client service subscribes to `machine.*.tool-connection`, extracts the machine ID from the subject, deserializes the two JSON properties, and delegates association to its backend `ToolConnectionService`.
+## Data Flow
 
-## Dependencies and Boundaries
+A typical outbound flow is:
 
-```mermaid
-flowchart TD
-    Model["Model Tool Connection Message"] --> Serde["Serde Serialize and Deserialize"]
-    Model --> Publisher["Tool Connection Message Publisher"]
-    Publisher --> NatsPublisher["NATS Message Publisher"]
-    Processing["Tool Connection Processing Manager"] --> Publisher
-    Processing --> ConnectionState["Tool Connection Service"]
-    Listener["Java Tool Connection Listener"] --> ModelContract["Camel Case JSON Contract"]
-    Listener --> SubjectIdentity["Machine ID From NATS Subject"]
-    Listener --> Backend["Backend Tool Connection Service"]
-```
-
-The model has a deliberately narrow dependency surface: it imports only Serde traits. It must remain compatible with the Java-side `ToolConnectionMessage` consumer from OpenFrame OSS Library because the listener maps the same camel-case properties before invoking backend connection handling.
-
-The broader runtime assembly is supplied by the OpenFrame OSS Library at version `7.0.11` for Maven components and `v0.0.5` for the `openframe_agent_lib` Cargo artifact. This repository deploys the OpenFrame client service alongside the NATS datasource used for message transport.
-
-## Publication and Consumption Flow
-
-The normal connection-reporting process is asynchronous and subject-routed.
+1. Tool-connection processing identifies a tool and its agent-specific identifier.
+2. The processing layer constructs `ToolConnectionMessage` with owned strings.
+3. A publisher or transport adapter serializes the structure.
+4. Serde emits camelCase properties, specifically `toolType` and `agentToolId`.
+5. The resulting payload is sent to the configured OpenFrame transport.
+6. A receiving service deserializes the payload into an equivalent contract or maps it into its own domain model.
 
 ```mermaid
 sequenceDiagram
-    participant Manager as Tool Connection Processing Manager
-    participant Publisher as Tool Connection Message Publisher
-    participant Nats as NATS
-    participant Listener as Tool Connection Listener
-    participant Service as Backend Tool Connection Service
-
-    Manager->>Manager: Load installed tools
-    Manager->>Manager: Skip tool with empty tool type
-    Manager->>Publisher: Publish machine ID, agent tool ID, tool type
-    Publisher->>Nats: Publish camel case JSON on machine-specific subject
-    Nats->>Listener: Deliver message on machine.*.tool-connection
-    Listener->>Listener: Extract machine ID and deserialize payload
-    Listener->>Service: Add tool connection
-    Service-->>Listener: Processing completes
-    Listener->>Nats: Acknowledge successful delivery
+    participant Processor as Tool Connection Processing
+    participant Message as ToolConnectionMessage
+    participant Serde as Serde
+    participant Transport as Client Transport
+    participant Service as OpenFrame Service
+    Processor->>Message: Construct with tool type and agent tool ID
+    Processor->>Serde: Request serialization
+    Serde-->>Transport: Emit toolType and agentToolId
+    Transport->>Service: Deliver connection payload
+    Service->>Serde: Deserialize payload
+    Serde-->>Service: Provide connection message values
 ```
 
-### Delivery Semantics
+## Component Interactions
 
-The Java listener uses the `TOOL_CONNECTIONS` stream and the `tool-connection-processor-v2` consumer with the `tool-connection` delivery group. It reads NATS delivery metadata to determine whether the current delivery is the final attempt and passes that information to the backend service.
+The model has no methods listed beyond the behavior derived from its traits. Its interactions are consequently determined by callers and integration components:
 
-A message is acknowledged only after backend processing completes successfully. If subject extraction, JSON deserialization, or backend handling throws an exception, the listener leaves the message unacknowledged so NATS can redeliver it. The Rust publisher currently reports a publication error to its caller; its implementation notes that publisher acknowledgement and retry remain future work.
-
-## Processing Lifecycle
+- **Tool-connection processing** supplies the semantic values.
+- **The message publisher** determines the delivery mechanism and publishing policy.
+- **Serde** performs the representation conversion.
+- **Transport infrastructure** carries the serialized payload.
+- **Receiving services** interpret the tool type and agent tool identifier.
 
 ```mermaid
 flowchart TD
-    Start["Client starts or tool is installed"] --> Load["Load installed tools"]
-    Load --> TypeCheck{"Tool type present?"}
-    TypeCheck -->|"No"| Skip["Skip connection publication"]
-    TypeCheck -->|"Yes"| LockCheck{"Processing already running?"}
-    LockCheck -->|"Yes"| Wake["Wake active loop or skip"]
-    LockCheck -->|"No"| Resolve["Resolve tool parameters"]
-    Resolve --> Build["Build Model Tool Connection Message"]
-    Build --> Publish["Publish through NATS"]
-    Publish --> Persist["Update local connection state"]
-    Persist --> Finish["Connection processing completes"]
+    Manager["Tool Connection Processing Manager"] --> Publisher["Tool Connection Message Publisher"]
+    Publisher --> Contract["ToolConnectionMessage"]
+    Contract --> Serializer["Serde Serializer"]
+    Serializer --> MessageBus["Message Transport"]
+    MessageBus --> Receiver["Receiving Service"]
 ```
 
-On every client start, the processing manager re-resolves and republishes installed tool connections. This supports cases where an agent identifier changed outside the client, such as a tool re-key or backend data reset. A new installation uses the same workflow but requests immediate processing instead of waiting for a later periodic pass.
+The model does not own retries, deduplication, connection state, authentication, or delivery acknowledgements. Those concerns belong to the publisher, transport, or service layers surrounding the model.
 
-## Compatibility Requirements
+## Lifecycle
 
-Changes to this model affect an asynchronous integration boundary. Maintain the following invariants:
+The message lifecycle is a short transformation from domain information to wire data:
 
-1. Keep the Serde camel-case policy or preserve the resulting `toolType` and `agentToolId` JSON names explicitly.
-2. Treat both fields as required strings at the producer boundary. In particular, do not publish an empty tool type.
-3. Do not move machine identity into the body without coordinating a change to the NATS subject contract and the Java listener’s subject-based extraction.
-4. Preserve compatibility with persisted local `ToolConnection` state, which tracks publication independently from this payload.
-5. Test producer serialization and Java consumer deserialization together when adding fields or changing types. The model itself has no observed direct test references in the indexed organization, so interoperability verification is especially important.
+```mermaid
+stateDiagram-v2
+    [*] --> ValuesAvailable
+    ValuesAvailable --> Constructed: Create message
+    Constructed --> Serialized: Serialize with Serde
+    Serialized --> Delivered: Send through transport
+    Delivered --> Consumed: Receiver deserializes
+    Consumed --> [*]
+```
 
-## Operational Notes
+The structure itself is ephemeral. It does not expose persistence operations or maintain a lifecycle state after serialization. Any retry or replay behavior must be implemented by the message publisher or a result and delivery subsystem.
 
-For a failed association, inspect these boundaries in order:
+## Boundaries and Invariants
 
-1. Confirm the installed tool has a non-empty tool type; otherwise the processing manager intentionally skips it.
-2. Confirm the client can publish to the machine-specific NATS tool-connection subject.
-3. Confirm the payload uses camel-case `toolType` and `agentToolId` keys.
-4. Confirm the listener can derive the machine ID from the subject and then process the payload.
-5. Check whether delivery remains unacknowledged, which indicates the listener encountered an error and NATS may redeliver the event.
+The module establishes the following contract-level invariants:
 
-Model Tool Connection Message is intentionally small. Its value is not local computation, but a stable contract that lets the client and server independently evolve their tool-management workflows while retaining a shared machine-to-tool association event.
+- A message has exactly two declared fields.
+- Both fields are required and represented as strings.
+- Rust field names use snake case.
+- External field names use camel case.
+- The payload can be serialized and deserialized through Serde.
+- The model does not enforce business validation for field contents.
+
+The following behaviors are deliberately outside the module's responsibility:
+
+- Verifying that `tool_type` is a recognized tool.
+- Verifying that `agent_tool_id` belongs to the current agent.
+- Resolving a tool record or installed asset.
+- Establishing or closing a connection.
+- Selecting a NATS subject, HTTP route, or other transport destination.
+- Handling delivery failure or acknowledgement state.
+
+## Error Considerations
+
+Because the model consists of required strings, construction errors are primarily determined by the caller's input and any validation performed before construction. Deserialization can fail when required fields are absent, when the payload is malformed, or when the external representation cannot be converted to the expected string values.
+
+Serialization of the structure itself is straightforward because both fields are directly serializable strings. Transport failures, authentication failures, and downstream validation failures occur outside this module and should be handled by the relevant publisher or service boundary.
+
+## Testing Guidance
+
+Tests for this module should focus on the serialization contract and structural behavior:
+
+- Construct a message with representative values.
+- Serialize it and verify the output uses `toolType` and `agentToolId`.
+- Deserialize a valid camelCase payload and verify both Rust fields.
+- Confirm that missing required properties are rejected by the deserializer.
+- Confirm that values containing ordinary identifier characters round-trip unchanged.
+
+Tests should not attribute transport, persistence, or connection-management behavior to this model. Those behaviors require tests in the corresponding publisher, processing manager, or service components.
+
+## Operational Considerations
+
+The model carries identifiers that may be used to associate a tool connection with an agent installation. Callers should avoid logging complete payloads at an overly broad log level if identifiers are considered sensitive in the deployment environment. The structure itself performs no redaction or access control.
+
+Compatibility depends on preserving the two serialized property names. Renaming either field or changing the Serde naming policy can break consumers even if the Rust API remains compilable. Changes to the payload should therefore be coordinated with the publishers and receiving services that use the `openframe_agent_lib` contract.
+
+## Dependency Context
+
+This module is supplied by the OpenFrame OSS Library's `openframe_agent_lib` artifact and is used by the OpenFrame client runtime. The tenant repository consumes the corresponding OpenFrame client library at the pinned library version recorded by the repository's dependency metadata. The source implementation documented here is external to this repository, so the source link above points to the library repository rather than to a tenant-repository path.
+
+## Summary
+
+Model Tool Connection Message is a deliberately small, transport-ready contract. `ToolConnectionMessage` identifies a tool by its type and agent tool ID, serializes those values as `toolType` and `agentToolId`, and leaves processing, publication, validation, and delivery concerns to the surrounding OpenFrame client services.

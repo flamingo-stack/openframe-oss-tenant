@@ -1,116 +1,233 @@
 # Cli Entrypoint
 
-Cli Entrypoint is the command-line dispatch boundary for the OpenFrame Client executable. It configures the platform console, parses arguments with Clap, creates one Tokio runtime, and delegates the selected operation to the appropriate client workflow. The implementation is supplied by the `openframe_agent_lib` dependency from the OpenFrame OSS Library and is run by this repository's `clients/openframe-client` artifact.
+The Cli Entrypoint module is the command-line boundary for the OpenFrame client. It parses process arguments, configures the console, creates the Tokio runtime used by asynchronous commands, and dispatches each supported command to the corresponding client operation. It also contains shared logging and doctor-healing helpers used by the CLI implementation.
 
-The module has two source components:
+The module is implemented by `run` in the OpenFrame OSS Library's `clients/openframe-client/src/cli.rs`. The library artifact is consumed by this repository's OpenFrame client application.
 
-- [`cli::run`](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/clients/openframe-client/src/cli.rs) is the executable command router.
-- [`banner::print`](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/clients/openframe-client/src/banner.rs) writes the colored OpenFrame ASCII banner to standard output.
+## Purpose and Responsibilities
 
-## Responsibilities
+The Cli Entrypoint module is responsible for:
 
-Cli Entrypoint owns command selection rather than the operational implementations. It defines the public installation, authentication, removal, and diagnostic commands; keeps service-manager operations hidden; and hands control to dedicated modules. This separation lets the same executable support interactive administration and managed service startup.
+- Defining the executable name, version, author metadata, and command-line grammar.
+- Translating installation arguments into `InstallConfigParams`.
+- Supporting installation, authentication, health checks, uninstallation, service execution, permission checks, and service restart operations.
+- Configuring the platform console before argument parsing.
+- Creating one Tokio runtime for command handlers that require asynchronous execution.
+- Preserving the legacy behavior of running the client when no subcommand is supplied.
+- Providing logging initialization and automatic doctor-healing helpers for CLI flows.
 
-The `run` function performs the following steps:
+It is intentionally a dispatcher rather than a business-logic layer. The command-specific modules own the details of installation, authentication, health checks, service management, permissions, restart, and uninstallation.
 
-1. Configures console behavior through the platform layer.
-2. Parses the optional subcommand and its arguments.
-3. Creates a Tokio runtime used by asynchronous command workflows.
-4. Dispatches exactly one command path.
-5. Preserves legacy behavior by starting the agent when no subcommand is supplied.
+## Source And Ownership
+
+The implementation is supplied by the `openframe_agent_lib` Cargo artifact from OpenFrame OSS Library version `v0.0.5` as recorded by the repository ecosystem metadata.
+
+Source: [OpenFrame OSS Library `cli.rs`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/cli.rs)
+
+The OpenFrame OSS Tenant repository packages the resulting client as the `openframe-client` service image. The CLI itself is therefore a runtime entrypoint for the client process, not an HTTP endpoint or a server-side Spring module.
+
+## Architecture Overview
+
+The module sits between the operating-system process invocation and the client subsystems that perform each operation.
 
 ```mermaid
 flowchart TD
-    Process["OpenFrame Client process"] --> Console["Configure platform console"]
-    Console --> Parse["Parse Cli arguments"]
-    Parse --> Runtime["Create Tokio runtime"]
-    Runtime --> Select{"Command supplied?"}
-    Select -->|"no"| Legacy["Run legacy agent path"]
-    Select -->|"yes"| Dispatch["Dispatch selected workflow"]
-    Dispatch --> Install["Install or authenticate"]
-    Dispatch --> Health["Run doctor health check"]
-    Dispatch --> Service["Manage service or agent execution"]
+    Process["Operating System Process"] --> Console["Platform Console Configuration"]
+    Console --> Parser["Clap Argument Parser"]
+    Parser --> Runtime["Tokio Runtime"]
+    Runtime --> Dispatcher["CLI Dispatcher"]
+    Dispatcher --> Install["Install Handler"]
+    Dispatcher --> Auth["Auth Handler"]
+    Dispatcher --> Doctor["Healthcheck Handler"]
+    Dispatcher --> Uninstall["Uninstall Handler"]
+    Dispatcher --> Service["Service Runner"]
+    Dispatcher --> Permissions["Permission Handler"]
+    Dispatcher --> Restart["Restart Handler"]
+    Dispatcher --> Legacy["Legacy Agent Runner"]
 ```
 
-## Command Surface
+### Component Responsibilities
 
-| Command | Visibility | Entrypoint behavior |
+| Component | Responsibility | Invocation |
 | --- | --- | --- |
-| `install` | Public | Converts installation flags into `InstallConfigParams` and invokes the installation workflow. |
-| `auth` | Public | Uses the same installation argument shape to authenticate a client installed without initial parameters. |
-| `uninstall` | Public | Invokes the asynchronous uninstallation workflow. |
-| `doctor` | Public | Runs diagnostics against the installed agent configuration. |
-| `run` | Hidden | Starts the agent directly rather than through the system service manager. |
-| `run-as-service` | Hidden | Starts the service-specific agent path. |
-| `check-permissions` | Hidden | Executes the permission-check workflow. |
-| `restart-service` | Hidden | Runs the service restart path, intended for detached use while applying feature flags. |
-| no command | Compatibility path | Runs the legacy direct-agent behavior. |
+| `Cli` | Defines the top-level parser and optional subcommand | Internal parser state |
+| `InstallArgs` | Captures install and authentication parameters | `install` and `auth` commands |
+| `Commands` | Enumerates supported operations | Parsed by `Cli` |
+| `run` | Configures the console, parses arguments, creates the runtime, and dispatches | Public entrypoint |
+| `install::run` | Performs installation | `install` |
+| `auth::run` | Authenticates an installed client | `auth` |
+| `healthcheck::run` | Runs the environment doctor flow | `doctor` |
+| `uninstall::run` | Removes the client service | `uninstall` |
+| `agent::run_as_service` | Starts the client under a service manager | Hidden `run-as-service` |
+| `agent::run_legacy` | Runs the legacy no-subcommand path | No command |
+| `permissions::run` | Checks required process permissions | Hidden `check-permissions` |
+| `restart::run` | Stops and starts the client service | Hidden `restart-service` |
 
-The hidden commands remain parseable because system-service management and internal restart flows invoke the same binary. They are intentionally omitted from normal command help.
+The handler implementations are separate from the dispatcher. This separation keeps command parsing stable while allowing service, installation, and diagnostic behavior to evolve independently.
 
-## Installation and Authentication Inputs
+## Command Model
 
-Both `install` and `auth` accept the internal `InstallArgs` structure, which maps directly to `InstallConfigParams`. The supported flags are:
-
-| Flag | Purpose |
-| --- | --- |
-| `--serverUrl` | Supplies the server URL. |
-| `--initialKey` | Supplies the initial registration key. |
-| `--logKey` | Supplies the log-stream key; the code notes that it is fetched after registration when absent. |
-| `--localMode` | Enables local mode; it defaults to `false`. |
-| `--orgId` | Supplies the organization identifier. |
-| `--userId` | Supplies the user identifier. |
-| `--tag` | Adds a tag; the option may be repeated because it is collected as a list. |
-| `--remote-access-mode` | Sets the remote-access mode to apply after registration. |
-
-The entrypoint passes values through without implementing registration, credential exchange, persistence, or remote-access policy. Those concerns belong to the invoked installation and authentication workflows.
-
-## Diagnostics and Automatic Remediation
-
-The CLI module includes helpers used by diagnostic command paths:
-
-- `init_logging` initializes the general logging configuration and exits the process with status 1 if setup fails.
-- `init_file_logging` performs file-only logging setup with the same fail-fast behavior.
-- `heal_if_needed` inspects diagnostic `CheckResult` values, skips remediation when none are pending, and otherwise blocks on asynchronous healing through the Tokio runtime.
-- `print_heal_outcomes` renders each remediation outcome. The currently represented remediation is WebView2 Runtime installation, reported as fixed or failed.
+The parser uses Clap's `Parser`, `Args`, and `Subcommand` derives. The top-level command is optional, which is significant: invoking the executable without a subcommand does not produce a usage error. Instead, it enters the legacy agent path.
 
 ```mermaid
 flowchart LR
-    Doctor["Doctor command"] --> Checks["Diagnostic check results"]
-    Checks --> Pending{"Pending remediation?"}
-    Pending -->|"no"| Complete["Return diagnostic result"]
-    Pending -->|"yes"| Heal["Run asynchronous healing"]
-    Heal --> Report["Print healing outcomes"]
-    Report --> Complete
+    Invocation["Client Invocation"] --> HasCommand{"Subcommand Present?"}
+    HasCommand -->|"Yes"| Known["Parse Commands"]
+    HasCommand -->|"No"| Legacy["Run Legacy Agent"]
+    Known --> Install["Install"]
+    Known --> Auth["Auth"]
+    Known --> Doctor["Doctor"]
+    Known --> Uninstall["Uninstall"]
+    Known --> RunService["Run As Service"]
+    Known --> CheckPermissions["Check Permissions"]
+    Known --> Restart["Restart Service"]
 ```
 
-## Runtime Boundaries and Failure Behavior
+The visible commands are:
 
-Cli Entrypoint creates a single runtime before command dispatch and passes a reference to workflows that need asynchronous work. The service-only path is called without that runtime reference, matching its separate service execution boundary. Parsing errors and runtime construction errors are propagated through `anyhow::Result`. Logging initialization failures are handled differently: they are printed to standard error and terminate the process immediately with exit status 1.
+| Command | Visibility | Purpose |
+| --- | --- | --- |
+| `install` | Public | Installs the OpenFrame client as a system service. |
+| `auth` | Public | Authenticates an installed client with its tenant, typically after a parameterless install. |
+| `uninstall` | Public | Uninstalls the OpenFrame client service. |
+| `doctor` | Public | Runs an environment health check using the installed agent configuration. |
+| `run-as-service` | Hidden | Runs the client as directed by the service manager. |
+| `check-permissions` | Hidden | Checks whether the current process has required permissions. |
+| `restart-service` | Hidden | Stops and starts the service so changes such as feature flags can take effect. |
 
-`banner::print` is deliberately independent of the command router. It emits escape sequences for OpenFrame branding and resets terminal formatting before returning; it does not parse arguments, initialize logging, or alter command execution.
+The hidden commands remain part of the parser because service managers and internal client flows invoke them directly. They are not intended as the primary user-facing interface.
 
-## Placement in the Client
+## Installation And Authentication Arguments
 
-Cli Entrypoint is the front door to the Rust client library. It delegates to command-specific modules named `agent`, `auth`, `healthcheck`, `install`, `permissions`, `restart`, and `uninstall`, and it relies on the doctor, logging, platform, installation-configuration, and remote-access model layers. The module does not itself connect to tenant services or execute agent workloads.
+`InstallArgs` is shared by `install` and `auth`. Its `to_params` method copies parsed values into `InstallConfigParams`, preserving the command-line representation as the installation configuration service's input.
+
+| CLI option | Stored field | Meaning |
+| --- | --- | --- |
+| `--serverUrl` | `server_url` | Tenant or server URL used by the client. |
+| `--initialKey` | `initial_key` | Initial key used during setup or authentication. |
+| `--logKey` | `log_key` | Log-stream key. When absent, the key can be fetched after registration. |
+| `--localMode` | `local_mode` | Enables local mode when the `local-mode` feature is compiled in. |
+| `--orgId` | `org_id` | Organization identifier. |
+| `--userId` | `user_id` | User identifier. |
+| `--tag` | `tags` | Repeated device tags. |
+| `--remote-access-mode` | `remote_access_mode` | Remote-access mode to apply after device registration. Clap validates it as a `RemoteAccessMode` value. |
+
+`--tag` is represented as a vector, so callers can provide the option more than once. The local-mode field is compile-time conditional: builds without the `local-mode` feature always pass `false` to `InstallConfigParams`.
 
 ```mermaid
 flowchart TD
-    Cli["Cli Entrypoint"] --> Agent["Agent workflow"]
-    Cli --> Install["Install workflow"]
-    Cli --> Auth["Authentication workflow"]
-    Cli --> Doctor["Doctor workflow"]
-    Cli --> Uninstall["Uninstall workflow"]
-    Cli --> Permissions["Permission workflow"]
-    Cli --> Restart["Restart workflow"]
-    Cli --> Platform["Platform console configuration"]
-    Cli --> Logging["Logging initialization"]
+    Args["InstallArgs"] --> Copy["Clone Parsed Values"]
+    Copy --> Params["InstallConfigParams"]
+    Params --> InstallFlow["Installation Or Authentication Flow"]
+    Tags["Repeated --tag Options"] --> Params
+    Mode["Remote Access Mode"] --> Params
 ```
 
-## Maintenance Notes
+## Runtime And Dispatch Flow
 
-- Add a new operational command by extending the Clap `Commands` enum and adding a corresponding dispatch arm in `run`.
-- Keep `InstallArgs::to_params` synchronized with `InstallConfigParams` whenever installation or authentication inputs change.
-- Preserve the no-subcommand legacy path unless compatibility with existing invocation patterns is intentionally retired.
-- Treat hidden service commands as an internal interface: changes may affect service-manager integration, detached restart flows, and updater behavior.
-- Keep the banner output isolated from routing logic so terminal presentation cannot affect lifecycle behavior.
+The public `run` function performs a consistent sequence:
+
+1. Calls `crate::platform::configure_console()` so console behavior is prepared for the host platform.
+2. Calls `Cli::parse()` to read and validate process arguments.
+3. Creates a Tokio runtime with `Runtime::new()`.
+4. Matches the parsed command.
+5. Passes the runtime to asynchronous handlers, or invokes synchronous handlers directly where appropriate.
+6. Returns `Ok(())` after the selected handler returns.
+
+The runtime is created before command dispatch even for commands whose visible handler does not require asynchronous work. This gives the dispatch boundary one consistent runtime contract and allows the service and diagnostic paths to call asynchronous operations.
+
+```mermaid
+sequenceDiagram
+    participant OS as Operating System
+    participant CLI as Cli Entrypoint
+    participant Clap as Clap Parser
+    participant RT as Tokio Runtime
+    participant Handler as Command Handler
+
+    OS->>CLI: Invoke executable
+    CLI->>CLI: Configure platform console
+    CLI->>Clap: Parse arguments
+    Clap-->>CLI: Parsed command or no command
+    CLI->>RT: Create runtime
+    CLI->>Handler: Dispatch selected operation
+    Handler-->>CLI: Return result
+    CLI-->>OS: Return success or error
+```
+
+## Error And Exit Behavior
+
+`run` returns `anyhow::Result<()>`. The command handlers' errors therefore propagate through the entrypoint to the executable caller rather than being converted into command-specific result types in this module.
+
+The logging helpers have a different failure policy:
+
+- `init_logging` calls `crate::logging::init(None, None)`.
+- `init_file_logging` calls `crate::logging::init_file_only(None, None)`.
+- If either initialization call fails, the helper writes an error to standard error and terminates the process with exit code `1`.
+
+This distinction is deliberate. A command operation can return an error to its caller, while failure to initialize required logging is treated as fatal by the helper functions.
+
+## Doctor Healing Support
+
+The module includes helpers that support automatic remediation after diagnostic checks:
+
+- `heal_if_needed` checks whether any `CheckResult` contains a pending remediation.
+- If no remediation is pending, it returns without output or asynchronous work.
+- If remediation is pending, it prints a progress message, runs `crate::doctor::healing::heal` on the Tokio runtime, and prints each result.
+- `print_heal_outcomes` currently maps `Remediation::InstallWebview2` to a human-readable label.
+- A healed remediation is reported with `[+]`; a failed remediation is reported with `[x]` and the associated error.
+
+```mermaid
+flowchart TD
+    Results["Doctor Check Results"] --> Pending["Find Pending Remediations"]
+    Pending -->|"None"| Return["Return Without Healing"]
+    Pending -->|"One Or More"| Start["Print Healing Notice"]
+    Start --> Heal["Run Healing On Tokio Runtime"]
+    Heal --> Outcomes["Print Healing Outcomes"]
+    Outcomes --> Fixed["Healed"]
+    Outcomes --> Failed["Failed With Error"]
+```
+
+The provided entrypoint code does not define the individual diagnostic checks or the remediation implementation. Those responsibilities remain in the doctor and healing subsystems; this module coordinates their use and presents concise command-line feedback.
+
+## Legacy And Service Execution
+
+The optional command design supports two operational modes:
+
+- **Managed mode:** a service manager invokes the hidden `run-as-service` command, which delegates to `agent::run_as_service()`.
+- **Legacy mode:** an invocation without a subcommand delegates to `agent::run_legacy(&rt)`.
+
+This preserves compatibility with existing client installations while exposing explicit commands for installation, authentication, diagnostics, and lifecycle operations.
+
+## Configuration And Dependency Boundaries
+
+The module depends on the following boundaries:
+
+- **Platform boundary:** `crate::platform::configure_console()` prepares host-specific console behavior.
+- **Installation boundary:** `InstallConfigParams` receives normalized install and auth arguments.
+- **Doctor boundary:** `CheckResult`, `Remediation`, `HealOutcome`, and `HealResult` represent diagnostics and remediation outcomes.
+- **Logging boundary:** `crate::logging::init` and `crate::logging::init_file_only` own logging setup.
+- **Runtime boundary:** Tokio supplies the executor used by asynchronous handlers.
+- **Command boundaries:** the private `agent`, `auth`, `healthcheck`, `install`, `permissions`, `restart`, and `uninstall` modules implement the selected operation.
+
+```mermaid
+flowchart LR
+    Entrypoint["Cli Entrypoint"] --> Platform["Platform Console"]
+    Entrypoint --> Config["Install Configuration"]
+    Entrypoint --> Doctor["Doctor And Healing"]
+    Entrypoint --> Logging["Logging"]
+    Entrypoint --> Tokio["Tokio Runtime"]
+    Entrypoint --> Commands["Command Implementations"]
+```
+
+## Operational Considerations
+
+- Use `install` for a new service installation and `auth` when a previously parameterless installation needs tenant authentication.
+- Treat `run-as-service`, `check-permissions`, and `restart-service` as internal integration commands because Clap hides them from normal help output.
+- Preserve the no-subcommand behavior when changing the parser; removing the optional command would break the legacy agent path.
+- Keep option names stable because installation automation depends on the camel-case spellings such as `--serverUrl` and `--initialKey`.
+- When adding a new remediation variant, update the label mapping in `print_heal_outcomes` so command-line output remains understandable.
+- When changing asynchronous handler behavior, keep the single runtime creation and dispatch contract in mind.
+
+## Summary
+
+Cli Entrypoint is the OpenFrame client's process-level adapter. It turns command-line input into typed command arguments, establishes the runtime and console environment, and delegates execution to the appropriate client subsystem. Its most important compatibility behavior is the optional subcommand: explicit commands support modern lifecycle operations, while an empty command line continues to launch the legacy client agent.

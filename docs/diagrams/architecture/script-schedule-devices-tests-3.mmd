@@ -1,0 +1,14 @@
+sequenceDiagram
+    participant Test as Test
+    participant API as ScriptScheduleApi
+    participant Tenant as Tenant API
+    Test->>API: Query schedule devices
+    API->>Tenant: Load assigned and available devices
+    Tenant-->>API: Picker state
+    API-->>Test: ScheduleDevices
+    Test->>API: Add device IDs
+    API->>Tenant: Persist assignment
+    Tenant-->>API: Updated schedule
+    API-->>Test: ScriptSchedule with deviceCount
+    Test->>API: Query schedule devices again
+    API-->>Test: Device appears assigned

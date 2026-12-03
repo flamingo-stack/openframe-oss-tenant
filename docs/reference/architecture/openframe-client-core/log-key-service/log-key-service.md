@@ -1,158 +1,245 @@
 # Log Key Service
 
-The Log Key Service is an OpenFrame Client background worker that obtains and rotates the per-tenant credential used by the agent log stream. It runs on managed devices after registration and authentication, persists a replacement key only when it differs from the stored value, removes the no-longer-needed enrollment key, and requests a safe client restart so log streaming can start with the new credential.
+The Log Key Service is a background component of the OpenFrame client that obtains and persists the tenant-specific key used to stream client logs. It runs from the `openframe_agent_lib` artifact in the OpenFrame OSS Library and is used by this repository's OpenFrame client.
 
-The implementation is supplied by the OpenFrame OSS Library as part of the `openframe_agent_lib` Cargo dependency. The tenant repository assembles and runs it through the OpenFrame Client service. The source implementation is [`log_key_service.rs`](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/clients/openframe-client/src/services/log_key_service.rs).
+The service coordinates four concerns:
 
-## Responsibilities
+- Detecting whether the initial configuration contains a usable log key.
+- Fetching a replacement key from the tenant API with the registered agent access token.
+- Persisting a changed key and removing the no-longer-needed enrollment key.
+- Requesting a client restart so the log-stream component reloads the key.
 
-- Detect whether the persisted configuration has no log-stream key.
-- Call `GET /clients/agent/log-key` with the registered agent's bearer access token.
-- Validate that a successful response contains a nonempty `key` field.
-- Retry failed retrievals using a 30-second initial delay and a maximum 10-minute delay, while respecting device deactivation.
-- Persist a new key atomically through the initial-configuration service.
-- Avoid restarting when the server returns the already-stored key.
-- Clear the enrollment key after a device has a usable log key.
-- Wait for an explicit log-stream connection failure before attempting replacement of an existing key.
-- Request a drained restart after a changed key is saved, because the log stream reads its key only during startup.
+The implementation is defined in the upstream library source: [Log Key Service source](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/services/log_key_service.rs).
 
-## Position in the Client
+## Role in the OpenFrame Client
 
-```mermaid
-flowchart TD
-    ClientStart["OpenFrame Client startup"] --> StreamManager["Log streaming run manager"]
-    ClientStart --> Registration["Registration processor"]
-    Registration --> Authentication["Authentication processor"]
-    Authentication --> LogKeyService["Log Key Service"]
-    StreamManager --> NatsStream["NATS log stream"]
-    NatsStream -->|"connection failure"| LogKeyService
-    LogKeyService --> ConfigService["Initial configuration service"]
-    LogKeyService --> AgentConfig["Agent configuration service"]
-    LogKeyService --> ApiEndpoint["Client API log-key endpoint"]
-    LogKeyService --> RestartGate["Restart gate"]
-    RestartGate --> ClientStart
-```
+The Log Key Service belongs to the client service layer. It is not an HTTP server and does not publish a standalone artifact from this repository. Instead, the tenant's OpenFrame client runs the implementation supplied by the pinned `openframe_agent_lib` dependency.
 
-The client initializes the log streaming run manager before registration and authentication. After authentication succeeds, it starts the Log Key Service because key retrieval requires the agent access token. The log streaming manager receives the same service instance and signals it when a stream connection attempt fails.
-
-## Main Components
-
-| Component | Role |
-|---|---|
-| `LogKeyService` | Holds the HTTP client, API base URL, configuration services, deactivation state, retry timing, and a notification used for stream failures. |
-| `new` | Creates a service with the fixed retry policy: 30 seconds initially, capped at 600 seconds. |
-| `start` | Spawns the background worker and asks the restart gate to drain and restart after the worker saves a different key. |
-| `connect_failed` | Receives a failure signal from log streaming and wakes one waiter so the worker can obtain a replacement key. |
-| `run` | Selects the initial retrieval or failure-driven renewal path, retries retrieval, saves changed values, and coordinates subsequent waits. |
-| `fetch_log_key` | Performs the authenticated API request, limits returned error-body logging to 200 characters, parses the response, and rejects empty keys. |
-
-## Dependencies and Boundaries
+The service starts after device registration. If a log key is absent, it begins fetching immediately. If a key already exists, it waits until the log-stream path reports a failed connection before attempting to obtain a replacement. Once a different key is saved, the service asks the client to restart because the log stream reads its key only during startup.
 
 ```mermaid
 flowchart LR
-    LogKeyService["Log Key Service"] -->|"reads and saves keys"| InitialConfig["Initial configuration service"]
-    LogKeyService -->|"gets bearer token"| AgentConfig["Agent configuration service"]
-    LogKeyService -->|"GET request"| ClientApi["Client API"]
-    LogKeyService -->|"stops retries when applicable"| Deactivation["Deactivation service"]
-    LogKeyService -->|"notified on failed connection"| LogStream["Log streaming run manager"]
-    LogKeyService -->|"drain and request"| RestartGate["Restart gate"]
-    RestartGate --> ServiceManager["Platform service manager"]
+    Client["OpenFrame Client"] --> Service["Log Key Service"]
+    Service --> Config["Initial Configuration Service"]
+    Service --> Agent["Agent Configuration Service"]
+    Service --> Api["Tenant API"]
+    Service --> Restart["Restart Gate"]
+    Service --> Deactivation["Deactivation Service"]
+    Stream["Log Stream"] -->|"connection failure"| Service
 ```
 
-### Initial Configuration Service
+## Components and Responsibilities
 
-The Log Key Service reads the log key with `get_log_key`, writes a replacement using `save_log_key`, and calls `clear_initial_key` after a device has an available log key. The configuration service serializes read-modify-write updates, preventing concurrent configuration changes from losing fields.
+### `LogKeyService`
 
-The enrollment key is intentionally removed only after the service considers the log-key state usable. Failure to clear it is logged as a warning and does not invalidate the saved log key or halt processing.
+`LogKeyService` owns the background workflow and the state required to perform it:
 
-### Agent Configuration Service
+- An HTTP client for the tenant API request.
+- A base URL used to construct the log-key endpoint.
+- An `InitialConfigurationService` for reading and saving the log key and clearing the initial key.
+- An `AgentConfigurationService` for retrieving the current access token.
+- A shared `DeactivationService` passed to the retry helper.
+- Retry timing, initialized to 30 seconds initially and 10 minutes maximum.
+- A `Notify` signal used to wake the workflow after a log-stream connection failure.
 
-Before contacting the backend, the worker asynchronously obtains the agent access token. It uses that token exclusively in an `Authorization: Bearer` request header; the log key itself is received in the response body and is not included in the request URL.
+The service stores no separate in-memory copy of the key. The saved value in the initial configuration remains the source of truth when deciding whether the server returned a new key.
 
-### Log Streaming and Restart Coordination
+### `new`
 
-The log stream starts before authentication because it is established during client startup. The Log Key Service bridges that timing gap:
+`new` constructs the service from its runtime dependencies and applies the module's fixed retry policy:
 
-- If the configured log key is missing, it fetches a key as soon as it starts after authentication.
-- If a key already exists, it clears the enrollment key and waits for the log stream to report a failed connection.
-- Once a different key is persisted, `start` invokes `drain_and_request` on the restart gate. This permits ongoing guarded work to drain before the client performs its detached restart handoff.
+| Setting | Value |
+| --- | --- |
+| Initial retry delay | 30 seconds |
+| Maximum retry delay | 600 seconds, or 10 minutes |
+| Connection-failure signal | A Tokio `Notify` instance |
 
-## Retrieval and Renewal Flow
+The constructor does not fetch a key or start a task. Network activity begins only after `start` is called.
 
-```mermaid
-sequenceDiagram
-    participant Client as OpenFrame Client
-    participant Stream as Log Stream
-    participant Service as Log Key Service
-    participant Config as Initial Configuration
-    participant Auth as Agent Configuration
-    participant Api as Client API
-    participant Gate as Restart Gate
-    Client->>Stream: Start log stream
-    Client->>Service: Start after authentication
-    alt log key is missing
-        Service->>Service: Begin fetch loop
-    else log key is present
-        Service->>Config: Clear enrollment key
-        Stream->>Service: Notify connection failed
-    end
-    Service->>Auth: Read access token
-    Service->>Api: GET log-key with bearer token
-    Api-->>Service: JSON key response
-    Service->>Config: Compare and save changed key
-    Service->>Config: Clear enrollment key
-    Service->>Gate: Drain work and request restart
-    Gate-->>Client: Restart client process
-    Client->>Stream: Start stream with saved key
-```
+### `start`
 
-## State and Decision Flow
+`start` takes an `Arc<LogKeyService>` and a `RestartGate`, then spawns the asynchronous workflow. When the workflow finishes, it logs that the client is restarting and calls `drain_and_request` on the restart gate.
+
+The workflow finishes only after a key different from the currently saved key has been persisted. Consequently, a successful `start` run represents both key acquisition and a requested client restart.
+
+### `connect_failed`
+
+`connect_failed` signals that a log-stream connection attempt failed. The service uses this signal in the path where a key is already present, and again between repeated fetch attempts. A rejected or expired key is explicitly treated as one possible reason for a stream connection failure.
+
+The signal is delivered through Tokio `Notify::notify_one`, so the service is event-driven rather than continuously polling at a short interval.
+
+## Key Acquisition Workflow
+
+The workflow has two entry paths.
+
+1. **No usable key is saved:** the service logs that background fetching is starting and immediately attempts the request.
+2. **A key is already saved:** the service clears the initial enrollment key, waits for `connect_failed`, and then attempts the request.
+
+After every successful request, the returned key is compared with the persisted key. An unchanged key does not complete the workflow. The service waits for the maximum retry interval and then waits for another connection-failure notification before trying again. A changed key is saved, the initial key is cleared, and the workflow returns.
 
 ```mermaid
 flowchart TD
-    Start["Service starts after authentication"] --> HasKey{"Stored log key missing?"}
-    HasKey -->|"yes"| Fetch["Fetch a log key"]
-    HasKey -->|"no"| ClearInitial["Clear enrollment key"]
-    ClearInitial --> WaitFailure["Wait for stream failure"]
+    Start["Service starts"] --> Missing{"Usable log key missing?"}
+    Missing -->|"Yes"| Fetch["Fetch log key"]
+    Missing -->|"No"| Clear["Clear initial enrollment key"]
+    Clear --> WaitFailure["Wait for log-stream connection failure"]
     WaitFailure --> Fetch
-    Fetch --> Retry["Retry retrieval until settled"]
-    Retry --> Response{"Different nonempty key returned?"}
-    Response -->|"no"| Delay["Wait maximum retry interval"]
-    Delay --> WaitFailure
-    Response -->|"yes"| Save["Save log key"]
-    Save --> ClearSavedInitial["Clear enrollment key"]
-    ClearSavedInitial --> Restart["Drain work and request restart"]
+    Fetch --> Retry["Retry through backend retry policy"]
+    Retry --> Compare{"Returned key differs?"}
+    Compare -->|"No"| Delay["Wait up to 10 minutes"]
+    Delay --> WaitNext["Wait for connection-failure notification"]
+    WaitNext --> Fetch
+    Compare -->|"Yes"| Save["Save log key"]
+    Save --> ClearSaved["Clear initial enrollment key"]
+    ClearSaved --> Restart["Request client restart"]
 ```
 
-A response matching the persisted key is not treated as a rotation. The worker logs that condition, waits for the maximum retry interval, then waits for another connection-failure signal before making another attempt. A local persistence error is logged and follows the same wait-and-retry path.
+## HTTP Request Contract
 
-## Failure Handling
+The service constructs the request URL as:
 
-| Condition | Behavior |
-|---|---|
-| Transport failure, token lookup failure, or unsuccessful HTTP response | The retry helper retries with bounded backoff and deactivation awareness. |
-| Non-success API response | The error includes the HTTP status and at most 200 characters of the response body. |
-| Invalid JSON or missing response field | Retrieval fails and enters the retry policy. |
-| Empty `key` value | Explicitly rejected before persistence. |
-| Unchanged key | No restart; wait before responding to a later stream-failure signal. |
-| Cannot save the key | Log an error and continue the renewal loop. |
-| Cannot clear enrollment key | Log a warning; do not discard the valid log key or block restart. |
-| Deactivation in progress | The retry operation is governed by the deactivation service rather than continuing uncontrolled backend calls. |
+```text
+{base_url}/clients/agent/log-key
+```
 
-## Operational Notes
+It obtains an access token from `AgentConfigurationService` and sends it as a bearer token in the `Authorization` header. The request is a `GET` request.
 
-- The endpoint is formed by appending `/clients/agent/log-key` to the configured base URL. Ensure the base URL is configured without an unintended trailing path segment.
-- The service deliberately does not expose the fetched key in normal informational logs. Maintain that property when extending diagnostics or error reporting.
-- A key update requires a restart by design. Changing live stream behavior without also changing the stream initialization contract could leave it using stale credentials.
-- A single `Notify` wake-up is used for each reported stream failure. Failure reporters should call `connect_failed` when a connection attempt fails, rather than polling the key endpoint.
+A successful response must deserialize into an object with a non-empty `key` property:
 
-## Maintenance Guidance
+```json
+{
+  "key": "tenant-specific-log-stream-key"
+}
+```
 
-When changing this module, preserve these invariants:
+The response body is represented internally by the private `LogKeyResponse` type. It is not part of the public service API.
 
-1. Authentication must complete before attempting retrieval, because the endpoint is accessed with the agent access token.
-2. Persist only a nonempty key that differs from the stored value.
-3. Do not request a restart for an unchanged key.
-4. Remove the enrollment key only after a registered device has an established log-key path.
-5. Continue to route restarts through the restart gate so script execution, tool operations, package upgrades, and client updates can drain safely.
-6. Keep error-body truncation and avoid logging credentials.
+### Error Handling
+
+The service treats the following conditions as failures:
+
+- Failure to obtain the access token.
+- Failure to send the HTTP request.
+- Any non-success HTTP status.
+- Failure to deserialize the response body.
+- A successful response whose `key` value is empty.
+
+For a non-success HTTP status, the error includes the HTTP status and at most the first 200 characters of the response body. This bounds diagnostic output while preserving a short server-provided explanation.
+
+The fetch operation is passed to `retry_until_settled` together with the `DeactivationService` and the configured retry timing. Thus, transient backend failures are handled by the shared retry mechanism rather than by a one-shot request.
+
+## Persistence and Key Transition
+
+The service uses `InitialConfigurationService` for key state transitions:
+
+1. Read the saved log key.
+2. Compare it with the server response.
+3. If the values differ, save the new log key.
+4. Clear the initial enrollment key.
+5. Return control to `start`, which requests a restart.
+
+The initial enrollment key is removed for a registered device because it is no longer needed once the tenant log-stream key is available. Failure to clear that key is logged as a warning and does not prevent the newly fetched log key from being used.
+
+If saving the new key fails, the service logs the error, waits, and continues the acquisition loop. It does not request a restart until persistence succeeds.
+
+## State and Event Model
+
+The service has no explicit public state enum. Its effective states are derived from configuration and notifications:
+
+| State | Condition | Next action |
+| --- | --- | --- |
+| Initial | `start` has been called | Inspect the saved log key |
+| Waiting for stream failure | A non-empty key already exists | Wait for `connect_failed` |
+| Fetching | A fetch attempt is active | Request the key with the agent token |
+| Retry waiting | Fetch failed or the returned key is unchanged | Follow retry timing and wait for the next trigger |
+| Persisting | A different key was returned | Save the key and clear the initial key |
+| Restart requested | The new key was saved | Drain and request a client restart |
+
+```mermaid
+stateDiagram-v2
+    [*] --> Inspecting
+    Inspecting --> WaitingForFailure: key already exists
+    Inspecting --> Fetching: key is missing
+    WaitingForFailure --> Fetching: connect_failed
+    Fetching --> Persisting: different non-empty key
+    Fetching --> RetryWaiting: request or response failure
+    Fetching --> RetryWaiting: saved key unchanged
+    RetryWaiting --> WaitingForFailure: retry delay elapsed
+    RetryWaiting --> Fetching: retry path continues
+    Persisting --> RestartRequested: save succeeds
+    Persisting --> RetryWaiting: save fails
+    RestartRequested --> [*]
+```
+
+## Dependency Relationships
+
+The service depends on the following client-layer collaborators:
+
+- **Initial Configuration Service:** reads the current log key, saves a replacement, and clears the initial enrollment key.
+- **Agent Configuration Service:** supplies the registered agent access token.
+- **Deactivation Service:** participates in the shared backend retry policy.
+- **Log Stream:** reports failed connection attempts through `connect_failed`.
+- **Restart Gate:** receives the restart request after a successful key transition.
+- **Tenant API:** returns the tenant-specific log-stream key.
+
+The service uses `reqwest::Client` for HTTP, Tokio for task scheduling, sleeping, and notification, `serde` for response deserialization, `anyhow` for contextual errors, and `tracing` for informational, warning, and error logs.
+
+```mermaid
+flowchart TD
+    Config["Initial Configuration Service"] --> Service["Log Key Service"]
+    Agent["Agent Configuration Service"] --> Service
+    Deactivation["Deactivation Service"] --> Service
+    Stream["Log Stream"] -->|"connect_failed"| Service
+    Service -->|"GET with bearer token"| Tenant["Tenant API"]
+    Service -->|"save changed key"| Config
+    Service -->|"drain and request"| Gate["Restart Gate"]
+```
+
+## Security Considerations
+
+The access token is sent only as an `Authorization: Bearer` header to the configured tenant API URL. The returned log key is persisted through the initial configuration service and should therefore be protected by that service's storage and permissions policies.
+
+The service deliberately removes the initial enrollment key after registration or after a successful key transition. This reduces the amount of obsolete enrollment material retained on disk. Operators should treat both the access token and the persisted log key as credentials and avoid exposing request headers or configuration files in diagnostics.
+
+Error reporting limits non-success response bodies to 200 characters, but server responses may still contain sensitive information. Log collection and log forwarding policies should account for that possibility.
+
+## Operational Behavior
+
+### Startup
+
+The service is intended to start after the device has registered and has access to agent credentials. Starting it before registration can prevent token acquisition or produce repeated retry activity because the agent access token is not available.
+
+### Reconnection
+
+When the existing key is rejected or otherwise cannot establish the log stream, the stream component should call `connect_failed`. The Log Key Service then fetches the server's current key. If the server still returns the same key, the service does not restart the client unnecessarily.
+
+### Restart Semantics
+
+The log-stream component reads its key only at client startup. For that reason, saving a new key is not sufficient by itself. The service requests a restart only after the changed key has been persisted successfully, ensuring that the next client process can read the new value.
+
+### Failure Diagnosis
+
+Useful signals when diagnosing the service include:
+
+- `Log key missing in config, starting background fetch` indicates the missing-key path.
+- `Server still returns the saved log key` indicates that the server response did not change local state.
+- `Failed to save log key` indicates a local persistence failure.
+- `Failed to clear the initial key` indicates cleanup failure after registration or key rotation.
+- `Restarting the client to stream logs with the new log key` indicates a completed key transition and restart request.
+- `Failed to fetch log key` or an HTTP status error indicates an API, authentication, network, or response-contract problem.
+
+## Testing Boundary
+
+The source file includes a test module in `log_key_service_tests.rs`. The provided component listing identifies the service implementation and its public constructor, start method, and connection-failure signal. Behavioral tests should preserve the following invariants:
+
+- A missing key triggers fetching without waiting for a stream failure.
+- An existing key causes the service to wait for `connect_failed`.
+- An unchanged server key does not request a restart.
+- A changed key is persisted before a restart is requested.
+- Empty server keys are rejected.
+- Non-success responses include bounded response-body diagnostics.
+- Initial-key cleanup failures do not discard a successfully saved log key.
+
+## Source and Version Context
+
+The implementation is supplied by the OpenFrame OSS Library's `openframe_agent_lib` artifact. The repository ecosystem records that this tenant consumes `openframe_agent_lib` version `v0.0.5` and consumes the related OpenFrame OSS Library Maven artifacts at version `7.0.11`. The source link above points to the exact upstream revision represented by the provided component code.

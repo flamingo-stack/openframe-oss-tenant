@@ -1,11 +1,16 @@
-flowchart TD
-    Manager["Machine Heartbeat Run Manager"] -->|"owns"| Interval["60 second interval"]
-    Manager -->|"limits to 30 seconds"| Attempt["Publish attempt"]
-    Attempt --> Publisher["Machine Heartbeat Publisher"]
-    Publisher --> Config["Agent configuration service"]
-    Publisher --> Message["Machine heartbeat message"]
-    Publisher --> NatsPublisher["NATS message publisher"]
-    NatsPublisher --> Connection["NATS connection manager"]
-    Connection --> Broker["NATS"]
-    Broker --> Listener["Machine heartbeat listener"]
-    Listener --> StatusService["Machine status service"]
+sequenceDiagram
+    participant Runtime as Client Runtime
+    participant Manager as Heartbeat Run Manager
+    participant Publisher as Heartbeat Publisher
+    participant NATS as NATS Publisher
+
+    Runtime->>Manager: start()
+    Manager-->>Runtime: return immediately
+    Manager->>Manager: create 60-second interval
+    Manager->>Manager: await next interval tick
+    Manager->>Publisher: publish_heartbeat()
+    Publisher->>NATS: publish heartbeat message
+    NATS-->>Publisher: publish result
+    Publisher-->>Manager: success or error
+    Manager->>Manager: log failure if needed
+    Manager->>Manager: repeat after next tick

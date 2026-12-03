@@ -1,13 +1,8 @@
 flowchart TD
-    Start["Service starts after authentication"] --> HasKey{"Stored log key missing?"}
-    HasKey -->|"yes"| Fetch["Fetch a log key"]
-    HasKey -->|"no"| ClearInitial["Clear enrollment key"]
-    ClearInitial --> WaitFailure["Wait for stream failure"]
-    WaitFailure --> Fetch
-    Fetch --> Retry["Retry retrieval until settled"]
-    Retry --> Response{"Different nonempty key returned?"}
-    Response -->|"no"| Delay["Wait maximum retry interval"]
-    Delay --> WaitFailure
-    Response -->|"yes"| Save["Save log key"]
-    Save --> ClearSavedInitial["Clear enrollment key"]
-    ClearSavedInitial --> Restart["Drain work and request restart"]
+    Config["Initial Configuration Service"] --> Service["Log Key Service"]
+    Agent["Agent Configuration Service"] --> Service
+    Deactivation["Deactivation Service"] --> Service
+    Stream["Log Stream"] -->|"connect_failed"| Service
+    Service -->|"GET with bearer token"| Tenant["Tenant API"]
+    Service -->|"save changed key"| Config
+    Service -->|"drain and request"| Gate["Restart Gate"]

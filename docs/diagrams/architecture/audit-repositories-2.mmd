@@ -1,0 +1,11 @@
+sequenceDiagram
+    participant Service as OpenFrame Service
+    participant Repo as AuditEventRepository
+    participant Data as Spring Data MongoDB
+    participant Store as MongoDB
+    Service->>Repo: Save or query an AuditEvent
+    Repo->>Data: Delegate standard repository operation
+    Data->>Store: Execute MongoDB operation
+    Store-->>Data: Return document or operation result
+    Data-->>Repo: Map result to AuditEvent
+    Repo-->>Service: Return repository result

@@ -1,0 +1,8 @@
+flowchart TD
+    Serialized["Serialized configuration"] --> Deserialize["Serde deserialization"]
+    Deserialize --> Required["Required fields present"]
+    Deserialize --> Defaults["Apply defaults to optional fields"]
+    Required --> State["InitialConfiguration state"]
+    Defaults --> State
+    State --> Serialize["Serde serialization"]
+    Serialize --> Omit["Omit remote_access_mode when None"]

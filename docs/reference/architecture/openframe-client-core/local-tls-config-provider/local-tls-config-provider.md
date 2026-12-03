@@ -1,166 +1,199 @@
 # Local Tls Config Provider
 
-Local Tls Config Provider builds the Rust TLS client configuration used by the OpenFrame client agent when it runs in local development mode. It reads an explicitly configured local certificate-authority file, parses every PEM certificate in that file, and makes those certificates the complete trust store for the agent's NATS connection. It does not expose an API endpoint, persist certificates, or alter the normal production trust path.
+The Local Tls Config Provider module creates a Rustls client configuration for development environments that use a locally generated certificate authority, such as a certificate produced by `mkcert`. It reads the certificate path from the OpenFrame Client's initial configuration, validates that the file exists, parses its PEM-encoded certificates, and installs those certificates into a Rustls root store.
 
-The implementation is supplied by the `openframe_agent_lib` artifact from OpenFrame OSS Library and is executed by this repository's OpenFrame client workload. Its source is [local_tls_config_provider.rs](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/clients/openframe-client/src/services/local_tls_config_provider.rs).
+The module is implemented in the OpenFrame OSS Library and runs as part of the OpenFrame Client in this repository. Its source is [local_tls_config_provider.rs](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/services/local_tls_config_provider.rs).
 
-## Responsibilities and Boundaries
+## Purpose And Scope
 
-| Responsibility | Behavior |
-|---|---|
-| Resolve local trust material | Obtains `local_ca_cert_path` through `InitialConfigurationService`. |
-| Validate configuration | Rejects an empty path and a path that does not exist before reading it. |
-| Build a custom trust store | Reads the selected file, parses PEM certificates, and adds each parsed certificate to an initially empty Rustls root store. |
-| Produce connection configuration | Creates a Rustls `ClientConfig` with the custom root store and no client certificate authentication. |
-| Limit scope to local mode | The NATS connection manager invokes configuration creation only when `local_mode` is enabled. |
+Local Tls Config Provider is a focused adapter between persisted client configuration and the asynchronous NATS client's Rustls configuration:
 
-The provider trusts only the PEM certificates loaded from the configured file. Because the root store starts empty, this configuration does not merge in platform or web-PKI roots. It also configures server-certificate validation roots rather than mutual TLS credentials: `with_no_client_auth()` means no client certificate is presented by this component.
+- It obtains the local CA certificate path from `InitialConfigurationService`.
+- It rejects missing, empty, or non-existent certificate paths before attempting to read them.
+- It parses one or more PEM-encoded certificates from the configured file.
+- It builds a `ClientConfig` with the parsed certificates as trusted roots.
+- It disables client authentication by selecting `with_no_client_auth()`.
 
-## Architecture
+The provider does not generate certificates, write configuration files, authenticate clients with a certificate, or alter the persisted initial configuration.
 
-The agent's persisted initial configuration carries both the local-mode switch and the path to the development CA. `NatsConnectionManager` owns a Local Tls Config Provider and conditionally applies its result to `async_nats::ConnectOptions` before connecting.
+## Position In The OpenFrame Client
+
+The module belongs to the `openframe-client-core` service layer and is supplied by the `openframe_agent_lib` artifact from OpenFrame OSS Library. The repository's ecosystem metadata records `openframe_agent_lib` version `v0.0.5` as an upstream Cargo dependency.
+
+The provider is used when a client needs a development-oriented TLS trust configuration. The persisted configuration is the source of truth for the CA path, while Rustls owns certificate parsing and trust-store construction.
 
 ```mermaid
 flowchart LR
-    ConfigFile["Initial configuration"] --> ConfigService["Initial Configuration Service"]
-    ConfigService --> Provider["Local Tls Config Provider"]
-    ConfigService --> Manager["NATS Connection Manager"]
-    Provider --> CertFile["Configured PEM CA file"]
-    CertFile --> Provider
-    Provider --> RustlsConfig["Rustls ClientConfig"]
-    Manager --> RustlsConfig
-    Manager --> ConnectOptions["NATS connect options"]
-    ConnectOptions --> NatsServer["NATS server"]
+    ConfigService["Initial Configuration Service"] -->|"local CA certificate path"| Provider["Local Tls Config Provider"]
+    Provider -->|"read PEM file"| CertificateFile["Local CA Certificate File"]
+    Provider -->|"add parsed certificates"| RootStore["Rustls Root Certificate Store"]
+    RootStore --> ClientConfig["Rustls Client Configuration"]
+    ClientConfig --> NatsClient["TLS-Enabled Client"]
 ```
 
-### Runtime Dependencies
-
-| Component | Relationship to Local Tls Config Provider |
-|---|---|
-| `InitialConfigurationService` | Constructor dependency. Its `get_local_ca_cert_path()` method returns the persisted certificate path; its local-mode state is checked by the connection manager. |
-| `InitialConfiguration` | Defines persisted `local_mode` and `local_ca_cert_path` fields. Both default safely when omitted during deserialization, but an unset path prevents TLS configuration creation. |
-| `NatsConnectionManager` | Constructs and retains the provider, then calls `create_tls_config()` only for a local-mode NATS connection. It installs the returned configuration on the connection options. |
-| `async_nats::rustls` | Supplies `ClientConfig` and `RootCertStore`, making the generated configuration compatible with the NATS client. |
-| `rustls_pemfile` | Parses one or more PEM certificates from the configured file. |
-
-The standard HTTP-client factory is separate from this path. It creates an HTTP client with a caller-provided invalid-certificate policy, whereas Local Tls Config Provider builds a NATS-specific Rustls configuration with an explicit trust anchor.
-
-## Component Design
+## Components
 
 ### Local Tls Config Provider
 
-`LocalTlsConfigProvider` is a cloneable wrapper around `InitialConfigurationService`. It contains no certificate cache and no mutable trust state. Each `create_tls_config()` call resolves the current configured path and reconstructs a fresh `ClientConfig`, so changes to persisted configuration are observed by later calls.
+`LocalTlsConfigProvider` is a clonable service object containing an `InitialConfigurationService`. It is responsible for resolving the configured certificate path and producing a `rustls` `ClientConfig`.
 
-### Constructor
+The stored dependency is injected through `new`, keeping configuration access separate from TLS construction and making the provider reusable by client components that need the same configuration source.
 
-`new(initial_configuration_service)` stores the configuration service dependency. It performs no file-system access, configuration validation, or certificate parsing. Errors are therefore deferred until configuration creation is requested.
+### New
 
-### Certificate Path Resolution
+`new(initial_configuration_service: InitialConfigurationService) -> LocalTlsConfigProvider` constructs a provider around an existing initial-configuration service. Construction does not read the configuration file or access the certificate filesystem path. Validation is deferred until `create_tls_config` is called.
 
-The internal path-resolution step performs the following checks:
+### Create Tls Config
 
-1. Read `local_ca_cert_path` through `InitialConfigurationService`.
-2. Propagate an error if initial configuration cannot be read.
-3. Reject an empty configured value.
-4. Convert the value to a path and reject it if it does not exist.
-5. Return the original configured string for file loading.
+`create_tls_config(&self) -> Result<ClientConfig>` performs the complete configuration operation:
 
-The existence check does not guarantee that the path is a readable regular PEM file. Readability, content format, and certificate validity are assessed by subsequent operations.
+1. Resolve the CA path through the initial-configuration service.
+2. Reject an empty configured path.
+3. Reject a path that does not exist.
+4. Read the certificate file into memory.
+5. Parse PEM certificate entries with `rustls_pemfile::certs`.
+6. Add every parsed certificate to an empty `RootCertStore`.
+7. Build a `ClientConfig` using the root store and no client authentication.
 
-### TLS Configuration Creation
+The method returns a `ClientConfig` only after all certificates have been read and added successfully. Any failure is returned as an `anyhow::Error` with context describing the failed stage.
 
-`create_tls_config()` reads the resolved path as bytes, places those bytes in an in-memory cursor, and asks the PEM parser for certificates. Every returned certificate is inserted into an empty `RootCertStore`. Finally, it builds a `ClientConfig` using that store and disables client authentication.
+### Get Certificate Path
 
-```mermaid
-flowchart TD
-    Start["NATS connection needs local TLS"] --> LocalMode{"Local mode enabled?"}
-    LocalMode -->|"no"| DefaultPath["Use NATS default connection options"]
-    LocalMode -->|"yes"| ReadPath["Read local CA path"]
-    ReadPath --> PathSet{"Path is non-empty?"}
-    PathSet -->|"no"| EmptyError["Return missing-path error"]
-    PathSet -->|"yes"| Exists{"File exists?"}
-    Exists -->|"no"| MissingError["Return missing-file error"]
-    Exists -->|"yes"| ReadFile["Read PEM file"]
-    ReadFile --> ParsePem["Parse PEM certificates"]
-    ParsePem --> AddRoots["Add certificates to empty root store"]
-    AddRoots --> BuildConfig["Build ClientConfig without client authentication"]
-    BuildConfig --> ApplyConfig["Apply configuration to NATS options"]
-```
+`get_certificate_path(&self) -> Result<String>` is an internal helper. It calls `InitialConfigurationService::get_local_ca_cert_path`, checks the returned string, converts it to a `PathBuf`, and verifies that the path exists.
 
-## Connection Interaction
-
-The provider is not a background service. Its work occurs synchronously while `NatsConnectionManager::connect()` prepares its connection options. A successful result is passed to the NATS library; the provider itself neither opens a socket nor performs a TLS handshake.
-
-```mermaid
-sequenceDiagram
-    participant Manager as NATS Connection Manager
-    participant Initial as Initial Configuration Service
-    participant Provider as Local Tls Config Provider
-    participant File as Local PEM CA File
-    participant Nats as NATS Client
-    Manager->>Initial: is_local_mode()
-    alt local mode enabled
-        Manager->>Provider: create_tls_config()
-        Provider->>Initial: get_local_ca_cert_path()
-        Initial-->>Provider: configured path
-        Provider->>File: read certificate bytes
-        File-->>Provider: PEM certificate data
-        Provider-->>Manager: custom ClientConfig
-        Manager->>Nats: connect with TLS client config
-    else local mode disabled
-        Manager->>Nats: connect with default options
-    end
-```
-
-## Failure Behavior and Diagnostics
-
-Failures are returned as contextual `anyhow` errors to the NATS connection manager. The manager adds a higher-level context indicating that development TLS configuration could not be created, so connection setup fails before a NATS client is established.
-
-| Failure point | Result |
-|---|---|
-| Initial configuration cannot be read | Path resolution fails with context identifying initial configuration access. |
-| `local_ca_cert_path` is empty | Configuration creation fails with an explicit missing-path error. |
-| Configured path does not exist | Configuration creation fails and reports the configured path. |
-| Certificate file cannot be read | Configuration creation fails with the certificate file path in the read context. |
-| PEM parsing fails | Configuration creation fails with certificate parsing context. |
-| A parsed certificate cannot be added | Configuration creation fails with root-store insertion context. |
-| TLS handshake fails after creation | The NATS client reports the connection failure; the provider has already returned its configuration. |
-
-The provider emits informational tracing events while resolving the configured development CA path and while creating the configuration. These events identify the certificate path, so deployment logs should be treated according to the sensitivity of local filesystem layout.
+It does not verify that the path is a regular file, that the file contains a valid CA certificate, or that the certificate is currently trusted by the operating system. Those checks occur later during file reading, PEM parsing, and root-store insertion.
 
 ## Configuration Contract
 
-Local Tls Config Provider relies on the following persisted initial-configuration fields:
+The provider depends on the `local_ca_cert_path` field in the initial configuration. `InitialConfigurationService::get_local_ca_cert_path` reads the current initial configuration and returns that field as a string.
 
-| Field | Required when local mode is used | Meaning |
-|---|---|---|
-| `local_mode` | Yes | Enables the connection manager's custom TLS branch. |
-| `local_ca_cert_path` | Yes | Filesystem path to a readable PEM file containing one or more CA certificates. |
+The effective contract is:
 
-A representative configuration shape is shown below. The path is illustrative only; deployment tooling must supply a path that exists on the agent host.
+| Condition | Result |
+| --- | --- |
+| A non-empty path points to an accessible PEM certificate file | A Rustls client configuration is returned |
+| The configuration field is empty | The operation fails with `local_ca_cert_path is not set in initial configuration` |
+| The path does not exist | The operation fails with a non-existent-file error |
+| The file cannot be read | The operation fails with file-path context |
+| PEM parsing fails | The operation fails with certificate-parsing context |
+| A certificate cannot be added to the root store | The operation fails with root-store context |
 
-```json
-{
-  "local_mode": true,
-  "local_ca_cert_path": "/path/to/development-ca.pem"
-}
+The module treats the configured path as an opaque filesystem path. It does not expand environment variables, resolve relative paths against a custom directory, or select a platform-specific default.
+
+## Certificate Processing Flow
+
+```mermaid
+flowchart TD
+    Start["create_tls_config called"] --> ReadConfig["Read local_ca_cert_path"]
+    ReadConfig --> EmptyCheck{"Path is empty?"}
+    EmptyCheck -->|"Yes"| EmptyError["Return configuration error"]
+    EmptyCheck -->|"No"| ExistsCheck{"Path exists?"}
+    ExistsCheck -->|"No"| MissingError["Return missing-file error"]
+    ExistsCheck -->|"Yes"| ReadFile["Read certificate bytes"]
+    ReadFile --> ParsePem["Parse PEM certificates"]
+    ParsePem --> AddRoots["Add certificates to RootCertStore"]
+    AddRoots --> BuildConfig["Build ClientConfig with no client auth"]
+    BuildConfig --> Success["Return ClientConfig"]
 ```
+
+## TLS Configuration Semantics
+
+The returned configuration is built with the Rustls builder using:
+
+- A newly created `RootCertStore` populated from every certificate returned by the PEM parser.
+- No client authentication, so the provider does not configure a client certificate or private key.
+- Trust rooted only in the configured local CA material for this configuration instance.
+
+This makes the provider appropriate for connecting to development endpoints signed by the configured local CA. It should not be interpreted as a general-purpose system trust-store provider: the implementation does not merge system roots into the explicitly created store.
+
+## Error Handling And Observability
+
+The implementation emits informational tracing messages at the major stages of the operation:
+
+- Development TLS configuration creation begins.
+- The resolved certificate path is selected.
+- The initial configuration is queried for the CA path.
+- The configured path is used.
+
+Errors preserve operation-specific context using `anyhow::Context`. This gives callers both the underlying error and a stage-specific explanation, including whether the failure occurred while reading configuration, validating the path, reading the file, parsing certificates, or adding certificates to the root store.
+
+The provider does not retry failed reads or parsing operations. A caller that needs retry behavior must invoke `create_tls_config` again after correcting the configuration or certificate file.
+
+## Runtime Interaction
+
+```mermaid
+sequenceDiagram
+    participant Caller
+    participant Provider as Local Tls Config Provider
+    participant Config as Initial Configuration Service
+    participant FS as Certificate File System
+    participant Rustls
+
+    Caller->>Provider: create_tls_config()
+    Provider->>Config: get_local_ca_cert_path()
+    Config-->>Provider: configured path
+    Provider->>FS: read(path)
+    FS-->>Provider: PEM bytes
+    Provider->>Rustls: parse certificates and add roots
+    Rustls-->>Provider: ClientConfig
+    Provider-->>Caller: Result<ClientConfig>
+```
+
+## Dependency Boundaries
+
+The module has a small dependency surface:
+
+| Dependency | Responsibility |
+| --- | --- |
+| `InitialConfigurationService` | Supplies the persisted `local_ca_cert_path` value |
+| `std::fs` | Reads certificate bytes from the configured path |
+| `rustls_pemfile` | Parses PEM-encoded certificate entries |
+| `async_nats::rustls` | Provides `ClientConfig` and `RootCertStore` types used by the NATS client |
+| `anyhow` | Adds contextual error propagation |
+| `tracing` | Reports configuration and certificate-path progress |
+
+The provider does not depend on network access during configuration creation. Network connection establishment occurs later, when another client component uses the returned `ClientConfig`.
 
 ## Operational Considerations
 
-- Configure the CA file before starting an agent that uses local mode. The provider has no fallback to system roots when the path is absent or invalid.
-- Include the CA certificate chain required to validate the local NATS server. Multiple PEM certificates are supported because all parsed certificates are added to the root store.
-- Ensure the account running the agent can read the configured path. Existence alone is not sufficient.
-- Restart or reconnect the client after replacing trust material. A previously established NATS connection continues using the TLS session already created; a later `connect()` call builds a fresh configuration.
-- Do not enable `local_mode` in a deployment that expects public or platform trust roots unless the configured PEM file explicitly contains the required roots.
+### Certificate File Requirements
 
-## Maintenance Guidance
+The configured file must be readable by the OpenFrame Client process and contain PEM-encoded certificates accepted by the Rustls certificate parser. A path that exists but points to an unreadable or invalid file still fails during the later processing stages.
 
-When changing this module, preserve the distinction between development-only trust configuration and the default connection path. In particular, assess changes for these security properties:
+### Trust Scope
 
-1. The configured CA path must remain explicit and validated before use.
-2. The trust store must not silently widen unless that is an intentional, reviewed product decision.
-3. Errors must retain enough context to identify whether configuration access, file access, parsing, root-store construction, or later NATS connection setup failed.
-4. Any introduction of client certificates must be designed separately, because the current configuration deliberately uses no client authentication.
+Only certificates successfully inserted into the newly created root store are trusted by this client configuration. Updating the certificate file does not mutate an already-created `ClientConfig`; a new configuration must be created to load changed certificate material.
 
-No module-specific tests were supplied with the available component set. Suitable tests should cover an empty path, a missing file, unreadable or malformed PEM data, a valid single-certificate file, and a valid multi-certificate bundle.
+### Client Authentication
+
+The provider intentionally configures no client authentication. If a development endpoint requires mutual TLS, this module alone is insufficient because it does not load a client certificate or private key.
+
+### Security
+
+The CA path is read from persisted configuration and then used to establish trust. That configuration and the referenced certificate file should be protected with the same care as other client security configuration. Operators should ensure the path cannot be redirected to an untrusted certificate file by an unauthorized local user.
+
+## Failure Diagnosis
+
+When configuration creation fails, inspect the error context in this order:
+
+1. Confirm that initial configuration can be read.
+2. Confirm that `local_ca_cert_path` is present and non-empty.
+3. Confirm that the path exists from the perspective of the client process.
+4. Confirm that the process can read the file.
+5. Confirm that the file contains PEM-encoded certificates.
+6. Confirm that each parsed certificate can be added to a Rustls root store.
+
+The informational tracing messages include the selected path, which helps distinguish a wrong configuration value from a missing or malformed certificate file. Avoid exposing certificate contents in logs; the implementation logs only the path.
+
+## API Summary
+
+| Component | Kind | Responsibility |
+| --- | --- | --- |
+| `LocalTlsConfigProvider` | Struct | Holds the initial configuration dependency |
+| `new` | Constructor | Creates a provider without performing I/O |
+| `create_tls_config` | Public method | Resolves, reads, parses, and trusts local CA certificates |
+| `get_certificate_path` | Private method | Validates the configured certificate path |
+
+## Source And Ownership
+
+The implementation documented here is provided by OpenFrame OSS Library rather than defined in this repository. The authoritative source is [local_tls_config_provider.rs](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/services/local_tls_config_provider.rs). This repository consumes the client library artifact and runs the module as part of its OpenFrame Client service.

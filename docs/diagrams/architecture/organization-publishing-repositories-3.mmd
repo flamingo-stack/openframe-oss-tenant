@@ -1,9 +1,9 @@
 flowchart TD
-    TicketViews["TicketOrganizationView batch"] --> Filter["Keep tickets with organization ID"]
-    Filter --> Sources["Load source organizations by tenant and organization IDs"]
-    Sources --> Compare["Compare source and copied names"]
-    Compare --> Match{"Names match?"}
-    Match -->|"yes"| Clean["No mismatch"]
-    Match -->|"no"| Mismatch["Report tenant, ticket, source ID, and difference"]
-    Sources --> Missing{"Source exists?"}
-    Missing -->|"no"| Retain["Keep copied value without mismatch"]
+    Start["Organization event received"] --> Count["Count tickets needing the new name"]
+    Count --> Decision{{"Changes within processing policy?"}}
+    Decision -->|"yes"| Apply["Apply tenant-scoped update"]
+    Decision -->|"no"| Batch["Apply bounded batches"]
+    Batch --> Cursor["Return next ticket cursor"]
+    Cursor --> Batch
+    Apply --> Complete["Projection update complete"]
+    Batch --> Complete

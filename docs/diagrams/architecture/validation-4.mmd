@@ -1,0 +1,9 @@
+flowchart TD
+    Expression["Input regex expression"] --> Anchors{"Starts with ^ and ends with $?"}
+    Anchors -->|"No"| Empty["Return Optional.empty"]
+    Anchors -->|"Yes"| Grammar{"Matches supported class grammar?"}
+    Grammar -->|"No"| Empty
+    Grammar -->|"Yes"| Expand["Expand positive character classes"]
+    Expand --> Normalize["Add ROOT lower-case variants"]
+    Normalize --> Padding["Add trim-padding and full-match guards"]
+    Padding --> Output["Return normalized regex"]

@@ -1,0 +1,8 @@
+flowchart LR
+    Workflow["Organization and onboarding workflows"] --> Models["Organization Onboarding models"]
+    Models --> Organization["Embedded organization contact data"]
+    Models --> TenantProgress["Tenant onboarding progress"]
+    Models --> UserProgress["User onboarding progress"]
+    Organization --> Mongo["MongoDB documents"]
+    TenantProgress --> Mongo
+    UserProgress --> Mongo

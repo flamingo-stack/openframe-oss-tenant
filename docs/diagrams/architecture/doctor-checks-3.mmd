@@ -1,0 +1,13 @@
+sequenceDiagram
+    participant Doctor as Doctor Checks
+    participant Resolver as Operating System Resolver
+    participant Server as OpenFrame Server
+    Doctor->>Resolver: Resolve server host
+    Resolver-->>Doctor: One or more addresses
+    Doctor->>Server: TCP connect with timeout
+    Server-->>Doctor: Connection result
+    Doctor->>Server: HTTPS request with machine ID when available
+    Server-->>Doctor: TLS or HTTP result
+    Doctor->>Server: WebSocket upgrade probe to /ws/nats
+    Server-->>Doctor: 101, expected rejection, or connection error
+    Doctor-->>Doctor: Convert observations to CheckResult values

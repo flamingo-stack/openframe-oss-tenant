@@ -1,13 +1,8 @@
-sequenceDiagram
-    participant Service as Agent Service
-    participant Factory as Http Client Factory
-    participant Client as reqwest Client
-    participant Api as OpenFrame Endpoint
-    Service->>Factory: build_agent_http_client(machine ID, timeout, TLS mode)
-    Factory->>Factory: validate machine ID header value
-    Factory->>Client: build with default transport policy
-    Factory-->>Service: configured client or error
-    Service->>Client: create API request
-    Client->>Api: request with machine ID header
-    Api-->>Client: HTTP response or transport failure
-    Client-->>Service: response or error
+flowchart LR
+    Request["HTTP Request"] --> Client["Configured reqwest Client"]
+    Client --> Header["Add Machine ID Header"]
+    Header --> Timeout["Enforce Request Timeout"]
+    Timeout --> Proxy["Bypass Proxy"]
+    Proxy --> DNS["Resolve Target for Request"]
+    DNS --> TLS["Apply Certificate Policy"]
+    TLS --> Endpoint["Connect to OpenFrame Endpoint"]

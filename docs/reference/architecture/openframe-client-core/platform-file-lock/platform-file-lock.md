@@ -1,165 +1,242 @@
 # Platform File Lock
 
-Platform File Lock is the Windows-specific diagnostic layer used by the OpenFrame client agent to identify processes that prevent a file or installation directory from being changed. It wraps the Windows Restart Manager API, converts its process records into agent-friendly types, and emits actionable error logs for Windows sharing violations.
+## Overview
 
-The implementation is supplied by the **OpenFrame OSS Library** through the `openframe_agent_lib` dependency used by this repository's client runtime. Its source is [file_lock.rs](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/clients/openframe-client/src/platform/file_lock.rs).
+The Platform File Lock module provides Windows-specific file-lock diagnostics for the OpenFrame client. It uses the Windows Restart Manager API to identify processes that hold files open, report lock holders for an entire directory, and add actionable context to file-operation failures caused by sharing violations.
 
-## Scope and Platform Boundary
+The implementation is part of the `openframe_agent_lib` artifact in the OpenFrame OSS Library and is run by this repository's OpenFrame client. The implementation source is [file_lock.rs](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/platform/file_lock.rs).
 
-Every public type and function in this module is compiled only when the Rust target OS is Windows. The module relies on the Windows Restart Manager functions `RmStartSession`, `RmRegisterResources`, `RmGetList`, and `RmEndSession`; it is therefore a diagnostic and holder-enumeration facility, not a cross-platform file-lock abstraction.
+The module has three related responsibilities:
 
-It has two complementary uses:
+- **Single-file inspection:** find processes holding one file open.
+- **Directory inspection:** enumerate regular files under a directory and find all distinct lock holders.
+- **Failure diagnostics:** recognize Windows sharing violations and log the responsible processes when possible.
 
-- **File-level diagnostics**: given a path that caused a sharing violation, identify the locking processes and log their names and process IDs.
-- **Directory-level inspection**: enumerate regular files recursively under a directory, register them in one Restart Manager session, and return deduplicated holder records suitable for a caller that must decide how to proceed safely.
+All public functionality in the supplied implementation is compiled only for Windows through `target_os = "windows"` configuration gates.
 
-The module reports lock ownership only. It does not terminate processes, stop services, delete files, or perform an eviction. A caller must make any remediation decision from the returned `LockHolder` metadata.
+## Architectural Context
 
-## Architecture
+Platform File Lock sits at the boundary between client file operations and Windows process-management facilities. It does not acquire or release application-level locks. Instead, it observes operating-system file usage through Restart Manager and converts native process records into small Rust data structures that callers can use for safe update, installation, cleanup, or replacement decisions.
 
 ```mermaid
 flowchart LR
-    Caller["OpenFrame Client Update or File Operation"] -->|"path and operation"| Diagnostic["Platform File Lock"]
-    Diagnostic -->|"register resources"| RestartManager["Windows Restart Manager API"]
-    RestartManager -->|"process records"| Diagnostic
-    Diagnostic -->|"LockingProcess records"| FileResult["File Lock Diagnostics"]
-    Diagnostic -->|"LockHolder records"| DirectoryResult["Directory Lock Inspection"]
-    FileResult -->|"structured error message"| TraceLog["Tracing Error Log"]
+    FileOperation["Client File Operation"] -->|"I/O error"| LockDiagnostic["Platform File Lock"]
+    LockDiagnostic -->|"ERROR_SHARING_VIOLATION"| RestartManager["Windows Restart Manager"]
+    RestartManager -->|"RM_PROCESS_INFO"| HolderModels["LockingProcess and LockHolder"]
+    HolderModels --> Formatter["Diagnostic Formatting"]
+    Formatter --> ClientLog["Client Error Log"]
+    DirectoryOperation["Directory Update or Cleanup"] --> LockDiagnostic
 ```
 
-### Internal Query Lifecycle
+The module is deliberately diagnostic rather than coercive. It reports the processes associated with a lock but does not terminate them, request shutdown, or modify the locked files.
 
-The shared internal query accepts NUL-terminated UTF-16 resource paths. It starts a Restart Manager session, registers all supplied paths, and obtains the holder list with the API's required two-call pattern:
+## Core Data Structures
 
-1. The first `RmGetList` call determines the number of records. `ERROR_MORE_DATA` is expected at this stage; other errors fail the query.
-2. If no records are required, the query returns an empty list.
-3. The implementation allocates `RM_PROCESS_INFO` records and calls `RmGetList` again to retrieve holder data.
-4. The fields are decoded into `LockHolder` values.
-5. A local RAII guard calls `RmEndSession` as the query scope exits, including an error path after the session starts.
+### Locking Process
+
+`LockingProcess` is the compact result used for single-file diagnostics. It contains:
+
+- `pid`: the process identifier as a `u32`.
+- `name`: the application name returned by Restart Manager.
+
+Its `Display` implementation renders a process as `name (PID: pid)`, which is also the format used in aggregated diagnostic messages.
+
+### Lock Holder
+
+`LockHolder` preserves the Restart Manager metadata needed when a caller must make a safe eviction or replacement decision. It contains:
+
+- `pid`: the process identifier.
+- `app_name`: the application name.
+- `app_type`: the raw Restart Manager application-type value. The implementation documents `1000` as the raw value for `RmCritical`.
+- `ts_session_id`: the Terminal Services session identifier.
+- `restartable`: whether Restart Manager reports that the process can be restarted.
+- `service_short_name`: an optional service name when Restart Manager classifies the holder as a service.
+
+Unlike `LockingProcess`, `LockHolder` is returned by directory inspection because directory-level update decisions may need service, session, and restartability information.
+
+```mermaid
+classDiagram
+    class LockingProcess {
+        +u32 pid
+        +String name
+        +Display display()
+    }
+    class LockHolder {
+        +u32 pid
+        +String app_name
+        +i32 app_type
+        +u32 ts_session_id
+        +bool restartable
+        +Option~String~ service_short_name
+    }
+    class RestartManager {
+        +register_resources(paths)
+        +get_process_list()
+        +end_session()
+    }
+    RestartManager --> LockHolder : produces
+    LockHolder --> LockingProcess : reduced for file query
+```
+
+## Restart Manager Query Lifecycle
+
+The private `query_rm_holders` function is the common implementation behind both query modes. It accepts NUL-terminated UTF-16 paths and returns normalized `LockHolder` values.
+
+1. Return an empty result immediately when no paths are provided.
+2. Start a Restart Manager session with `RmStartSession`.
+3. Create an RAII session guard so `RmEndSession` is attempted when the query exits, including error paths.
+4. Convert the UTF-16 path buffers into `PCWSTR` pointers.
+5. Register all paths with `RmRegisterResources`.
+6. Call `RmGetList` once to discover the required process count. `ERROR_MORE_DATA` is expected during this sizing call.
+7. Return an empty list if Restart Manager reports that no holders are required.
+8. Allocate `RM_PROCESS_INFO` records and call `RmGetList` again to retrieve process details.
+9. Decode application and service names from fixed-size UTF-16 buffers.
+10. Map native records into `LockHolder` values.
+11. Let the session guard close the Restart Manager session.
 
 ```mermaid
 sequenceDiagram
     participant Caller
-    participant LockModule as "Platform File Lock"
-    participant RestartManager as "Windows Restart Manager"
-    Caller->>LockModule: Request holder query
-    LockModule->>RestartManager: RmStartSession
-    LockModule->>RestartManager: RmRegisterResources
-    LockModule->>RestartManager: RmGetList count query
-    RestartManager-->>LockModule: Required record count or ERROR_MORE_DATA
-    alt holders found
-        LockModule->>RestartManager: RmGetList data query
-        RestartManager-->>LockModule: RM_PROCESS_INFO records
-        LockModule-->>Caller: Lock holder records
-    else no holders
-        LockModule-->>Caller: Empty holder list
-    end
-    LockModule->>RestartManager: RmEndSession on scope exit
+    participant Module as Platform File Lock
+    participant RM as Restart Manager
+    participant OS as Windows OS
+
+    Caller->>Module: Query file or directory paths
+    Module->>RM: RmStartSession
+    Module->>RM: RmRegisterResources(paths)
+    Module->>RM: RmGetList(count request)
+    RM-->>Module: Required holder count
+    Module->>RM: RmGetList(data request)
+    RM->>OS: Resolve processes and services
+    OS-->>RM: RM_PROCESS_INFO records
+    RM-->>Module: Holder records
+    Module-->>Caller: LockingProcess or LockHolder list
+    Module->>RM: RmEndSession via guard
 ```
 
-## Public Data Model
+## Public Operations
 
-### Locking Process
+### Get Locking Processes
 
-`LockingProcess` is the compact representation returned by `get_locking_processes`. It contains:
+`get_locking_processes(file_path: &str) -> Result<Vec<LockingProcess>, String>` identifies processes holding a specific file open.
 
-| Field | Meaning |
-|---|---|
-| `pid` | Windows process identifier reported by Restart Manager. |
-| `name` | Application name reported by Restart Manager. |
+The function converts the Rust path to a NUL-terminated UTF-16 buffer, performs one Restart Manager query, and reduces each `LockHolder` to its process identifier and application name. It returns a query error as a `String` when session creation, resource registration, or process enumeration fails.
 
-Its display representation is `name (PID: pid)`. `format_locking_processes` formats a slice of these records as a comma-separated list and returns `No processes detected` for an empty slice. This supports concise, human-readable error logging.
+A successful empty result means that Restart Manager found no holder for the registered path. It does not mean that the path is writable in every subsequent instant, because another process can open the file after the query completes.
 
-### Lock Holder
+### Get Directory Lock Holders
 
-`LockHolder` preserves the additional data needed by higher-level code making a safety decision:
+`get_directory_lock_holders(dir: &Path) -> Result<Vec<LockHolder>, String>` finds processes holding any file below a directory.
 
-| Field | Meaning |
-|---|---|
-| `pid` | Holder process identifier. |
-| `app_name` | Application name from Restart Manager. |
-| `app_type` | Raw Windows Restart Manager application-type value. The implementation notes that `RmCritical` is `1000`. |
-| `ts_session_id` | Terminal Services session identifier reported for the holder. |
-| `restartable` | Whether Restart Manager reports the holder as restartable. |
-| `service_short_name` | Service short name when Restart Manager classifies the holder as a service; otherwise absent. |
+Its behavior is bounded and recursive:
 
-The presence of service and restartability information is intentional: directory queries provide richer context than the file-level diagnostic result and avoid forcing a caller to re-query the operating system before choosing a safe next step.
+- It recursively walks directory entries.
+- Regular files and other non-directory entries are added to the registration set.
+- Unreadable entries are skipped.
+- Collection stops at `MAX_RM_FILES`, which is `1024`.
+- If no files are collected, the directory path itself is registered as a fallback. This covers directories containing only subdirectories and cases where the directory itself may be held open.
+- All collected paths are registered in one Restart Manager session.
+- Results are sorted by process identifier and deduplicated by process identifier, so a process holding multiple files appears once.
 
-## Core Operations
+Because the collection is bounded, this operation is an intentionally practical diagnostic rather than an exhaustive inventory of arbitrarily large directory trees.
 
-### File Holder Lookup
+### Format Locking Processes
 
-`get_locking_processes(file_path)` converts one file path to Windows UTF-16, queries Restart Manager, and maps the resulting holders to `LockingProcess` values. This path deliberately discards the richer holder metadata because its consumer needs a concise lock-owner list for diagnostic output.
+`format_locking_processes(processes: &[LockingProcess]) -> String` produces a human-readable diagnostic string.
 
-### Directory Holder Lookup
+- An empty slice produces `No processes detected`.
+- A non-empty slice produces comma-separated entries in the form `name (PID: pid)`.
 
-`get_directory_lock_holders(dir)` recursively collects paths beneath a target directory and registers the collected resources in a single Restart Manager session. Collection is bounded at **1,024** paths (`MAX_RM_FILES`) so a directory scan cannot produce an unbounded registration request. If no entries are collected, the directory path itself is registered, which preserves inspection for a directory containing only subdirectories or no readable files.
+The function does not sort, deduplicate, or validate its input. It preserves the order supplied by the caller.
 
-After querying, the results are sorted by process ID and deduplicated by process ID. A process that holds multiple registered files therefore appears once in the returned collection.
+### Log File Lock Information
+
+`log_file_lock_info(error: &std::io::Error, file_path: &str, operation: &str) -> bool` provides the high-level diagnostic path for file operations.
+
+It first checks whether the error's raw OS code is `32`, the Windows `ERROR_SHARING_VIOLATION` value. If the error is unrelated, it returns `false` and emits no lock diagnostic.
+
+For a sharing violation, it queries the file and logs one of three outcomes at error level:
+
+- Identified processes are included in the message.
+- The file is locked, but no process could be identified.
+- The lock query itself failed, including the query error.
+
+After handling a sharing violation, it returns `true`, regardless of whether Restart Manager identified a process. This allows callers to distinguish a recognized file-in-use failure from unrelated I/O errors without depending on diagnostic-query success.
+
+## Data Flow For A File-In-Use Error
 
 ```mermaid
 flowchart TD
-    Start["Directory query requested"] --> Collect["Recursively collect filesystem entries"]
-    Collect --> Limit{"Reached 1,024 paths?"}
-    Limit -->|"No"| More["Continue traversing entries"]
-    More --> Collect
-    Limit -->|"Yes"| Query["Register collected paths in one session"]
-    Collect --> Empty{"Any paths collected?"}
-    Empty -->|"Yes"| Query
-    Empty -->|"No"| Directory["Register directory path"]
-    Directory --> Query
-    Query --> Holders["Query Restart Manager holders"]
-    Holders --> Dedupe["Sort and deduplicate by process ID"]
-    Dedupe --> Result["Return LockHolder records"]
+    IoError["File Operation Returns I/O Error"] --> SharingCheck["Check Raw OS Error Code"]
+    SharingCheck -->|"Not 32"| NotHandled["Return false"]
+    SharingCheck -->|"32: sharing violation"| FileQuery["Query Restart Manager for File"]
+    FileQuery -->|"Processes found"| Format["Format Process Names and PIDs"]
+    FileQuery -->|"No processes"| UnknownHolder["Report Unknown Lock Holder"]
+    FileQuery -->|"Query failed"| QueryFailure["Report Query Failure"]
+    Format --> Log["Log Error Diagnostic"]
+    UnknownHolder --> Log
+    QueryFailure --> Log
+    Log --> Handled["Return true"]
 ```
 
-The recursive collector ignores directories that cannot be read and entries whose file type cannot be obtained. It stops descending once the file-registration cap is reached. Consequently, a directory query is a bounded diagnostic snapshot, not a proof that no lock exists outside the collected resource set.
+## Error Handling And Resource Safety
 
-### Sharing-Violation Logging
+### Native API Errors
 
-`log_file_lock_info(error, file_path, operation)` first checks whether the I/O error is Windows error `32` (`ERROR_SHARING_VIOLATION`). It returns `false` without logging for any other error. For a sharing violation, it queries holders and always returns `true` after issuing one of three error messages:
+The module translates native API failures into descriptive strings that identify the failed Restart Manager operation. The sizing call to `RmGetList` treats `ERROR_MORE_DATA` as expected; any other error from that call stops the query.
 
-| Query outcome | Logged diagnostic |
-|---|---|
-| One or more holders | The operation, file path, and formatted application and PID list. |
-| No holders reported | The file is locked but the locking process could not be identified. |
-| Restart Manager query fails | The file is locked and the holder query error is included. |
+The second `RmGetList` call must succeed after the required buffer has been allocated. Failure is returned as a query error rather than being converted into a partial result.
 
-```mermaid
-flowchart TD
-    IoError["I/O error during file operation"] --> Sharing{"Windows error 32?"}
-    Sharing -->|"No"| NotHandled["Return false"]
-    Sharing -->|"Yes"| Lookup["Get locking processes"]
-    Lookup --> Found{"Processes found?"}
-    Found -->|"Yes"| Details["Log process names and PIDs"]
-    Found -->|"No"| Unknown["Log unidentified lock holder"]
-    Lookup -->|"Query error"| QueryError["Log holder query failure"]
-    Details --> Handled["Return true"]
-    Unknown --> Handled
-    QueryError --> Handled
-```
+### Session Cleanup
 
-## Integration and Operational Considerations
+Restart Manager sessions are protected by a local `SessionGuard` whose `Drop` implementation calls `RmEndSession`. This ensures that the session cleanup attempt occurs when the query returns normally or exits early due to an error.
 
-Platform File Lock runs inside the OpenFrame client agent supplied by the OpenFrame OSS Library. It is particularly relevant when an agent update, tool update, uninstall, or executable replacement encounters a Windows sharing violation. The module turns the opaque operating-system error into a diagnostic that names the locking application when Restart Manager can identify it.
+The cleanup result is intentionally ignored because the primary result is the holder query. Cleanup failure cannot replace a more useful query result or error.
 
-The module depends on the following Windows behaviors and APIs:
+### UTF-16 Conversion
 
-- Path conversion through Windows UTF-16 encoding, including a terminating NUL code unit.
-- Restart Manager session creation, resource registration, and holder enumeration.
-- Windows I/O error code `32` to classify a file as being in use.
-- `tracing::error` for structured error-level diagnostics.
+Windows paths are encoded with `OsStrExt::encode_wide` and terminated with a zero code unit. Returned application and service names are decoded from fixed-size UTF-16 arrays. Decoding stops at the first NUL character, and invalid UTF-16 sequences are replaced lossily rather than causing the entire diagnostic query to fail.
 
-Maintain these invariants when changing the implementation:
+### Directory Traversal
 
-1. Keep all Windows-only code behind the appropriate target guard so non-Windows builds do not import Windows APIs.
-2. End every successfully started Restart Manager session, including early returns and failures after startup.
-3. Preserve the two-step `RmGetList` protocol and treat `ERROR_MORE_DATA` as expected only for the count query.
-4. Retain bounded directory traversal and process-ID deduplication to keep directory checks predictable.
-5. Treat holder information as diagnostic input. The module itself makes no claim that a process may safely be stopped or restarted.
+Directory traversal is best effort. Failure to read a directory causes that branch to contribute no entries, and failure to inspect an individual entry causes that entry to be skipped. The public directory query still proceeds with the paths it was able to collect, or with the directory fallback path when it collected none.
 
-## Error Semantics
+## Platform And Scope Constraints
 
-The lookup functions return `Result` with a string error describing the failed Restart Manager operation, such as session creation, resource registration, count retrieval, or data retrieval. An empty successful list means the API did not report holders for the registered resources at query time; it does not change the original I/O error or guarantee that a subsequent file operation will succeed.
+- The supplied implementation is gated to Windows and depends on the Windows Restart Manager API.
+- The module detects existing OS-level file usage; it does not create a persistent lock file or expose a lock-acquisition primitive.
+- Single-file results contain only process name and PID.
+- Directory results retain additional Restart Manager metadata for safety-sensitive decisions.
+- Directory enumeration is capped at 1024 registered paths.
+- Process results are deduplicated by PID for directory queries, not by executable path or service name.
+- A successful query is a point-in-time observation and does not guarantee that a subsequent file operation will succeed.
+- The code does not terminate, suspend, restart, or otherwise control a locking process.
 
-For support and troubleshooting discussions, use the OpenMSP Slack community rather than GitHub Issues or Discussions.
+## Operational Usage Pattern
+
+Callers performing a Windows update, replacement, installation, or cleanup can use the module in two stages:
+
+1. Attempt the file operation.
+2. If it fails with a sharing violation, call `log_file_lock_info` to produce a targeted error message.
+3. If a planned directory operation requires a safety decision before mutation, call `get_directory_lock_holders` and evaluate the returned process metadata in the caller's policy layer.
+4. Use the returned diagnostics to guide remediation, such as waiting for a service or asking an operator to close an application. The module itself does not perform that remediation.
+
+This separation keeps Windows API interaction and diagnostics in the platform layer while leaving lifecycle and eviction policy to the update or installation workflow that owns the operation.
+
+## Testing Surface
+
+The source declares a Windows-only test module from `file_lock_tests.rs` when both the test configuration and Windows target are active. The supplied component listing does not include the test file, so its individual scenarios are not documented here.
+
+The observable behaviors suitable for platform tests include:
+
+- Empty path input produces no Restart Manager holders in the private query path.
+- A file query maps native holder records to `LockingProcess` values.
+- Directory queries deduplicate repeated holders by PID.
+- Directory collection respects the 1024-file cap.
+- Empty process formatting produces `No processes detected`.
+- Non-sharing I/O errors return `false` from `log_file_lock_info`.
+- Sharing violations return `true` even when holder discovery returns no process or an error.
+
+## Summary
+
+Platform File Lock is a focused Windows diagnostic adapter. It translates file paths into Restart Manager registrations, converts native process information into stable Rust models, bounds recursive directory inspection, and records useful process context for sharing violations. Its use of an RAII session guard, explicit UTF-16 handling, bounded traversal, and PID-based deduplication makes it appropriate for update and installation workflows that need to understand why a file or directory cannot be changed without taking direct control of the locking process.

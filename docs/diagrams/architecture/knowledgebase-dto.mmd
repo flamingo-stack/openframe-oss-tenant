@@ -1,6 +1,7 @@
 flowchart LR
-    TestSuite["OpenFrame Test Suite"] -->|"deserializes knowledge-base payload"| Author["KnowledgeBaseAuthor"]
-    Author -->|"contains optional image"| Image["KnowledgeBaseImage"]
-    TestSuite -->|"classifies tagged target"| TagType["TagEntityType"]
-    ApiPayload["Knowledge Base API Response"] -->|"JSON fields"| Author
-    ApiPayload -->|"JSON fields"| Image
+    TestService["OpenFrame Test Service"] --> DtoPackage["Knowledgebase DTO Package"]
+    DtoPackage --> Author["KnowledgeBaseAuthor"]
+    Author --> Image["KnowledgeBaseImage"]
+    DtoPackage --> EntityType["TagEntityType"]
+    DtoPackage --> Jackson["Jackson JSON Mapping"]
+    DtoPackage --> Lombok["Lombok Generated API"]

@@ -1,5 +1,14 @@
-flowchart LR
-    Response["Token Response"] --> ConfigUpdate["Update Configuration Token Pair"]
-    ConfigUpdate --> Encrypt["Encrypt Access Token"]
-    Encrypt --> AtomicWrite["Atomically Write Shared Token"]
-    AtomicWrite --> Consumers["Local Token Consumers"]
+stateDiagram-v2
+    [*] --> Ready
+    Ready --> InitialCredentials: authenticate_initial
+    Ready --> RefreshAttempt: reauthenticate
+    InitialCredentials --> Persisting: token received
+    RefreshAttempt --> Persisting: refresh accepted
+    RefreshAttempt --> CredentialFallback: refresh failed
+    CredentialFallback --> Persisting: credentials accepted
+    InitialCredentials --> Failed: request or configuration error
+    CredentialFallback --> Failed: request or configuration error
+    Persisting --> Authenticated: configuration and shared update succeed
+    Persisting --> Failed: token propagation error
+    Authenticated --> [*]
+    Failed --> [*]

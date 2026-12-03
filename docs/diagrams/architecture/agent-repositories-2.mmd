@@ -1,0 +1,6 @@
+flowchart TD
+    Start["Request newest agent log key"] --> Sort["Sort by createdAt descending"]
+    Sort --> Select["Select first document"]
+    Select --> Found{{"Document found?"}}
+    Found -->|"Yes"| ReturnDocument["Return Optional containing AgentLogKey"]
+    Found -->|"No"| ReturnEmpty["Return Optional.empty()"]

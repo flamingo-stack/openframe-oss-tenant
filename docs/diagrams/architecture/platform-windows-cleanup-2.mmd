@@ -1,10 +1,18 @@
-flowchart LR
-    Uninstaller["Windows uninstaller"] --> Executor["execute binary cleanup script"]
-    Executor --> StagingDirectory["Update staging directory"]
-    Executor --> ScriptGenerator["generate binary cleanup script"]
-    ScriptGenerator --> PowerShellScript["Unique PowerShell cleanup script"]
-    Executor --> PowerShellResolver["PowerShell path resolver"]
-    PowerShellResolver --> PowerShell["Windows PowerShell process"]
-    PowerShell --> ProcessWait["Wait for client process"]
-    ProcessWait --> BinaryRemoval["Delete client executable"]
-    BinaryRemoval --> EmptyDirectoryRemoval["Remove empty binary and staging directories"]
+sequenceDiagram
+    participant Client as OpenFrame Client
+    participant Rust as Cleanup Function
+    participant Stage as Update Staging Directory
+    participant PS as Detached PowerShell
+    participant OS as Windows File System
+    Client->>Rust: Request binary cleanup
+    Rust->>Stage: Create staging directory
+    Rust->>Rust: Generate UUID script and PowerShell source
+    Rust->>Stage: Write cleanup script
+    Rust->>PS: Spawn hidden detached process
+    Rust-->>Client: Return success after spawn
+    PS->>Client: Poll process identifier
+    Client-->>PS: Exit
+    PS->>OS: Retry removal of binary
+    PS->>OS: Remove cleanup script
+    PS->>OS: Remove empty bin and staging directories
+    PS-->>PS: Exit

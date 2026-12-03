@@ -1,7 +1,7 @@
 stateDiagram-v2
-    [*] --> Waiting
-    Waiting --> Waiting: blocker or phase changes
-    Waiting --> Done: update completes
-    Waiting --> Failed: update cannot complete
-    [*] --> Done
-    [*] --> Failed
+    [*] --> WAITING
+    WAITING --> WAITING: "Prompt or countdown continues"
+    WAITING --> DONE: "Update proceeds"
+    WAITING --> FAILED: "Gate or operation fails"
+    DONE --> [*]
+    FAILED --> [*]

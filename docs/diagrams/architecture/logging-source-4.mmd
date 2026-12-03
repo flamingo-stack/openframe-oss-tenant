@@ -1,0 +1,15 @@
+flowchart TD
+    Begin["read_all(max_total)"] --> Order["Build Fair Read Order"]
+    Order --> Quota["Divide Remaining Budget"]
+    Quota --> Read["Read Each Active Source"]
+    Read --> Result{{"Entries Returned?"}}
+    Result -->|"no"| Disable["Deactivate Source"]
+    Result -->|"yes"| Collect["Collect Entries And Advance Pending Offset"]
+    Read --> Error{{"Read Error?"}}
+    Error -->|"yes"| Disable
+    Error -->|"no"| More{{"Budget And Active Sources Remain?"}}
+    Disable --> More
+    Collect --> More
+    More -->|"yes"| Quota
+    More -->|"no"| Deduplicate["Deduplicate Combined Entries"]
+    Deduplicate --> Done["Return Batch"]

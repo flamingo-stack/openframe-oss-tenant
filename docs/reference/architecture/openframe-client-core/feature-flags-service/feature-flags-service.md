@@ -1,176 +1,219 @@
 # Feature Flags Service
 
-The Feature Flags Service manages the OpenFrame Client agent's locally persisted feature-flag configuration. It accepts a version-gated flag payload for a registered machine, validates and saves the payload atomically, and determines whether the agent must restart before the new effective configuration can take effect.
+The Feature Flags Service is the client-side persistence and evaluation component for runtime feature configuration. It loads feature flags from disk, resolves the flags that apply to the running client version, accepts ordered flag updates, and records whether a restart is required before new behavior can take effect.
 
-This module is implemented by the `openframe_agent_lib` dependency from [OpenFrame OSS Library](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/clients/openframe-client/src/services/feature_flags_service.rs). The tenant repository runs that agent library as part of its OpenFrame Client workload.
+The implementation is supplied by the OpenFrame OSS Library's Rust client library and runs as part of this repository's OpenFrame client. The source is [Feature Flags Service](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/services/feature_flags_service.rs).
 
 ## Purpose and Scope
 
-Feature flags provide a conservative rollout mechanism for selected agent capabilities. The supported features are:
+Feature Flags Service provides four related capabilities:
 
-- `delivery-tool-installation`
-- `delivery-client-uninstall`
-- `delivery-client-update`
-- `package-auto-update`
+- **Startup recovery:** Reads the persisted feature-flag state and derives the effective flags for the current client version.
+- **Version-aware evaluation:** Uses each flag's minimum supported version when determining whether it is active.
+- **Durable update handling:** Validates and atomically persists updates together with a machine identity, sequence number, and delivery reference.
+- **Restart coordination:** Distinguishes an update that is already effective from one that requires a client restart, and retains the delivery reference until restart completion is reported.
 
-All supported features default to disabled. A feature becomes effective only when the persisted payload contains a valid entry for its name, the entry is enabled, and the running agent version meets the entry's minimum semantic-version requirement.
+It is not an HTTP endpoint or a standalone server. It is an in-process service used by the OpenFrame client runtime. The module tree places it beside the client command handlers, delivery models, result-store services, and client lifecycle services, which are the surrounding areas responsible for receiving commands and reporting outcomes.
 
-The service is deliberately not a remote configuration client. It owns local state and effective-flag resolution after a command has delivered a `FeatureFlagsMessage`. Command transport, delivery sequencing, and restart coordination belong to the surrounding OpenFrame Client command-listener infrastructure.
+## Position in the OpenFrame Client
 
-## Architecture
+This module is part of the `openframe-client-core` library supplied by the OpenFrame OSS Library. The tenant repository consumes the corresponding Rust client artifact as `openframe_agent_lib` version `v0.0.5`; the feature-flag implementation itself is maintained in the library source rather than duplicated in the tenant repository.
 
 ```mermaid
 flowchart LR
-    ControlPlane["Control plane configuration"] --> CommandListener["OpenFrame Client command listener"]
-    CommandListener --> Handler["Feature flags handler"]
-    Handler --> Service["Feature Flags Service"]
-    Service --> Validator["Payload and version validation"]
-    Validator --> StateFile["Atomically persisted state file"]
-    Service --> EffectiveFlags["Effective flags for next start"]
-    EffectiveFlags --> Agent["OpenFrame Client agent"]
-    Service --> RestartDelivery["Pending restart delivery reference"]
-    RestartDelivery --> RestartFlow["Restart reporting flow"]
+    Tenant["OpenFrame OSS Tenant"] --> Client["OpenFrame Client"]
+    Client --> Service["Feature Flags Service"]
+    Service --> Models["Feature Flags Models"]
+    Service --> Storage["Atomic JSON Storage"]
+    Service --> Versions["Version Comparator"]
+    Service --> Delivery["Delivery Reference"]
+    Command["Feature Flags Command"] --> Service
+    Service --> Restart["Client Restart Coordination"]
 ```
 
-The command handler owns an `Arc` reference to the Feature Flags Service. It participates in the shared command-handler protocol, including sequence handling and the `RestartRequired` outcome. The service itself protects mutable persisted state with a mutex, while the `running` effective flags are computed once when the agent starts and remain stable for that process lifetime.
+The direct code-level dependencies are:
 
-## Core Data Model
-
-| Type | Responsibility |
+| Dependency | Role in Feature Flags Service |
 | --- | --- |
-| `Feature` | Closed set of agent capabilities that can be gated. Each feature has a stable wire name and defaults to disabled. |
-| `FeatureFlag` | One requested setting containing `enabled` and `min_version`. |
-| `FeatureFlagsMessage` | Transport payload: a map of flag names to untyped JSON values. |
-| `FeatureFlags` | Resolved in-memory set of enabled `Feature` values for the current agent version. |
-| `FeatureFlagsState` | Persisted state containing the registered machine ID, sequence, accepted flags, and an optional delivery awaiting restart acknowledgement. |
-| `FlagsApplied` | Apply result: `Unchanged` when the effective runtime set is unchanged, or `RestartRequired` when it differs. |
-| `DeliveryRef` | Identifies the originating delivery so a pending restart can be settled after the agent starts again. |
+| `FeatureFlag` | Represents one validated flag entry received from a message. |
+| `FeatureFlags` | Holds the effective flag set and resolves raw definitions for a client version. |
+| `FeatureFlagsMessage` | Carries an incoming map of flag names to serialized values. |
+| `FeatureFlagsState` | Persists flags, registration identity, sequence, and restart status. |
+| `DeliveryRef` | Identifies the delivery associated with an update that is waiting for restart. |
+| `read_json_or_quarantine` | Reads the state file and provides corruption handling during startup. |
+| `atomic_write` | Writes state durably without exposing a partially written JSON file. |
+| `parse_version` | Verifies that a flag contains a parseable semantic minimum version. |
 
-The persisted state holds the accepted source configuration rather than only the resolved set. This lets a future agent version re-evaluate a valid flag whose minimum version was not met by the previous version.
+## Internal Architecture
 
-## Flag Resolution
+`FeatureFlagsService` contains immutable runtime inputs and synchronized mutable state:
 
-At startup, `load` reads and deserializes the saved `FeatureFlagsState`, then resolves the effective `FeatureFlags` against the agent's running version.
+- `path` identifies the JSON file used for persistence.
+- `version` is the running client version used during flag resolution.
+- `running` is the effective `FeatureFlags` set loaded at startup. It is exposed through `flags()` and is not replaced by `apply()` until a new client process starts.
+- `state` is a mutex-protected `FeatureFlagsState` containing the last persisted update and restart bookkeeping.
 
 ```mermaid
 flowchart TD
-    Start["Agent starts"] --> ReadState["Read feature flag state file"]
-    ReadState --> ParseState{"State readable?"}
-    ParseState -->|"yes"| Resolve["Resolve each supported feature"]
-    ParseState -->|"no"| DefaultState["Use empty default state"]
-    DefaultState --> Resolve
-    Resolve --> EntryPresent{"Matching flag entry exists?"}
-    EntryPresent -->|"no"| DefaultOff["Use disabled default"]
-    EntryPresent -->|"yes"| MeetsVersion{"Enabled and minimum version met?"}
-    MeetsVersion -->|"yes"| Enable["Include feature in effective flags"]
-    MeetsVersion -->|"no"| DefaultOff
-    Enable --> Running["Expose immutable running flags"]
-    DefaultOff --> Running
+    Service["FeatureFlagsService"] --> Path["State File Path"]
+    Service --> Version["Running Client Version"]
+    Service --> Running["Effective Running Flags"]
+    Service --> State["Mutex-Protected Feature Flags State"]
+    State --> Identity["Machine Identity"]
+    State --> Sequence["Applied Sequence"]
+    State --> Definitions["Raw Flag Definitions"]
+    State --> Pending["Awaiting Restart Delivery"]
 ```
 
-An unreadable, malformed, or unavailable state file does not prevent the agent from starting. The service logs a warning and substitutes the default state, which leaves every gated feature off. The service also logs the loaded sequence, configured flags, and effective flag set for diagnosis.
+The separation between `running` and persisted `state.flags` is intentional. An update can be stored successfully while the currently running process continues using its existing effective flags. When the process restarts, `load()` resolves the persisted definitions against the new process version and makes them effective.
 
-`flags` returns the immutable resolved set. Consumers use `is_enabled` with a `Feature` value rather than inspecting the raw persisted map, ensuring version constraints and defaults are applied consistently.
+## Lifecycle
 
-## Applying a Delivered Update
+### Startup Load
 
-`apply` receives the registered machine ID, delivery reference, command sequence, and feature-flag payload. Its primary safety property is that it validates and persists all accepted source flags before updating the in-memory state.
+`FeatureFlagsService::load(path, version)` performs the following steps:
+
+1. Attempts to read and parse `FeatureFlagsState` from `path` with `read_json_or_quarantine`.
+2. Uses the parsed state, or a default state when the file is absent, invalid, or cannot be read.
+3. Resolves the stored flag definitions against `version`.
+4. Stores the resolved set in `running` and the complete state in the mutex.
+5. Logs the client version, sequence, raw flags, and effective flags.
+
+If loading fails, the service logs a warning and starts with all features disabled. The implementation therefore favors a safe disabled state over using an uncertain or corrupt configuration.
+
+```mermaid
+flowchart TD
+    Start["Client Starts"] --> Read["Read Feature Flags JSON"]
+    Read --> Valid{{"State Readable?"}}
+    Valid -->|"Yes"| Parse["Use Parsed State"]
+    Valid -->|"No"| Default["Use Default State"]
+    Parse --> Resolve["Resolve Flags for Running Version"]
+    Default --> Resolve
+    Resolve --> Ready["Expose Effective Flags"]
+```
+
+### Applying an Update
+
+`apply(machine_id, delivery, sequence, message)` accepts a complete incoming flag map rather than incrementally mutating individual entries.
+
+For each entry, the service attempts to deserialize the value as `FeatureFlag`. It retains only entries that can be deserialized and whose `minVersion` parses as a semantic version. Invalid entries are ignored and logged with the flag name and value.
+
+After validation, the service resolves the candidate map against the running client version and compares it with `running`:
+
+- `FlagsApplied::Unchanged` means the candidate effective flags equal the current effective flags.
+- `FlagsApplied::RestartRequired` means the candidate effective flags differ from the current effective flags.
+
+The service then builds a new `FeatureFlagsState`, persists it, replaces the in-memory state, and returns the result. Persistence occurs before the mutex-protected state is replaced, so a storage failure is returned to the caller and does not silently advance the in-memory state.
+
+```mermaid
+flowchart TD
+    Message["Feature Flags Message"] --> Entries["Iterate Flag Entries"]
+    Entries --> Decode["Deserialize FeatureFlag"]
+    Decode --> VersionCheck["Parse minVersion"]
+    VersionCheck --> Valid{{"Valid Definition?"}}
+    Valid -->|"No"| Ignore["Log and Ignore Entry"]
+    Valid -->|"Yes"| Candidate["Add to Candidate Map"]
+    Ignore --> Compare["Resolve Candidate for Running Version"]
+    Candidate --> Compare
+    Compare --> Equal{{"Effective Flags Changed?"}}
+    Equal -->|"No"| Unchanged["Return Unchanged"]
+    Equal -->|"Yes"| Restart["Mark Restart Required"]
+    Unchanged --> Persist["Persist New State"]
+    Restart --> Persist
+    Persist --> Memory["Replace Synchronized State"]
+```
+
+### Restart Reporting
+
+When `apply()` detects a change in effective behavior, it stores the supplied `DeliveryRef` in `awaiting_restart`. This allows the surrounding client lifecycle and delivery-processing code to associate the pending update with the restart that must complete it.
+
+`restart_reported()` clears that reference only after the cleared state has been persisted. If persistence fails, the pending reference remains in memory and on disk, allowing the caller to retry rather than losing acknowledgement state.
+
+## Public API
+
+| Component | Behavior |
+| --- | --- |
+| `FeatureFlagsService::load` | Constructs the service from a state-file path and running client version. Performs startup recovery and flag resolution. |
+| `FeatureFlagsService::flags` | Returns the effective flags currently used by this process. |
+| `FeatureFlagsService::applied_sequence` | Returns the persisted sequence for the supplied machine identity. Returns `0` when the state belongs to a different registration. |
+| `FeatureFlagsService::apply` | Validates, evaluates, persists, and records a new flag message. Returns `Unchanged` or `RestartRequired`. |
+| `FeatureFlagsService::awaiting_restart` | Returns a clone of the delivery reference waiting for restart, if one exists. |
+| `FeatureFlagsService::restart_reported` | Persists the state with restart waiting cleared. |
+| `FlagsApplied` | Describes whether applying the candidate definitions changes effective behavior. |
+
+## Sequence and Registration Safety
+
+The persisted sequence is scoped to a machine identity. `applied_sequence(machine_id)` returns the saved sequence only when the stored `machine_id` matches the requested identity. If the client has been re-registered and the persisted state belongs to another identity, the service logs that mismatch and returns `0`, allowing the new registration to accept an appropriate sequence instead of inheriting progress from the old registration.
+
+`apply()` stores the new machine identity and sequence together with the flag definitions. This makes the identity and ordering metadata part of the same atomic state transition as the flags.
 
 ```mermaid
 sequenceDiagram
-    participant Listener as Command listener
-    participant Handler as Feature flags handler
+    participant Server as Feature Flag Sender
+    participant Handler as Client Command Handler
     participant Service as Feature Flags Service
-    participant Storage as State file
-    Listener->>Handler: Deliver feature flags command
-    Handler->>Service: Apply machine, delivery, sequence, payload
-    Service->>Service: Parse each raw flag entry
-    Service->>Service: Reject invalid entries
-    Service->>Service: Resolve flags for running version
-    alt effective flags unchanged
-        Service->>Storage: Atomically persist accepted state
-        Service-->>Handler: Unchanged
-        Handler-->>Listener: Done
-    else effective flags changed
-        Service->>Storage: Atomically persist state and pending delivery
-        Service-->>Handler: RestartRequired
-        Handler-->>Listener: Restart required
-    end
+    participant Disk as State File
+    participant Runtime as Client Runtime
+    Server->>Handler: Feature flags message
+    Handler->>Service: apply machine, delivery, sequence, flags
+    Service->>Service: Validate and resolve candidate flags
+    Service->>Disk: Atomic state write
+    Disk-->>Service: Persisted
+    Service-->>Handler: Unchanged or RestartRequired
+    Handler->>Runtime: Continue or schedule restart
+    Runtime->>Service: restart_reported
+    Service->>Disk: Clear pending delivery atomically
 ```
 
-### Validation Rules
+## Persistence and Failure Behavior
 
-For every map entry, the service attempts to deserialize the JSON value as a `FeatureFlag`. It accepts the entry only if its `min_version` is parseable as a semantic version. The parser accepts an optional leading `v` or `V` before the version. Entries that fail deserialization or have an invalid minimum version are ignored with a warning; they are not included in the new persisted map.
+The state file is written with `atomic_write`, which protects readers from observing a partially serialized state. JSON serialization errors and filesystem failures are returned through `anyhow::Result` with context that includes the state-file path.
 
-The module validates payload structure and version syntax, but it does not make unknown names effective. Resolution iterates the fixed supported `Feature` set, so an accepted but unknown flag name remains stored without enabling an agent capability.
+The service uses two different failure policies for two different phases:
 
-### Restart Decision
+- **Startup read failure:** Log a warning and use a default state, resulting in all features being off.
+- **Update or restart persistence failure:** Return the error and do not claim that the state transition completed.
 
-The service compares the newly resolved set with the immutable `running` set that was resolved during `load`:
+The mutex uses `PoisonError::into_inner` when recovering from a poisoned lock. This keeps the service able to inspect or replace state after a prior thread panic, while durable writes remain the boundary for reporting successful transitions.
 
-- **Unchanged**: the new configuration resolves to the same enabled-feature set as the running agent. The state is persisted and the command can complete without a restart.
-- **Restart required**: the resolved set differs. The service persists the new state and the delivery reference in `awaiting_restart`, but it does not mutate `running`. The next agent process loads the new configuration, making the changed set active only after restart.
+## State Model
 
-This distinction prevents live configuration changes from partially altering a running agent. It also means a later source update can be recorded as unchanged when version gating produces the same effective set, even if the raw persisted entries differ.
-
-## Persistence and Recovery
-
-The service writes state through `atomic_write`:
-
-1. Create the parent directory when required.
-2. Write the serialized, pretty-printed JSON to a temporary file in that directory.
-3. Flush the temporary file to stable storage.
-4. Atomically replace the target file.
-
-On Unix, the helper sets the temporary file mode to `0644` before replacement. This process reduces the chance of a torn configuration file if the agent stops during a write.
-
-If persistence fails, `apply` returns an error and leaves the service's in-memory state unchanged. The persisted configuration therefore remains the last successfully saved state. State reads fail closed: a missing file starts from defaults, while read or JSON errors are logged and also use defaults.
-
-The service uses poison-tolerant mutex recovery for state access. If a prior holder panicked, later calls recover the inner state instead of permanently disabling feature-flag operations.
-
-## Sequence and Machine Identity
-
-The command framework identifies this handler as sequenced. `applied_sequence(machine_id)` returns the persisted sequence only when the stored machine ID matches the currently registered machine.
-
-When the machine ID differs, the service logs that flags were applied for another registration and returns `0`. This intentionally permits a newly registered machine to accept any incoming sequence instead of treating a previous registration's sequence as its own. A successful apply then replaces the stored machine ID and sequence together with the accepted flag configuration.
-
-## Restart Acknowledgement Lifecycle
-
-A changed effective configuration stores the originating `DeliveryRef` as `awaiting_restart`. The command-listener protocol can retrieve it through `awaiting_restart` so that the delivery is not considered fully settled before the necessary restart has occurred.
-
-After the restarted agent reports the restart outcome, `restart_reported` clears only that pending delivery reference and atomically saves the revised state. It preserves the machine ID, sequence, and accepted flags. If no restart was required, no pending delivery reference is stored.
+The service's observable state can be summarized as follows:
 
 ```mermaid
 stateDiagram-v2
     [*] --> Loaded
-    Loaded --> RunningUnchanged: "Effective flags match running flags"
-    Loaded --> PendingRestart: "Effective flags differ"
-    RunningUnchanged --> RunningUnchanged: "Persist unchanged effective set"
-    PendingRestart --> Restarted: "Agent restarts"
-    Restarted --> RestartReported: "Clear pending delivery"
-    RestartReported --> Loaded: "Next service load"
+    Loaded --> Loaded: apply unchanged definitions
+    Loaded --> AwaitingRestart: apply changed effective definitions
+    AwaitingRestart --> Loaded: restart_reported succeeds
+    AwaitingRestart --> AwaitingRestart: persistence failure
+    Loaded --> Loaded: invalid entries ignored
+    [*] --> Loaded: missing or corrupt file uses defaults
 ```
 
-## Integration Boundaries
+A restart-required update does not modify `running`. The current process continues with the flags it loaded, while the persisted state records the candidate definitions and the delivery that must be settled after restart. The next process start resolves those definitions and exposes them through `flags()`.
 
-| Boundary | Role in the feature-flag flow |
-| --- | --- |
-| OpenFrame Client command listener | Deserializes delivered commands, applies sequence behavior, invokes the handler, and converts the result into command outcomes. |
-| Feature flags handler | Bridges the command protocol to `FeatureFlagsService`, including the restart-required and pending-restart hooks. |
-| OpenFrame Client agent | Loads resolved flags at process startup and uses the exposed `FeatureFlags` set to gate capabilities. |
-| Control plane | Produces feature-flag deliveries. The agent treats its message as untrusted configuration and validates each entry locally. |
-| Local filesystem | Stores the durable state needed for restart activation, sequence checks, and restart acknowledgement. |
+## Operational Considerations
 
-The platform also contains server-side feature-flag initialization and data-fetching components, but this module does not query them directly. Its boundary is the delivered `FeatureFlagsMessage` received by the local agent.
+- Keep the state-file path stable across client restarts so pending updates and sequence information can be recovered.
+- Treat `RestartRequired` as a lifecycle signal, not as an indication that persistence failed.
+- Call `restart_reported()` only after the client has completed the restart path associated with the update.
+- Investigate warnings about invalid `minVersion` or non-boolean flag values; those entries are intentionally excluded from the candidate map.
+- A state file belonging to a different machine identity is not reused for sequence acknowledgement.
+- The effective behavior depends on the client version supplied to `load()` and `apply()` evaluation, so version changes can alter which persisted flags resolve as enabled after startup.
 
-## Operational Guidance
+## Testing Surface
 
-- Treat the state file as agent-owned durable state. Deleting or corrupting it causes the next startup to resolve all feature-gated capabilities as disabled until a valid delivery is applied.
-- Use valid semantic versions for every flag. An invalid `min_version` disables that entry by excluding it from persisted accepted flags.
-- Expect an agent restart whenever an update changes the currently effective feature set. Persisting a new raw flag payload alone does not imply a restart if its effective set remains unchanged.
-- Investigate warnings for unreadable state files or ignored flag entries. These warnings indicate fail-closed behavior rather than partial activation.
-- When diagnosing delivery order, compare the active registration's machine ID with the state file's machine ID before interpreting the stored sequence.
+The source file declares a colocated test module in `feature_flags_service_tests.rs`. The key behaviors that should remain covered are:
 
-## Source and Ownership
+- Loading a missing, unreadable, or corrupt state file into a safe default.
+- Resolving persisted flags against the running version.
+- Ignoring malformed flag values and invalid semantic minimum versions.
+- Distinguishing unchanged effective flags from restart-required changes.
+- Persisting machine identity, sequence, definitions, and delivery reference together.
+- Returning sequence `0` for a different machine identity.
+- Clearing the pending restart reference only after successful persistence.
 
-The Feature Flags Service is supplied by the OpenFrame OSS Library's Rust agent crate, `openframe_agent_lib`, consumed by this repository at version `v0.0.5`. The implementation source is [feature_flags_service.rs](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/clients/openframe-client/src/services/feature_flags_service.rs).
+## Summary
+
+Feature Flags Service is the durable boundary between remotely delivered feature configuration and the OpenFrame client's running behavior. It validates incoming definitions, evaluates them against the client version, records ordered delivery state atomically, and defers behavior changes that require a restart. Its fail-closed startup behavior and explicit restart bookkeeping make feature rollout recoverable without allowing malformed or partially written configuration to become active.

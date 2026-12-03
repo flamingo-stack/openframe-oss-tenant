@@ -1,0 +1,12 @@
+flowchart LR
+    Caller["OpenFrame Client Caller"] --> Current["current()"]
+    Current --> Cache["Process-Local OnceLock Cache"]
+    Cache --> Detect["Compile-Time Platform Detector"]
+    Detect --> Mac["macOS sw_vers Detector"]
+    Detect --> Win["Windows Registry Detector"]
+    Detect --> Other["Unsupported Target Default"]
+    Mac --> Value["OsVersion Value"]
+    Win --> Value
+    Other --> Value
+    Value --> Log["Structured Resolution Log"]
+    Value --> Caller

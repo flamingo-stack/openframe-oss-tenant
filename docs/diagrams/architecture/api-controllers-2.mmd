@@ -1,15 +1,16 @@
 sequenceDiagram
-    participant User as "Authenticated User"
-    participant ImageApi as "Knowledge Base Image Controller"
-    participant ImageService as "Knowledge Base Image Service"
-    participant Storage as "Object Storage"
-    User->>ImageApi: POST image metadata
-    ImageApi->>ImageService: Create upload
-    ImageService->>Storage: Create signed PUT URL
-    ImageService->>ImageApi: Image ID, upload URL, constraints
-    ImageApi->>User: 201 upload instructions
-    User->>Storage: Upload image bytes
-    User->>ImageApi: GET permanent image URL
-    ImageApi->>ImageService: Generate signed download URL
-    ImageService->>Storage: Create signed GET URL
-    ImageApi->>User: 302 redirect with private cache policy
+    participant Client as "API Client"
+    participant MVC as "Spring MVC"
+    participant Controller as "Controller"
+    participant Service as "Application Service"
+    participant Store as "Data or Storage"
+
+    Client->>MVC: HTTP request
+    MVC->>Controller: Bind path, query, principal, and body
+    MVC->>Controller: Validate request and authorize method
+    Controller->>Service: Delegate operation
+    Service->>Store: Read or mutate state
+    Store-->>Service: Domain result
+    Service-->>Controller: DTO or operation result
+    Controller-->>MVC: HTTP status and response body
+    MVC-->>Client: HTTP response

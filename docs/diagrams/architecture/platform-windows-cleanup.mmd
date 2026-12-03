@@ -1,9 +1,7 @@
-flowchart TD
-    UninstallRequest["Windows uninstall request"] --> ServiceCleanup["Remove client service"]
-    ServiceCleanup --> Deregistration["Attempt device deregistration"]
-    Deregistration --> ToolCleanup["Uninstall integrated tools"]
-    ToolCleanup --> DirectoryCleanup["Remove logs and application support data"]
-    DirectoryCleanup --> EntryCleanup["Remove Apps and Features entry and PATH entry"]
-    EntryCleanup --> CleanupLaunch["Launch Platform Windows Cleanup"]
-    CleanupLaunch --> ClientExit["Client process exits"]
-    ClientExit --> ScriptCleanup["Script removes executable and empty directories"]
+flowchart LR
+    ClientUpdate["OpenFrame Client Update Or Uninstall Flow"] --> Cleanup["Platform Windows Cleanup"]
+    Cleanup --> Staging["Update Staging Directory"]
+    Cleanup --> PowerShell["Detached PowerShell Process"]
+    PowerShell --> Wait["Wait For Client Exit"]
+    Wait --> Binary["Remove Client Binary"]
+    Binary --> Directories["Remove Empty Install Directories"]

@@ -1,0 +1,8 @@
+flowchart LR
+    Props["Spring Properties"] --> Outcome["Execution Outcome Configuration"]
+    Props --> Streams["Kafka Streams Configuration"]
+    Streams --> Serdes["Activity and Host Activity Serdes"]
+    Serdes --> Topology["Activity Enrichment Topology"]
+    Headers["Kafka Message Headers"] --> Converter["Message Type Converter"]
+    Converter --> Consumers["Header-Aware Consumers"]
+    Topology --> Output["Enriched Fleet Events Topic"]

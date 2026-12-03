@@ -1,0 +1,25 @@
+sequenceDiagram
+    participant Caller as Client executor
+    participant Windows as Executor Windows
+    participant FS as Windows file system
+    participant Runner as Process runner
+    participant User as Interactive-user runner
+
+    Caller->>Windows: execute_script(ScriptParams)
+    Windows->>Windows: Resolve shell and privilege
+    Windows->>FS: Create application-support directory
+    Windows->>FS: Write temporary .ps1 or .bat file
+    Windows->>FS: Open file for readiness check
+    alt File remains locked
+        Windows-->>Caller: ExecResult with code 85
+    else File is readable
+        alt Agent privilege
+            Windows->>Runner: Run interpreter with temporary script
+            Runner-->>Windows: Process result
+        else User or ElevatedUser privilege
+            Windows->>User: Run interactive interpreter with elevation
+            User-->>Windows: Process result
+        end
+        Windows-->>Caller: ExecResult
+    end
+    Windows->>FS: TempFileGuard cleanup

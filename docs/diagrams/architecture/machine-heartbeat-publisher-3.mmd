@@ -1,9 +1,22 @@
-flowchart TD
-    Tick["Heartbeat interval tick"] --> Publish["Publish heartbeat with timeout"]
-    Publish --> Result{"Publish completed?"}
-    Result -->|"success"| LogSuccess["Record throttled success log"]
-    Result -->|"publisher error"| LogFailure["Log failed heartbeat"]
-    Result -->|"timeout"| LogTimeout["Log possible NATS disconnection"]
-    LogSuccess --> NextTick["Wait for next tick"]
-    LogFailure --> NextTick
-    LogTimeout --> NextTick
+classDiagram
+    class MachineHeartbeatPublisher {
+        -NatsMessagePublisher nats_publisher
+        -AgentConfigurationService config_service
+        -Arc~AtomicU64~ heartbeat_count
+        +new(nats_publisher, config_service) MachineHeartbeatPublisher
+        +publish_heartbeat() Result
+        -log_heartbeat(machine_id)
+    }
+    class MachineHeartbeatMessage {
+        +String session_id
+        +new() MachineHeartbeatMessage
+    }
+    class AgentConfigurationService {
+        +get_machine_id() Result~String~
+    }
+    class NatsMessagePublisher {
+        +publish(subject, payload) Future~Result~
+    }
+    MachineHeartbeatPublisher --> AgentConfigurationService
+    MachineHeartbeatPublisher --> NatsMessagePublisher
+    MachineHeartbeatPublisher ..> MachineHeartbeatMessage : creates

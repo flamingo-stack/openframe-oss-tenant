@@ -1,0 +1,19 @@
+sequenceDiagram
+    participant Policy as Version-floor policy
+    participant Agent as AgentVersion
+    participant Text as StringUtils
+    Policy->>Agent: isAtLeast(actual, min)
+    Agent->>Text: hasText(actual)
+    Text-->>Agent: true or false
+    alt actual has no text
+        Agent-->>Policy: false
+    else actual has text
+        Agent->>Text: hasText(min)
+        Text-->>Agent: true or false
+        alt minimum has no text
+            Agent-->>Policy: true
+        else both values have text
+            Agent->>Agent: compare dotted components
+            Agent-->>Policy: true or false
+        end
+    end

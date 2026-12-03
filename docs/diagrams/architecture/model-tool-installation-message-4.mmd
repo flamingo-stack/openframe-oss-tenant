@@ -1,13 +1,14 @@
 sequenceDiagram
-    participant Control as Control Plane
-    participant Listener as Command Listener
-    participant Message as Installation Message
-    participant Install as Installation Service
-    participant Download as Download Service
-    participant State as Installed Tools Service
-    Control->>Listener: Send tool installation request
-    Listener->>Message: Deserialize camel-case payload
-    Listener->>Message: Resolve effective versions and OS mappings
-    Listener->>Install: Submit validated installation intent
-    Install->>Download: Retrieve tool and selected assets
-    Install->>State: Persist installation state
+    participant Server as Control Plane
+    participant Client as OpenFrame Client
+    participant Model as Installation Model
+    participant Source as Asset Source
+    participant Installer as Installer
+    Server->>Client: Send installation request
+    Client->>Model: Deserialize camelCase payload
+    Client->>Model: Resolve effective tool and asset versions
+    Client->>Model: Select current OS filename configuration
+    Client->>Source: Retrieve tool or asset
+    Source-->>Client: Return downloaded content
+    Client->>Installer: Apply command arguments and install content
+    Installer-->>Client: Return installation result

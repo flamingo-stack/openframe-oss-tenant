@@ -1,8 +1,6 @@
 flowchart LR
-    ClientRuntime["OpenFrame Client runtime"] --> Monitor["PermissionMonitor"]
-    Monitor -->|"perform health check"| DirectoryManager["DirectoryManager"]
-    DirectoryManager -->|"ensure directories"| ManagedPaths["Managed agent directories"]
-    DirectoryManager -->|"validate permissions"| ManagedPaths
-    Monitor -->|"record local values"| MetricsStore["MetricsStore"]
-    Monitor -->|"on check failure"| Remediation["Permission remediation"]
-    Remediation -->|"fix permissions"| DirectoryManager
+    ClientRuntime["OpenFrame Client Runtime"] --> PermissionMonitor["Permission Monitor"]
+    PermissionMonitor --> DirectoryManager["Directory Manager"]
+    PermissionMonitor --> MetricsStore["Metrics Store"]
+    DirectoryManager --> HealthCheck["Directory Health Check"]
+    DirectoryManager --> FixPermissions["Permission Repair"]

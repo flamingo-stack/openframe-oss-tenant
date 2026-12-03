@@ -1,5 +1,16 @@
-flowchart TD
-    TenantConfig["Tenant deployment configuration"] --> ClientConfig["Client initial configuration"]
-    ClientConfig --> Resolver["Tool Url Params Resolver"]
-    Resolver --> ResolvedEndpoint["Resolved tool endpoint"]
-    ResolvedEndpoint --> DownstreamWorkflow["Downstream tool workflow"]
+sequenceDiagram
+    participant Consumer as Tool URL Consumer
+    participant Resolver as Tool Url Params Resolver
+    participant Config as Initial Configuration Service
+    participant File as Persisted Configuration
+    Consumer->>Resolver: process(url path)
+    Resolver->>Config: get_server_url()
+    Config->>File: Read initial configuration
+    File-->>Config: Configuration data
+    Config-->>Resolver: Server URL or error
+    alt Server URL available
+        Resolver->>Resolver: Replace all placeholder occurrences
+        Resolver-->>Consumer: Resolved URL path
+    else Configuration read fails
+        Resolver-->>Consumer: Propagated error
+    end

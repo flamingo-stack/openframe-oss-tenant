@@ -1,205 +1,297 @@
 # Model Tool Installation Message
 
-Model Tool Installation Message defines the wire model used by the OpenFrame client to describe an integrated-tool installation. It carries the tool identity, requested version, commands, download alternatives, optional auxiliary assets, and service metadata as a single camel-case JSON payload.
+The Model Tool Installation Message module defines the wire model used by the OpenFrame client to receive instructions for installing or reinstalling a managed tool and its related assets. It is implemented in the OpenFrame OSS Library and consumed at runtime by the OpenFrame client included in OpenFrame OSS Tenant.
 
-The implementation is supplied by the OpenFrame OSS Library's `openframe_agent_lib` Cargo artifact, which this repository consumes. The authoritative source is [tool installation message source](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/clients/openframe-client/src/models/tool_installation_message.rs).
+The model is deliberately focused on transport and normalization concerns: it describes the target tool, platform-specific download options, command arguments, optional service metadata, and the assets needed to complete installation. It also exposes helpers for selecting effective versions and matching local filenames to the current operating system.
+
+## Module Provenance
+
+The implementation is provided by the `openframe_agent_lib` Rust artifact from OpenFrame OSS Library, pinned by OpenFrame OSS Tenant through the library dependency line for version `v0.0.5`. The source file is available at [tool_installation_message.rs](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/models/tool_installation_message.rs).
+
+This module is a data contract rather than an installation executor. Installation behavior is performed by client-side services after a message has been decoded. The message provides those services with the identifiers, versions, assets, paths, and command parameters required to perform the operation.
 
 ## Responsibilities
 
-The module is intentionally a model layer. It does not download, install, execute, or report on a tool. Instead, it provides these guarantees to the client components that do that work:
+The Model Tool Installation Message module is responsible for:
 
-- A stable, camel-case serializable contract for a requested tool installation.
-- A primary tool record with its command arguments and optional service name.
-- Per-platform download configurations for the tool and, when needed, individual assets.
-- A source discriminator that distinguishes Tool API assets from GitHub assets.
-- OS-specific local filename selection through a case-insensitive platform check.
-- A version-resolution boundary: a configured override takes precedence over the message's declared tool or asset version.
+- Representing a tool installation or reinstallation request.
+- Preserving the tool-agent and tool identifiers used to correlate an operation.
+- Carrying tool-level download configurations and optional command arguments.
+- Describing zero or more installable assets and each asset's source.
+- Selecting an effective tool or asset version when a version override exists.
+- Representing platform-specific local filenames and determining whether one applies to the current operating system.
+- Encoding asset sources as the wire values `TOOL_API` and `GITHUB`.
 
-## Architecture and Boundaries
+It does not download files, execute commands, validate permissions, stop services, or persist installation state.
 
-The message is received and processed in the Rust OpenFrame client provided by the OpenFrame OSS Library. The broader client contains command listener handlers, tool installation services, download services, installed-tool persistence, and tool run management. Model Tool Installation Message is the shared input contract that keeps those responsibilities separate.
+## Architectural Position
+
+The message sits at the boundary between control-plane instructions and client-side tool-management execution. A server-side workflow produces or forwards the message, the OpenFrame client deserializes it, and tool installation components interpret the model to retrieve and install the requested software.
 
 ```mermaid
 flowchart LR
-    ControlPlane["Control plane"] -->|"installation request"| Message["Model Tool Installation Message"]
-    Message --> Handler["Tool installation handler"]
-    Handler --> Installer["Tool installation service"]
-    Installer --> Downloads["Download service"]
-    Installer --> Storage["Installed tools service"]
-    Installer --> Runtime["Tool run manager"]
-    Message --> VersionOverrides["Tool version overrides"]
-    Message --> DownloadModel["Download configuration"]
+    ControlPlane["Control Plane"] -->|"Installation Message"| Client["OpenFrame Client"]
+    Client --> Decode["Deserialize Tool Installation Message"]
+    Decode --> Resolve["Resolve Effective Versions and Platform Assets"]
+    Resolve --> Download["Download Tool or Assets"]
+    Download --> Execute["Execute Installation Commands"]
+    Execute --> State["Record Installation Outcome"]
 ```
 
-The diagram describes the client architecture represented by the module tree. The message module itself directly imports only the Download Configuration model and Tool Version Overrides lookup; the remaining components are higher-level client collaborators that consume the installation request during an installation workflow.
+The model itself is shared library code. In this repository, the relevant runtime boundary is the client artifact that consumes the OpenFrame OSS Library's `openframe_agent_lib` implementation.
 
-## Contract Structure
+## Data Model
 
 ### Tool Installation Message
 
-`ToolInstallationMessage` is the top-level payload. Serde applies `camelCase` naming to its serialized fields.
+`ToolInstallationMessage` is the top-level request object. Rust serialization uses camel-case field names, so the wire representation uses names such as `toolAgentId`, `toolId`, `toolType`, and `downloadConfigurations`.
 
-| Field | Required | Meaning |
-|---|---:|---|
-| `tool_agent_id` | Yes | Identifier for the integrated-tool agent instance to install. |
-| `tool_id` | Yes | Identifier of the tool definition. |
-| `tool_type` | Yes | Tool category supplied by the control plane. |
-| `version` | Yes | Requested tool version before local overrides are applied. |
-| `reinstall` | Yes | Whether the request asks the client to reinstall the tool. |
-| `download_configurations` | No, defaults empty | Ordered or otherwise supplied download configuration set for the primary tool. |
-| `installation_command_args` | No | Arguments for installation. Omitted from serialized output when absent. |
-| `uninstallation_command_args` | No | Arguments for uninstallation. Omitted from serialized output when absent. |
-| `run_command_args` | Yes | Arguments for running the installed tool. |
-| `tool_agent_id_command_args` | No | Arguments associated with the tool-agent identifier. Omitted when absent. |
-| `assets` | No | Optional collection of supplementary assets. Omitted when absent. |
-| `service_name` | No | Optional service identifier for service-oriented tools. Omitted when absent. |
+| Field | Type | Wire Behavior | Purpose |
+| --- | --- | --- | --- |
+| `tool_agent_id` | `String` | Required, serialized as `toolAgentId` | Identifies the managed tool agent associated with the request. |
+| `tool_id` | `String` | Required, serialized as `toolId` | Identifies the tool being installed. |
+| `tool_type` | `String` | Required, serialized as `toolType` | Describes the tool category or implementation type. |
+| `version` | `String` | Required | Requested tool version before override resolution. |
+| `reinstall` | `bool` | Required | Indicates whether the operation is a reinstall. |
+| `download_configurations` | `Vec<DownloadConfiguration>` | Defaults to an empty list when absent; serialized as `downloadConfigurations` | Platform or distribution-specific download definitions. |
+| `installation_command_args` | `Option<Vec<String>>` | Omitted when absent; serialized as `installationCommandArgs` | Arguments supplied to the installation command. |
+| `uninstallation_command_args` | `Option<Vec<String>>` | Omitted when absent; serialized as `uninstallationCommandArgs` | Arguments associated with removing an existing installation. |
+| `run_command_args` | `Vec<String>` | Required | Arguments used when starting or running the installed tool. |
+| `tool_agent_id_command_args` | `Option<Vec<String>>` | Omitted when absent; serialized as `toolAgentIdCommandArgs` | Optional arguments used to pass the tool-agent identifier to a command. |
+| `assets` | `Option<Vec<Asset>>` | Omitted when absent; serialized as `assets` | Optional supporting files or binaries required by the installation. |
+| `service_name` | `Option<String>` | Omitted when absent; serialized as `serviceName` | Optional operating-system service name. |
 
-A missing `downloadConfigurations` property deserializes as an empty collection. This differs from the optional fields: absent optional command-argument collections and assets become `None` and are not emitted on serialization.
+The distinction between an absent optional field and an empty required collection is significant. `download_configurations` and `run_command_args` are always represented in the Rust model, while optional command arguments, assets, and service metadata may be omitted from the serialized message.
 
 ### Asset
 
-`Asset` represents an auxiliary artifact associated with the requested tool. It also serializes field names as camel case.
+`Asset` describes a file associated with the tool installation. Assets can be independently versioned, platform-filtered, sourced from the tool API or GitHub, and marked executable.
 
-| Field | Required | Meaning |
-|---|---:|---|
-| `id` | Yes | Asset identity, also used for asset-level version overrides. |
-| `local_filename_configuration` | Yes | Per-OS filename mapping for the asset. |
-| `source` | Yes | Asset source: `TOOL_API` or `GITHUB` on the wire. |
-| `path` | No | Optional source-relative or logical asset path. |
-| `executable` | No, defaults false | Marks whether the asset should be considered executable. |
-| `download_configurations` | No | Asset-specific download configuration set. |
-| `version` | No | Asset version before applying an override. |
+| Field | Type | Wire Behavior | Purpose |
+| --- | --- | --- | --- |
+| `id` | `String` | Required | Identifies the asset and is also used for version override lookup. |
+| `local_filename_configuration` | `Vec<LocalFilenameConfig>` | Required, serialized as `localFilenameConfiguration` | Maps operating systems to local filenames. |
+| `source` | `AssetSource` | Required | Selects the upstream source category for the asset. |
+| `path` | `Option<String>` | Serialized as `path` when present | Provides an optional path associated with the asset. |
+| `executable` | `bool` | Defaults to `false` when absent | Marks whether the downloaded asset should be treated as executable. |
+| `download_configurations` | `Option<Vec<DownloadConfiguration>>` | Omitted when absent; serialized as `downloadConfigurations` | Provides asset-specific download rules. |
+| `version` | `Option<String>` | Omitted when absent | Stores the asset's original requested version. |
 
-The `path` field is an optional value but does not use a serialization-skip annotation in this module. In contrast, asset download configurations and version are omitted from output when absent.
+An asset's download configuration is independent from the message-level list. This allows a tool request to provide common defaults while also specifying asset-specific download behavior.
 
 ### Local Filename Configuration
 
-`LocalFilenameConfig` maps a local filename to an operating system label:
+`LocalFilenameConfig` associates a filename with an operating-system identifier:
 
-| Field | Meaning |
-|---|---|
-| `filename` | Name to use for the locally materialized asset on the matching platform. |
-| `os` | Platform selector compared with the current compiled target. |
+| Field | Type | Wire Behavior | Purpose |
+| --- | --- | --- | --- |
+| `filename` | `String` | Required | Local filename to use for the asset. |
+| `os` | `String` | Required | Operating-system identifier used for matching. |
 
-`matches_current_os()` recognizes only Windows, macOS, and Linux builds. It performs an ASCII case-insensitive comparison against `windows`, `macos`, or `linux`. An unrecognized compilation target returns `false`; therefore no mapping matches by default on an unsupported target.
+The `matches_current_os` helper delegates to the shared operating-system matcher. It returns `true` when the configuration's `os` value represents the current client platform.
 
 ### Asset Source
 
-`AssetSource` is an enum with explicit wire values:
+`AssetSource` is an enum with two serialized values:
 
-| Rust variant | Serialized value | Meaning |
-|---|---|---|
-| `ToolApi` | `TOOL_API` | Obtain the asset through the Tool API path. |
-| `Github` | `GITHUB` | Obtain the asset through the GitHub path. |
+| Rust Variant | Wire Value | Meaning |
+| --- | --- | --- |
+| `ToolApi` | `TOOL_API` | Retrieve the asset through the tool API path. |
+| `Github` | `GITHUB` | Retrieve the asset from GitHub-based distribution metadata or storage. |
 
-Explicit serialization names are significant for compatibility. Do not rename variants or substitute Rust-style names in payloads without coordinating both control-plane and client releases.
-
-## Component Relationships
-
-```mermaid
-flowchart TD
-    InstallationMessage["Tool installation message"] --> ToolFields["Tool identity, version, commands, service metadata"]
-    InstallationMessage --> ToolDownloads["Primary download configurations"]
-    InstallationMessage --> Assets["Optional assets"]
-    ToolFields --> ToolVersion["Effective tool version"]
-    ToolVersion --> Overrides["Tool version overrides lookup"]
-    Assets --> AssetFields["Asset identity, source, path, executable flag"]
-    Assets --> FilenameMappings["Local filename configurations"]
-    Assets --> AssetDownloads["Optional asset download configurations"]
-    AssetFields --> AssetVersion["Effective asset version"]
-    AssetVersion --> Overrides
-    FilenameMappings --> OsMatch["Current OS match"]
-```
+The enum uses explicit serde rename values. Consumers should therefore send or expect the uppercase wire values rather than Rust variant names.
 
 ## Version Resolution
 
-Both the tool and each asset have an original version and an effective version. Effective-version methods consult the central Tool Version Overrides lookup first:
+The model exposes two layers of version information:
 
-1. For the primary tool, `effective_version()` looks up an override using `tool_id`.
-2. If no override exists, it returns the message's `version`.
-3. For an asset, `original_version()` returns the supplied `version`, or an empty string when the field is absent.
-4. Asset `effective_version()` looks up an override using the asset `id`.
-5. If absent, it returns the asset's original version.
+1. The original version supplied in the message.
+2. The effective version after applying a configured override, when one exists.
+
+### Tool Version
+
+`ToolInstallationMessage::effective_version` looks up an override using `tool_id`. If an override is found, it returns that value; otherwise, it returns the message's `version`.
 
 ```mermaid
 flowchart TD
-    Start["Resolve requested version"] --> Kind{"Asset request?"}
-    Kind -->|"no"| ToolLookup["Look up override by tool ID"]
-    ToolLookup --> ToolFound{"Override found?"}
-    ToolFound -->|"yes"| ToolOverride["Use override version"]
-    ToolFound -->|"no"| ToolOriginal["Use message version"]
-    Kind -->|"yes"| AssetLookup["Look up override by asset ID"]
-    AssetLookup --> AssetFound{"Override found?"}
-    AssetFound -->|"yes"| AssetOverride["Use override version"]
-    AssetFound -->|"no"| AssetOriginal["Use asset version or empty string"]
+    Start["Tool Installation Message"] --> Lookup["Look Up Override by toolId"]
+    Lookup --> Found{"Override Found?"}
+    Found -->|"Yes"| Override["Use Override Version"]
+    Found -->|"No"| Requested["Use Requested version"]
+    Override --> Result["Effective Tool Version"]
+    Requested --> Result
 ```
 
-This design allows local or centrally configured compatibility overrides without mutating the received message. Callers that need to reproduce the sender's exact declared asset version should use `original_version()` rather than the effective version.
+The returned value is a borrowed string, so the helper does not allocate a new version string. The override lookup is performed at call time, meaning callers should use the helper wherever the installation decision needs the effective version rather than assuming that `version` is final.
 
-## Installation Request Data Flow
+### Asset Version
 
-The message model supports a request lifecycle without embedding the lifecycle logic itself.
+`Asset::original_version` returns the asset's optional `version`, or an empty string when no version was provided. `Asset::effective_version` performs an override lookup using the asset `id`; if no override is found, it falls back to `original_version`.
+
+Consequently, an asset without a declared version has an effective version of an empty string unless an override is configured for its identifier.
+
+## Operating-System Selection
+
+Platform selection occurs in two related areas:
+
+- `LocalFilenameConfig::matches_current_os` determines whether a filename mapping applies to the running client.
+- `DownloadConfiguration` values, referenced by this model, provide the broader platform-specific download selection used by the client.
+
+A typical asset-selection flow is:
+
+```mermaid
+flowchart TD
+    Message["Decoded Tool Installation Message"] --> Assets["Read Optional Assets"]
+    Assets --> Configs["Read Local Filename Configurations"]
+    Configs --> Match{"Configuration Matches Current OS?"}
+    Match -->|"Yes"| Filename["Select Local Filename"]
+    Match -->|"No"| Next["Try Next Configuration"]
+    Next --> Configs
+    Filename --> Source["Resolve Asset Source and Download Configuration"]
+```
+
+The model does not define fallback ordering beyond preserving the supplied vector order. Code that consumes the model should apply its own documented selection policy when multiple configurations match or when no configuration matches.
+
+## Installation Processing Flow
+
+The model participates in a larger client-side process. The following flow describes the responsibilities visible from the model contract without asserting implementation details outside the supplied component code:
 
 ```mermaid
 sequenceDiagram
-    participant Control as Control Plane
-    participant Listener as Command Listener
-    participant Message as Installation Message
-    participant Install as Installation Service
-    participant Download as Download Service
-    participant State as Installed Tools Service
-    Control->>Listener: Send tool installation request
-    Listener->>Message: Deserialize camel-case payload
-    Listener->>Message: Resolve effective versions and OS mappings
-    Listener->>Install: Submit validated installation intent
-    Install->>Download: Retrieve tool and selected assets
-    Install->>State: Persist installation state
+    participant Server as Control Plane
+    participant Client as OpenFrame Client
+    participant Model as Installation Model
+    participant Source as Asset Source
+    participant Installer as Installer
+    Server->>Client: Send installation request
+    Client->>Model: Deserialize camelCase payload
+    Client->>Model: Resolve effective tool and asset versions
+    Client->>Model: Select current OS filename configuration
+    Client->>Source: Retrieve tool or asset
+    Source-->>Client: Return downloaded content
+    Client->>Installer: Apply command arguments and install content
+    Installer-->>Client: Return installation result
 ```
 
-The source file does not perform validation, network access, filesystem changes, or persistence. Those actions belong to the consuming client services. This is why values such as `tool_type`, paths, and command arguments should be treated as data supplied to a later processing layer rather than semantics enforced by this module.
+The `ToolInstallationMessage` type is the input contract for this flow. Installation results are represented by a separate model and are not part of this module's data structures.
 
-## Serialization Example
+## Serialization Contract
 
-The following illustrative payload shows the on-wire naming and source values. It demonstrates the model shape only; values must be selected by the control plane for the target tool.
+The Rust structs derive `Serialize` and `Deserialize`, and the top-level structs use `#[serde(rename_all = "camelCase")]`. Important serialization rules are:
+
+- Required scalar fields must be present for successful deserialization.
+- `download_configurations` on `ToolInstallationMessage` defaults to an empty vector when absent.
+- `Asset::executable` defaults to `false` when absent.
+- Optional fields marked with `skip_serializing_if = "Option::is_none"` are omitted when they contain no value.
+- `AssetSource` uses explicit uppercase enum values.
+- The model preserves the order of vectors such as command arguments, download configurations, assets, and filename configurations.
+
+A representative payload shape is shown below. It is illustrative and uses only fields defined by the model.
 
 ```json
 {
   "toolAgentId": "agent-123",
-  "toolId": "remote-tool",
-  "toolType": "remoteAccess",
+  "toolId": "tool-456",
+  "toolType": "remote-management",
   "version": "1.2.3",
   "reinstall": false,
   "downloadConfigurations": [],
-  "installationCommandArgs": ["install", "silent"],
-  "runCommandArgs": ["start"],
+  "installationCommandArgs": ["--silent"],
+  "runCommandArgs": ["--start"],
   "assets": [
     {
-      "id": "helper-binary",
+      "id": "tool-helper",
       "localFilenameConfiguration": [
         {
-          "filename": "helper.exe",
+          "filename": "tool-helper.exe",
           "os": "windows"
         }
       ],
       "source": "TOOL_API",
-      "path": "helpers/helper.exe",
-      "executable": true,
-      "version": "1.2.3"
+      "executable": true
     }
-  ],
-  "serviceName": "remote-tool-service"
+  ]
 }
 ```
 
-## Maintenance Guidance
+The example is not a complete validation specification. In particular, accepted operating-system names, download configuration fields, and command semantics are defined by the corresponding client models and consuming services.
 
-- Preserve field names and explicit enum wire values because this structure crosses the control-plane and endpoint-client boundary.
-- Retain `serde(default)` on the primary download configuration collection and executable flag when evolving backward-compatible payload handling.
-- Apply a version override only through the existing lookup boundary so tool-level and asset-level behavior remains consistent.
-- Add platform support by extending the compile-target branch in `matches_current_os()` and by defining the expected wire label. Unsupported targets currently match no filename mapping.
-- Treat absent asset versions deliberately: fallback resolution yields an empty string, not a missing optional value.
-- Keep installation execution policies in the client service layer; this module should remain a serializable, cloneable contract model.
+## Public API Summary
 
-## Source and Runtime Context
+| Component | Role |
+| --- | --- |
+| `ToolInstallationMessage` | Top-level installation or reinstallation request. |
+| `ToolInstallationMessage::effective_version` | Returns the requested tool version after applying a tool-id override. |
+| `Asset` | Describes an auxiliary or primary installation asset. |
+| `Asset::original_version` | Returns the declared asset version or an empty string. |
+| `Asset::effective_version` | Returns the asset version after applying an asset-id override. |
+| `LocalFilenameConfig` | Associates an operating-system identifier with a local filename. |
+| `LocalFilenameConfig::matches_current_os` | Tests whether the filename configuration applies to the current platform. |
+| `AssetSource` | Enumerates the supported asset source categories. |
 
-The Rust source is maintained in the OpenFrame OSS Library and is assembled into this repository's OpenFrame client runtime through the `openframe_agent_lib` dependency. In this repository, the surrounding deployment publishes the OpenFrame client as the `openframe-client` container image. The model therefore participates in endpoint agent behavior even though its source code resides in the shared library.
+## Integration Considerations
+
+### Version Overrides
+
+Consumers should use `effective_version` for download and installation decisions. Reading `version` or `Asset::version` directly bypasses the override mechanism represented by this module.
+
+### Optional Assets
+
+`assets: None` means that no asset list was supplied. An explicitly supplied empty list is distinct at the serialization level and may communicate that the request has no assets. Consumers should preserve that distinction if it affects installation behavior.
+
+### Command Arguments
+
+Command argument vectors are modeled as already-tokenized strings. The model does not perform shell quoting, escaping, interpolation, or validation. A caller that executes these arguments must pass them through the appropriate platform-specific execution boundary rather than treating the vector as a single shell command.
+
+### Platform Matching
+
+A filename configuration should be selected only after checking `matches_current_os`. Avoid assuming that the first filename entry is portable across operating systems.
+
+### Source Handling
+
+`AssetSource` identifies the source category but does not download the asset. Source-specific retrieval, authentication, archive handling, and integrity checks belong to the consuming client services.
+
+## Error And Edge-Case Guidance
+
+The model itself does not return a result type from its helper methods, so callers should account for these cases explicitly:
+
+- A missing tool version override falls back to the message's requested version.
+- A missing asset version produces an empty original and effective version unless overridden.
+- No local filename configuration may match the current operating system.
+- Multiple configurations may match; the consuming service must define selection behavior.
+- Optional command arguments and service metadata may be absent.
+- An absent assets field means the consumer must not assume that an asset collection exists.
+- Unknown or malformed wire values can cause deserialization failure before installation processing begins.
+
+## Testing Focus
+
+Tests for consumers of this module should cover:
+
+1. Deserialization of camelCase payloads with all required fields.
+2. Omission of optional fields and defaulting of download configurations and executable flags.
+3. Serialization omission for `None` optional values.
+4. Explicit encoding and decoding of `TOOL_API` and `GITHUB`.
+5. Tool and asset version override precedence.
+6. Asset version fallback when `version` is absent.
+7. Current-operating-system matching for local filenames.
+8. Preservation of command-argument and configuration ordering.
+9. Handling of no matching filename configuration.
+10. Distinguishing an omitted asset list from an explicitly empty asset list where the consuming workflow requires it.
+
+## Boundaries And Non-Responsibilities
+
+The Model Tool Installation Message module does not own:
+
+- Network transport or message delivery.
+- Authentication to the control plane, tool API, or GitHub.
+- Downloading or extracting archives.
+- Installation, update, uninstall, or process-management behavior.
+- Service registration or restart coordination.
+- Tool state persistence and result publication.
+- Validation of command safety or platform permissions.
+
+These boundaries keep the model reusable across the client workflows that interpret the same installation contract.
+
+## Summary
+
+The Model Tool Installation Message module is the typed installation contract for OpenFrame client tool operations. It combines tool identity, requested versions, command arguments, optional service metadata, platform-specific download rules, and asset descriptions. Its helper methods centralize two important normalization rules: configured version overrides take precedence over message versions, and local filenames are selected through current-operating-system matching. The implementation is supplied by OpenFrame OSS Library and runs as part of the OpenFrame client in OpenFrame OSS Tenant.

@@ -1,0 +1,7 @@
+flowchart LR
+    Release["Release Workflow"] --> Image["openframe-external-api Image"]
+    Image --> Chart["Tenant Deployment Chart"]
+    Chart --> Pod["External API Pod"]
+    Pod --> Gateway["OpenFrame Gateway"]
+    Pod --> DataServices["Tenant Data Services"]
+    Pod --> MessageServices["Tenant Messaging Services"]

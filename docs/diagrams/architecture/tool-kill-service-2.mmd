@@ -1,14 +1,12 @@
 flowchart TD
-    Start["Stop Installed Tool"] --> Variant{"Installation type?"}
-    Variant -->|"GUI application"| Gui["Stop by executable path"]
-    Variant -->|"Standard executable"| StandardPath{"Executable path available?"}
-    StandardPath -->|"Yes"| StopPath["Stop by executable path"]
-    StandardPath -->|"No"| StopTool["Stop by tool command pattern"]
-    StopPath --> StopTool
-    Variant -->|"System service"| StopService["Request service-manager stop"]
-    StopService --> ServicePath{"Executable path available?"}
-    ServicePath -->|"Yes"| Cleanup["Stop remaining processes by path"]
-    ServicePath -->|"No"| Complete["Stop workflow complete"]
-    Gui --> Complete
-    StopTool --> Complete
-    Cleanup --> Complete
+    Start["Stop installed tool"] --> Kind{"Installation kind?"}
+    Kind -->|"GUI application"| Gui["Stop by executable path"]
+    Kind -->|"Standard"| StandardPath["Stop registered executable when present"]
+    StandardPath --> StandardAgent["Stop conventional agent path"]
+    Kind -->|"Service"| Suspend["Suspend service restart"]
+    Suspend --> StopService["Request service stop"]
+    StopService --> ServicePath["Stop remaining processes by path"]
+    ServicePath --> Restore["Restore service restart"]
+    Gui --> Done["Return result"]
+    StandardAgent --> Done
+    Restore --> Done

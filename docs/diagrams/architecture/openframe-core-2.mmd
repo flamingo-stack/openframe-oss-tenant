@@ -1,0 +1,12 @@
+flowchart TD
+    Policy["Email Domain Policy"] --> Normalize["Lowercase Domain"]
+    Normalize --> Builtin["Built-In Blocklist"]
+    Builtin --> Decision{{"Blocked?"}}
+    Decision -->|"yes"| Reject["Reject Domain"]
+    Decision -->|"no"| External{{"External Check Enabled?"}}
+    External -->|"no"| Allow["Allow Domain"]
+    External -->|"yes"| Client["Disposable Domain HTTP Client"]
+    Client --> Result["Disposable Domain Response"]
+    Result -->|"disposable"| Reject
+    Result -->|"not disposable"| Allow
+    Client -.->|"failure or timeout"| Allow

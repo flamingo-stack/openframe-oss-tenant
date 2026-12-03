@@ -1,0 +1,15 @@
+sequenceDiagram
+    participant Runner as "JUnit Runner"
+    participant Listener as "Slack Listener"
+    participant Client as "Slack Client"
+    participant Slack as "Slack"
+
+    Runner->>Listener: Start test plan
+    Listener->>Listener: Reset counters and details
+    Runner->>Listener: Report test outcomes
+    Listener->>Listener: Count and classify outcomes
+    Runner->>Listener: Request final report
+    Listener->>Client: Send summary and details
+    Client->>Slack: Post summary
+    Slack-->>Client: Return message timestamp
+    Client->>Slack: Post detail replies

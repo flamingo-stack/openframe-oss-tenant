@@ -1,0 +1,11 @@
+flowchart TD
+    Start["Update Request Received"] --> Gate{"Can Update Now?"}
+    Gate -->|"No"| Wait["Build Waiting Payload"]
+    Wait --> PublishWait["Publish WAITING Event"]
+    PublishWait --> Gate
+    Gate -->|"Yes"| Execute["Run Package Operation"]
+    Execute --> Result{"Operation Result"}
+    Result -->|"Success"| Done["Build DONE Payload"]
+    Result -->|"Failure"| Failed["Build FAILED Payload"]
+    Done --> PublishDone["Publish Terminal Event"]
+    Failed --> PublishFailed["Publish Terminal Event"]

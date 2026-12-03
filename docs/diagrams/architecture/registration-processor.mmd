@@ -1,10 +1,8 @@
 flowchart LR
-    ClientStartup["Client startup"] --> Processor["Registration Processor"]
-    Processor --> ConfigService["Agent Configuration Service"]
-    Processor --> RegistrationService["Agent Registration Service"]
-    ConfigService --> AgentConfig["Local agent configuration"]
-    RegistrationService --> InitialConfig["Initial Configuration Service"]
-    RegistrationService --> MachineStore["Persisted machine information"]
-    RegistrationService --> RegistrationClient["Registration Client"]
-    RegistrationClient --> ClientApi["Client registration API"]
-    RegistrationService --> AgentConfig
+    ClientRuntime["OpenFrame Client Runtime"] --> Processor["RegistrationProcessor"]
+    Processor --> Config["AgentConfigurationService"]
+    Processor --> Registration["AgentRegistrationService"]
+    Config --> MachineId["Persisted Machine Identity"]
+    Registration --> Credentials["Persisted Registration Credentials"]
+    Registration --> Server["Registration Service"]
+    Server --> Response["AgentRegistrationResponse"]

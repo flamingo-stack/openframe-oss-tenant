@@ -1,0 +1,5 @@
+flowchart LR
+    ClientReport["Client-reported version"] --> VersionUtility["Machine Service: AgentVersion"]
+    CompatibilityPolicy["Minimum-version policy"] --> VersionUtility
+    VersionUtility --> AdmissionResult["Compatibility decision"]
+    VersionUtility -.-> DeliveryDecision["Delivery or routing policy"]

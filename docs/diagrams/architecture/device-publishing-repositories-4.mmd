@@ -1,0 +1,6 @@
+flowchart LR
+    Publisher["Publishing Framework"] --> PublishedRecord["Published Machine Record"]
+    PublishedRecord --> Projections["Device Publishing Projections"]
+    Projections --> RepositoryAPI["Machine and Ticket Repository APIs"]
+    RepositoryAPI --> MongoDB["MongoDB Tenant Data"]
+    Projections --> Reconciliation["Reconciliation Results"]

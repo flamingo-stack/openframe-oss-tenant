@@ -1,7 +1,20 @@
-flowchart TD
-    Inputs["Machine ID, agent tool ID, and tool type"] --> Topic["Build machine-specific subject"]
-    Inputs --> Payload["Build Tool Connection Message"]
-    Topic --> Publish["Publish through NATS Message Publisher"]
-    Payload --> Publish
-    Publish --> Serialize["Serialize payload as JSON"]
-    Serialize --> Flush["Publish to NATS and flush"]
+sequenceDiagram
+    participant Caller as Caller
+    participant Publisher as Tool Connection Publisher
+    participant Nats as NATS Message Publisher
+    participant Broker as NATS Broker
+
+    Caller->>Publisher: publish machine ID, agent tool ID, tool type
+    Publisher->>Publisher: Build subject
+    Publisher->>Publisher: Build ToolConnectionMessage
+    Publisher->>Nats: publish subject and message
+    Nats->>Broker: Send serialized message
+    alt publish succeeds
+        Broker-->>Nats: Transport success
+        Nats-->>Publisher: Ok
+        Publisher-->>Caller: Ok
+    else publish fails
+        Broker-->>Nats: Transport error
+        Nats-->>Publisher: Error
+        Publisher-->>Caller: Contextual error
+    end

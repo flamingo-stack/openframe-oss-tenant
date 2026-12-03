@@ -1,8 +1,7 @@
 flowchart LR
-    AssignmentQuery["Assignment query response"] --> Edge["ItemAssignmentEdge"]
-    Edge -->|"node"| Assignment["ItemAssignment"]
-    Edge -->|"cursor"| Cursor["Pagination cursor"]
-    Assignment --> Target["AssignmentTarget"]
-    Target --> TypeName["GraphQL typename"]
-    Target --> TargetFields["Target identity and display fields"]
-    TestCode["Integration test code"] --> Edge
+    GraphQL["Assignment GraphQL response"] --> Edge["ItemAssignmentEdge"]
+    Edge --> Node["ItemAssignment node"]
+    Node --> Target["AssignmentTarget"]
+    Edge --> Cursor["Cursor string"]
+    Target --> Type["__typename discriminator"]
+    Target --> Identity["Target identity and display fields"]

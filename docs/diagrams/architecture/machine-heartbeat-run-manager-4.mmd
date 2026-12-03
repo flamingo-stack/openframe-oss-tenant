@@ -1,10 +1,8 @@
 flowchart TD
-    Tick["Interval tick"] --> StartPublish["Start heartbeat publish"]
-    StartPublish --> Deadline{"Completed within 30 seconds?"}
-    Deadline -->|"yes"| Result{"Publisher returned success?"}
-    Result -->|"yes"| NextTick["Wait for next interval"]
-    Result -->|"no"| LogError["Log publish error"]
-    LogError --> NextTick
-    Deadline -->|"no"| LogTimeout["Log possible NATS disconnection"]
-    LogTimeout --> NextTick
-    NextTick --> Tick
+    Timer["60-second timer"] --> Manager["Machine Heartbeat Run Manager"]
+    Manager --> Publish["Machine Heartbeat Publisher"]
+    Publish --> Session["Session and agent configuration"]
+    Publish --> Message["Machine Heartbeat Message"]
+    Message --> NatsPublish["NATS Message Publisher"]
+    NatsPublish --> Connection["NATS Connection Manager"]
+    Connection --> Server["NATS Server"]

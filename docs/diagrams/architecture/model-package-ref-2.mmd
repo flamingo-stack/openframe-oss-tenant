@@ -1,6 +1,6 @@
 flowchart TD
-    Start["Compare two package references"] --> BothWinget{"Both Winget?"}
-    BothWinget -->|"yes"| WingetCompare["Compare identifiers ignoring ASCII case"]
-    BothWinget -->|"no"| ExactCompare["Compare variants and fields exactly"]
-    WingetCompare --> Result["Return match result"]
-    ExactCompare --> Result
+    Start["Receive two PackageRef values"] --> SameWinget{{"Both are Winget?"}}
+    SameWinget -->|"Yes"| Fold["Compare ids case-insensitively"]
+    SameWinget -->|"No"| Equality["Use enum equality"]
+    Fold --> Result["Return match result"]
+    Equality --> Result

@@ -1,0 +1,12 @@
+sequenceDiagram
+    participant Updater as Client Update Service
+    participant Info as Client Info Service
+    participant Model as OpenFrame Client Info
+    participant Store as State Store
+    participant Consumer as Status Consumer
+    Updater->>Info: Request client state change
+    Info->>Model: Read or mutate fields
+    Info->>Store: Persist serialized record
+    Store-->>Info: Return saved state
+    Info-->>Updater: Return update outcome
+    Info->>Consumer: Provide current client information

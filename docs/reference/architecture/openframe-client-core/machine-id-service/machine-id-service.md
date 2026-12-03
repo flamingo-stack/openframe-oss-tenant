@@ -1,155 +1,238 @@
 # Machine Id Service
 
-Machine Id Service gives an OpenFrame client installation a stable, locally generated identifier. It is implemented by the Rust `MachineIdService` in the OpenFrame OSS Library's `openframe_agent_lib` artifact, which OpenFrame OSS Tenant consumes at version `v0.0.5` for its endpoint client runtime. The identifier is deliberately separate from the server-assigned machine identifier stored in agent configuration.
+The Machine Id Service provides the OpenFrame client with a locally generated, persistent machine identity. It stores the identity in the shared application-support directory, caches it for the lifetime of the process, and mirrors it into persisted machine information so integrated tool agents can recover the same identity.
 
-The service persists a UUID in the client shared application-support directory so the same local identity can be reused by integrated tool agents, including Mesh and Fleet. The module also exposes `MACHINE_ID_HEADER`, whose value is `x-machine-id`, for code that needs to convey that local identity in an HTTP request.
+The implementation is supplied by the `openframe_agent_lib` artifact in OpenFrame OSS Library and runs as part of the OpenFrame client in OpenFrame OSS Tenant. Its source is [machine_id_service.rs in OpenFrame OSS Library](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/services/machine_id_service.rs).
 
-**Implementation source:** [machine_id_service.rs](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/clients/openframe-client/src/services/machine_id_service.rs)
+## Purpose And Scope
 
-## Responsibilities and boundaries
+Machine Id Service manages a **local** machine identity. This identity is distinct from the server-assigned machine identity held in the agent configuration. The local identity is intended to be stable across normal client restarts and available to integrated agents such as MeshCentral and Fleet.
 
-Machine Id Service owns only the lifecycle of the local identifier:
+The service is responsible for:
 
-- Resolving the shared application-support location through `DirectoryManager`.
-- Reusing an identifier already loaded in process memory.
-- Reading and validating a previously persisted identifier.
-- Creating a version 4 UUID when no readable, non-empty persisted value exists.
-- Persisting the generated value and caching it for subsequent callers.
+- Reading a valid persisted UUID from the machine identity file.
+- Generating a UUID when no usable identity exists.
+- Restoring an identity from persisted machine information after the primary file is lost or unreadable.
+- Caching the identity for fast, process-local access.
+- Saving the active identity alongside machine information.
+- Replacing an identity when a restored installation is recognized as a new machine.
 
-It does not register the agent, authenticate it, determine the operating-system identity, or manage the server-assigned agent configuration. In particular, `AgentConfigurationService.get_machine_id` reads `machine_id` from persisted agent configuration; that is a distinct value and must not be conflated with Machine Id Service's locally generated identifier.
+It does not authenticate the client, register the agent, or determine the server-assigned machine identity. Those concerns belong to the surrounding client services.
 
-## Architecture
+## Architectural Context
+
+Machine Id Service sits between platform persistence and higher-level client services. `DirectoryManager` supplies the application-support location, `machine_info_persistence` provides a recovery copy, and the filesystem utility performs atomic writes.
 
 ```mermaid
 flowchart LR
-    ClientRuntime["OpenFrame Client Runtime"] -->|"constructs"| MachineIdService["Machine Id Service"]
-    DirectoryManager["Directory Manager"] -->|"app support directory"| MachineIdService
-    MachineIdService -->|"reads and writes"| MachineIdFile["machine_id file"]
-    MachineIdService -->|"keeps"| MemoryCache["Process Memory Cache"]
-    MachineIdService -->|"shares local identity with"| ToolAgents["Integrated Tool Agents"]
-    AgentConfig["Agent Configuration Service"] -->|"reads separate server identifier"| ServerMachineId["Server Assigned Machine Id"]
+    ClientServices["OpenFrame Client Services"] --> MachineId["Machine Id Service"]
+    MachineId --> Cache["Process Cache"]
+    MachineId --> IdentityFile["Application Support machine_id"]
+    MachineId --> MachineInfo["Persisted Machine Information"]
+    DirectoryManager["Directory Manager"] --> MachineId
+    AtomicWrite["Atomic File Write"] --> IdentityFile
+    MachineInfo --> Recovery["Restore Candidate"]
+    Recovery --> MachineId
 ```
 
-The service is constructed with a `DirectoryManager`. Its file location is the application-support directory joined with `machine_id`. Both the file location and the cache are private implementation details; callers interact through the constructor, `get_or_create`, and `get`.
+The implementation comes from `openframe_agent_lib`, while the tenant application supplies the runtime in which the client service is constructed and used. The service has no network dependency and does not publish an event when the identity changes.
 
-## Components
+## Identity Storage Model
 
-| Component | Role | Behavior |
-|---|---|---|
-| `MACHINE_ID_HEADER` | Wire-level constant | Defines the local-identity header name as `x-machine-id`. |
-| `MachineIdService` | Identity owner | Holds the target file path and a cloneable, shared read-write cache. |
-| `new` | Constructor | Derives the `machine_id` file path from `DirectoryManager.app_support_dir()` and starts with an empty cache. |
-| `get_or_create` | Main retrieval operation | Returns a cached ID, otherwise tries persisted storage, otherwise generates and saves a UUID. |
-| `get` | Cache-only accessor | Returns the cached value, or an empty string until `get_or_create` has succeeded. |
-| Private read operation | Persistence validation | Reads the file, trims surrounding whitespace, and rejects an empty value. |
-| Private write operation | Persistence update | Creates the parent directory when necessary and writes the identifier to the target file. |
+The service maintains three representations of the same active identity:
 
-## Retrieval and creation flow
+| Representation | Location | Role |
+| --- | --- | --- |
+| Primary file | The application-support directory, in a file named `machine_id` | Durable source used during normal startup and future process launches |
+| Recovery copy | `PersistedMachineInfo.local_machine_id` | Recovery source when the primary file is missing, unreadable, or invalid |
+| In-memory cache | A read-write lock containing an optional string | Fast process-local source after initialization |
 
-`get_or_create` establishes the module's lookup order. A cache hit avoids file system work. A cache miss can still reuse the prior identity from disk. Only a failed read, including a missing, unreadable, or empty file, causes generation of a new UUID.
+The primary file contains the UUID text, trimmed before validation. The service writes it through `atomic_write`, which prevents callers from observing a partially written identity.
+
+The recovery copy is best effort. A failure to read or update persisted machine information is logged, but it does not prevent the primary identity from being returned when that identity is available.
+
+## Core Components
+
+### Machine Id Service
+
+`MachineIdService` is a cloneable service object containing:
+
+- `file_path`, derived from `DirectoryManager.app_support_dir()` and the `machine_id` filename.
+- `cached_id`, an `Arc` around an `RwLock<Option<String>>`.
+- `saved`, an `Arc` containing the recovery-store abstraction.
+
+The cloneable, reference-counted design allows multiple client components to share the same cache and persistence behavior without duplicating the identity.
+
+### Saved Machine Id Abstraction
+
+The private `SavedMachineId` trait separates identity management from the recovery store. Its two operations are:
+
+- `read`, which returns an optional saved identity.
+- `save`, which records the active identity.
+
+The production implementation, `PersistedMachineInfoStore`, delegates to platform machine-information persistence. This abstraction also allows unit tests to inject an isolated store through `with_saved`.
+
+### Machine Identity Header
+
+The module defines `MACHINE_ID_HEADER` with the value `x-machine-id`. The constant provides the canonical header name for consumers that need to associate requests or messages with the local identity. The service itself only manages the identity value and does not perform HTTP header construction.
+
+## Public Operations
+
+| Operation | Behavior | Error behavior |
+| --- | --- | --- |
+| `new(directory_manager)` | Creates a service using the production machine-information store and a path under the application-support directory. | Construction itself does not access the filesystem. |
+| `get_or_create()` | Returns the cached ID, reads and validates the primary file, restores a valid recovery ID, or generates a new UUID. It then saves and caches the result. | Returns an error when the identity cannot be written or when recovery or generation fails. |
+| `get()` | Returns the cached ID only. | Never performs I/O and returns an empty string before initialization. |
+| `renew_if_restored(restored)` | Compares a supplied restored ID with the active ID and generates a replacement only when they match. | Returns an error if initialization or replacement writing fails. |
+| `keep_with_machine_info()` | Reads the primary file and copies the ID to persisted machine information. | Suppresses persistence errors because this is a best-effort synchronization operation. |
+
+The crate-visible `with_saved` constructor is an injection point for tests and controlled internal use. The private `read`, `write`, and `restore_or_generate` methods implement the storage workflow rather than serving as external API operations.
+
+## Initialization And Retrieval Flow
+
+`get_or_create` is the normal entry point. It avoids filesystem work after the cache has been populated.
 
 ```mermaid
 flowchart TD
-    Start["Caller invokes get or create"] --> Cached{"Cached value available?"}
-    Cached -->|"yes"| ReturnCached["Return cached identifier"]
-    Cached -->|"no"| ReadFile["Read and trim machine id file"]
-    ReadFile --> Valid{"Readable and non empty?"}
-    Valid -->|"yes"| CacheStored["Cache stored identifier"]
-    CacheStored --> ReturnStored["Return stored identifier"]
-    Valid -->|"no"| Generate["Generate version 4 UUID"]
-    Generate --> EnsureParent["Create parent directory if needed"]
-    EnsureParent --> WriteFile["Write machine id file"]
-    WriteFile --> WriteOk{"Write succeeded?"}
-    WriteOk -->|"yes"| CacheNew["Cache generated identifier"]
-    CacheNew --> ReturnNew["Return generated identifier"]
-    WriteOk -->|"no"| ReturnError["Return contextual error"]
+    Start["get_or_create"] --> Cached{{"Cached ID available?"}}
+    Cached -->|"Yes"| ReturnCached["Return cached UUID"]
+    Cached -->|"No"| ReadFile["Read machine_id file"]
+    ReadFile --> Valid{{"File contains valid UUID?"}}
+    Valid -->|"Yes"| UseFile["Use file UUID"]
+    Valid -->|"No"| Recovery["Read persisted machine information"]
+    Recovery --> RecoveryValid{{"Saved UUID is valid?"}}
+    RecoveryValid -->|"Yes"| Restore["Write and use saved UUID"]
+    RecoveryValid -->|"No"| Generate["Generate UUID v4"]
+    Generate --> Write["Atomically write primary file"]
+    Restore --> Save["Save recovery copy"]
+    UseFile --> Save
+    Write --> Save
+    Save --> Cache["Populate process cache"]
+    Cache --> Return["Return active UUID"]
 ```
 
-The service records debug output when it reuses a stored value and informational output when it creates a new one. File system failures are returned with the affected path in their error context.
+The file path may exist while still being unusable. For example, malformed contents or a read failure causes the service to attempt recovery or generation. If the file exists and reading fails, the service emits a warning before continuing with restoration or generation.
 
-## Component interaction
+## Restoration And Renewal
+
+### Restoration
+
+When the primary file cannot provide a valid UUID, `restore_or_generate` asks the recovery store for a candidate. The candidate is accepted only when `Uuid::parse_str` validates it. A valid candidate is written back to the primary file, repairing the normal persistence path.
+
+If no valid recovery candidate exists, the service creates a new UUID v4 and writes it to the primary file. This prevents an invalid or missing identity from remaining in service.
 
 ```mermaid
 sequenceDiagram
-    participant Runtime as OpenFrame Client Runtime
+    participant Caller as Client Service
     participant Service as Machine Id Service
-    participant Cache as Memory Cache
-    participant Disk as Shared Machine Id File
-    Runtime->>Service: get_or_create()
-    Service->>Cache: inspect cached identifier
-    alt cache contains identifier
-        Cache-->>Service: identifier
-        Service-->>Runtime: identifier
-    else cache is empty
-        Service->>Disk: read file
-        alt stored non empty identifier
-            Disk-->>Service: identifier
-            Service->>Cache: store identifier
-            Service-->>Runtime: identifier
-        else file unavailable or empty
-            Disk-->>Service: read failure
-            Service->>Service: generate UUID
-            Service->>Disk: create parent and write identifier
-            Service->>Cache: store identifier
-            Service-->>Runtime: identifier
-        end
-    end
+    participant File as Identity File
+    participant Info as Persisted Machine Information
+    Caller->>Service: get_or_create()
+    Service->>File: Read and validate
+    File-->>Service: Missing or invalid
+    Service->>Info: Read recovery copy
+    Info-->>Service: Valid UUID or no usable value
+    Service->>File: Atomic write restored or generated UUID
+    Service->>Info: Save active UUID
+    Service-->>Caller: Active UUID
 ```
 
-## Identity semantics
+### Renewal After Restore
 
-There are two identity domains in the client ecosystem:
+`renew_if_restored` handles a different case: a previously restored identity may belong to the original machine image rather than the current machine. The caller supplies the identity that was restored. The service compares it with the current identity returned by `get_or_create`.
 
-| Identity | Owner | Creation and storage | Intended use |
-|---|---|---|---|
-| Local machine identifier | Machine Id Service | Generated locally as a UUID and saved in the shared application-support `machine_id` file | A stable local identity that integrated tool agents can read and that request-building code can place in the `x-machine-id` header. |
-| Server-assigned machine identifier | Registration and agent configuration services | Created as part of registration and retained in agent configuration | Platform-facing agent registration and configuration identity. |
+- If the supplied value is absent or differs from the current identity, no change is made.
+- If it matches the current identity, a new UUID v4 is generated and atomically written.
+- The cache is updated immediately with the replacement identity.
+- The recovery copy is not explicitly updated by `renew_if_restored`; callers can invoke `keep_with_machine_info` when synchronization is required.
 
-Maintainers should preserve this separation. Replacing the local value with the configuration value, or assuming both values are interchangeable, would violate the module's explicit design boundary.
+This operation intentionally avoids renewing an unrelated or stale value supplied by a caller.
 
-## Lifecycle and operational behavior
+## State And Concurrency
 
-```mermaid
-stateDiagram-v2
-    [*] --> Unresolved
-    Unresolved --> Cached: Cache hit
-    Unresolved --> Persisted: Read succeeds with value
-    Persisted --> Cached: Store value in cache
-    Unresolved --> Generated: Read fails or value is empty
-    Generated --> Persisted: Write succeeds
-    Generated --> Error: Write fails
-    Cached --> [*]
-    Error --> [*]
+The cache uses `RwLock` inside `Arc`, so cloned service instances observe the same cached value. Reads take a read lock and cache updates take a write lock.
+
+The cache starts as `None`:
+
+```text
+Uninitialized -> Active(UUID)
+Active(UUID) -> Active(UUID)
+Active(Restored UUID) -> Active(New UUID)
 ```
 
-### Startup and reuse
+`get` is deliberately a cache-only operation. It returns an empty string until `get_or_create` has run, so callers that require a real identity must use `get_or_create` first. The service does not use a separate initialization flag, and it does not coordinate concurrent first-time creation beyond the cache lock. Callers should treat `get_or_create` as the initialization boundary.
 
-A newly constructed service has no cached value. `get` therefore returns an empty string at that point; consumers that require an identifier must call `get_or_create` first. Once a value has been obtained, clones of the service share the same `Arc<RwLock<Option<String>>>` cache, allowing them to reuse the in-memory value.
+## Persistence And Error Handling
 
-Across process restarts, the shared file is the continuity mechanism. The stored content is trimmed when read, which tolerates leading or trailing whitespace, but an all-whitespace file is treated as invalid and triggers replacement with a newly generated UUID when `get_or_create` is called.
+The persistence policy is intentionally layered:
 
-### Failure behavior
+1. Validate the primary file as a UUID.
+2. Fall back to persisted machine information.
+3. Generate a UUID v4 if recovery is unavailable.
+4. Atomically write the selected identity.
+5. Best-effort save the identity with machine information.
 
-- Failure to read the file does not itself stop identity resolution: the service attempts generation and persistence.
-- Failure to create the parent directory or write the generated UUID is returned as an error; no generated value is cached on that path.
-- `get` never performs file I/O and never returns an error. It is intentionally only an observation of already initialized state.
+Errors from primary reads are wrapped with the target path. Invalid contents produce an error explaining that the file does not contain a valid machine ID. Write failures are wrapped with the target path and returned to the caller because the service cannot guarantee durable identity creation without a successful write.
 
-### Concurrency note
+Recovery-store read failures are logged at debug level and treated as no recovery value. Recovery-store write failures are logged at warning level and do not invalidate an identity that has already been selected. This distinction keeps transient metadata persistence problems from preventing client startup while still making them diagnosable.
 
-The cache is guarded by a standard read-write lock, which safely coordinates access to the in-process optional value. The implementation does not describe cross-process locking or atomic replacement for the file. Deployments in which independent processes can initialize the same shared file concurrently should account for that operational boundary.
+## Integration Relationships
 
-## Integration guidance
+Machine Id Service is most closely related to the following runtime concerns:
 
-1. Construct Machine Id Service from the runtime's `DirectoryManager`; do not duplicate the path calculation.
-2. Call `get_or_create` before a mandatory header or tool-agent handoff so the local identity has been loaded or initialized.
-3. Use `get` only where an empty result is an acceptable indication that initialization has not happened.
-4. Treat the persisted file as identity state. Removing or replacing it results in a different locally generated identity on the next successful initialization.
-5. Keep this identifier separate from registration credentials, access tokens, and the machine identifier supplied by agent configuration.
+- **Directory management:** The application-support directory determines where the primary identity is stored.
+- **Machine information persistence:** The persisted local identity provides cross-file recovery and allows integrated agents to share the identity.
+- **Agent configuration:** The local identity is intentionally different from the server-assigned identity in agent configuration.
+- **Client registration and heartbeat workflows:** These workflows can use the stable local identity when identifying the running machine, but identity registration and heartbeat transport are outside this module.
+- **Integrated tool agents:** MeshCentral and Fleet can read the shared application-support identity, allowing the client and tool agents to correlate the same machine.
 
-## Maintenance considerations
+These relationships describe runtime collaboration without duplicating the implementation of the surrounding services.
 
-- Preserve the shared application-support location because integrated tool agents rely on it to discover the same identity.
-- Preserve trimming and empty-file validation so malformed empty state is not silently accepted as an identifier.
-- Preserve error context around directory and file operations to make endpoint installation failures diagnosable.
-- Avoid logging the identifier at more verbose levels than the current implementation without evaluating operational privacy requirements.
-- Any change to the header constant is a protocol compatibility change for consumers that send or inspect the local machine identity.
+## Operational Scenarios
+
+### Normal Restart
+
+A client starts with an existing valid `machine_id` file. `get_or_create` reads the UUID, saves it to the recovery copy if needed, caches it, and returns it. The identity remains stable across restarts.
+
+### Missing Primary File
+
+The file is absent, but persisted machine information contains a valid local identity. The service restores that identity into the primary file and returns it.
+
+### Corrupt Primary File
+
+The file exists but contains invalid text. The service logs a warning, ignores the invalid value, and attempts recovery. If recovery is also invalid or absent, it creates a new UUID.
+
+### New Machine From A Restored Image
+
+A restored image carries an identity that must not be shared with the new machine. The caller passes the restored identity to `renew_if_restored`. When it matches the active identity, the service replaces it with a new UUID and updates the in-memory cache.
+
+### Metadata Persistence Failure
+
+The primary file is valid, but machine-information persistence cannot be read or written. The service still returns the valid primary identity and logs the metadata problem. The primary file remains the authoritative durable source for the current run.
+
+## Security And Identity Considerations
+
+The identity is a locally generated UUID, not a secret and not an authentication credential. It should be treated as a stable machine identifier that may appear in client coordination data or protocol headers. The service does not encrypt the identity file, rotate it on a schedule, or validate ownership beyond UUID syntax.
+
+Operational code should avoid logging the identity unnecessarily. The current implementation logs identity values during restoration, generation, and renewal at informational level, so deployments that treat machine identifiers as sensitive metadata should configure log access accordingly.
+
+## Testing Strategy
+
+The source file declares a dedicated test module in `machine_id_service_tests.rs`. The `SavedMachineId` abstraction and `with_saved` constructor support deterministic tests without relying on the production machine-information store.
+
+Tests for this module should cover:
+
+- Returning a cached value without rereading the file.
+- Reading a valid UUID from the primary file.
+- Rejecting malformed or empty file contents.
+- Restoring a valid UUID from persisted machine information.
+- Generating and persisting a UUID when no recovery value exists.
+- Saving the active ID with machine information after initialization.
+- Renewing only when the supplied restored identity matches the active identity.
+- Leaving the cache unchanged when renewal is not applicable.
+- Propagating primary-file write failures.
+- Treating recovery-store failures as best-effort persistence failures where specified.
+
+## Summary
+
+Machine Id Service is a small persistence boundary with a clear recovery policy. It creates one local UUID, stores it atomically in application support, mirrors it into persisted machine information, and shares it through a process-wide cache. Its restoration and renewal operations distinguish normal restarts from cloned or restored machines, while its injected recovery store keeps the behavior testable and independent from platform storage details.

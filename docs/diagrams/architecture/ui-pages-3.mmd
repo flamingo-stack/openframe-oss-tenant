@@ -1,7 +1,12 @@
-flowchart LR
-    DeviceList["Devices Page"] -->|"open online device"| Details["Device Details Page"]
-    DeviceList -->|"add device"| NewDevice["New Device Page"]
-    Details -->|"remote control"| Desktop["Remote Desktop Page"]
-    Details -->|"remote shell"| Shell["Remote Shell Page"]
-    Details -->|"manage files"| Files["File Manager Page"]
-    Details -->|"run script"| RunScript["Run Script Page"]
+sequenceDiagram
+    participant Test as Test Flow
+    participant Auth as Auth Method Page
+    participant Sso as SSO Login Page
+    participant App as OpenFrame Web App
+
+    Test->>Auth: Select OpenFrame provider
+    Auth->>App: Click provider button
+    App-->>Sso: Navigate to /sas/login
+    Test->>Sso: Fill credentials and submit
+    Sso->>App: POST login form
+    App-->>Test: Redirect to tenant dashboard or retain /sas/login

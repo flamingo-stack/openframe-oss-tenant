@@ -1,7 +1,7 @@
-flowchart LR
-    LogsDirectory["Logs Directory"] --> Scan["Find updater log files"]
-    Scan --> Metadata["Read modification times"]
-    Metadata --> Count{"More than keep limit?"}
-    Count -->|"no"| Retain["Retain All Matching Logs"]
-    Count -->|"yes"| Sort["Sort Newest First"]
-    Sort --> Delete["Delete Entries Beyond Limit"]
+sequenceDiagram
+    participant Service as Last Known Good Service
+    participant Temp as Temporary marker
+    participant Marker as Boot marker
+    Service->>Temp: Write build version
+    Service->>Marker: Rename temporary marker
+    Marker-->>Service: Marker available

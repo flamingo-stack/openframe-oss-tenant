@@ -1,14 +1,21 @@
-flowchart TD
-    Start["Receive locked update message"] --> Lookup["Load installed tool record"]
-    Lookup --> Found{"Record found?"}
-    Found -->|"no"| SkipOrphan["Log orphaned request and wait for installation"]
-    Found -->|"yes"| Inspect["Inspect record state and expected artifact"]
-    Inspect --> Repair{"Repair required?"}
-    Repair -->|"yes"| MarkInstalling["Use installing state for repair"]
-    Repair -->|"no"| Compare["Compare tool versions"]
-    MarkInstalling --> Compare
-    Compare --> SelectAssets["Select eligible changed assets"]
-    SelectAssets --> Needed{"Tool or asset work needed?"}
-    Needed -->|"no"| PublishCurrent["Publish recorded tool and asset versions"]
-    Needed -->|"yes"| Execute["Run tool update and asset updates"]
-    Execute --> Finalize["Persist state and publish updated versions"]
+sequenceDiagram
+    participant Listener as Update Listener
+    participant Service as Tool Agent Update Service
+    participant Registry as Installed Tools Service
+    participant Download as GitHub Download Service
+    participant Process as Tool Kill Service
+    participant Updater as Platform Tool Updater
+    participant Publisher as Installed Agent Publisher
+
+    Listener->>Service: process_update_locked(message, lock)
+    Service->>Registry: Load installed tool record
+    Service->>Download: Fetch target assets
+    Download-->>Service: Staged asset bytes
+    Service->>Updater: Apply tool update or migration
+    Updater-->>Service: New installation metadata
+    Service->>Registry: Save tool version and installation
+    Service->>Process: Stop tool for asset writes
+    Service->>Registry: Save each updated asset
+    Service->>Process: Restart service or relaunch GUI app
+    Service->>Publisher: Publish tool and asset versions
+    Service-->>Listener: ToolChange Done or Not Supported

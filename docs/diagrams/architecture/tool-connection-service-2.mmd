@@ -1,30 +1,10 @@
-classDiagram
-    class ToolConnectionService {
-        -PathBuf filePath
-        -Mutex writer
-        +new(directoryManager)
-        +save(connection)
-        +getAll()
-        +deleteByToolAgentId(toolAgentId)
-        -persist(connections)
-    }
-    class ToolConnection {
-        +String toolAgentId
-        +String agentToolId
-        +bool published
-    }
-    class DirectoryManager {
-        +securedDir()
-        +ensureDirectories()
-    }
-    class JsonFileReader {
-        +readJsonOrQuarantine()
-    }
-    class AtomicWriter {
-        +atomicWrite()
-    }
-
-    ToolConnectionService --> ToolConnection : stores
-    ToolConnectionService --> DirectoryManager : resolves path
-    ToolConnectionService --> JsonFileReader : reads
-    ToolConnectionService --> AtomicWriter : persists
+stateDiagram-v2
+    [*] --> Uninitialized
+    Uninitialized --> Ready: new succeeds
+    Ready --> Ready: get_all
+    Ready --> Ready: save
+    Ready --> Ready: delete existing record
+    Ready --> Ready: delete missing record
+    Ready --> Failed: directory or file operation fails
+    Failed --> [*]
+    Ready --> [*]

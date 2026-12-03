@@ -1,93 +1,145 @@
 # Software Dto
 
-Software Dto is a small group of Java data-transfer objects used by the OpenFrame test-service core to deserialize software-inventory and vulnerability responses. It is supplied at runtime by the `com.openframe.oss:openframe-test-service-core` library, version `7.0.11`, which OpenFrame OSS Tenant consumes. The classes are test-facing representations of cursor-paginated GraphQL connection edges plus a compact vulnerability roll-up.
+## Purpose
 
-All five types are deliberately permissive JSON models: `@JsonIgnoreProperties(ignoreUnknown = true)` allows tests to consume responses that contain fields outside the fixture contract. Lombok supplies accessors, a builder, and no-argument and all-argument construction, making the objects convenient both for Jackson deserialization and explicit test setup.
+The Software Dto module defines the data-transfer objects used by the OpenFrame test service to represent software inventory, software installed on devices, and software vulnerability relationships. Its five components model connection edges and a compact vulnerability summary rather than implementing business logic.
 
-## Responsibilities
+The classes are supplied by the `com.openframe.oss:openframe-test-service-core` artifact from OpenFrame OSS Library version 7.0.11. In this repository, that library is used by the `openframe/services/openframe-test` service.
 
-| Component | Responsibility |
-| --- | --- |
-| [Software Edge](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/openframe-test-service-core/src/main/java/com/openframe/test/data/dto/software/SoftwareEdge.java) | Represents one cursor-addressable software item in a software connection. |
-| [Software On Device Edge](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/openframe-test-service-core/src/main/java/com/openframe/test/data/dto/software/SoftwareOnDeviceEdge.java) | Represents one installed-software record associated with a device. |
-| [Software Vulnerability Edge](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/openframe-test-service-core/src/main/java/com/openframe/test/data/dto/software/SoftwareVulnerabilityEdge.java) | Represents one software-to-vulnerability association in a cursor-paginated connection. |
-| [Vulnerability Edge](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/openframe-test-service-core/src/main/java/com/openframe/test/data/dto/software/VulnerabilityEdge.java) | Represents one vulnerability item in a cursor-paginated vulnerability connection. |
-| [Software Vulnerability Summary](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/openframe-test-service-core/src/main/java/com/openframe/test/data/dto/software/SoftwareVulnerabilitySummary.java) | Carries the highest observed severity and the total CVE count for a software title. |
+## Scope and Responsibilities
 
-## Architecture
+The Software Dto module has four responsibilities:
 
-The edge classes implement the same response pattern: a domain-specific `node` preserves the returned entity while `cursor` preserves its pagination position. They do not fetch data, validate CVEs, or calculate severity; those responsibilities remain with the API and software-projection layers. Software Dto only provides stable shapes for test deserialization and assertions.
+- Represent a page or connection edge for software records.
+- Represent a page or connection edge for software installed on a device.
+- Represent a page or connection edge for software vulnerability records.
+- Represent the vulnerability roll-up for a software title, including highest severity and CVE count.
+
+All five DTOs use Lombok to provide standard data-object behavior and Jackson to tolerate additional response fields during deserialization.
+
+## Architecture Overview
+
+The module is a passive contract layer. Connection edges wrap a domain node and a cursor, while the summary contains aggregate vulnerability information. The referenced `Software`, `SoftwareOnDevice`, and `SoftwareVulnerability` node types are not among the supplied core components, so this document treats them as external model types referenced by the DTOs.
+
+```mermaid
+flowchart TD
+    SoftwareConnection["Software Connection"] --> SoftwareEdge["Software Edge"]
+    SoftwareEdge --> SoftwareNode["Software Node"]
+    SoftwareEdge --> Cursor["Pagination Cursor"]
+    SoftwareOnDeviceConnection["Software On Device Connection"] --> SoftwareOnDeviceEdge["Software On Device Edge"]
+    SoftwareOnDeviceEdge --> DeviceSoftwareNode["Software On Device Node"]
+    SoftwareOnDeviceEdge --> Cursor
+    SoftwareVulnerabilityConnection["Software Vulnerability Connection"] --> SoftwareVulnerabilityEdge["Software Vulnerability Edge"]
+    SoftwareVulnerabilityEdge --> VulnerabilityNode["Software Vulnerability Node"]
+    SoftwareVulnerabilityEdge --> Cursor
+    SoftwareTitle["Software Title"] --> VulnerabilitySummary["Software Vulnerability Summary"]
+    VulnerabilitySummary --> HighestSeverity["Highest Severity"]
+    VulnerabilitySummary --> CveCount["CVE Count"]
+```
+
+## Component Catalog
+
+| Component | Role | Data members |
+| --- | --- | --- |
+| `SoftwareEdge` | One edge of a software connection | `node: Software`, `cursor: String` |
+| `SoftwareOnDeviceEdge` | One edge of a software-on-device connection | `node: SoftwareOnDevice`, `cursor: String` |
+| `SoftwareVulnerabilityEdge` | One edge of a software-vulnerability connection | `node: SoftwareVulnerability`, `cursor: String` |
+| `SoftwareVulnerabilitySummary` | Vulnerability roll-up for a software title | `highestSeverity: String`, `cveCount: Integer` |
+| `VulnerabilityEdge` | One edge of a vulnerability connection | `node: Vulnerability`, `cursor: String` |
+
+## Connection Edge Model
+
+The four edge classes follow the same structural pattern:
+
+1. A connection returns an individual edge.
+2. The edge stores the domain object in `node`.
+3. The edge stores a pagination or traversal token in `cursor`.
+4. Jackson ignores response properties that are not represented by the DTO.
+
+This shape is suitable for GraphQL-style connection responses and other cursor-based collection contracts. The DTOs do not validate cursor contents or interpret pagination state.
 
 ```mermaid
 flowchart LR
-    Api["Software Inventory API Response"] --> SoftwareConnection["Software Connection"]
-    SoftwareConnection --> SoftwareEdge["Software Edge"]
-    SoftwareEdge --> SoftwareNode["Software Node"]
-    SoftwareEdge --> CursorA["Cursor"]
-
-    DeviceConnection["Software On Device Connection"] --> DeviceEdge["Software On Device Edge"]
-    DeviceEdge --> DeviceNode["Software On Device Node"]
-    DeviceEdge --> CursorB["Cursor"]
-
-    VulnerabilityConnection["Vulnerability Connections"] --> AssociationEdge["Software Vulnerability Edge"]
-    VulnerabilityConnection --> VulnerabilityEdge["Vulnerability Edge"]
-    AssociationEdge --> AssociationNode["Software Vulnerability Node"]
-    VulnerabilityEdge --> VulnerabilityNode["Vulnerability Node"]
-
-    SoftwareNode --> Summary["Software Vulnerability Summary"]
-    Summary --> Severity["Highest Severity"]
-    Summary --> CveCount["CVE Count"]
+    Connection["Connection Response"] --> Edge["Edge DTO"]
+    Edge --> Node["Domain Node"]
+    Edge --> PageCursor["Cursor String"]
+    Edge --> NextConsumer["Test Service Consumer"]
 ```
 
-## Data Contracts
+### Software Edge
 
-### Cursor Edges
+`SoftwareEdge` models one edge of a `SoftwareConnection`. Its `node` property contains a `Software` object, and its `cursor` property contains the associated cursor. The class is mutable and can be constructed either with a no-argument constructor, an all-argument constructor, or Lombok's builder.
 
-`SoftwareEdge`, `SoftwareOnDeviceEdge`, `SoftwareVulnerabilityEdge`, and `VulnerabilityEdge` each expose two fields:
+Source: [SoftwareEdge.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-test-service-core/src/main/java/com/openframe/test/data/dto/software/SoftwareEdge.java)
 
-| Field | Type | Meaning |
-| --- | --- | --- |
-| `node` | Domain DTO | The entity for the current connection entry. The concrete types are `Software`, `SoftwareOnDevice`, `SoftwareVulnerability`, and `Vulnerability`, respectively. Their definitions are outside the supplied Software Dto sources. |
-| `cursor` | `String` | Opaque pagination position returned for the current entry. Tests should pass it back only through the API pagination contract rather than derive semantics from it. |
+### Software On Device Edge
 
-The typed edge classes prevent mixing similar-looking connection entries in tests. For example, an installed-software result is modeled as `SoftwareOnDeviceEdge`, not as a generic software edge, even though both include a node and cursor.
+`SoftwareOnDeviceEdge` models one edge of a `SoftwareOnDeviceConnection`. Its `node` property contains a `SoftwareOnDevice` object. This separates software catalog or title-level records from records describing software in the context of a specific device.
 
-### Vulnerability Summary
+Source: [SoftwareOnDeviceEdge.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-test-service-core/src/main/java/com/openframe/test/data/dto/software/SoftwareOnDeviceEdge.java)
 
-`SoftwareVulnerabilitySummary` is a roll-up rather than a connection entry.
+### Software Vulnerability Edge
 
-| Field | Type | Meaning |
-| --- | --- | --- |
-| `highestSeverity` | `String` | Highest CVE severity associated with the software title, as supplied by the response. |
-| `cveCount` | `Integer` | Count of associated CVEs. |
+`SoftwareVulnerabilityEdge` models one edge of a `SoftwareVulnerabilityConnection`. Its `node` property contains a `SoftwareVulnerability` object, allowing callers to traverse from software-related data to vulnerability details while retaining the connection cursor.
 
-Because the DTO stores response values unchanged, callers should not assume an ordering or normalization scheme for `highestSeverity` beyond the API contract.
+Source: [SoftwareVulnerabilityEdge.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-test-service-core/src/main/java/com/openframe/test/data/dto/software/SoftwareVulnerabilityEdge.java)
 
-## Interaction Flow
+### Vulnerability Edge
+
+`VulnerabilityEdge` models one edge of a `VulnerabilityConnection`. Its `node` property contains a `Vulnerability` object and its `cursor` property contains the edge cursor. This type is distinct from `SoftwareVulnerabilityEdge`: the former represents vulnerability records directly, while the latter represents the software-to-vulnerability relationship described by its connection.
+
+Source: [VulnerabilityEdge.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-test-service-core/src/main/java/com/openframe/test/data/dto/software/VulnerabilityEdge.java)
+
+## Vulnerability Summary Model
+
+`SoftwareVulnerabilitySummary` provides an aggregate view for a software title:
+
+- `highestSeverity` stores the highest CVE severity represented by the title's vulnerabilities.
+- `cveCount` stores the number of CVEs associated with the title.
+
+Both values are nullable because the class uses reference types (`String` and `Integer`) and does not declare validation annotations. The class does not calculate severity or count values; it transports values produced elsewhere.
+
+Source: [SoftwareVulnerabilitySummary.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-test-service-core/src/main/java/com/openframe/test/data/dto/software/SoftwareVulnerabilitySummary.java)
+
+## Serialization and Construction Behavior
+
+Each component is annotated with the following Lombok and Jackson annotations:
+
+- `@Data` generates accessors and common object methods.
+- `@Builder` provides builder-style construction.
+- `@NoArgsConstructor` supports framework and deserialization construction.
+- `@AllArgsConstructor` provides construction with every declared field.
+- `@JsonIgnoreProperties(ignoreUnknown = true)` allows incoming JSON to contain fields added by the server or omitted from the test DTO.
+
+No component declares custom serializers, deserializers, validation rules, or domain methods. Consequently, field names are the natural JSON property names: `node`, `cursor`, `highestSeverity`, and `cveCount`.
+
+## Data Flow
 
 ```mermaid
 sequenceDiagram
-    participant Test as "Integration Test"
-    participant Api as "Software API"
-    participant Mapper as "Jackson Mapper"
+    participant Service as "OpenFrame Test Service"
+    participant Response as "Connection Response"
     participant Dto as "Software Dto"
+    participant Test as "Test Assertion"
 
-    Test->>Api: Request software inventory or vulnerabilities
-    Api->>Test: Return paginated JSON response
-    Test->>Mapper: Deserialize response payload
-    Mapper->>Dto: Populate edge nodes and cursors
-    Dto->>Test: Provide typed values for assertions
+    Service->>Response: Receive software or vulnerability data
+    Response->>Dto: Deserialize edge or summary object
+    Dto->>Test: Expose node, cursor, severity, and count
+    Test->>Service: Assert contract behavior
 ```
 
-## Design Notes
+## Design Considerations
 
-- Unknown JSON properties are ignored across the module. This improves fixture compatibility when the API adds fields, but it also means tests must explicitly assert fields that matter to their scenario.
-- The summary uses boxed `Integer`, so a missing CVE count can remain distinguishable from a supplied zero count.
-- Builders make compact expected-value fixtures possible without requiring every field to be populated.
-- These classes are transport models only. They contain no business logic, persistence behavior, pagination traversal, or severity calculation.
+- **Cursor preservation:** Edge DTOs retain the cursor next to each node, so tests can verify both returned records and pagination metadata.
+- **Relationship separation:** Software, software-on-device, software-vulnerability, and vulnerability edges use different node types to preserve the API's relationship boundaries.
+- **Forward compatibility:** Unknown JSON fields are ignored, reducing coupling between the test DTOs and additive API response changes.
+- **No business logic:** These classes should remain transport-focused. Pagination, vulnerability calculation, and domain validation belong to the producing API or higher-level test and service components.
+- **Nullable aggregates:** Consumers should handle absent `highestSeverity` or `cveCount` values rather than assuming the summary is complete.
 
-## System Placement
+## Dependency and Ownership Context
 
-Software Dto belongs to the test data model supplied by OpenFrame OSS Library. It supports software inventory and vulnerability assertions performed by the test-service core. At the application level, the tenant repository publishes the `com.openframe:openframe-test` artifact and consumes the library implementation at version `7.0.11`; this module is therefore assembled into the tenant's test runtime rather than implemented in the tenant repository itself.
+The DTO source files are owned by OpenFrame OSS Library and are consumed at runtime through the repository's OpenFrame test service. The repository consumes the containing Maven artifact at version 7.0.11. The module itself publishes no independent artifact or endpoint; it is part of the test-service-core library contract.
 
-The source-defined DTOs align with the broader software domain: API-side software queries expose inventory and vulnerability data, and data-layer software projection services maintain the underlying read models. Those systems are not duplicated here; Software Dto is the narrow boundary used by tests to represent their returned values.
+## Summary
+
+Software Dto is a small, consistent transport layer for software inventory and vulnerability test data. Four edge DTOs model cursor-based relationships, and one summary DTO models vulnerability aggregates for a software title. Lombok supplies construction and data-object behavior, while Jackson annotations provide tolerant deserialization for evolving responses.

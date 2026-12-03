@@ -1,171 +1,295 @@
 # Result Store Core
 
-Result Store Core is the durable, local outbox for remote-management execution results produced by the OpenFrame client agent. It protects result delivery from network loss and agent restarts: results are serialized, stored locally, retried by the outbox runner, and removed only after publication succeeds. It also journals scheduled-script work before it begins so an interrupted run becomes an explicit failure result after restart rather than disappearing silently.
+Result Store Core is the durable result-persistence boundary used by the OpenFrame client. It records execution work before delivery, stores serialized outcomes in a local Redb database, recovers interrupted work after a restart, and exposes pending results to the outbox delivery loop.
 
-The implementation is supplied by the `openframe_agent_lib` Cargo dependency from OpenFrame OSS Library. Its source is [result store implementation](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/clients/openframe-client/src/services/result_store.rs); this repository runs that library as part of its OpenFrame client service.
+The module is implemented by the `openframe_agent_lib` artifact in the OpenFrame OSS Library and is run by this repository's OpenFrame client. The verified implementation source is [result_store.rs](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/services/result_store.rs).
 
-## Responsibilities
+## Purpose And Scope
 
-- Persist outgoing result bytes with their destination subject in a local Redb database.
-- Keep a journal of scheduled-script work until its final result has been transferred into the outbox.
-- Recover journaled work after restart as a deterministic, non-success result.
-- Enforce the configured outbox-entry cap by retaining newer entries and dropping the oldest entries when necessary.
-- Bound serialized `RmmResult` payloads to the usable transport size, truncating standard output and then standard error if required.
-- Degrade safely to non-durable operation when local storage cannot be opened even after quarantine and recreation.
+Result Store Core addresses the reliability gap between script execution and message delivery:
 
-Result Store Core does not execute scripts or itself communicate with NATS. Execution produces an `RmmResult`; the separate Result Outbox Run Manager reads retained entries and uses a `ResultPublisher` implementation to publish them.
+- **Journal execution batches** before or during execution so an agent restart does not silently lose work.
+- **Encode results within transport limits**, truncating standard output or standard error when necessary.
+- **Persist an outbox entry** containing a destination subject and serialized payload.
+- **Recover unfinished journal entries** into explicit failure outcomes after restart.
+- **Expose pending entries** to the result outbox run manager for publication and eventual removal.
+- **Degrade safely** to an in-memory-only mode when the local database cannot be opened.
+- **Bound local storage** by pruning the oldest outbox entries after writes.
 
-## Architecture and System Position
+The module does not itself publish messages. Publication is abstracted by `ResultPublisher`; the result outbox run manager coordinates reading, publishing, acknowledgement, and removal.
+
+## Position In The Client
+
+Result Store Core is part of the OpenFrame client service layer. It works with the result outbox run manager, the result store ledger, execution result models, and the publisher abstraction.
 
 ```mermaid
 flowchart LR
-    ExecutionService["Execution Service"] -->|"RmmResult"| ResultStore["Result Store Core"]
-    ResultStore -->|"journal records"| Journal["Journal table"]
-    ResultStore -->|"subject and bytes"| OutboxMeta["Outbox metadata table"]
-    ResultStore -->|"payload bytes"| OutboxPayload["Outbox payload table"]
-    OutboxRunner["Result Outbox Run Manager"] -->|"pending keys and payload"| ResultStore
-    OutboxRunner -->|"publish through ResultPublisher"| Nats["NATS subjects"]
-    ResultStore -->|"delivery ledger"| DeliveryLedger["Delivery ledger tables"]
+    Exec["Execution Service"] -->|"journal batch"| Store["Result Store Core"]
+    Store -->|"persist unfinished work"| Journal["Execution Journal"]
+    Exec -->|"complete result"| Store
+    Store -->|"store subject and payload"| Outbox["Durable Outbox"]
+    Outbox --> Manager["Result Outbox Run Manager"]
+    Manager --> Publisher["Result Publisher"]
+    Publisher -->|"publish and acknowledge"| Nats["NATS Delivery"]
+    Manager -->|"settle or retry"| Ledger["Result Store Ledger"]
+    Store -->|"recover after restart"| Recovery["Recovery Outcomes"]
+    Recovery --> Outbox
 ```
 
-The three tables owned by Result Store Core separate the durable payload from its metadata:
+The execution-facing parts of the client produce `RmmResult` values. The result store converts those values to bounded JSON bytes and persists them under a deterministic key. The delivery side consumes the outbox through the publisher interface. The ledger tracks delivery state separately from the journal and payload tables.
 
-| Store | Content | Purpose |
-| --- | --- | --- |
-| Journal | `JournalRecord` serialized as JSON | Records each scheduled-script item before execution, including routing and whether it began. |
-| Outbox metadata | Subject and creation timestamp | Lists pending deliveries and provides timestamps for oldest-first pruning. |
-| Outbox payload | Serialized result bytes | Stores the exact bytes later sent to the destination subject. |
+## Main Components
 
-The same database is also initialized with delivery-ledger tables. Those tables belong to the sibling Result Store Ledger capability, which tracks command delivery state and applied sequences; Result Store Core does not use them while enqueueing and flushing result payloads.
+### ResultStore
 
-## Component Model
+`ResultStore` owns an optional shared Redb database handle:
+
+```rust
+pub struct ResultStore {
+    db: Option<Arc<Database>>,
+}
+```
+
+The optional handle is intentional. A successfully opened store is durable; a store that cannot be opened after quarantine and retry remains available as a non-durable object whose database operations return an error. Callers can inspect `enabled()` before relying on persistence.
+
+The database is initialized with five tables:
+
+| Table | Responsibility |
+| --- | --- |
+| `journal` | Tracks execution records that have not yet been converted into outbox results. |
+| `outbox_meta` | Stores each pending key, destination subject, and creation timestamp. |
+| `outbox_payload` | Stores the serialized result bytes for each pending key. |
+| `delivery_ledger` | Stores delivery lifecycle state managed by the ledger companion. |
+| `delivery_sequence` | Stores the applied delivery sequence managed by the ledger companion. |
+
+`OUTBOX_META` and `OUTBOX_PAYLOAD` are deliberately separate. Metadata can be enumerated to discover pending work, while payload bytes are loaded only for a selected key.
+
+### JournalRecord
+
+`JournalRecord` captures the information needed to turn interrupted execution into a recoverable result:
+
+| Field | Meaning |
+| --- | --- |
+| `subject` | Destination subject for the eventual result. |
+| `execution_id` | Execution identity supplied by the execution workflow. |
+| `schedule_id` | Optional schedule identity. |
+| `machine_id` | Machine that ran or was expected to run the execution. |
+| `script_id` | Optional script identity. |
+| `started` | Whether execution had been marked as started. |
+| `created_at_secs` | Creation time represented as Unix seconds. |
+
+The `started` flag distinguishes work that was interrupted after starting from work that remained unstarted when the agent restarted.
+
+### ResultPublisher
+
+`ResultPublisher` is the transport adapter required by the outbox runner:
+
+```rust
+pub trait ResultPublisher: Send + Sync {
+    fn publish_raw(&self, subject: &str, bytes: &[u8]) -> impl Future<Output = Result<()>> + Send;
+    fn publish_acked(&self, subject: &str, bytes: &[u8]) -> impl Future<Output = Result<()>> + Send;
+    fn max_payload(&self) -> impl Future<Output = Option<usize>> + Send;
+}
+```
+
+The store only depends on this contract, not on a concrete NATS client. `publish_raw` supports non-acknowledged transport operations, `publish_acked` supports delivery-confirmed operations, and `max_payload` allows result encoding to honor the active transport limit.
+
+### Result Store Ledger
+
+The sibling Result Store Ledger component models delivery state with `LedgerState` values such as `InFlight`, `AwaitingRestart`, `Deferred`, and `Settled`. Result Store Core initializes the ledger tables, while ledger operations record acceptance, deferral, settlement, and recovery of delivery state. This separation keeps execution journaling and transport-delivery bookkeeping distinct.
+
+### Result Outbox Run Manager
+
+The Result Outbox Run Manager owns a shared `ResultStore`, a shared publisher, and a notification handle. It is the operational consumer of `pending_keys()`, `load_payload()`, and `remove()`. Result Store Core supplies durable storage and atomic mutations; the run manager supplies scheduling and publication policy.
+
+## Storage Lifecycle
+
+The normal lifecycle has two durable phases. First, execution is represented in the journal. Once an outcome is available, the outcome is written to the outbox and the journal record is removed in one write transaction.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Journaled
+    Journaled --> Started: journal_mark_started
+    Started --> Completed: complete
+    Journaled --> Completed: complete
+    Completed --> PendingOutbox: outbox metadata and payload saved
+    PendingOutbox --> Published: publisher accepts result
+    Published --> Removed: remove
+    Removed --> [*]
+    Journaled --> Recovered: agent restart
+    Started --> Recovered: agent restart
+    Recovered --> PendingOutbox: synthesized failure result
+```
+
+### Creating A Journal Batch
+
+`journal_batch(execution_id, records)` inserts a group of `JournalRecord` values only when the execution does not already have a journal entry. Batch detection treats either the exact execution identifier or a key beginning with `execution_id:` as evidence that the batch exists. This makes repeated batch creation idempotent.
+
+Each supplied record is serialized as JSON and inserted into the `journal` table under its caller-provided key. The entire insertion is committed as one Redb write transaction.
+
+### Marking Work As Started
+
+`journal_mark_started(key)` loads the record, sets `started` to `true`, serializes it, and replaces the existing value. If the key is absent, the operation commits without creating a new record.
+
+This marker is important during recovery. A restarted agent reports different failure text depending on whether the execution had begun:
+
+- `not executed: agent restarted earlier in batch`
+- `interrupted by agent restart; outcome unknown`
+
+### Completing Work
+
+`complete(key, subject, bytes)` writes the outbox metadata and payload, then removes the corresponding journal entry within the same write transaction. This prevents the durable state from simultaneously presenting the same item as both unfinished execution and completed pending delivery.
+
+`enqueue(key, subject, bytes)` writes an outbox entry without touching the journal. It is appropriate when the caller is already outside the journal-based execution transition.
+
+## Result Encoding And Transport Limits
+
+`payload_limit(max_payload)` converts an optional transport maximum into a usable result limit. If the publisher does not report a maximum, the store uses `NATS_PAYLOAD_FALLBACK_BYTES`. It subtracts `NATS_PAYLOAD_HEADROOM_BYTES` with saturating arithmetic so the application retains space for transport overhead.
+
+`encode_result(result, max_bytes)` follows this strategy:
+
+1. Serialize the complete `RmmResult` to JSON.
+2. Return the complete JSON when it fits.
+3. Clone the result and set its error to `output truncated: exceeded transport size limit`.
+4. Shrink `stdout` by roughly one quarter plus one character at a time.
+5. Once standard output is empty, shrink `stderr` using the same strategy.
+6. Preserve valid UTF-8 boundaries while truncating.
+7. Return the smallest serialized form available when no further output can be removed.
 
 ```mermaid
 flowchart TD
-    ResultStore["ResultStore"] --> Database["Optional Redb database"]
-    ResultStore --> JournalRecord["JournalRecord"]
-    ResultStore --> ResultPublisher["ResultPublisher trait"]
-    JournalRecord --> JournalFields["Subject, execution, machine, script, schedule, started, timestamp"]
-    ResultPublisher --> RawPublish["publish raw"]
-    ResultPublisher --> AckedPublish["publish acknowledged"]
-    ResultPublisher --> MaxPayload["maximum payload query"]
+    Start["RmmResult"] --> Encode["Serialize JSON"]
+    Encode --> Fits{"Fits transport limit?"}
+    Fits -->|"yes"| Full["Return complete bytes"]
+    Fits -->|"no"| Mark["Set truncation error marker"]
+    Mark --> Stdout{"stdout has content?"}
+    Stdout -->|"yes"| ShrinkOut["Shrink stdout at UTF-8 boundary"]
+    ShrinkOut --> Reencode["Serialize again"]
+    Reencode --> Fits
+    Stdout -->|"no"| Stderr{"stderr has content?"}
+    Stderr -->|"yes"| ShrinkErr["Shrink stderr at UTF-8 boundary"]
+    ShrinkErr --> Reencode
+    Stderr -->|"no"| ReturnSmall["Return smallest available bytes"]
 ```
 
-### `ResultStore`
+The algorithm prioritizes retaining the result envelope and error marker while reducing diagnostic output. It never cuts through the middle of a UTF-8 code point.
 
-`ResultStore` owns an optional shared Redb database handle. Database work is performed through a blocking task so synchronous Redb transactions do not block the asynchronous runtime. When the handle is absent, durable operations return a durability error; callers can use `enabled` to identify that mode.
+## Restart Recovery
 
-`open_or_degrade` establishes the operational policy:
+`recover()` is a startup-oriented operation. When durability is disabled, it returns zero without attempting recovery. Otherwise it reads every journal record, creates an `RmmResult` with exit code `85`, zero execution time, empty output streams, and a restart-specific error, then calls `complete()` for each record.
 
-1. Open the database and initialize all tables in one write transaction.
-2. If opening fails, rename the database to a file with the `redb.corrupt` extension.
-3. Retry creation at the original location.
-4. If the retry also fails, retain no database handle and continue without durability.
-
-This makes a corrupt or unusable store observable in logs while preserving agent availability.
-
-### `JournalRecord`
-
-A journal record captures the minimum information required to synthesize an execution result after a restart: the destination subject, execution and machine identities, optional schedule and script identities, a start marker, and creation time. The boolean `started` differentiates a batch item never reached from an item whose outcome was interrupted.
-
-### `ResultPublisher`
-
-`ResultPublisher` abstracts the transport used by the runner. It exposes raw and acknowledged publication methods plus an asynchronous maximum-payload lookup. The outbox runner selects acknowledged publication for subjects that require stream acknowledgement; it uses raw publication for other subjects.
-
-## Result Lifecycle
+The recovery result retains the original execution, machine, script, and schedule identifiers and uses the journal's original subject. Consequently, interrupted work becomes ordinary pending outbox work and can follow the same publication path as a normal result.
 
 ```mermaid
 sequenceDiagram
-    participant Executor as "Execution Service"
+    participant Client as "OpenFrame Client"
     participant Store as "Result Store Core"
+    participant Journal as "Execution Journal"
+    participant Outbox as "Durable Outbox"
     participant Runner as "Result Outbox Run Manager"
-    participant Broker as "NATS"
-    Executor->>Store: Journal scheduled batch
-    Executor->>Store: Mark item started
-    Executor->>Executor: Run script
-    Executor->>Store: Complete with serialized result
-    Note over Store: Write outbox entry and remove journal record in one transaction
-    Runner->>Store: Read pending keys
-    Runner->>Store: Load payload
-    Runner->>Broker: Publish raw or acknowledged result
-    Broker-->>Runner: Publish succeeds
-    Runner->>Store: Remove metadata and payload
+
+    Client->>Store: recover()
+    Store->>Journal: read unfinished records
+    Journal-->>Store: JournalRecord values
+    Store->>Store: build restart failure results
+    Store->>Outbox: complete each key and subject
+    Store->>Journal: remove each recovered record
+    Runner->>Store: pending_keys()
+    Store-->>Runner: recovered pending results
 ```
 
-### Journaling and completion
+## Outbox Operations
 
-`journal_batch` writes a set of keyed journal records only if the execution identifier is not already represented in the journal. `entry_key` uses the execution identifier alone when no script identifier is present, otherwise it combines execution and script identifiers. This prevents a duplicate journal batch for the same execution while allowing a batch to represent multiple scripts.
+| Operation | Durable effect | Typical use |
+| --- | --- | --- |
+| `enqueue` | Writes metadata and payload, then prunes over-cap entries. | Add a result that is already ready for delivery. |
+| `complete` | Writes metadata and payload and removes the journal key atomically. | Finish a journaled execution. |
+| `pending_keys` | Enumerates keys and subjects from outbox metadata. | Discover work for the delivery loop. |
+| `load_payload` | Reads one payload by key. | Load bytes immediately before publication. |
+| `remove` | Deletes metadata and payload for a key. | Remove a settled or successfully delivered result. |
+| `len` | Counts metadata entries. | Observe outbox size. |
+| `prune_oldest` | Deletes oldest entries until only `keep_newest` remain. | Enforce capacity or perform maintenance. |
 
-Before an item starts, `journal_mark_started` updates only that existing record. On normal completion, `complete` writes the outbox metadata and payload, then removes the matching journal entry in the same transaction. The atomic transfer prevents a completed result from being left both pending execution and pending delivery.
+Outbox writes call `prune_over_cap()`, which keeps `OUTBOX_MAX_ENTRIES` newest entries. Pruning orders metadata by `created_at_secs` and removes both metadata and payload for each selected key. If pruning fails, the write remains committed and the failure is logged as a warning.
 
-`enqueue` writes an outbox entry without removing a journal record. It supports producers that need to persist a result independently of the scheduled-script recovery workflow.
+## Keys And Idempotency
 
-### Restart recovery
+`entry_key(execution_id, script_id)` produces a stable key:
+
+- With a script identifier: `execution_id:script_id`
+- Without a script identifier: `execution_id`
+
+The same key is used to correlate journal entries and outbox entries. Batch detection separately recognizes the execution identifier prefix, allowing a batch containing multiple script-specific keys to be treated as already journaled.
+
+Stable keys support retries and restart handling, but callers should still coordinate delivery settlement through the ledger and outbox runner rather than assuming that a write implies network delivery.
+
+## Durability And Degraded Mode
+
+`open_or_degrade(path)` first creates or opens the Redb database and initializes all required tables. If opening fails, it attempts to rename the existing file with a `.redb.corrupt` extension and retries creation. If the retry also fails, it logs the failure and returns a store with no database handle.
+
+This behavior favors continued client operation over startup failure. The trade-off is explicit: in degraded mode, result persistence is unavailable and calls that require the database return `result store is not durable`. `enabled()` lets callers detect this condition.
+
+All database work is moved to Tokio's blocking thread pool through `with_db()`. This prevents synchronous Redb transactions from blocking asynchronous client tasks. Database errors and task-join errors are propagated with context.
+
+## Error And Capacity Semantics
+
+- A missing database is reported as a durability error rather than silently creating an in-memory queue.
+- A missing journal key passed to `journal_mark_started` is a no-op.
+- A missing payload returns `None` from `load_payload`.
+- Outbox metadata and payload are removed together by `remove`.
+- Capacity pruning may discard the oldest pending results by design; the operation emits a warning with the number dropped.
+- Recovery converts journal entries into explicit result failures instead of deleting them without notification.
+- Result truncation is deterministic for a given result and byte limit, subject to JSON serialization output.
+
+## Operational Flow
+
+The following view summarizes the complete path from execution to delivery and restart recovery.
 
 ```mermaid
 flowchart TD
-    Restart["Agent starts"] --> LoadJournal["Read journal records"]
-    LoadJournal --> Started{"Record started?"}
-    Started -->|"no"| NotStarted["Create exit code 85 result: not executed"]
-    Started -->|"yes"| Interrupted["Create exit code 85 result: outcome unknown"]
-    NotStarted --> Complete["Atomically outbox result and remove journal"]
-    Interrupted --> Complete
-    Complete --> Flush["Outbox runner retries publication"]
+    Batch["Execution batch"] --> JournalBatch["journal_batch"]
+    JournalBatch --> Mark["journal_mark_started"]
+    Mark --> Execute["Run script"]
+    Execute --> Result["Build RmmResult"]
+    Result --> Limit["payload_limit"]
+    Limit --> Encode["encode_result"]
+    Encode --> Complete["complete"]
+    Complete --> Pending["Pending outbox"]
+    Pending --> Discover["pending_keys"]
+    Discover --> Load["load_payload"]
+    Load --> Publish["ResultPublisher"]
+    Publish --> Settle["Ledger settlement"]
+    Settle --> Remove["remove"]
+    Mark --> Restart["Agent restart"]
+    Restart --> Recover["recover"]
+    Recover --> Complete
 ```
 
-`recover` processes every remaining journal entry when durable storage is available. It creates an `RmmResult` with exit code `85`, no standard output or standard error, and one of two explicit errors:
+## Related Module Responsibilities
 
-- **Not executed:** the agent restarted earlier in the scheduled batch.
-- **Interrupted:** the agent restarted after the item was marked started, so the outcome is unknown.
+The module tree identifies several adjacent components that participate in the overall workflow:
 
-Each synthesized result retains the original execution, machine, script, schedule, and subject routing information. Recovery calls `complete`, placing the synthesized result in the outbox and removing the journal entry atomically.
+- **Result Store Ledger** tracks delivery state and applied delivery sequencing; it is not a replacement for the execution journal.
+- **Result Outbox Run Manager** drives pending-result publication using a `ResultPublisher` implementation.
+- **Delivery Results** represents delivery outcomes such as acknowledged, completed, or failed results.
+- **Execution Service** produces the execution work and result data that Result Store Core persists.
+- **NATS Message Publisher** supplies the transport-facing publisher implementation used by the client.
 
-The adjacent delivery ledger has an analogous restart path for in-flight command deliveries: it settles in-flight records as failed while leaving an awaiting-restart state distinct. That behavior is separate from scheduled-script result recovery.
-
-## Payload Sizing and Encoding
-
-`payload_limit` derives usable bytes from the publisher-reported transport maximum. If the transport does not provide a maximum, it uses the configured fallback. In both cases it subtracts configured headroom before serializing results.
-
-`encode_result` serializes the full `RmmResult` first. If it exceeds the maximum:
-
-1. It sets an error stating that output exceeded the transport-size limit.
-2. It repeatedly reduces standard output by approximately one quarter, preserving valid UTF-8 boundaries.
-3. Once standard output is empty, it applies the same process to standard error.
-4. It returns the first fitting representation, or the last serialized representation when neither output field can be reduced further.
-
-The outbox runner independently compares stored bytes to its current transport limit. An oversize retained entry is skipped rather than allowed to block delivery of later healthy entries. This distinction matters when transport limits decrease after an entry was stored.
-
-## Delivery, Retry, and Retention
-
-```mermaid
-flowchart TD
-    Wake["Timer tick or notification"] --> Keys["Read pending keys"]
-    Keys --> Load["Load payload"]
-    Load --> Present{"Payload present?"}
-    Present -->|"no"| Cleanup["Remove incomplete entry"]
-    Present -->|"yes"| Size{"Within current limit?"}
-    Size -->|"no"| Skip["Skip oversize entry"]
-    Size -->|"yes"| Publish["Publish with timeout"]
-    Publish --> Success{"Published?"}
-    Success -->|"yes"| Remove["Remove metadata and payload"]
-    Success -->|"no"| Retry["Retain for next wake"]
-```
-
-The Result Outbox Run Manager starts only when `enabled` confirms that Result Store Core is durable. It wakes on a configured interval or notification, enumerates `pending_keys`, loads each payload, and applies a configured publication timeout. A successful publish triggers `remove`, which deletes both metadata and payload. Failed or timed-out publications remain in the outbox for a later retry.
-
-After `enqueue` or `complete`, Result Store Core enforces the configured maximum entry count. `prune_oldest` reads creation timestamps from metadata, sorts entries oldest first, and removes matching metadata and payload pairs until only the requested newest count remains. It reports the number dropped through warning logs. Retention is therefore bounded, but it is not lossless under prolonged delivery failure or sustained result production.
-
-## Operational Invariants
-
-- **Journal-to-outbox handoff is atomic.** Completion either commits both the outbox write and journal removal or commits neither.
-- **Outbox removal is paired.** Metadata and payload are removed together by the store API.
-- **Journal batch insertion is idempotent by execution identifier.** A matching execution identifier, including keys prefixed by that identifier and a colon, suppresses reinsertion.
-- **Recovered work is represented as failure, not success.** Restart recovery never guesses a successful execution outcome.
-- **Durability is optional at runtime.** Failure to initialize local Redb storage disables the durable path and also disables the outbox flusher.
-- **Outbox capacity is finite.** New results can cause oldest pending results to be discarded after a successful local write.
+These responsibilities are intentionally separated: Result Store Core owns local durable state, the publisher owns transport calls, and the ledger owns delivery state transitions.
 
 ## Maintenance Guidance
 
-When changing this module, preserve the relationship between journal and outbox operations. In particular, avoid splitting `complete` into independent commits, because a crash between them could create duplicate recovery failures or lose a finished result. New result fields must remain serializable because outbox payloads are stored as JSON bytes. Any adjustment to result size handling should consider both encoding-time trimming and the runner's delivery-time maximum-payload check.
+When changing this module, preserve the following invariants:
 
-Operational investigation should begin with agent logs for database-open failures, corruption quarantine, recovery counts, outbox pruning, and publish retries. A growing outbox length indicates that results are being retained faster than their subjects can be successfully published; inspect connectivity and broker payload limits before increasing the retention cap.
+1. Journal and outbox transitions that represent one logical completion should remain in one write transaction.
+2. Metadata and payload must be written and removed as a pair.
+3. Recovery must preserve the original identifiers and subject so the result remains routable.
+4. Encoded results must remain valid JSON and valid UTF-8 within the selected byte limit.
+5. Redb operations must continue to run through the blocking task boundary.
+6. Capacity enforcement must remove payloads as well as metadata.
+7. Database schema initialization must include both core outbox tables and ledger tables.
+8. Degraded mode must remain observable through `enabled()` and meaningful errors.
+
+## Source And Version Context
+
+Result Store Core is sourced from the OpenFrame OSS Library implementation linked above. In this repository's ecosystem, the library dependency is consumed through the `openframe_agent_lib` client artifact, while the tenant repository packages and runs the OpenFrame client service. The source link is pinned to the implementation revision used for this documentation context.

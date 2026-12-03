@@ -1,0 +1,6 @@
+flowchart TD
+    DoctorChecks["Doctor Checks"] -->|"WebView2 check fails"| HealingCoordinator["Doctor Healing Coordinator"]
+    HealingCoordinator -->|"invoke install()"| WebView2Installer["Doctor Healing Webview2"]
+    WebView2Installer -->|"download and verify"| Microsoft["Microsoft WebView2 Bootstrapper"]
+    WebView2Installer -->|"re-check registry state"| RuntimeCheck["WebView2 Runtime Check"]
+    WebView2Installer -->|"return result"| HealingOutcome["HealOutcome"]

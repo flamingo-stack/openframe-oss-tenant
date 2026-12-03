@@ -1,0 +1,12 @@
+flowchart TD
+    Caller["API caller"] --> Contract["PackageManagerClient"]
+    Contract --> Brew["BrewPackageClient"]
+    Contract --> Choco["ChocoPackageClient"]
+    Contract --> Winget["WingetPackageClient"]
+    Brew --> Repo["PackageCatalogRepository"]
+    Winget --> Repo
+    Choco --> Feed["Chocolatey OData feed"]
+    Winget --> Cdn["WinGet catalog CDN"]
+    Brew --> Result["Normalized package DTOs"]
+    Choco --> Result
+    Winget --> Result

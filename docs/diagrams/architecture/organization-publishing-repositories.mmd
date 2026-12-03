@@ -1,10 +1,9 @@
 flowchart LR
-    Organization["Organization source record"] --> Aggregate["OrganizationAggregateSpec"]
+    Organization["Organization document"] --> Aggregate["OrganizationAggregateSpec"]
     Aggregate --> Event["OrganizationEvent"]
     Event --> Projection["OrganizationOnTicketsProjection"]
-    Projection --> TicketRepository["TicketProjectionRepository"]
-    TicketRepository --> Tickets["Tenant ticket records"]
-    Tickets --> View["TicketOrganizationView"]
-    Organization --> OrganizationRepository["OrganizationRepository"]
-    OrganizationRepository --> Projection
-    View --> Projection
+    Projection --> TicketStore["Ticket projection repository"]
+    TicketStore --> TicketView["TicketOrganizationView"]
+    TicketView --> Reconcile["Reconciliation result"]
+    Organization --> SourceRepository["Organization repository"]
+    SourceRepository --> Reconcile

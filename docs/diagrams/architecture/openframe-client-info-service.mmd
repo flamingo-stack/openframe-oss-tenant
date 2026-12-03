@@ -1,0 +1,9 @@
+flowchart LR
+    Lifecycle["Client Lifecycle"] --> InfoService["Openframe Client Info Service"]
+    UpdateWorkflow["Client Update Workflow"] --> InfoService
+    Startup["Client Startup"] --> InfoService
+    InfoService --> DirectoryManager["Directory Manager"]
+    InfoService --> JsonUtilities["JSON Filesystem Utilities"]
+    DirectoryManager --> SecuredDirectory["Secured Directory"]
+    JsonUtilities --> InfoFile["openframe_client_info.json"]
+    InfoService --> ClientInfo["OpenFrameClientInfo"]

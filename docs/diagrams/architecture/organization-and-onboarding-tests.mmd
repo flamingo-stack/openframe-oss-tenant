@@ -1,0 +1,17 @@
+flowchart LR
+    Runner["OpenFrame test runner"] --> Registration["Owner registration tests"]
+    Runner --> Organizations["Organization lifecycle tests"]
+    Runner --> Onboarding["User onboarding tests"]
+    Registration --> RegistrationApi["RegistrationApi and AuthFlow"]
+    Registration --> UserApi["UserApi"]
+    Registration --> OrganizationApi["OrganizationApi"]
+    Organizations --> OrganizationApi
+    Organizations --> AgentApi["AgentApi"]
+    Onboarding --> OnboardingApi["OnboardingApi"]
+    RegistrationApi --> GraphQL["OpenFrame API and GraphQL layer"]
+    UserApi --> GraphQL
+    OrganizationApi --> GraphQL
+    OnboardingApi --> GraphQL
+    GraphQL --> TenantData["Tenant, organization, user, and onboarding data"]
+    Registration --> Pipeline["PipelineContext"]
+    Organizations --> Pipeline

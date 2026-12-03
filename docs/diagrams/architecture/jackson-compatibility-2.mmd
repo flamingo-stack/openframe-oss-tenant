@@ -1,0 +1,15 @@
+flowchart TD
+    Json["Incoming JSON"] --> Inspect["Inspect Candidate Constructor"]
+    Inspect --> Explicit{{"Explicit JsonCreator?"}}
+    Explicit -->|"Yes"| Respect["Respect Explicit Creator"]
+    Explicit -->|"No"| NoArgs{{"Candidate Has No Arguments?"}}
+    NoArgs -->|"Yes"| Jackson["Use Jackson Detection"]
+    NoArgs -->|"No"| Record{{"Declaring Type Is Record?"}}
+    Record -->|"Yes"| Jackson
+    Record -->|"No"| Default{{"Type Has No-Args Constructor?"}}
+    Default -->|"No"| Jackson
+    Default -->|"Yes"| Disable["Disable Argument Constructor"]
+    Disable --> Setter["Bind Through No-Args Constructor And Setters"]
+    Respect --> Result["Construct Object"]
+    Jackson --> Result
+    Setter --> Result

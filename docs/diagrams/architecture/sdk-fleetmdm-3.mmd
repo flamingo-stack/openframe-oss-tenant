@@ -1,0 +1,11 @@
+sequenceDiagram
+    participant Fleet as "Fleet MDM"
+    participant Client as "OpenFrame Client"
+    participant Jackson as "Jackson Mapper"
+    participant Service as "Consuming Service"
+
+    Fleet->>Client: Return host or osquery metadata JSON
+    Client->>Jackson: Deserialize response
+    Jackson-->>Client: AssignedHost or OsqueryTableSchema
+    Client->>Service: Provide typed model
+    Service->>Service: Select host or inspect table columns

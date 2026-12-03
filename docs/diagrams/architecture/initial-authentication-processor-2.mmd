@@ -1,9 +1,11 @@
-flowchart LR
-    Processor["Initial Authentication Processor"] --> ConfigService["Agent Configuration Service"]
-    Processor --> AuthService["Agent Auth Service"]
-    ConfigService --> ConfigFile["Persisted agent configuration"]
-    AuthService --> Credentials["Client ID and client secret"]
-    AuthService --> AuthClient["Auth Client"]
-    AuthClient --> TokenEndpoint["Client token endpoint"]
-    AuthService --> TokenPersistence["Persist access and refresh tokens"]
-    AuthService --> SharedToken["Update encrypted shared token"]
+flowchart TD
+    Start["process called"] --> ReadToken["Read access token"]
+    ReadToken --> ReadError{{"Token read failed?"}}
+    ReadError -->|"Yes"| ReturnReadError["Return contextual error"]
+    ReadError -->|"No"| HasToken{{"Access token is non-empty?"}}
+    HasToken -->|"Yes"| Skip["Log skip message and return success"]
+    HasToken -->|"No"| Attempt["Call authenticate_initial"]
+    Attempt --> AuthResult{{"Authentication succeeded?"}}
+    AuthResult -->|"Yes"| Success["Log success and return"]
+    AuthResult -->|"No"| Wait["Log warning and wait 60 seconds"]
+    Wait --> Attempt

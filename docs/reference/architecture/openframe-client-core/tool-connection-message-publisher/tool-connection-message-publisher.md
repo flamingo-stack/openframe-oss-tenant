@@ -1,111 +1,233 @@
 # Tool Connection Message Publisher
 
-Tool Connection Message Publisher is a Rust client-side adapter that announces the association between a managed machine and an installed tool agent. It is implemented in the `openframe_agent_lib` dependency from OpenFrame OSS Library and runs as part of this repository's OpenFrame client deployment. Its single public operation turns a machine identifier, agent-tool identifier, and tool type into a structured NATS message and publishes it to the machine-specific tool-connection subject.
+The Tool Connection Message Publisher is a small messaging service in the OpenFrame client runtime. It converts a tool connection event into a `ToolConnectionMessage`, derives the machine-scoped NATS subject for that event, and delegates delivery to the shared `NatsMessagePublisher`.
 
-The implementation is small by design: it owns message construction and subject naming, while the shared NATS publisher owns serialization, connection lookup, broker publication, and flushing. The implementation source is [tool_connection_message_publisher.rs](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/clients/openframe-client/src/services/tool_connection_message_publisher.rs).
+The implementation is supplied by the OpenFrame OSS Library and runs as part of the `openframe-client` service in OpenFrame OSS Tenant. The source file is [tool_connection_message_publisher.rs](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/services/tool_connection_message_publisher.rs).
 
-## Responsibilities
+## Module Scope
 
-- Build the subject `machine.{machineId}.tool-connection` for a particular machine.
-- Create a `ToolConnectionMessage` containing `agent_tool_id` and `tool_type`.
-- Delegate JSON serialization and publication to `NatsMessagePublisher`.
-- Add the target subject to propagated errors so operational failures identify the intended destination.
+The module has three public entry points or public-facing capabilities:
 
-It does not resolve tool parameters, inspect installed tools, persist connection state, or wait for a broker acknowledgement. Those responsibilities belong to neighbouring client services and the message transport layer.
+- `ToolConnectionMessagePublisher`: a cloneable publisher service that owns a `NatsMessagePublisher`.
+- `new`: constructs the publisher from an existing NATS publisher dependency.
+- `publish`: builds and sends one tool connection message for a machine, agent tool, and tool type.
 
-## Architecture
+The module does not establish a NATS connection, persist messages, perform retries, or wait for a broker acknowledgement. Those concerns belong to the injected NATS publisher and the surrounding client services.
+
+## Architectural Position
+
+The publisher is an adapter between tool-connection processing and the client's NATS messaging abstraction. Its input is event information already known by the client. Its output is a publish operation against a machine-specific subject.
 
 ```mermaid
 flowchart LR
-    ProcessingManager["Tool Connection Processing Manager"] -->|"calls publish()"| Publisher["Tool Connection Message Publisher"]
-    Publisher -->|"builds"| Message["Tool Connection Message"]
-    Publisher -->|"delegates to"| NatsPublisher["NATS Message Publisher"]
-    NatsPublisher -->|"publishes and flushes"| NatsBroker["NATS broker"]
-    NatsBroker -->|"subject"| Subject["machine.{machineId}.tool-connection"]
-    BackendListener["Backend Tool Connection Listener"] -->|"consumes"| NatsBroker
+    Processing["Tool Connection Processing"] -->|"machine ID, agent tool ID, tool type"| Publisher["Tool Connection Message Publisher"]
+    Publisher -->|"ToolConnectionMessage"| Nats["NATS Message Publisher"]
+    Nats -->|"publish operation"| Broker["NATS Broker"]
+    Broker -->|"machine-scoped event"| Consumer["Tool Connection Consumer"]
 ```
 
-The module has one injectable dependency: `NatsMessagePublisher`. Construction through `new` stores a cloneable publisher value, allowing Tool Connection Message Publisher to be shared by the processing manager without owning connection lifecycle logic.
+The module is part of the `openframe-client-core` service layer in the upstream OpenFrame OSS Library. In this repository, that library is consumed as the `openframe_agent_lib` Cargo artifact, version `v0.0.5`, and is used by the OpenFrame client application.
 
-## Message Contract
+## Dependencies
 
-`publish` accepts three owned strings:
+### Tool Connection Message
 
-| Input | Purpose | Destination |
-|---|---|---|
-| `machine_id` | Selects the NATS subject for the managed machine. | Subject segment |
-| `agent_tool_id` | Identifies the tool-side agent connection. | `ToolConnectionMessage.agent_tool_id` |
-| `tool_type` | Describes the installed tool integration type. | `ToolConnectionMessage.tool_type` |
+`ToolConnectionMessage` is the payload model imported from the client model layer. The publisher fills its two fields:
 
-The payload model contains only `tool_type` and `agent_tool_id`. Machine identity is intentionally carried by the subject rather than duplicated in the JSON body.
+| Field | Source | Purpose |
+| --- | --- | --- |
+| `agent_tool_id` | `publish` argument | Identifies the tool agent associated with the connection event. |
+| `tool_type` | `publish` argument | Identifies the kind of connected tool. |
 
-```mermaid
-flowchart TD
-    Inputs["Machine ID, agent tool ID, and tool type"] --> Topic["Build machine-specific subject"]
-    Inputs --> Payload["Build Tool Connection Message"]
-    Topic --> Publish["Publish through NATS Message Publisher"]
-    Payload --> Publish
-    Publish --> Serialize["Serialize payload as JSON"]
-    Serialize --> Flush["Publish to NATS and flush"]
+The publisher does not transform, validate, or enrich either value. Any validation requirements therefore need to be enforced by the caller or by the receiving service.
+
+### NATS Message Publisher
+
+`NatsMessagePublisher` is the transport abstraction injected into the module. The publisher calls its asynchronous `publish` method with the derived subject and payload. This keeps subject construction and payload construction local while leaving serialization, connection handling, and transport errors to the shared NATS component.
+
+## Construction
+
+`new` accepts a `NatsMessagePublisher` by value and stores it in the `nats_message_publisher` field. `ToolConnectionMessagePublisher` derives `Clone`, so a constructed instance can be copied into tasks or other client components when the underlying publisher supports cloning.
+
+```rust
+let publisher = ToolConnectionMessagePublisher::new(nats_message_publisher);
 ```
 
-## Publication Process
+The constructor performs no network operation and has no fallible result. Connectivity is deferred until `publish` invokes the injected transport.
 
-1. A caller invokes `publish(machine_id, agent_tool_id, tool_type)`.
-2. The module formats the subject as `machine.{machineId}.tool-connection`.
-3. It constructs `ToolConnectionMessage` from the agent-tool identifier and tool type.
-4. It calls `NatsMessagePublisher.publish` with the subject and payload.
-5. The NATS publisher serializes the payload with Serde JSON, obtains the current client from `NatsConnectionManager`, publishes the bytes, then flushes the connection.
-6. If serialization, connection acquisition, publish, or flush fails, the result remains an error and is annotated with the tool-connection subject.
+## Publish Contract
+
+The asynchronous `publish` method has the following logical contract:
+
+```text
+publish(machine_id, agent_tool_id, tool_type) -> Result<(), anyhow::Error>
+```
+
+It performs these operations in order:
+
+1. Builds a subject from `machine_id` using the format `machine.<machine_id>.tool-connection`.
+2. Builds a `ToolConnectionMessage` containing `agent_tool_id` and `tool_type`.
+3. Passes the subject and message to `NatsMessagePublisher::publish`.
+4. Propagates success as `Ok(())`.
+5. Adds contextual error text if the delegated publish operation fails.
 
 ```mermaid
 sequenceDiagram
-    participant Manager as Tool Connection Processing Manager
-    participant Publisher as Tool Connection Message Publisher
-    participant Transport as NATS Message Publisher
+    participant Caller as Caller
+    participant Publisher as Tool Connection Publisher
+    participant Nats as NATS Message Publisher
     participant Broker as NATS Broker
-    Manager->>Publisher: publish(machine ID, agent tool ID, tool type)
-    Publisher->>Publisher: Build subject and message
-    Publisher->>Transport: publish(subject, message)
-    Transport->>Transport: Serialize JSON and obtain client
-    Transport->>Broker: Publish payload
-    Transport->>Broker: Flush connection
-    Broker-->>Transport: Flush completes
-    Transport-->>Publisher: Success or error
-    Publisher-->>Manager: Success or subject-context error
+
+    Caller->>Publisher: publish machine ID, agent tool ID, tool type
+    Publisher->>Publisher: Build subject
+    Publisher->>Publisher: Build ToolConnectionMessage
+    Publisher->>Nats: publish subject and message
+    Nats->>Broker: Send serialized message
+    alt publish succeeds
+        Broker-->>Nats: Transport success
+        Nats-->>Publisher: Ok
+        Publisher-->>Caller: Ok
+    else publish fails
+        Broker-->>Nats: Transport error
+        Nats-->>Publisher: Error
+        Publisher-->>Caller: Contextual error
+    end
 ```
 
-## Integration with Tool Processing
+## Subject Naming
 
-Tool Connection Processing Manager orchestrates the upstream workflow. On startup it retrieves installed tools, skips tools with an empty tool type because the backend rejects those messages, and starts one processing loop per tool. When a tool is newly installed, the manager either starts its connection-processing loop or wakes an existing loop for an immediate republish. This republishing behaviour handles agent-tool identifiers that change after a tool re-key or backend data reset.
+The private `build_topic_name` helper creates a machine-scoped subject:
 
-The manager uses the Tool Connection Service for durable records. A `ToolConnection` stores the tool-agent identifier, the resolved agent-tool identifier, and whether publication has occurred. The publisher itself remains stateless; it sends the outgoing event after the processing workflow has resolved the information to report.
+```text
+machine.<machine_id>.tool-connection
+```
+
+For example, a machine identifier of `machine-42` produces:
+
+```text
+machine.machine-42.tool-connection
+```
+
+The machine identifier is interpolated directly into the subject. The helper does not normalize or escape it, so callers must provide an identifier compatible with the subject naming conventions used by the NATS deployment.
+
+The subject structure provides two useful routing properties:
+
+- **Machine scoping:** consumers can subscribe to events for one machine using its identifier.
+- **Event classification:** the `tool-connection` suffix distinguishes this event from other machine-scoped messages.
+
+## Message Construction
+
+The private `build_message` helper creates the payload without changing either input:
+
+```text
+ToolConnectionMessage {
+    agent_tool_id: agent_tool_id,
+    tool_type: tool_type,
+}
+```
+
+The resulting message describes which agent tool connected and what type of tool it is. Machine identity is carried by the NATS subject rather than duplicated in the payload.
 
 ```mermaid
 flowchart TD
-    Startup["Client startup or new tool"] --> InstalledTools["Load installed tools"]
-    InstalledTools --> ValidType{"Tool type present?"}
-    ValidType -->|"no"| Skip["Skip connection publication"]
-    ValidType -->|"yes"| Process["Process tool connection"]
-    Process --> PersistedState["Read or save connection state"]
-    Process --> PublishConnection["Publish tool connection message"]
-    PublishConnection --> Broker["NATS subject for machine"]
-    Broker --> Backend["Backend connection listener"]
+    Input["Publish arguments"] --> Subject["machine.<machine_id>.tool-connection"]
+    Input --> Payload["ToolConnectionMessage"]
+    Payload --> AgentTool["agent_tool_id"]
+    Payload --> ToolType["tool_type"]
+    Subject --> Envelope["NATS publish operation"]
+    AgentTool --> Envelope
+    ToolType --> Envelope
 ```
 
-## Delivery Semantics and Failure Handling
+## Error Handling
 
-This module uses the standard `publish` operation, which confirms that the client has published and flushed data but does not await a JetStream acknowledgement. Its implementation explicitly records a future enhancement to wait for an acknowledgement and retry after failure. Therefore, callers receive success once the NATS publisher completes its publish-and-flush sequence; they should not interpret it as an application-level confirmation that a backend consumer stored the connection.
+Transport failures are returned through `anyhow::Result<()>`. The module adds the following context to the delegated error:
 
-Failures are returned to the caller rather than suppressed. The contextual error text includes the computed subject, which helps distinguish a machine-specific routing problem from a generic transport failure. The surrounding manager is responsible for scheduling and re-invoking publication as appropriate.
+```text
+Failed to publish tool connection message to topic: <topic>
+```
 
-## Maintenance Notes
+This context includes the exact subject selected for the operation, which helps operators correlate a failure with a machine and event category. The original error remains part of the error chain through `anyhow::Context`.
 
-- Keep subject construction centralized in this module. Changing the `machine.{machineId}.tool-connection` convention changes the broker routing contract with backend listeners.
-- Preserve the separation between subject identity and payload identity: machine ID belongs to the subject, while the JSON message holds the tool information.
-- Avoid adding durable state or retries here unless the processing and delivery semantics are updated together.
-- If acknowledged delivery is required, the shared publisher already exposes a distinct `publish_acked` capability for JetStream. Adopting it would require an explicit decision on stream configuration, retry policy, and how the processing manager records success.
+The current implementation has no local retry or acknowledgement loop. The source contains a TODO indicating that acknowledgement waiting and republishing on failure may be added later. Until then, callers receive the transport result and are responsible for any higher-level recovery policy.
 
-## Source and Runtime Context
+## Data Flow And Ownership
 
-The code documented here is supplied by OpenFrame OSS Library through the `openframe_agent_lib` Cargo dependency, pinned by this repository at version `v0.0.5`. OpenFrame OSS Tenant deploys the OpenFrame client alongside NATS in its tenant environment, so this module is part of the endpoint-to-platform messaging path rather than an HTTP API endpoint.
+```mermaid
+flowchart TD
+    MachineId["Machine ID"] --> TopicBuilder["Subject Builder"]
+    AgentToolId["Agent Tool ID"] --> MessageBuilder["Message Builder"]
+    ToolType["Tool Type"] --> MessageBuilder
+    TopicBuilder --> PublishCall["NATS Publish Call"]
+    MessageBuilder --> PublishCall
+    PublishCall --> Result["Result<(), anyhow::Error>"]
+```
+
+The method takes all three strings by value. This gives the publisher ownership of the values while it builds the subject and payload and avoids borrowing them across the asynchronous transport call. The publisher itself borrows its stored NATS dependency through `&self`, allowing the same publisher instance to be reused for multiple events.
+
+## Integration With Tool Connection Processing
+
+The module is adjacent to the broader tool-connection flow represented in the module tree by the Tool Connection Processing Manager and Tool Connection Service:
+
+- A processing component determines that a tool connection event should be handled.
+- A tool connection service can provide persistence and retrieval for tool connection state.
+- The Tool Connection Message Publisher emits the event notification through NATS.
+- Downstream consumers receive the notification on the machine-scoped subject.
+
+Only the publisher's direct behavior is defined in this module. It does not itself read tool connection records, decide when a connection is valid, or manage the lifecycle of a tool process.
+
+```mermaid
+flowchart LR
+    Manager["Tool Connection Processing Manager"] -->|"connection event"| Publisher["Tool Connection Message Publisher"]
+    Manager -->|"connection state operations"| Service["Tool Connection Service"]
+    Publisher -->|"machine.<id>.tool-connection"| Nats["NATS Messaging"]
+    Service -->|"stored tool connections"| Manager
+```
+
+## Operational Characteristics
+
+| Characteristic | Behavior |
+| --- | --- |
+| Execution model | Asynchronous Rust method. |
+| Transport | Delegated to the injected `NatsMessagePublisher`. |
+| Subject | `machine.<machine_id>.tool-connection`. |
+| Payload | `ToolConnectionMessage` with `agent_tool_id` and `tool_type`. |
+| Persistence | None in this module. |
+| Retry | None in the current implementation. |
+| Acknowledgement | Not currently awaited by this module. |
+| Error reporting | Returns the underlying error with topic-specific context. |
+| Thread or task reuse | Supported through the derived `Clone` implementation, subject to dependency clone behavior. |
+
+## Failure Scenarios
+
+### NATS Transport Failure
+
+If the injected NATS publisher cannot send the message, `publish` returns an error enriched with the target subject. The caller can log or handle the error using the returned `anyhow::Result`.
+
+### Invalid Subject Input
+
+Because the machine identifier is inserted directly into the subject, malformed or unexpected subject characters may result in routing failures or unintended subject names. Subject validation is outside the current module.
+
+### Consumer Unavailability
+
+The module does not inspect whether a consumer is subscribed. Successful delegation to the NATS transport should be treated as a publish result, not as confirmation that a downstream consumer processed the message.
+
+### Duplicate Delivery During Recovery
+
+There is no local deduplication or retry implementation. If a future retry policy is added, downstream consumers should define whether repeated tool connection messages are safe and how duplicates are identified.
+
+## Extension Points
+
+Potential changes should preserve the separation between event preparation and transport:
+
+- Add acknowledgement handling in the publisher or in the shared NATS abstraction.
+- Add bounded retry and backoff at a layer that understands delivery guarantees.
+- Validate machine identifiers before subject construction.
+- Extend `ToolConnectionMessage` only when all producers and consumers agree on the wire contract.
+- Add structured observability around subject, publish latency, and failure classification without exposing sensitive credentials.
+
+Any retry or acknowledgement enhancement should explicitly document its delivery semantics, because the current method provides a one-shot asynchronous publish contract.
+
+## Source And Version Context
+
+The implementation documented here is from the OpenFrame OSS Library source file at commit `7a569d782b661df3a80986fb78063b66ec1c244b`. OpenFrame OSS Tenant consumes the related `openframe_agent_lib` artifact at version `v0.0.5`. The module therefore documents library behavior as run by the tenant's OpenFrame client rather than a standalone tenant-local implementation.

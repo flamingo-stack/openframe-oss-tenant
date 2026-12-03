@@ -1,11 +1,15 @@
 flowchart TD
-    Startup["Service Startup"] --> RepairCheck{"Git Cache Exists?"}
-    RepairCheck -->|"no"| ConfigReady["Config Server Starts"]
-    RepairCheck -->|"yes"| RemoveLocks["Remove Stale Lock Files"]
-    RemoveLocks --> DirtyCheck{"Checkout Is Clean?"}
-    DirtyCheck -->|"yes"| ConfigReady
-    DirtyCheck -->|"no"| ResetCache["Hard Reset and Clean Cache"]
-    ResetCache --> ConfigReady
-    RemoveLocks -->|"repair fails"| WipeCache["Delete Cache"]
-    WipeCache --> ConfigReady
-    ConfigReady --> CloneOnDemand["Spring Cloud Config Re-clones When Needed"]
+    Start["Application initialization"] --> Configured{{"Git base directory configured?"}}
+    Configured -->|"No"| Skip["Skip repair"]
+    Configured -->|"Yes"| GitDir{{"Cache contains .git?"}}
+    GitDir -->|"No"| Ready["Continue startup"]
+    GitDir -->|"Yes"| Locks["Delete stale lock files"]
+    Locks --> Status["Read JGit status"]
+    Status --> Clean{{"Working copy clean?"}}
+    Clean -->|"Yes"| Ready
+    Clean -->|"No"| Reset["Hard reset and clean"]
+    Reset --> Ready
+    Locks -->|"Failure"| Wipe["Delete cache directory"]
+    Status -->|"Failure"| Wipe
+    Reset -->|"Failure"| Wipe
+    Wipe --> Reclone["Allow Spring Cloud Config to re-clone"]

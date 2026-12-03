@@ -1,14 +1,20 @@
 sequenceDiagram
-    participant A as Agent Task A
-    participant S as System Info
-    participant B as System Backend
-    participant D as Disk Provider
-    participant M as Metrics Value
-    A->>S: collect_metrics()
-    S->>S: Acquire mutex
-    S->>B: Refresh CPU and memory
-    B-->>S: Current CPU and memory
-    S->>D: Read disk information
-    D-->>S: Capacity or error
-    S->>M: Create timestamped sample
-    M-->>A: Result<SystemMetrics>
+    participant Caller as Client Caller
+    participant Info as SystemInfo
+    participant Sys as sysinfo System
+    participant Disk as sys-info
+    Caller->>Info: collect_metrics()
+    Info->>Info: Lock shared System
+    Info->>Sys: refresh_cpu()
+    Info->>Sys: refresh_memory()
+    Sys-->>Info: CPU and memory values
+    Info->>Disk: disk_info()
+    alt Disk lookup succeeds
+        Disk-->>Info: Total and free space
+        Info->>Info: Convert values to bytes
+    else Disk lookup fails
+        Disk-->>Info: Error
+        Info->>Info: Keep disk values at zero
+    end
+    Info->>Info: Capture Unix timestamp
+    Info-->>Caller: SystemMetrics

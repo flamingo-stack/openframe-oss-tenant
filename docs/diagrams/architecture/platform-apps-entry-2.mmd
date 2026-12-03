@@ -1,13 +1,9 @@
 flowchart TD
-    Register["register"] --> RegisterAt["register at registry root"]
-    RegisterAt --> EntryValues["build entry values"]
-    EntryValues --> PowerShellPath["resolve PowerShell path"]
-    EntryValues --> UninstallCommand["build elevated uninstall command"]
-    RegisterAt --> UninstallKey["uninstall registry key"]
-
-    Refresh["refresh"] --> InstalledCheck["verify current installed binary"]
-    InstalledCheck -->|"matching path"| Register
-    InstalledCheck -->|"not matching"| Skip["skip registry update"]
-
-    Unregister["unregister"] --> UnregisterAt["remove registry subtree"]
-    UnregisterAt --> UninstallKey
+    Start["Registration requested"] --> OpenRoot["Open HKEY_LOCAL_MACHINE"]
+    OpenRoot --> CreateKey["Create or open uninstall subkey"]
+    CreateKey --> BuildValues["Build product and uninstall values"]
+    BuildValues --> WriteValues["Write each registry value"]
+    WriteValues --> Written{{"All writes succeeded?"}}
+    Written -->|"Yes"| LogSuccess["Log registration success"]
+    Written -->|"No"| ReturnError["Return contextual registry error"]
+    LogSuccess --> Finish["Registration complete"]

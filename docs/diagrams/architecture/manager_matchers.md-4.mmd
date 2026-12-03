@@ -1,0 +1,13 @@
+sequenceDiagram
+    participant Consumer as "RMM Software Consumer"
+    participant Matcher as "Winget Installed Package Matcher"
+    participant Repository as "Package Catalog Repository"
+    participant Mongo as "Package Catalog Store"
+    Consumer->>Matcher: "match(installed programs)"
+    Matcher->>Matcher: "Flatten and deduplicate Winget IDs"
+    Matcher->>Repository: "find by Winget manager and package IDs"
+    Repository->>Mongo: "Bulk catalog query"
+    Mongo-->>Repository: "Catalog entries"
+    Repository-->>Matcher: "Entries indexed by package ID"
+    Matcher->>Matcher: "Resolve each program in input order"
+    Matcher-->>Consumer: "Matched, ambiguous, or no-package results"

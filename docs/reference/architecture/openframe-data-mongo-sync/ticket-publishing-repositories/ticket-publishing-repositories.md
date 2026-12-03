@@ -1,133 +1,189 @@
 # Ticket Publishing Repositories
 
-Ticket Publishing Repositories is the ticket-to-time-entry denormalization projection supplied by the OpenFrame OSS Library's `openframe-data-mongo-sync` artifact. The tenant service consumes that artifact at version `7.0.11` and runs the projection as part of its MongoDB-backed data layer.
+## Overview
 
-Its responsibility is deliberately narrow: when a published ticket event provides a ticket identifier and title, it propagates that title to the copied `ticketTitle` field on all matching time entries in the same tenant. This makes time-entry reads self-contained while retaining a reconciliation path to detect copies that have drifted from an existing ticket.
+The Ticket Publishing Repositories module provides the ticket-domain publication contract and the time-entry projection that keeps copied ticket titles synchronized. It belongs to the `openframe-data-mongo-sync` artifact from OpenFrame OSS Library and is consumed by the OpenFrame OSS Tenant service through the pinned `com.openframe.oss:openframe-data-mongo-sync:7.0.11` dependency.
 
-## Scope and Source
+The module has three core responsibilities:
 
-All three components are library code from the OpenFrame OSS Library, rather than source files maintained directly in this repository:
+- Define the public ticket event payload published to the ticket event stream.
+- Apply ticket-title changes to time-entry records that retain a ticket reference.
+- Reconcile projected time-entry copies against their source tickets and report mismatches.
 
-- [Ticket Event](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/ticket/publishing/TicketEvent.java) is the public event payload.
-- [Ticket on Time Entries Projection](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/ticket/publishing/TicketOnTimeEntriesProjection.java) applies, batches, and reconciles the copied title.
-- [Time Entry Ticket View](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/ticket/publishing/TimeEntryTicketView.java) is the minimal read model used for reconciliation.
+The implementation is tenant-aware. Every event and reconciliation key includes a tenant identifier so that identical ticket IDs in different tenants remain isolated.
 
-The module complements the ticket repository and time-tracking repository areas in the Mongo synchronization layer. It does not create, update, or delete tickets or time entries as domain entities; it only maintains the denormalized ticket title held by time entries.
+## Module Position
 
-## Architecture
+The module is implemented in the upstream OpenFrame OSS Library rather than in the tenant repository itself. The tenant service assembles it through the `openframe-data-mongo-sync` Maven artifact.
+
+Source files:
+
+- [TicketEvent.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/ticket/publishing/TicketEvent.java)
+- [TicketOnTimeEntriesProjection.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/ticket/publishing/TicketOnTimeEntriesProjection.java)
+- [TimeEntryTicketView.java](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/openframe-data-mongo-sync/src/main/java/com/openframe/data/repository/ticket/publishing/TimeEntryTicketView.java)
+
+## Architecture Overview
 
 ```mermaid
 flowchart LR
-    TicketSource["Ticket source record"] -->|"publishes ticket identifier and title"| TicketEvent["TicketEvent"]
-    TicketEvent -->|"tenant-scoped published record"| Projection["TicketOnTimeEntriesProjection"]
-    Projection -->|"updates copied title"| TimeEntryRepository["TimeEntryProjectionRepository"]
-    TimeEntryRepository --> TimeEntries["Time entry ticketTitle copies"]
-    Projection -->|"loads source titles"| TicketRepository["TicketProjectionRepository"]
-    TicketRepository --> TicketSource
-    Projection -->|"reads minimal fields"| View["TimeEntryTicketView"]
-    View -->|"reconciliation result"| Projection
+    TicketSource["Ticket source"] --> TicketEvent["TicketEvent"]
+    TicketEvent --> Projection["TicketOnTimeEntriesProjection"]
+    Projection --> TimeEntryRepository["TimeEntry projection repository"]
+    TimeEntryRepository --> TimeEntryCopy["TimeEntryTicketView"]
+    Projection --> TicketRepository["Ticket projection repository"]
+    TicketRepository --> Reconciliation["ReconciliationResult"]
+    TimeEntryCopy --> Reconciliation
 ```
 
-The projection is named `ticket-on-time-entries`. Its work is tenant scoped: the tenant identifier comes from the published record, and every update or source-title lookup is evaluated within that tenant context. Therefore, identical ticket identifiers in separate tenants cannot cause a cross-tenant title update.
+`TicketEvent` is the event-side contract. `TicketOnTimeEntriesProjection` is the Spring component that consumes that contract and updates the denormalized ticket title stored on time entries. `TimeEntryTicketView` is the narrow read model used during reconciliation; it contains only the fields needed to compare a time entry with its ticket.
 
 ## Core Components
 
-| Component | Responsibility |
-| --- | --- |
-| `TicketEvent` | A compact `PublishedEvent` payload containing `ticketId` and `title`. Lombok supplies its data accessors, builder, no-argument constructor, and all-arguments constructor. |
-| `TicketOnTimeEntriesProjection` | A Spring component implementing `Projection<TicketEvent, TimeEntryTicketView>`. It updates titles, exposes bounded batch processing, identifies its target classes, and reconciles stored copies against ticket source records. |
-| `TimeEntryTicketView` | A minimal projection view containing the time-entry identifier, tenant identifier, ticket identifier, and copied ticket title. It prevents reconciliation from loading unrelated time-entry fields. |
+### Ticket Event
 
-## Projection Processing
+`TicketEvent` is a Lombok-backed data class implementing `PublishedEvent`. It contains the currently published ticket fields:
 
-### Immediate application
+- `ticketId`: the ticket identifier.
+- `title`: the ticket title to copy to dependent time entries.
 
-For a published record, `apply` extracts the record tenant, the event ticket identifier, and the event title. It then calls the time-entry projection repository to update the `ticketTitle` of every time entry matching that tenant and ticket. The returned count is logged at debug level, making the projection's fan-out observable without changing the published payload.
+The class exposes no publishing behavior of its own. Its role is to provide a serializable event payload with builder, no-argument constructor, all-argument constructor, getters, setters, and standard data-class methods generated by Lombok.
 
-### Bounded and resumable processing
+The source comment describes the payload as a provisional contract for consumers of `events.tickets`. Consequently, additions or changes to its fields should be treated as event-schema changes and reviewed for compatibility with downstream projections.
 
-The publishing framework can measure and execute large updates incrementally:
+### Ticket on Time Entries Projection
 
-1. `countChanges` asks the time-entry projection repository how many matching entries would need a title change, subject to the supplied limit.
-2. `applyBatch` updates a bounded page of matches using `batchSize` and the caller-provided `lastId` cursor.
-3. The repository returns the next cursor value, allowing the framework to resume the same ticket-title propagation without loading the complete affected set into the projection.
+`TicketOnTimeEntriesProjection` is a Spring `@Component` implementing `Projection<TicketEvent, TimeEntryTicketView>`. Its projection name is `ticket-on-time-entries`.
+
+It coordinates two repository abstractions:
+
+- `TimeEntryProjectionRepository`, which updates and counts copied ticket titles on time entries.
+- `TicketProjectionRepository`, which supplies current ticket titles for reconciliation.
+
+The class supports the projection lifecycle required by the publishing framework:
+
+1. Apply one event to all affected time entries.
+2. Count the changes that remain for a bounded operation.
+3. Apply a batch using a continuation identifier.
+4. Reconcile projected records against their current source records.
+5. Identify the projected entity and view classes used by the framework.
+
+### Time Entry Ticket View
+
+`TimeEntryTicketView` is a compact read model for reconciliation. It is annotated with Spring Data's `@Id` on `id` and contains:
+
+- `id`: the time-entry identifier.
+- `tenantId`: the tenant owning the time entry and ticket.
+- `ticketId`: the referenced source ticket.
+- `ticketTitle`: the title copied into the time entry.
+
+The view deliberately excludes unrelated time-entry fields. This keeps reconciliation queries focused on the source relationship and the denormalized value maintained by the projection.
+
+## Event Application Flow
+
+When a `TicketEvent` is received, the projection extracts the tenant ID from the published record and the ticket ID and title from the event. It then calls `updateTicketTitle` on the time-entry projection repository.
 
 ```mermaid
 sequenceDiagram
-    participant Publisher as "Publishing framework"
-    participant Projection as "Ticket on Time Entries Projection"
-    participant TimeEntries as "Time Entry Projection Repository"
+    participant Publisher as "Ticket event publisher"
+    participant Projection as "TicketOnTimeEntriesProjection"
+    participant Entries as "TimeEntry projection repository"
+    participant Mongo as "MongoDB time entries"
 
-    Publisher->>Projection: Count changes for ticket event
-    Projection->>TimeEntries: Count entries with stale title
-    TimeEntries->>Projection: Bounded change count
-    Projection->>Publisher: Change count
-    loop "Each batch"
-        Publisher->>Projection: Apply batch with cursor and batch size
-        Projection->>TimeEntries: Update matching ticket title batch
-        TimeEntries->>Projection: Next cursor
-        Projection->>Publisher: Next cursor
-    end
+    Publisher->>Projection: PublishedRecord with tenant and TicketEvent
+    Projection->>Entries: updateTicketTitle(tenantId, ticketId, title)
+    Entries->>Mongo: Update matching time entries
+    Mongo-->>Entries: Updated count
+    Entries-->>Projection: Updated count
+    Projection-->>Publisher: Projection handling completes
 ```
 
-The exact selection, update, and cursor semantics are implemented by `TimeEntryProjectionRepository`, which is outside this module. This module passes the tenant, ticket identifier, title, cursor, and batch size through to that repository.
+The single-record `apply` operation logs the number of updated time entries at debug level. The log message includes the projection name, ticket ID, count, and tenant ID, which helps operators trace propagation without exposing unrelated record data.
 
-## Reconciliation
+## Bounded and Batch Processing
 
-Reconciliation validates that the denormalized title on a time entry still agrees with the corresponding ticket record.
+Large tenants may have many time entries for one ticket. The projection therefore exposes two bounded-processing methods:
 
-1. The projection excludes time entries with no ticket identifier because they have no ticket copy to validate.
-2. It collects the tenant and ticket identifiers represented by the remaining views.
-3. It loads current ticket titles in one repository query through `TicketProjectionRepository.findTitles`.
-4. It keys loaded titles by `TenantScopedId`, combining tenant and ticket identifiers.
-5. For each time entry, it compares the source title with `ticketTitle` using null-safe equality.
-6. A different value becomes a `ReconciliationResult.Mismatch` containing the tenant, time-entry identifier, ticket identifier, and a diagnostic message.
+- `countChanges(record, limit)` asks the time-entry repository how many records still need the supplied title, subject to the requested limit.
+- `applyBatch(record, lastId, batchSize)` updates a bounded batch and returns the repository-provided continuation identifier.
+
+Both methods use the same tenant ID, ticket ID, and title extraction as `apply`. This keeps single-record and batch behavior semantically aligned while allowing the publishing framework to control work size and resume progress.
 
 ```mermaid
 flowchart TD
-    Start["Time entry ticket views"] --> Filter["Keep entries with a ticket identifier"]
-    Filter --> Empty{"Entries remain?"}
-    Empty -->|"no"| Match["Return all match"]
-    Empty -->|"yes"| Load["Load current ticket titles by tenant and ticket identifiers"]
-    Load --> Compare["Compare source title with copied title"]
-    Compare --> SourceExists{"Source ticket exists?"}
-    SourceExists -->|"no"| Ignore["Keep copied title, report no mismatch"]
-    SourceExists -->|"yes"| Equal{"Titles equal?"}
-    Equal -->|"yes"| NoMismatch["Report no mismatch"]
-    Equal -->|"no"| Mismatch["Record reconciliation mismatch"]
+    Start["Ticket event available"] --> Count["Count pending title changes"]
+    Count --> HasWork{"Pending records?"}
+    HasWork -->|"No"| Complete["Projection complete"]
+    HasWork -->|"Yes"| Batch["Apply bounded batch"]
+    Batch --> Cursor["Receive continuation ID"]
+    Cursor --> Count
 ```
 
-A missing source ticket is intentionally **not** reported as a mismatch. The projection preserves the copied title on the time entry after its source ticket is deleted, so reconciliation treats source absence as an accepted historical-reference state rather than drift.
+## Reconciliation
 
-## Data Contract and Boundaries
+Reconciliation validates the denormalized `ticketTitle` held by each `TimeEntryTicketView` against the current title of its source ticket.
 
-`TicketEvent` currently exposes only two public fields:
+The algorithm is intentionally tenant-scoped and batch-oriented:
 
-| Field | Meaning |
-| --- | --- |
-| `ticketId` | Identifier used to locate time entries that reference the ticket. |
-| `title` | Current ticket title copied to each matching time entry. |
+1. Ignore views without a `ticketId`, because they have no source ticket to compare.
+2. Return an all-match result when the supplied batch contains no ticket-linked entries.
+3. Collect the distinct tenant IDs and ticket IDs from the batch.
+4. Fetch current ticket titles through `TicketProjectionRepository.findTitles` in one query-oriented operation.
+5. Index the returned titles by `TenantScopedId(tenantId, ticketId)`.
+6. Compare each copied title with its source title.
+7. Return a `Mismatch` for every differing copy.
 
-The event's minimal shape means this projection responds only to title data. Changes to other ticket attributes have no effect here unless the event contract and projection are extended together. As a public publishing payload, field changes should be treated as compatibility-sensitive for event consumers.
+A source ticket that no longer exists does not produce a mismatch. The implementation treats the copied time-entry value as valid in that case, because the copy is retained when its source is deleted.
 
-The projection declares `TimeEntry` as its projected entity class and `TimeEntryTicketView` as its projected view class. This declaration lets the publishing framework use a narrow read model for reconciliation while associating the projection with time-entry records.
+```mermaid
+flowchart TD
+    Views["Projected time-entry views"] --> Filter["Keep views with ticket IDs"]
+    Filter --> Keys["Collect tenant and ticket keys"]
+    Keys --> Fetch["Fetch current ticket titles"]
+    Fetch --> Compare["Compare source and copied titles"]
+    Compare --> Match["Discard equal values"]
+    Compare --> Missing["Ignore deleted source tickets"]
+    Compare --> Mismatch["Create mismatch records"]
+    Match --> Result["Return ReconciliationResult"]
+    Missing --> Result
+    Mismatch --> Result
+```
 
-## Operational Characteristics
+Each mismatch identifies the tenant, time entry, and ticket, and includes a human-readable description containing both titles. Equal values and missing source tickets are excluded from the mismatch list.
 
-- **Tenant isolation:** Updates and reconciliation are keyed by tenant identifiers. Source-title lookup uses `TenantScopedId` rather than ticket identifier alone.
-- **Idempotent target state:** Applying the same ticket event again requests the same copied title, so normal replay converges on the same stored value.
-- **Scalable fan-out:** Change counting and cursor-based batching support tickets referenced by many time entries.
-- **Deletion-tolerant history:** A time entry retains its title copy if its source ticket no longer exists.
-- **Drift visibility:** Reconciliation reports existing source tickets whose title differs from their copied time-entry title.
-- **Limited write scope:** The module updates only the copied title through the projection repository; it does not mutate the ticket source record.
+## Data and Consistency Model
 
-## Maintenance Guidance
+The module maintains a denormalized copy of the ticket title on time entries. The source of truth remains the ticket record. `TicketEvent` provides the change notification, while `TicketOnTimeEntriesProjection` applies that notification to dependent records.
 
-When changing this module, keep event, update, and reconciliation semantics aligned:
+This model has several operational implications:
 
-- Add an event field only when a projection needs to propagate or validate that value.
-- Preserve tenant-qualified lookup and update behavior for every new field.
-- If a new denormalized value can fan out broadly, provide both count and cursor-based batch behavior through the target projection repository.
-- Define how reconciliation handles a deleted source explicitly. The current title behavior intentionally retains historical copies.
-- Keep `TimeEntryTicketView` minimal, but include every field required to construct stable mismatch diagnostics and source lookup keys.
-- Test title changes across multiple tenants, no matching time entries, batch continuation, matching copies, divergent copies, and a deleted source ticket.
+- Ticket title changes are propagated asynchronously through the publication framework.
+- Batch application supports bounded work and resumability for large result sets.
+- Reconciliation detects missed or incomplete propagation after the event path has run.
+- Tenant-scoped identifiers prevent cross-tenant comparisons when ticket IDs overlap.
+- Deletion of a source ticket does not invalidate the retained time-entry copy according to the current reconciliation policy.
+
+## Integration Boundaries
+
+The module depends on publishing contracts supplied by the OpenFrame publishing API, including `PublishedEvent`, `PublishedRecord`, `Projection`, `PublishedRecord`, `ReconciliationResult`, `Mismatch`, and `TenantScopedId`.
+
+It also depends on ticket and time-entry projection repository interfaces. Those repositories abstract the persistence operations, allowing this module to focus on event-to-projection behavior rather than MongoDB query construction.
+
+At runtime, the surrounding `openframe-data-mongo-sync` infrastructure supplies Spring component discovery, persistence configuration, tenant isolation, and projection execution. The module itself does not define transport configuration, database connection settings, or event retry policy.
+
+## Operational Considerations
+
+### Observability
+
+The projection emits a debug log after a direct title update. The log includes the number of affected time entries and the tenant context. Batch and reconciliation behavior should be observed through the hosting publishing framework and repository metrics where configured.
+
+### Failure Recovery
+
+If an event is only partially applied, bounded processing can continue from the returned continuation identifier. If propagation is missed or a copied title becomes stale, reconciliation reports a mismatch for an existing source ticket.
+
+### Schema Evolution
+
+`TicketEvent` is a published event payload. Changes to `ticketId` or `title`, field meaning, serialization, or nullability may affect event producers and projection consumers. Compatibility should be assessed before modifying the contract.
+
+## Summary
+
+Ticket Publishing Repositories is a focused persistence-publication module. It defines a small ticket event, projects ticket title changes onto time entries, and verifies the resulting denormalized state. Its tenant-aware keys, batch operations, one-query title lookup strategy, and explicit handling of deleted tickets provide a consistent foundation for maintaining ticket context in time-tracking data.

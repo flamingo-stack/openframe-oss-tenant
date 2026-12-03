@@ -1,0 +1,7 @@
+flowchart LR
+    Caller["Remote Access Orchestration"] --> Client["Remote Access Client"]
+    Client --> Config["Agent Configuration Service"]
+    Client --> Mode["Remote Access Mode"]
+    Client --> Http["Reqwest HTTP Client"]
+    Http --> Endpoint["Device Mode Endpoint"]
+    Endpoint --> Client

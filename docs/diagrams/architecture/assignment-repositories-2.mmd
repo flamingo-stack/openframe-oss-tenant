@@ -1,12 +1,16 @@
 flowchart TD
-    Request["List Request"] --> Query["Build Item and Target Query"]
-    Query --> Search{"Search Provided?"}
-    Search -->|"yes"| Filter["Add Literal Display Name Filter"]
-    Search -->|"no"| Cursor{"Cursor Provided?"}
-    Filter --> Cursor
-    Cursor -->|"no"| Sort["Apply Selected Sort and ID Tie Breaker"]
-    Cursor -->|"yes"| Resolve["Resolve Cursor ObjectId and Document"]
-    Resolve --> Continue["Add Continuation Criteria"]
-    Continue --> Sort
-    Sort --> Limit["Apply Page Limit"]
-    Limit --> Results["Return Item Assignments"]
+    Start["Listing Request"] --> Position{"Cursor Position"}
+    Position --> None["No Cursor"]
+    Position --> Keyset["Keyset Cursor"]
+    Position --> RowId["Row Identifier"]
+    Position --> Invalid["Unrecognised Cursor"]
+    None --> Query["Build Base Query"]
+    Keyset --> Validate["Require Matching Sort"]
+    Validate --> Anchor["Build Keyset Anchor"]
+    RowId --> LoadRow["Load Anchor Row"]
+    LoadRow --> Anchor
+    Invalid --> Error["Throw InvalidCursorException"]
+    Anchor --> Query
+    Query --> Sort["Sort With Identifier Tie-Breaker"]
+    Sort --> Limit["Apply Limit"]
+    Limit --> Results["Return Assignment Page"]

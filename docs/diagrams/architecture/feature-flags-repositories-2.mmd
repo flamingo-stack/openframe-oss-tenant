@@ -1,0 +1,11 @@
+sequenceDiagram
+    participant Caller as Feature Flag Consumer
+    participant Repo as FeFeatureFlagsRepository
+    participant Aspect as Tenant Data Aspect
+    participant Mongo as MongoDB
+    Caller->>Repo: findFirstBy()
+    Repo->>Aspect: Build tenant-aware query
+    Aspect->>Mongo: Query feature-flag document for current tenant
+    Mongo-->>Aspect: Document or no result
+    Aspect-->>Repo: Optional<FeFeatureFlags>
+    Repo-->>Caller: Tenant overrides or empty Optional

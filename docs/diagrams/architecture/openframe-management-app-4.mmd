@@ -1,0 +1,7 @@
+flowchart LR
+    App["Openframe Management App"] --> Mgmt["openframe-management-service-core 7.0.11"]
+    App --> Data["Shared Data Components"]
+    App --> Core["Shared Core Components"]
+    Mgmt --> Nats["NATS and JetStream"]
+    Mgmt --> Kafka["Kafka"]
+    Mgmt --> Persistence["Configured Persistence Services"]

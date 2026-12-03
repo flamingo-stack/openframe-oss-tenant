@@ -1,129 +1,218 @@
 # Agent Auth Service
 
-Agent Auth Service establishes and renews the credentials used by the OpenFrame endpoint client. It is implemented by the `AgentAuthService` type in the OpenFrame OSS Library's Rust client and is assembled by this repository through the `openframe_agent_lib` dependency. The service obtains access and refresh tokens from the client service, persists the latest pair in the local agent configuration, and publishes the access token to the encrypted shared-token store used by local integrations.
+The Agent Auth Service coordinates authentication for the OpenFrame client agent. It selects an authentication flow, obtains an `AgentTokenResponse` through the OpenFrame authentication client, persists the resulting access and refresh tokens through the agent configuration service, and publishes the current access token to the shared token service.
 
-The implementation source is maintained in the [OpenFrame OSS Library](https://github.com/flamingo-stack/openframe-oss-lib/blob/16e7c1cbd9664e7d10ec5ebca7d53c9bd314decf/clients/openframe-client/src/services/agent_auth_service.rs).
+The implementation is provided by the `openframe_agent_lib` artifact in the OpenFrame OSS Library and is run by this repository's OpenFrame client. The source file is [`agent_auth_service.rs`](https://github.com/flamingo-stack/openframe-oss-lib/blob/7a569d782b661df3a80986fb78063b66ec1c244b/clients/openframe-client/src/services/agent_auth_service.rs).
 
-## Responsibilities
+## Module Scope
 
-- Perform first-time authentication with persisted client credentials.
-- Prefer refresh-token reauthentication while the agent is running.
-- Fall back to the client-credentials grant when refresh authentication returns an error.
-- Keep durable agent configuration and the encrypted shared access-token artifact synchronized after a successful token response.
-- Propagate contextual errors so callers can retry and log the failed authentication stage.
+Agent Auth Service is a coordination layer rather than an HTTP protocol implementation. Its responsibilities are:
 
-The service does not decide when to authenticate, schedule retries, create registration credentials, or establish the HTTP transport. Those responsibilities belong respectively to the initial-authentication processor and token-refresh run manager, registration components, and the authentication client.
+- Obtain initial credentials from `AgentConfigurationService`.
+- Authenticate with client credentials when no authenticated token session exists.
+- Prefer refresh-token authentication during reauthentication.
+- Fall back to client-credentials authentication when the refresh flow cannot be used.
+- Persist both tokens after every successful authentication.
+- Update `SharedTokenService` with the latest access token.
+- Return the complete `AgentTokenResponse` to the caller.
 
-## Architecture
+The lower-level `AuthClient` owns the token request details. Agent Auth Service supplies credentials and decides which flow to invoke.
+
+## Architecture Overview
 
 ```mermaid
 flowchart LR
-    InitialProcessor["Initial Authentication Processor"] -->|"initial authentication"| AuthService["Agent Auth Service"]
-    RefreshManager["Token Refresh Run Manager"] -->|"reauthentication"| AuthService
-    AuthService -->|"client or refresh grant"| AuthClient["Authentication Client"]
-    AuthClient -->|"HTTP form request"| ClientService["OpenFrame Client Service"]
-    AuthService -->|"read credentials and refresh token"| ConfigService["Agent Configuration Service"]
-    AuthService -->|"persist access and refresh tokens"| ConfigService
-    AuthService -->|"write encrypted access token"| SharedTokens["Shared Token Service"]
-    SharedTokens --> SecureStore["Secured Local Storage"]
+    AgentRuntime["OpenFrame Client Runtime"] --> AgentAuth["Agent Auth Service"]
+    AgentAuth --> AuthClient["Auth Client"]
+    AgentAuth --> ConfigService["Agent Configuration Service"]
+    AgentAuth --> SharedToken["Shared Token Service"]
+    AuthClient --> TokenEndpoint["Clients OAuth Token Endpoint"]
+    AuthClient --> Deactivation["Deactivation Service"]
+    ConfigService --> ConfigFile["Agent Configuration File"]
+    SharedToken --> SharedState["Shared Access Token State"]
 ```
 
-### Collaborators
+Agent Auth Service is constructed with three collaborators:
 
-| Component | Role in the flow |
-|---|---|
-| `AuthClient` | Posts form-encoded OAuth token requests to the configured client-service base URL. It supports `client_credentials` and `refresh_token` grants. |
-| `AgentConfigurationService` | Reads client credentials and the existing refresh token. Its token update is protected by a write lock, reads the current configuration, replaces both token fields, and saves the result. |
-| `SharedTokenService` | Encrypts the access token and atomically writes it to the secured agent directory. This makes the current access token available to local consumers without exposing the configuration file directly. |
-| `InitialAuthenticationProcessor` | On startup, skips initial authentication when a persisted access token is nonempty; otherwise it repeatedly invokes initial authentication, waiting 60 seconds after failures. |
-| `TokenRefreshRunManager` | Runs proactive renewal. It refreshes once on startup, schedules subsequent attempts from token lifetime information, applies a reauthentication timeout, and retries failures on its configured retry interval. |
+| Collaborator | Role in authentication |
+| --- | --- |
+| `AuthClient` | Sends client-credentials and refresh-token requests to the token endpoint and decodes the response. |
+| `AgentConfigurationService` | Reads client credentials and refresh tokens, then persists new access and refresh tokens. |
+| `SharedTokenService` | Receives the current access token for other client subsystems that need authenticated access. |
 
-The token response is represented by `AgentTokenResponse`, which contains `access_token`, `refresh_token`, `token_type`, and an optional `expires_in` lifetime. The Agent Auth Service persists and distributes only the two token values; scheduling logic consumes the lifetime in the refresh manager.
+## Core Components
 
-## Initial Authentication
+### `AgentAuthService`
 
-`authenticate_initial` is the bootstrap path. It obtains the saved client identifier and client secret from the Agent Configuration Service, then asks the Authentication Client for a token using the client-credentials grant. On success, it calls the shared persistence routine before returning the response to its caller.
+`AgentAuthService` is a clonable service object containing the three collaborators required to perform authentication and token propagation. Its public methods are asynchronous and return `anyhow::Result` values.
+
+### `new`
+
+`new` accepts an `AuthClient`, an `AgentConfigurationService`, and a `SharedTokenService`, then stores them in the service. Construction does not perform network I/O or read credentials.
+
+### `authenticate_initial`
+
+`authenticate_initial` performs the initial client-credentials flow:
+
+1. Reads the client ID and client secret from `AgentConfigurationService`.
+2. Calls `AuthClient::authenticate_with_secret`.
+3. Persists the returned access and refresh tokens.
+4. Updates the shared access-token state.
+5. Returns the complete token response.
+
+This method is intended for the first successful authentication of an agent or for callers that explicitly require client credentials.
+
+### `reauthenticate`
+
+`reauthenticate` is the normal recovery or renewal entry point. It first attempts refresh-token authentication. If that attempt returns an error, it logs the fallback decision and tries client credentials instead.
+
+The method does not expose which flow succeeded in its return type. Both successful paths return an `AgentTokenResponse` and update local token state in the same way.
+
+### Internal Authentication Helpers
+
+The implementation separates the two reauthentication branches into private helpers:
+
+- `try_refresh_token_authentication` reads the stored refresh token and calls `AuthClient::authenticate_with_refresh_token`.
+- `authenticate_with_client_credentials` reads the client ID and client secret and calls `AuthClient::authenticate_with_secret`.
+- `save_tokens_to_config` performs the two post-authentication propagation steps shared by every successful flow.
+
+## Authentication Flows
+
+### Initial Client-Credentials Flow
 
 ```mermaid
 sequenceDiagram
-    participant Startup as Initial Authentication Processor
-    participant Auth as Agent Auth Service
+    participant Runtime as Agent Runtime
+    participant Service as Agent Auth Service
     participant Config as Agent Configuration Service
-    participant Client as Authentication Client
-    participant Server as Client Service
+    participant Auth as Auth Client
+    participant Endpoint as Token Endpoint
     participant Shared as Shared Token Service
-    Startup->>Auth: authenticate initial
-    Auth->>Config: get client credentials
-    Config-->>Auth: client identifier and secret
-    Auth->>Client: authenticate with secret
-    Client->>Server: client credentials token request
-    Server-->>Client: token response
-    Client-->>Auth: access and refresh tokens
-    Auth->>Config: update both tokens
-    Auth->>Shared: encrypt and atomically save access token
-    Auth-->>Startup: token response
+
+    Runtime->>Service: authenticate_initial()
+    Service->>Config: get_client_credentials()
+    Config-->>Service: client ID and client secret
+    Service->>Auth: authenticate_with_secret(credentials)
+    Auth->>Endpoint: POST /clients/oauth/token
+    Endpoint-->>Auth: AgentTokenResponse
+    Auth-->>Service: AgentTokenResponse
+    Service->>Config: update_tokens(access, refresh)
+    Service->>Shared: update(access)
+    Service-->>Runtime: AgentTokenResponse
 ```
 
-The initial-authentication processor only selects this path when no nonempty persisted access token is present. Its retry loop is outside Agent Auth Service, so this service returns the underlying error instead of sleeping or applying backoff itself.
+The token request uses the OAuth token endpoint path `/clients/oauth/token` and submits form data with `grant_type=client_credentials`, `client_id`, and `client_secret`. The exact base URL is configured inside `AuthClient` and is not selected by Agent Auth Service.
 
-## Reauthentication and Fallback
-
-`reauthenticate` first calls the refresh-token path. That path reads the locally persisted refresh token and asks the Authentication Client to use the refresh-token grant. A successful response is immediately persisted and written to secure shared storage.
-
-If that operation returns any error, `reauthenticate` invokes the client-credentials flow. The lower-level refresh helper explicitly recognizes HTTP 401 and 403 messages as token rejection and logs that it will use client credentials. Other failures gain the context `Refresh token flow failed`. Nevertheless, both categories are errors to `reauthenticate`, so the current top-level behavior falls back for any refresh failure, not only 401 or 403 responses.
+### Refresh-First Reauthentication
 
 ```mermaid
 flowchart TD
-    Start["Reauthentication Requested"] --> Refresh["Read Persisted Refresh Token"]
-    Refresh --> Request["Request Refresh Token Grant"]
-    Request --> Decision{"Refresh Succeeded?"}
-    Decision -->|"yes"| PersistRefresh["Persist and Share New Tokens"]
-    PersistRefresh --> ReturnRefresh["Return Token Response"]
-    Decision -->|"no"| Credentials["Read Client Credentials"]
-    Credentials --> SecretRequest["Request Client Credentials Grant"]
-    SecretRequest --> PersistSecret["Persist and Share New Tokens"]
-    PersistSecret --> ReturnSecret["Return Token Response"]
+    Start["Reauthenticate"] --> ReadRefresh["Read Stored Refresh Token"]
+    ReadRefresh --> RefreshRequest["Request Token With Refresh Token"]
+    RefreshRequest --> RefreshSuccess{"Refresh Succeeds?"}
+    RefreshSuccess -->|"Yes"| SaveRefresh["Persist Tokens and Update Shared Token"]
+    RefreshSuccess -->|"No"| Credentials["Read Client Credentials"]
+    Credentials --> CredentialRequest["Request Token With Client Credentials"]
+    CredentialRequest --> CredentialSuccess{"Credentials Succeed?"}
+    CredentialSuccess -->|"Yes"| SaveCredentials["Persist Tokens and Update Shared Token"]
+    CredentialSuccess -->|"No"| Failure["Return Error"]
 ```
 
-The Authentication Client posts both grants to its client token endpoint using `application/x-www-form-urlencoded`. It reports each response status to the deactivation service before parsing a successful response or returning an error. As a result, authentication traffic also participates in gateway-status handling, including the refresh manager's suspended-tenant probe behavior.
+The refresh request uses the same token endpoint path with form data containing `grant_type=refresh_token` and the stored refresh token. A successful refresh immediately saves the returned tokens and returns. It does not continue to the client-credentials fallback.
 
-## Token Persistence and Security Boundary
+## Fallback And Error Handling
 
-All successful grant paths converge on one internal operation:
+The refresh helper treats all refresh errors as unsuccessful for the purpose of the outer fallback decision. In particular:
 
-1. Update access and refresh tokens in the agent configuration.
-2. Encrypt the new access token through the encryption service.
-3. Atomically replace the secured shared-token artifact.
+- HTTP 401 and 403 errors are recognized as token rejection and are logged as reasons to try client credentials.
+- Other errors are enriched with the context `Refresh token flow failed` before being returned to the fallback decision.
+- Because `reauthenticate` falls back on any error from the refresh helper, failures such as configuration-read errors or transport errors also lead to a client-credentials attempt.
+
+The client-credentials fallback adds the context `Failed to authenticate using client credentials` when the token request fails. Token persistence errors are also contextualized:
+
+- Configuration persistence failures use `Failed to update configuration with new tokens`.
+- Shared-token update failures use `Failed to update shared token`.
+
+A failure while saving tokens means authentication is not reported as successful, even if the remote token request itself succeeded. This prevents callers from receiving a successful authentication result when local token state could not be updated.
+
+## Token State And Persistence
+
+`AgentTokenResponse` contains the following fields:
+
+| Field | Purpose |
+| --- | --- |
+| `access_token` | Short-lived or otherwise active token used by authenticated client operations. |
+| `refresh_token` | Token used by the refresh-token authentication flow. |
+| `token_type` | Token type returned by the authorization service. |
+| `expires_in` | Optional lifetime value returned by the authorization service. |
+
+After either authentication flow succeeds, `save_tokens_to_config` performs these operations in order:
+
+1. Calls `AgentConfigurationService::update_tokens` with cloned access and refresh token values.
+2. Calls `SharedTokenService::update` with a cloned access token.
+3. Returns success only if both operations succeed.
+
+The service does not itself calculate expiration, rotate credentials, or write configuration files directly. Those concerns belong to the configuration and shared-token services.
+
+## HTTP Boundary
+
+The `AuthClient` implementation used by Agent Auth Service performs the following protocol operations:
+
+| Flow | Method | Path | Content type | Form fields |
+| --- | --- | --- | --- | --- |
+| Client credentials | `POST` | `/clients/oauth/token` | `application/x-www-form-urlencoded` | `grant_type`, `client_id`, `client_secret` |
+| Refresh token | `POST` | `/clients/oauth/token` | `application/x-www-form-urlencoded` | `grant_type`, `refresh_token` |
+
+After receiving the response, `AuthClient` reports the HTTP status to `DeactivationService`. Non-success responses become errors, and successful responses are decoded as `AgentTokenResponse` values.
+
+Agent Auth Service therefore depends on the HTTP client for status handling and response parsing, while retaining responsibility for flow selection and local token propagation.
+
+## Operational Sequence
+
+The following state model summarizes the service's externally visible behavior:
 
 ```mermaid
-flowchart LR
-    Response["Token Response"] --> ConfigUpdate["Update Configuration Token Pair"]
-    ConfigUpdate --> Encrypt["Encrypt Access Token"]
-    Encrypt --> AtomicWrite["Atomically Write Shared Token"]
-    AtomicWrite --> Consumers["Local Token Consumers"]
+stateDiagram-v2
+    [*] --> Ready
+    Ready --> InitialCredentials: authenticate_initial
+    Ready --> RefreshAttempt: reauthenticate
+    InitialCredentials --> Persisting: token received
+    RefreshAttempt --> Persisting: refresh accepted
+    RefreshAttempt --> CredentialFallback: refresh failed
+    CredentialFallback --> Persisting: credentials accepted
+    InitialCredentials --> Failed: request or configuration error
+    CredentialFallback --> Failed: request or configuration error
+    Persisting --> Authenticated: configuration and shared update succeed
+    Persisting --> Failed: token propagation error
+    Authenticated --> [*]
+    Failed --> [*]
 ```
 
-The ordering matters. Configuration is updated before the shared token is written. If configuration persistence fails, the shared token is not changed. If encryption or the final shared-token write fails, the configuration already contains the new pair and the call returns an error. Callers therefore treat the operation as failed and can retry, but maintainers should recognize that the persisted configuration and shared access token can temporarily differ after a failure in the final stage.
+The service does not maintain an explicit in-memory authentication state machine. The states shown above describe the control-flow outcomes of each invocation.
 
-Tokens and client secrets should never be logged. The implementation logs which authentication strategy succeeded or was selected, not token values. Error context identifies the failed operation, such as token request, configuration update, or shared-token update, while retaining the originating error.
+## Integration Guidance
 
-## Runtime Lifecycle
+Callers should use `authenticate_initial` when client credentials are the required source of authority. Callers should use `reauthenticate` for normal token renewal because it preserves the refresh-token preference and automatically recovers through client credentials when refresh authentication fails.
 
-The expected lifecycle is:
+Callers should treat a returned error as an incomplete authentication operation. In particular, they should not assume that a remote token was usable unless the local configuration and shared-token updates also completed successfully.
 
-1. Registration provisions credentials and writes them through the configuration layer.
-2. Startup checks for an existing access token.
-3. If no token exists, the initial-authentication processor keeps attempting the client-credentials bootstrap flow.
-4. The token-refresh run manager performs reauthentication once at startup because it does not trust stored token lifetime relative to the device clock.
-5. Later refreshes use the refresh token when possible and fall back to client credentials on error.
-6. Each successful authentication refreshes both persistent token locations before downstream tools use the new access token.
+The service is asynchronous, so callers must await the returned future. The service is clonable, but the underlying configuration service is responsible for coordinating concurrent configuration writes.
 
-During a deactivation suspension, the refresh manager becomes the single backoff probe. It waits for the deactivation service's next probe delay and invokes reauthentication with a timeout. A successful response reschedules normal refresh timing; an unsuccessful probe leaves the manager in its suspended flow.
+## Security Considerations
 
-## Maintenance Notes
+- Client credentials and refresh tokens are read through `AgentConfigurationService` and are not assembled or persisted directly by Agent Auth Service.
+- Access and refresh tokens are copied into request, persistence, and shared-state operations. Implementations that log surrounding errors should avoid including credential values.
+- The shared-token update is required for the authenticated client runtime to observe the new access token.
+- A rejected refresh token does not terminate the reauthentication attempt immediately; the service deliberately tries client credentials as a recovery path.
+- The service does not validate token claims or independently enforce expiration. Those behaviors are outside the shown implementation.
 
-- Keep `authenticate_initial` and the fallback credentials flow aligned: both use the same client-credentials request and common persistence operation.
-- Preserve the write order in the common persistence routine unless consumers are redesigned to tolerate a different consistency model.
-- The refresh-rejection detection currently inspects error text for `401` or `403`; changing Authentication Client error types to expose status codes would make this classification reliable.
-- Do not add retry delays inside Agent Auth Service. The initial-authentication processor and token-refresh run manager already own retry policy, timing, and cancellation boundaries.
-- Changes to token response fields or storage semantics must be reviewed with local consumers of the encrypted shared-token store and with the proactive refresh scheduler.
+## Dependency Summary
+
+Agent Auth Service belongs to the `openframe-client-core` client library area of the OpenFrame OSS Library and is consumed at runtime by this repository's OpenFrame client. Its direct functional dependencies are:
+
+- `AuthClient` for remote OAuth token exchange.
+- `AgentConfigurationService` for credential retrieval and token persistence.
+- `SharedTokenService` for access-token distribution.
+- `AgentTokenResponse` as the authentication result contract.
+
+The implementation source is maintained in the OpenFrame OSS Library at the versioned location linked in the introduction. This document describes the behavior visible in that source and does not infer additional endpoints or authentication routes.

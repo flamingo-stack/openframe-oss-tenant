@@ -1,16 +1,16 @@
 flowchart LR
-    Config["Initial and agent configuration"] --> Manager["LogStreamingRunManager"]
-    Machine["Machine ID service"] --> Manager
-    KeyService["Log key service"] --> Manager
-    Directories["Directory manager"] --> Manager
-    Tools["Installed tools service"] --> Discovery["MeshCentral source discovery"]
-    Directories --> Discovery
-    Manager --> Registry["Log source registry"]
-    Discovery --> Registry
-    Registry --> OpenFrameLog["OpenFrame file source"]
-    Registry --> MeshLog["MeshCentral file source"]
-    Manager --> Rotation["Log rotation manager"]
-    Manager --> Connection["NatsLogConnection"]
-    Connection --> Endpoint["Tenant NATS logs endpoint"]
-    Registry --> Batch["LogBatchMessage"]
+    Config["Initial And Agent Configuration"] --> Manager["LogStreamingRunManager"]
+    Manager --> Key["LogStreamKey"]
+    Key --> Connection["NatsLogConnection"]
+    Manager --> Registry["LogSourceRegistry"]
+    Registry --> Openframe["OpenFrame Log Source"]
+    Registry --> Meshcentral["MeshCentral Log Source"]
+    Registry --> Chat["OpenFrame Chat Log Sources"]
+    Openframe --> Parser["Log Parsing And Batching"]
+    Meshcentral --> Parser
+    Chat --> Parser
+    Parser --> Batch["LogBatchMessage"]
     Batch --> Connection
+    Connection --> Nats["Tenant NATS Logs Endpoint"]
+    Registry --> Rotation["Log Rotation Manager"]
+    Rotation --> Offset["Persisted Read Offsets"]

@@ -1,12 +1,7 @@
-sequenceDiagram
-    participant Caller as "Ticket caller"
-    participant Repository as "Ticket repository"
-    participant Mongo as "MongoDB"
-    participant Outbox as "Outbox publisher"
-
-    Caller->>Repository: Update ticket title
-    Repository->>Outbox: Publish changed ticket when configured
-    Outbox->>Mongo: Find and modify title
-    Mongo-->>Outbox: Updated ticket
-    Outbox-->>Repository: Persist change and publication
-    Repository-->>Caller: Complete update
+flowchart TD
+    Event["Ticket or client event"] --> Update["Targeted MongoDB update"]
+    Update --> Activity["Activity timestamp"]
+    Update --> Waiting["Awaiting-client timestamp"]
+    Update --> Derived["Approval or copied display field"]
+    Update --> Returned["Returned Ticket document"]
+    Returned --> Broadcast["Caller can broadcast consistent state"]

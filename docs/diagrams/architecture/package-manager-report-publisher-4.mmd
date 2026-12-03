@@ -1,9 +1,9 @@
 flowchart TD
-    Start["Run manager starts"] --> Wait["Wait for interval or wake notification"]
-    Wait --> Publish["Call publisher with timeout"]
-    Publish --> Outcome{"Publish completed?"}
-    Outcome -->|"success"| Wait
-    Outcome -->|"error"| LogError["Log publish failure"]
-    LogError --> Wait
-    Outcome -->|"timeout"| LogTimeout["Log report timeout"]
-    LogTimeout --> Wait
+    Start["Evaluate dependency"] --> Enabled{"Dependency reporting enabled?"}
+    Enabled -->|"No"| Skip["Exclude dependency"]
+    Enabled -->|"Yes"| Manager["Read owning manager state"]
+    Manager --> Present{"Manager present?"}
+    Present -->|"No"| Skip
+    Present -->|"Yes"| Presence["Read dependency presence"]
+    Presence --> Map["Map Present, Absent, or Unknown to ManagerState"]
+    Map --> Include["Include dependency report"]

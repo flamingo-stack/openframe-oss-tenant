@@ -1,0 +1,12 @@
+flowchart TD
+    Process["Running Process"] --> Under["Image Under Install Directory?"]
+    Under -->|"No"| Ignore["Ignore"]
+    Under -->|"Yes"| Service["Started as Service?"]
+    Service -->|"Yes"| Ignore
+    Service -->|"No"| SelfParent["Parent Image Equals Process Image?"]
+    SelfParent -->|"Yes"| Ignore
+    SelfParent -->|"No"| Names["Main Images Known?"]
+    Names -->|"Yes"| Match["Image Name Matches Main Image?"]
+    Names -->|"No"| Holder["Record Holder"]
+    Match -->|"No"| Ignore
+    Match -->|"Yes"| Holder
