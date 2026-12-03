@@ -4,23 +4,23 @@ Thank you for your interest in contributing to **OpenFrame OSS Tenant** (`flamin
 
 This guide covers setting up a development environment, the development workflow, code style and conventions, running and writing tests, reporting security issues, and where to find more documentation.
 
-## Community And Communication
+## Community and Communication
 
 This project does **not** use GitHub Issues or GitHub Discussions for feature requests, bug reports, or general discussion. Coordination and support happen on the [OpenMSP Slack community](https://www.openmsp.ai/) ([join here](https://join.slack.com/t/openmsp/shared_invite/zt-36bl7mx0h-3~U2nFH6nqHqoTPXMaHEHA)).
 
 GitHub pull requests remain the mechanism for proposing and reviewing code changes. Open a pull request directly for code changes; use Slack to discuss direction first for anything non-trivial, and reference the relevant Slack discussion in your pull request description instead of a GitHub issue number.
 
-## How This Repository Fits The Ecosystem
+## How This Repository Fits the Ecosystem
 
-Per the organization's repository graph (coverage: partial — one repository is not indexed, so an empty consumer list is not proof nothing depends on this repository), OpenFrame OSS Tenant publishes nine Maven artifacts under `com.openframe` (all `1.0.0-SNAPSHOT`) plus the `openframe_client` Cargo crate (`0.1.0`). It pins `com.openframe.oss:*` Maven artifacts and the `openframe_agent_lib` Cargo crate (tag `v0.0.5`) from the [OpenFrame OSS Library](https://github.com/flamingo-stack/openframe-oss-lib) at version `7.0.11`. No repository is currently recorded as consuming artifacts published from here.
+Per the organization's repository graph (coverage: partial — one repository is not indexed, so an empty consumer list is not proof nothing depends on this repository), OpenFrame OSS Tenant publishes nine Maven artifacts under `com.openframe` (all `1.0.0-SNAPSHOT`) plus the `openframe_client` Cargo crate (`0.1.0`). It pins `com.openframe.oss:*` Maven artifacts and the `openframe_agent_lib` Cargo crate (tag `v0.0.5`) from [OpenFrame OSS Library](https://github.com/flamingo-stack/openframe-oss-lib) at version `7.0.11`. No repository is currently recorded as consuming artifacts published from here.
 
 A practical consequence: most domain logic (controllers, GraphQL data fetchers, authorization flows, client registration, gateway routing, stream processing) lives upstream in OpenFrame OSS Library, not in this repository. **Before writing new logic here, check whether it belongs in `openframe-oss-lib` instead.** Each service module (for example `openframe/services/openframe-api/pom.xml`) is deliberately thin: a `<parent>` pointing at `com.openframe:openframe-parent`, plus one `*-service-core`/`*-core` dependency and only the Spring starters actually needed.
 
-The Rust agent at `clients/openframe-client` is the same shape: `Cargo.toml` pins `openframe-agent-lib` to tag `v0.0.5` of the `openframe-oss-lib` Git repository, and `clients/openframe-client/src/main.rs` is a thin wrapper that delegates to it.
+The Rust agent at `clients/openframe-client` follows the same shape: `Cargo.toml` pins `openframe-agent-lib` to tag `v0.0.5` of the `openframe-oss-lib` Git repository, and `clients/openframe-client/src/main.rs` is a thin wrapper that delegates to it.
 
 If you are touching the CLI surface exposed by the separately maintained [openframe-cli](https://github.com/flamingo-stack/openframe-cli) tool, work in that repository directly — see its [installation guide](https://github.com/flamingo-stack/openframe-cli#installation) and [documentation](https://github.com/flamingo-stack/openframe-cli/tree/main/docs). It is not part of this codebase.
 
-## Setting Up A Development Environment
+## Setting Up a Development Environment
 
 Do not try to piece a setup together from scratch here — follow the dedicated guides, which are kept current with the repository's actual structure:
 
@@ -32,136 +32,108 @@ Do not try to piece a setup together from scratch here — follow the dedicated 
 
 In short: the backend is a Maven multi-module project rooted at `pom.xml` (Spring Boot `4.1.1`, Java `25`, Spring Cloud `2025.1.3`), and the Rust agent lives at `clients/openframe-client/`, with its release build requiring the `OPENFRAME_VERSION` environment variable, consumed by `openframe-agent-lib`'s build script. The full toolchain list, verification commands, and IDE configuration live in [Environment Setup](./docs/development/setup/environment.md) — they are not duplicated here.
 
+## Repository Ownership
+
+Code ownership is enforced through `.github/CODEOWNERS`:
+
+| Path | Owners |
+|---|---|
+| `/openframe/` | `@flamingo-stack/backend-engineers` |
+| `/clients/openframe-client/` | `@flamingo-stack/client-engineers` |
+| `/configs/` | `@flamingo-stack/backend-engineers` |
+| `/configs/base/` | `@flamingo-stack/tech-leads` and `@flamingo-stack/tech-heads-of` (more specific than `/configs/`, last-match-wins) |
+| `/manifests/` | `@flamingo-stack/devops-engineers` |
+| `/.github/CODEOWNERS` | `@flamingo-stack/devops-engineers` |
+
+A pull request touching `configs/base/` (the shared Spring Cloud Config values consumed by every service) always needs sign-off from a tech lead or head of, in addition to any other applicable owners.
+
 ## Development Workflow
 
 ### Branches
 
 - Work happens on a topic branch cut from `main`; open a pull request against `main`. Do not push directly to `main`.
-- Avoid branch name prefixes reserved for automation: `ai-fix/`, `setup/`, and `code-documentation/` are treated differently by CI and are reserved for the organization's automated pipelines.
-- A scheduled cleanup workflow automatically deletes unprotected branches with no commits for 60 days. Keep topic branches short-lived — merge or close your pull request rather than letting a branch go stale.
-- A descriptive, hyphenated branch name that states the service and the intent of the change makes the automatic CODEOWNERS review routing and the CI change-detection matrix easier to reason about, since both key off which paths your branch touches.
+- Avoid branch name prefixes reserved for automation: `ai-fix/` (automated fix branches from the code review pipeline), `setup/` (pipeline setup branches), and `code-documentation/` (automated documentation pull requests) are reserved for the organization's automated pipelines.
+- A scheduled `Cleanup` workflow (`.github/workflows/cleanup.yml`) automatically deletes unprotected branches with no commits in the last 60 days. Keep topic branches short-lived — merge or close your pull request rather than letting a branch go stale.
+- Use a short, descriptive, hyphenated branch name that identifies the area and the change, for example a backend fix under `openframe/services/openframe-api` or a manifest change under `manifests/datasources`. Keep a branch scoped to one logical change so the corresponding pull request stays reviewable under a single CODEOWNERS path.
 
 ### Commits
 
 This repository does not enforce a commit-lint tool in CI, but keep commits reviewable and keep the per-component change detection meaningful:
 
 - Write commits in the imperative mood ("Fix gateway WebSocket timeout", not "Fixed" or "Fixes").
-- Scope the first line to the module or manifest you changed, e.g. `openframe-gateway: handle missing tenant header` or `manifests/datasources/kafka: bump chart to ~32.4.3`.
-- Keep the subject line short (under ~72 characters) and add a body when the change needs explanation — particularly for a pinned dependency version change in the root `pom.xml` (explain the CVE or compatibility reason), a `configs/base/` change (it affects every service at once), or a bump to `openframe.libs.version` (it repins every `com.openframe.oss:*` artifact this repository consumes).
-- Reference the relevant Slack discussion instead of a GitHub issue number, since issues are not used here.
-- Squash fixup/"wip" commits before requesting review so the merged history reads as one coherent change per pull request.
+- Scope the first line to the module or manifest you changed, for example `openframe-gateway: handle missing tenant header` or `manifests/datasources/kafka: bump chart to ~32.4.3`.
+- Explain *why* in the body when the change is not self-evident from the diff — the codebase's own commit history favors explaining the operational or security reasoning behind a change (see the CVE-pin comments in `pom.xml` as an example of the level of "why" expected in review). This matters particularly for a pinned dependency version change in the root `pom.xml`, a `configs/base/` change (it affects every service at once), or a bump to `openframe.libs.version` (it repins every `com.openframe.oss:*` artifact this repository consumes).
+- Keep unrelated changes (a dependency bump, a manifest tweak, a code fix) in separate commits so a reviewer — or a future `git bisect` — can isolate them.
+- Reference the relevant OpenMSP Slack discussion thread in the commit body when the change follows from one, since there is no GitHub Issue to link to.
 
-### Opening A Pull Request
+### Opening a Pull Request
 
-1. **Keep the change scoped.** CI builds a matrix from path filters (service directories, `./pom.xml`, `./clients/openframe-client/**`, `./manifests/app-of-apps/**`); a pull request touching many unrelated services triggers a correspondingly large build matrix. Prefer one logical change per pull request.
-2. **Let CODEOWNERS routing work.** `.github/CODEOWNERS` requests reviewers automatically based on the paths you changed: `@flamingo-stack/backend-engineers` for `/openframe/` and `/configs/`, additionally `@flamingo-stack/tech-leads` and `@flamingo-stack/tech-heads-of` for `/configs/base/` specifically (the shared Spring Cloud Config every service reads), `@flamingo-stack/devops-engineers` for `/manifests/`, and `@flamingo-stack/client-engineers` for `/clients/openframe-client/`.
-3. **Request automated review explicitly.** This repository runs the Flamingo Code Review workflow. It does not review automatically on every commit — ask for a pass by adding the `flamingo-review` label, by commenting `@flamingo-review` (or `@flamingo-review full` to re-review the whole cumulative diff), or via the checkbox in the bot's own summary comment. A label is consumed once the request is picked up, so you can add it again later for another pass.
-4. **Merge queue compatibility.** If branch protection requires the review check and your pull request enters a merge queue, the review workflow also runs on `merge_group` events.
-5. **Do not open a GitHub Issue or Discussion.** Raise design questions on the OpenMSP Slack community first; the pull request itself is the artifact that gets reviewed and merged.
-6. **CI builds only what changed.** The `changes` workflow computes a per-component map; only services/clients whose paths changed are rebuilt by the release workflow's image and client build jobs on a push to `main`. A manual `workflow_dispatch` run builds everything regardless.
+1. **Target `main`.** The release workflow (`.github/workflows/release.yml`) triggers on pushes to `main` that touch `manifests/**`, `openframe/**`, `integrated-tools/**`, `pom.xml`, or `clients/**`, so merges to `main` under those paths can trigger a build and publish of container images and the `app-of-apps` Helm chart. Avoid merging unfinished work into `main` under those paths.
+2. **Keep the change scoped to one CODEOWNERS area where possible.** A pull request spanning `openframe/`, `clients/openframe-client/`, `configs/base/`, and `manifests/` simultaneously needs sign-off from every corresponding owning team.
+3. **Let CI run.** Pushing to a pull request branch triggers the `changes` job (`.github/workflows/changes.yaml`) to detect which services, clients, or manifests changed, and the automated code review workflow (`.github/workflows/flamingo-code-review.yml`) evaluates the diff.
+4. **Request a review pass explicitly.** The automated reviewer does not review every pushed commit by default. On a pull request you can:
+   - Add the `flamingo-review` label to ask for one pass (the label is consumed automatically once the review starts).
+   - Add the `flamingo-review-always` label to subscribe the pull request to a review on every subsequent push.
+   - Post a new top-level comment starting with `@flamingo-review` (or `@flamingo-review full` to re-read the whole cumulative diff rather than only the delta since the last review).
+5. **Do not open a GitHub Issue or Discussion for design questions.** Raise them in the OpenMSP Slack community before or alongside opening the pull request.
+6. **Wait for required checks and CODEOWNERS approval before merging.** A pull request touching `configs/base/` specifically needs a tech lead or head of's review, per CODEOWNERS.
 
-Once checks pass and the requested reviewers approve, the pull request can be merged into `main`. A push to `main` under `openframe/**`, `clients/**`, `manifests/**`, `integrated-tools/**`, or `pom.xml` triggers the release workflow, which rebuilds only the changed images/clients and publishes the `app-of-apps` Helm chart — keep that scope in mind when deciding what belongs in a single pull request.
+Merging to `main` with changes under `manifests/**`, `openframe/**`, `integrated-tools/**`, `pom.xml`, or `clients/**` runs version bumping, change detection, image builds, client builds, and Helm chart builds, then creates a GitHub Release with the built container images, Rust client archives, and the `app-of-apps` Helm chart. A merge to `main` under these paths is not just a code merge — it can cut a release.
 
-## Code Style And Conventions
-
-Code style in this repository is enforced by the automated reviewer against a published rules catalog, scoped to the languages and paths a pull request touches. The highlights below are the ones most relevant to day-to-day contributions.
+## Code Style and Conventions
 
 ### Java Services (`openframe/services/**`)
 
-- **Constructor injection only.** Spring-managed beans use `private final` fields with `@RequiredArgsConstructor` and `@Slf4j` for logging; field injection via `@Autowired` and hand-rolled `Logger` fields are not used.
-- **No method call as an argument.** Never call a method inside another call's argument list — extract to a named local first (CI-enforced via PMD's `NoMethodCallAsArgument`, priority 1).
-- **`Optional` is a pipeline, not a value you unwrap.** Use `map`/`filter`/`ifPresent`/`orElseThrow`; never call `.get()`, and never use `Optional` as a parameter or field type.
-- **No magic numbers or strings** — name constants instead, the way the test fixtures in `openframe-api` name `TEST_CLIENT_ID`, `TEST_ACCESS_TOKEN`, etc.
-- **No inline defaults on `@Value` properties** — every property must be explicit per environment; prefer `@ConfigurationProperties` for grouped configuration.
-- **No `null` returned or passed** — return a real object or throw; use `Optional` only for genuinely absent values.
-- **Exceptions are unchecked**, with domain errors as dedicated types handled in one centralized `@RestControllerAdvice`; catch only what you can actually handle.
-- **Logging goes through SLF4J** (`slf4j-api`, `logback-classic`) with parameterized messages (`log.info("Processing device {}", deviceId)`), never string concatenation, `System.out`, or `printStackTrace`. Never log secrets or PII.
-- **Lambdas fit on one line**; extract multi-line bodies to named methods or method references.
-- **Dependency versions on `com.openframe.oss:*` and `com.openframe.saas:*` artifacts are managed exclusively in the root `pom.xml`'s `<dependencyManagement>`**, referenced by the `${openframe.libs.version}` property. Never hardcode a version, and never add one inline in a service `pom.xml`.
-- **Local shared-library development** (when you need to test an unreleased change to `openframe-oss-lib`) uses the `999-SNAPSHOT` handshake: build and install the library locally as `999-SNAPSHOT`, point `<openframe.libs.version>` at `999-SNAPSHOT` for your local testing, and do not commit that version bump or publish a snapshot release as part of the pull request.
-- Package naming follows `com.openframe.<service>` (e.g. `com.openframe.api`, `com.openframe.gateway`, `com.openframe.authz`); application entry points are named `<Service>Application`.
+All Java modules build from the root `pom.xml`, a Maven multi-module project under the parent `com.openframe:openframe-parent`, inheriting `spring-boot-starter-parent` `4.1.1` and targeting Java `25`. Key conventions to respect:
 
-Each service module's own `pom.xml` should stay minimal: a `<parent>` pointing at `com.openframe:openframe-parent`, and only the `*-service-core`/`*-core` dependency plus any module-specific starter. Follow this pattern for any new service module, and register it in the CI change-detection definitions if you add one.
+- **Lombok** (`org.projectlombok:lombok`) is used throughout; the Maven Compiler Plugin configures explicit `annotationProcessorPaths` for Lombok and `spring-boot-configuration-processor`, so a new module's `pom.xml` must not rely on classpath auto-discovery for annotation processing.
+- Each service module (`openframe-api`, `openframe-authorization-server`, `openframe-client`, `openframe-config`, `openframe-external-api`) is a thin Spring Boot application: its `pom.xml` depends on the matching `*-service-core` or `*-core` artifact from OpenFrame OSS Library plus `spring-cloud-starter-config` and `spring-boot-starter`. Business logic belongs in the upstream `*-service-core` library module, not inlined into the tenant application.
+- Dependency versions for anything not managed by the Spring Boot BOM (Jackson, Tomcat, Plexus Utils, BouncyCastle, Thrift, async-http-client, lz4-java) are pinned explicitly in `<dependencyManagement>` in `pom.xml` to stay ahead of known HIGH/CRITICAL CVEs. Do not loosen or remove these pins without checking the comment next to each one.
+- Application entry points follow the `*Application` naming convention (for example `ApiApplication`, `ClientApplication`, `GatewayApplication`, `ManagementApplication`, `StreamApplication`, `ConfigServerApplication`, `OpenFrameAuthorizationServerApplication`, `ExternalApiApplication`), each a single `@SpringBootApplication` class under its service's `src/main/java` tree.
+- `com.openframe.oss:*` dependency versions are managed exclusively via the root `pom.xml`'s `${openframe.libs.version}` property. Never hardcode a version inline in a service `pom.xml`.
+- When you need to test an unreleased change to `openframe-oss-lib` locally, install the library as `999-SNAPSHOT` and point `<openframe.libs.version>` at that coordinate for local testing only; do not commit that version bump as part of your pull request.
 
 ### Rust Client (`clients/openframe-client`)
 
-- Format with `cargo fmt` and lint with `cargo clippy` before committing; the repository's CI enforces `RUSTFLAGS: "-D warnings"` and runs clippy with `--deny clippy::all`. Do not suppress a warning with `#[allow(...)]` without a comment explaining why.
-- Every fallible call in client initialization code that returns `anyhow::Result` must attach context via `.context("...")` before propagating with `?` — bare `?` is not acceptable on initialization paths.
-- Rust source files follow the repository's standard license header convention.
-- Writes to shared JSON state files that other processes may read concurrently must use an atomic tmp-then-rename pattern, not a bare write to the final path.
+The Rust client is a thin wrapper over the `openframe-agent-lib` crate pulled from OpenFrame OSS Library at tag `v0.0.5`. Active conventions for this code:
+
+- Every `.rs` file begins with the repository's standard license header — do not add new source files without it.
+- CI compiles with `RUSTFLAGS=-D warnings` and runs `clippy --deny clippy::all` across benches, tests, examples, and all features, so no new compiler or clippy warning may be introduced. Do not silence a warning with `#[allow(...)]` without a code comment explaining why the suppression is justified.
+- Any `Regex` must be compiled once via a `static` wrapped in `once_cell::sync::Lazy` or `lazy_static!`, never constructed inline inside a function body.
+- Fallible calls in service/client initialization paths that return `anyhow::Result` must use `.context("Failed to <verb> <component>")` before propagating with `?`; a bare `?` without context is not acceptable on initialization paths.
+- Writes to JSON state files that other processes may read concurrently must use an atomic write pattern — write to a `.tmp` file, then rename into place — never a bare write to the final path.
 - Prefer adding behavior in `openframe-agent-lib` (in `openframe-oss-lib`) unless the change is specific to this tenant's packaging — `main.rs` is intentionally a thin wrapper.
-- The release pipeline builds `openframe-client` for macOS (`aarch64-apple-darwin`, `x86_64-apple-darwin`, combined into a universal binary) and Windows (`x86_64-pc-windows-msvc`). Do not introduce platform-specific code that breaks either target.
 
-### Kubernetes / Helm Manifests
+Local Rust tasks are defined in `.vscode/tasks.json` (`rust-build`, `rust-build-release`, `rust-test`, `rust-check`, `rust-clippy`, `rust-watch`) and can be run directly with `cargo build`, `cargo test`, `cargo check`, and `cargo clippy` from the client directory, matching what CI enforces. The `clients/openframe-client/Makefile` also wraps these as `make build`, `make fmt`, `make fmt-check`, `make clippy`, `make lint`, `make test`, and `make clean`.
 
-- Manifests follow the Argo CD "app of apps" pattern under `manifests/apps`, `manifests/datasources`, `manifests/platform`, and `manifests/tenant`, each with its own `Chart.yaml` and `values.yaml`. Change an image tag or chart dependency version only in the relevant `values.yaml`/`Chart.yaml` — never hardcode an image reference elsewhere.
-- Every Deployment, Job, StatefulSet, and init container must declare both a pod-level `podSecurityContext` and a container-level `securityContext`, with `runAsNonRoot: true`, explicit non-zero `runAsUser`/`runAsGroup`/`fsGroup`, `allowPrivilegeEscalation: false`, `capabilities.drop: [ALL]`, `privileged: false`, `readOnlyRootFilesystem: true`, and `seccompProfile.type: RuntimeDefault`. Copy the block from an existing, already-hardened entry rather than writing one from scratch.
-- `.github/CODEOWNERS` requires review from `@flamingo-stack/devops-engineers` for any change under `/manifests/`.
+### Manifests and Configuration
 
-### CI Workflow Conventions
+Helm charts and Argo CD application definitions live under `manifests/` (`manifests/apps`, `manifests/platform`, `manifests/datasources`, `manifests/tenant`). Shared Spring Cloud Config values live in `configs/base/`, with per-service overrides such as `configs/base/openframe-api.yml`, `configs/base/openframe-client.yml`, `configs/base/openframe-gateway.yml`, `configs/base/openframe-management.yml`, and `configs/base/openframe-stream.yml`. Follow the existing structure in these files (datasource host patterns such as `*.datasources.svc.cluster.local`, gateway route blocks) rather than introducing a new convention for a single service.
 
-- Docker image build steps must wrap `docker buildx build` in `nick-fields/retry@v4` with `max_attempts: 3`, `retry_wait_seconds: 5`, and `timeout_minutes: 30`, invoked via the step's `command:` key rather than `run:` — this is an enforced repository rule. Follow the same retry wrapper if you touch an image-building job or add a new one.
-- The `changes` workflow derives path filters per component from a single definition. If you add a new service module or client target, register it there so change detection and the release matrix pick it up — do not hand-maintain a second list of components elsewhere.
+### Shell Scripts
 
-## Running And Writing Tests
+The few shell scripts in this repository (under `manifests/datasources/mongodb/scripts` and `manifests/datasources/mongodb-meshcentral/scripts`) are entrypoint and readiness-check scripts invoked by the datasource Helm charts. Keep new scripts in that same pattern — small, single-purpose, invoked from a chart's `values.yaml` — rather than adding general-purpose tooling scripts to the repository root.
 
-Full testing conventions, including the `openframe-test` integration runner and Helm chart tests, are documented in [Testing](./docs/development/testing/README.md); the summary below covers what a contributor needs to know before opening a pull request.
+> Before writing new code, check whether the module you need already exists in OpenFrame OSS Library — much of the domain logic for API, authorization, gateway, client, and stream processing lives there, not in this repository. See [Architecture Overview](./docs/development/architecture/README.md) for the module map.
 
-### Java Unit Tests
+## Running and Writing Tests
 
-The parent `pom.xml` is a Maven multi-module project; run the full reactor's tests from the repository root:
+Full testing conventions — unit tests under each service's `src/test/java`, the `TestConfig`/`TestConstants`/`TestUtils` pattern established in `openframe-api`, and how the `openframe-test` module drives end-to-end suites against a deployed environment — are documented in [Testing](./docs/development/testing/README.md). In short:
 
-```bash
-mvn test
-```
-
-To run tests for a single service module (for example `openframe-api`, where the shared `TestConfig`/`TestUtils`/`TestConstants` fixtures live):
-
-```bash
-mvn test -pl openframe/services/openframe-api
-```
-
-New unit tests inherit the parent `pom.xml`'s test dependencies automatically (`spring-boot-starter-test`, `spring-security-test`, `mockito-core`, `mockito-junit-jupiter`), so there is no per-module setup required to start writing JUnit/Mockito tests. Follow the established `openframe-api` pattern for new test infrastructure:
-
-- A `TestConstants` class for literal values used across a module's tests.
-- A `TestUtils` class for fixture builders and serialization helpers.
-- A `TestConfig` (`@TestConfiguration`) that replaces infrastructure beans (`MongoTemplate`, `RedisTemplate`, `KafkaTemplate`, `CassandraTemplate`, the Pinot `Connection`, `UserRepository`) with `@Bean @Primary` Mockito mocks, while leaving `PasswordEncoder` as a real `BCryptPasswordEncoder`.
-- Narrowly scoped utility classes (like an `AuthenticationManager` stub that always throws, for exercising one failure path) for a single concern.
-
-New or changed test code is subject to the same active review rules as production code (constructor extraction, `Optional` as a pipeline, named constants, no Javadoc blocks, single-responsibility fixture classes, and more) — check the rules that apply to the files you are touching before adding substantial new test infrastructure.
-
-### Rust Client Tests
-
-```bash
-cd clients/openframe-client
-cargo test
-cargo clippy
-```
-
-`main.rs` delegates to `openframe-agent-lib`, so most agent behavior is tested upstream in `openframe-oss-lib`; this crate's own test surface is thin.
-
-### The `openframe-test` Integration Service
-
-`openframe-test` is a deployable service, not a local unit-test module: it runs an end-to-end JUnit suite (registration, then OSS, then reset phases) against a live tenant and reports results via Allure and Slack. The domain test content it discovers and runs comes from the upstream `com.openframe.oss:openframe-test-service-core` artifact. Changes in this repository to `openframe-test` are mostly about wiring — which tagged phases run, how results are reported — rather than the test logic itself. See [Testing](./docs/development/testing/README.md) for the full phase sequence and exit-code contract.
-
-### Helm Chart Tests
-
-`manifests/app-of-apps/tests/` contains helm-unittest-style YAML suites validating the rendered Argo CD manifests. Add a new `it:` case following the existing `asserts:`/`set:` structure, scoped to the template(s) you are validating, when you change `templates/argocd-apps.yaml` or `templates/projects.yaml`.
-
-### Where New Test Logic Belongs
-
-- **Service-local unit tests** (mocking a single bean, verifying a controller or filter in isolation) belong in that service's own `src/test/java` tree.
-- **Cross-service, end-to-end, or tenant-level behavioral tests** belong upstream in `openframe-test-service-core` in [OpenFrame OSS Library](https://github.com/flamingo-stack/openframe-oss-lib), not in this repository's service modules. This repository only wires up which tagged suites `openframe-test` discovers and runs.
-- **Helm/manifest behavior** gets a new test case under `manifests/app-of-apps/tests/`.
+- Run the full reactor's unit tests from the repository root with `mvn test`, or scope to one module with `mvn -pl openframe/services/openframe-api -am test`.
+- Every module already inherits `spring-boot-starter-test`, `spring-security-test` (test scope), and Mockito from the root `pom.xml`, so no additional per-module test dependency is needed.
+- Follow the existing `openframe-api` pattern when adding a unit test: mirror the package under test in `src/test/java`, reuse or extend a `@TestConfiguration` like `TestConfig` (which mocks datastore clients and keeps `BCryptPasswordEncoder` real) instead of writing new mock wiring per test, and reuse `TestConstants` and `TestUtils` instead of inlining new literal fixtures.
+- The Rust client has no local unit test suite beyond `cargo test` (`make test` in `clients/openframe-client`), since `main.rs` is a thin delegation to `openframe-agent-lib`, whose own tests live upstream.
+- End-to-end suites live in OpenFrame OSS Library and are consumed here via `com.openframe.oss:openframe-test-service-core`; changes to a suite's behavior go to that upstream repository, while changes to the `openframe-test` runner itself (`TestApplication.java`, `SummaryLogger.java`) belong in this repository.
+- The automated code review enforces Java conventions (including `OFJAVA-005` no magic literals, `OFJAVA-002` no method calls as arguments, `OFJAVA-003` `Optional` as a pipeline, `OFJAVA-013` never return or pass `null`) on test code with the same `**/*.java` scope as production code — see [Testing](./docs/development/testing/README.md) for the full rule list.
 
 ## Reporting Security Issues
 
-Do not report a security vulnerability through a GitHub issue, pull request, or Slack message. Follow the process in [SECURITY.md](./SECURITY.md): email `security@flamingo.run` with the affected product/repository, what the issue is, and reproduction steps. For how authentication, authorization, tenant isolation, and secret handling work in this repository day to day, see [Security](./docs/development/security/README.md).
+Do not open a public GitHub issue, pull request, or community-channel post for a security problem. Report vulnerabilities privately following the process in [SECURITY.md](./SECURITY.md) — in short, email **security@flamingo.run** with the affected product or repository, what the issue is, and reproduction steps. SECURITY.md defines the full scope, acknowledgement and fix timelines, and safe-harbor terms for researchers.
 
-## Where To Find More Documentation
+## Where to Find More Documentation
 
-- [docs/README.md](./docs/README.md) — the documentation hub for this repository.
-- [Architecture Overview](./docs/development/architecture/README.md) — service boundaries, gateway routing, and data/messaging infrastructure.
-- [Environment Setup](./docs/development/setup/environment.md) and [Local Development](./docs/development/setup/local-development.md) — full toolchain, IDE configuration, and day-to-day workflow.
-- [Testing](./docs/development/testing/README.md) and [Security](./docs/development/security/README.md) — deeper coverage of the topics summarized above.
-- [LICENSE.md](./LICENSE.md) — the Flamingo AI Unified License governing this repository's source code.
+- [docs/README.md](./docs/README.md) — the documentation entry point for this repository.
+- [Development Overview](./docs/development/README.md) — the hub for all development documentation (environment, architecture, testing, security, contributing).
+- [Architecture Overview](./docs/development/architecture/README.md) — how the gateway, services, shared libraries, and data stores fit together.
+- [Security](./docs/development/security/README.md) — authentication, encryption, input validation, and vulnerability mitigation practices specific to this repository.
