@@ -1,8 +1,0 @@
-stateDiagram-v2
-    [*] --> StandardInstalled
-    StandardInstalled --> Prepared: prepare
-    Prepared --> GuiAppInstalled: migrate
-    GuiAppInstalled --> Running: finalize
-    GuiAppInstalled --> ReinstallRequired: rollback
-    Running --> [*]
-    ReinstallRequired --> [*]

@@ -1,7 +1,0 @@
-flowchart TD
-    Incoming["Incoming delivery sequence"] --> Lookup["Read delivery_sequence"]
-    Lookup --> SameMachine{{"Same machine?"}}
-    SameMachine -->|"No"| AcceptAny["Return 0 to caller"]
-    SameMachine -->|"Yes"| Compare{{"Incoming sequence is newer?"}}
-    Compare -->|"No"| Ignore["Keep stored sequence"]
-    Compare -->|"Yes"| Persist["Persist newer sequence"]

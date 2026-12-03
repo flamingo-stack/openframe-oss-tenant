@@ -1,6 +1,0 @@
-flowchart TD
-    Start["Start inventory read"] --> Check["Check UWF service key"]
-    Check -->|"Installed"| Read["Read UWF facts through CIM"]
-    Check -->|"Not installed"| Empty["Set write_filter to None"]
-    Read --> Result["Include optional write-filter facts"]
-    Empty --> Result

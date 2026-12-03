@@ -1,8 +1,0 @@
-flowchart TD
-    Input["Incoming report and transport metadata"] --> Tenant["Read tenant identity"]
-    Tenant --> Machine["Read machine identity"]
-    Machine --> Organization["Read organization identity"]
-    Organization --> Platform["Resolve platform"]
-    Platform --> Received["Capture received time"]
-    Received --> Build["Build ReportingDevice"]
-    Build --> ParserStages["Pass immutable context to parser stages"]

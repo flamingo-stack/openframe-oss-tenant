@@ -1,6 +1,0 @@
-flowchart LR
-    Annotation["DGS Loader Annotation"] --> Registration["DataLoader Registration"]
-    Constructor["Required Service Constructor"] --> Instance["Loader Instance"]
-    Registration --> Instance
-    BatchContract["BatchLoader Contract"] --> Instance
-    Instance --> Execution["Asynchronous Batch Execution"]

@@ -1,9 +1,0 @@
-flowchart LR
-    Command["Tool Command"] --> Resolver["Resolve Tool Parameters"]
-    Resolver --> Ops["Acquire ToolOps Lock"]
-    Ops --> Stop["Stop Conflicting Process"]
-    Stop --> Change["Install, Update, or Restart"]
-    Change --> Persist["Persist Installed Tool State"]
-    Persist --> Publish["Publish Result or Connection State"]
-    Publish --> Guard["Drop ToolOpGuard"]
-    Guard --> Resume["Allow Waiting Work to Resume"]

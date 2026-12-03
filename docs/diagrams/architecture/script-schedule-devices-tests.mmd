@@ -1,8 +1,0 @@
-flowchart TD
-    Setup["BeforeAll: select enrolled device"] --> Assign["Order 1: assign device"]
-    Assign --> Unassign["Order 2: unassign device"]
-    Unassign --> Bulk["Order 3: assign and remove by search"]
-    Bulk --> Replace["Order 4: replace device set"]
-    Replace --> Criteria["Order 5: select by criteria"]
-    Criteria --> Mismatch["Order 6: reject platform mismatch"]
-    Mismatch --> Cleanup["AfterAll: clear and delete test data"]

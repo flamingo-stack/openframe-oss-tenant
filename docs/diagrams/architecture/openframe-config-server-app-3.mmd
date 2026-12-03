@@ -1,8 +1,0 @@
-flowchart TD
-    App["Openframe Config Server App"] -->|"starts"| Context["Spring Application Context"]
-    Context --> Config["ConfigServerConfiguration"]
-    Context --> Logging["LoggingConfigController"]
-    Context --> Cache["ConfigGitCacheRepair"]
-    Config -->|"configures"| Service["Configuration Service"]
-    Logging -->|"handles logging configuration"| Service
-    Cache -->|"repairs configuration cache"| Service

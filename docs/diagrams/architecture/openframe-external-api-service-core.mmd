@@ -1,8 +1,0 @@
-flowchart LR
-    Client["API Client"] --> Gateway["OpenFrame Gateway"]
-    Gateway --> External["External API Service"]
-    External --> Controllers["External API Controllers"]
-    Controllers --> Domain["Shared OpenFrame Domain Services"]
-    Domain --> Data["MongoDB and Other Data Services"]
-    External --> Tool["Integrated Tool Proxy"]
-    Tool --> Fleet["Fleet MDM or Other Integrated Tool"]

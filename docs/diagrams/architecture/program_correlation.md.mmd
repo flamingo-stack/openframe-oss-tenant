@@ -1,8 +1,0 @@
-flowchart LR
-    ProgramInput["Installed Program List"] --> Correlator["ProgramPackageCorrelator"]
-    Manager["Package Manager Type"] --> Correlator
-    Correlator --> KeyNormalization["Program Key Normalization"]
-    KeyNormalization --> CatalogRepository["PackageCatalogRepository"]
-    CatalogRepository --> CatalogEntries["Package Catalog Entries"]
-    CatalogEntries --> CandidateSelection["Candidate Selection"]
-    CandidateSelection --> Matches["Package Match Results"]

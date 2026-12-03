@@ -1,7 +1,0 @@
-flowchart LR
-    FileOperation["Client File Operation"] -->|"I/O error"| LockDiagnostic["Platform File Lock"]
-    LockDiagnostic -->|"ERROR_SHARING_VIOLATION"| RestartManager["Windows Restart Manager"]
-    RestartManager -->|"RM_PROCESS_INFO"| HolderModels["LockingProcess and LockHolder"]
-    HolderModels --> Formatter["Diagnostic Formatting"]
-    Formatter --> ClientLog["Client Error Log"]
-    DirectoryOperation["Directory Update or Cleanup"] --> LockDiagnostic

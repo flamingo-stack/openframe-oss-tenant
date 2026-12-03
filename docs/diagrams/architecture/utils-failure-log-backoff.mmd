@@ -1,9 +1,0 @@
-flowchart LR
-    Caller["Retrying Client Operation"] --> Decision["FailureLogBackoff::should_log"]
-    Decision --> Attempt["Caller Performs Attempt"]
-    Attempt --> Failure["Failure"]
-    Attempt --> Success["Success"]
-    Failure --> RecordFailure["record_failure(logged)"]
-    RecordFailure --> Decision
-    Success --> RecordSuccess["record_success()"]
-    RecordSuccess --> Reset["Reset Failure Streak"]

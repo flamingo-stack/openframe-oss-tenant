@@ -1,7 +1,0 @@
-flowchart TD
-    Service["OpenFrame service application"] --> ServiceCore["Service core library"]
-    ServiceCore --> Sync["Mongo sync infrastructure"]
-    ServiceCore --> Reactive["Mongo reactive infrastructure"]
-    Sync --> Common["Openframe Data Mongo Common"]
-    Reactive --> Common
-    Common --> Models["Documents, enums, converters, and repository extensions"]

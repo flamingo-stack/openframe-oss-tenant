@@ -1,5 +1,0 @@
-flowchart LR
-    CliArgs["Raw CLI tag arguments"] --> Parser["DeviceTag::parse_from_cli"]
-    Parser --> Grouped["Grouped DeviceTag values"]
-    Grouped --> ClientConfig["Client configuration or registration flow"]
-    ClientConfig --> ClientRuntime["OpenFrame client runtime"]

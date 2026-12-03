@@ -1,5 +1,0 @@
-flowchart TD
-    Tracker["InProgress"] --> Shared["Arc<AtomicUsize>"]
-    View["InProgressView"] --> Shared
-    Guard["InProgressGuard"] --> Shared
-    Shared --> State["Active operation count"]

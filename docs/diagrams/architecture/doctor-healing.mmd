@@ -1,8 +1,0 @@
-flowchart LR
-    Checks["Doctor checks"] --> Results["CheckResult values"]
-    Results --> Pending["pending(results)"]
-    Pending --> Actions["Unique Remediation values"]
-    Actions --> Heal["heal(results)"]
-    Heal --> Installer["WebView2 installer"]
-    Installer --> Outcomes["HealResult values"]
-    Outcomes --> Consumer["Doctor caller or report handler"]

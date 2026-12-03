@@ -1,9 +1,0 @@
-flowchart TD
-    Input["Package Adopt Command"] --> Decode["Decode Message"]
-    Decode --> Correlate["Read Request ID"]
-    Correlate --> Adopt["Attempt Package Adoption"]
-    Adopt --> Success{{"Adoption Succeeds?"}}
-    Success -->|"Yes"| SuccessStatus["Publish Success Status"]
-    Success -->|"No"| FailureStatus["Publish Failure Status"]
-    SuccessStatus --> Delivery["Settle Delivery"]
-    FailureStatus --> Delivery

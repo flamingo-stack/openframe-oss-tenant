@@ -1,7 +1,0 @@
-flowchart TD
-    Event["Ticket or client event"] --> Update["Targeted MongoDB update"]
-    Update --> Activity["Activity timestamp"]
-    Update --> Waiting["Awaiting-client timestamp"]
-    Update --> Derived["Approval or copied display field"]
-    Update --> Returned["Returned Ticket document"]
-    Returned --> Broadcast["Caller can broadcast consistent state"]

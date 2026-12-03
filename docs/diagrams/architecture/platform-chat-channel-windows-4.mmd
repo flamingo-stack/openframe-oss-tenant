@@ -1,8 +1,0 @@
-flowchart TD
-    Connection["Accepted Connection"] --> Identity["Resolve PID, Session, and Image"]
-    Identity --> SessionCheck{{"Interactive Session?"}}
-    SessionCheck -->|"No"| RejectSession["Reject Session 0"]
-    SessionCheck -->|"Yes"| Installed["Resolve Installed Chat Path"]
-    Installed --> PathCheck{{"Image Matches Installed Path?"}}
-    PathCheck -->|"No"| RejectBinary["Reject Uninstalled or Unexpected Binary"]
-    PathCheck -->|"Yes"| Authorize["Allow Answer"]

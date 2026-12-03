@@ -1,9 +1,0 @@
-flowchart LR
-    Client["Configuration Consumer"] --> Service["Running Configuration Service"]
-    Service --> Controller["LoggingConfigController"]
-    Controller --> Config["ConfigServerConfiguration"]
-    Config --> Source["Configured Configuration Source"]
-    Source --> Config
-    Config --> Controller
-    Controller --> Client
-    Repair["ConfigGitCacheRepair"] -.->|"repair path"| Source

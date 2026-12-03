@@ -1,9 +1,0 @@
-flowchart TD
-    Start["Registration requested"] --> OpenRoot["Open HKEY_LOCAL_MACHINE"]
-    OpenRoot --> CreateKey["Create or open uninstall subkey"]
-    CreateKey --> BuildValues["Build product and uninstall values"]
-    BuildValues --> WriteValues["Write each registry value"]
-    WriteValues --> Written{{"All writes succeeded?"}}
-    Written -->|"Yes"| LogSuccess["Log registration success"]
-    Written -->|"No"| ReturnError["Return contextual registry error"]
-    LogSuccess --> Finish["Registration complete"]

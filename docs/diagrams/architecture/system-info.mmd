@@ -1,7 +1,0 @@
-flowchart LR
-    Client["OpenFrame Client"] --> Info["SystemInfo"]
-    Info --> Lock["Mutex<System>"]
-    Lock --> Sysinfo["sysinfo CPU and memory"]
-    Info --> Disk["sys-info disk_info"]
-    Info --> Metrics["SystemMetrics"]
-    Metrics --> Serialize["serde serialization"]

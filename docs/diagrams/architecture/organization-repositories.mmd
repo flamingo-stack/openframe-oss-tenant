@@ -1,8 +1,0 @@
-flowchart LR
-    Caller["Organization Service or Data Access Caller"] --> Contract["Custom Organization Repository"]
-    Contract --> Implementation["Custom Organization Repository Implementation"]
-    Implementation --> QueryBuilder["Filter and Search Query Builder"]
-    Implementation --> CursorPaging["Keyset Cursor Pagination"]
-    QueryBuilder --> MongoTemplate["Spring Data Mongo Template"]
-    CursorPaging --> MongoTemplate
-    MongoTemplate --> MongoDB[("MongoDB Organization Collection")]

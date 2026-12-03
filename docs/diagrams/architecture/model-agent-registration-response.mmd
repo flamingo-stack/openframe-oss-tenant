@@ -1,6 +1,0 @@
-flowchart LR
-    RegistrationClient["Registration Client"] -->|"Deserializes response"| ResponseModel["Agent Registration Response"]
-    ResponseModel --> RegistrationService["Agent Registration Service"]
-    RegistrationService --> ConfigurationService["Agent Configuration Service"]
-    ConfigurationService --> PersistedState["Persisted Registration Data"]
-    ResponseModel --> AuthService["Agent Auth Service"]

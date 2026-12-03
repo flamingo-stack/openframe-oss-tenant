@@ -1,7 +1,0 @@
-flowchart LR
-    ClientRuntime["OpenFrame Client Runtime"] -->|"start()"| RunManager["Machine Heartbeat Run Manager"]
-    RunManager -->|"publish_heartbeat()"| Publisher["Machine Heartbeat Publisher"]
-    Publisher --> NatsPublisher["NATS Message Publisher"]
-    NatsPublisher --> NatsManager["NATS Connection Manager"]
-    NatsManager --> Nats["NATS Server"]
-    Publisher --> Config["Agent Configuration Service"]

@@ -1,7 +1,0 @@
-stateDiagram-v2
-    [*] --> EdgeCreated
-    EdgeCreated --> PayloadConsumed
-    PayloadConsumed --> CursorRetained
-    CursorRetained --> NextPageRequested
-    NextPageRequested --> EdgeCreated
-    CursorRetained --> [*]

@@ -1,9 +1,0 @@
-stateDiagram-v2
-    [*] --> Supervising
-    Supervising --> ShutdownSignalled: signal_shutdown
-    ShutdownSignalled --> Stopped: stop_all
-    ShutdownSignalled --> Supervising: resume_after_update_failure
-    Stopped --> Supervising: restart_all
-    Supervising --> PendingUpdate: mark_client_update_pending
-    PendingUpdate --> Supervising: clear_client_update_pending
-    PendingUpdate --> ShutdownSignalled: update begins

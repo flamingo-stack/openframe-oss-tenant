@@ -1,9 +1,0 @@
-flowchart TD
-    Start["Start print()"] --> InitialLine["Write leading blank line"]
-    InitialLine --> Magenta["Enable magenta foreground"]
-    Magenta --> Logo["Write logo lines"]
-    Logo --> White["Enable bold white for wordmark"]
-    White --> Restore["Return to magenta within mixed lines"]
-    Restore --> Reset["Reset terminal formatting"]
-    Reset --> FinalLine["Write trailing blank line"]
-    FinalLine --> EndState["Return unit value"]

@@ -1,7 +1,0 @@
-flowchart TD
-    Scope["Execution owner scope"] --> List["ScriptExecutionService.list"]
-    List --> Page["Execution connection"]
-    Page --> Initiator["userDataLoader"]
-    Page --> Script["scriptDataLoader"]
-    Page --> Machine["machineDataLoader"]
-    Page --> Output["Audited stdout or stderr"]

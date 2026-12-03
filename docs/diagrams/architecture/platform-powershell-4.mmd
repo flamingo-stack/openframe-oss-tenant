@@ -1,6 +1,0 @@
-flowchart LR
-    Build["Client Build"] --> Target{{"Windows Target?"}}
-    Target -->|"Yes"| Include["Compile Platform Powershell"]
-    Target -->|"No"| Exclude["Exclude Windows Resolver"]
-    Include --> Runtime["Windows PowerShell Resolution"]
-    Exclude --> Other["Use Other Platform Implementation"]

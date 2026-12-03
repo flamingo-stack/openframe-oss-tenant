@@ -1,9 +1,0 @@
-flowchart TD
-    Check["Check InProgress state"] --> Active{"Previous read active?"}
-    Active -->|"Yes"| ReadError["Return overlap error"]
-    Active -->|"No"| Thread["Spawn os-updates-read thread"]
-    Thread --> Source["Call platform source"]
-    Source --> Channel["Send result through one-shot channel"]
-    Channel --> Limit{"Read completes within five minutes?"}
-    Limit -->|"Yes"| Continue["Continue to report creation"]
-    Limit -->|"No"| Timeout["Return read timeout error"]

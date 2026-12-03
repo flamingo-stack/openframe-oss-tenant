@@ -1,8 +1,0 @@
-sequenceDiagram
-    participant Service as "Organization service"
-    participant Model as "ContactInformation model"
-    participant Store as "MongoDB organization document"
-    Service->>Model: Build contact and address values
-    Model-->>Service: Return embedded contact information
-    Service->>Store: Persist containing organization document
-    Store-->>Service: Return stored organization state

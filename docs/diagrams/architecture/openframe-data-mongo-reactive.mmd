@@ -1,7 +1,0 @@
-flowchart LR
-    App["WebFlux Application"] --> Config["MongoReactiveConfig"]
-    Config --> Repositories["Reactive Mongo Repositories"]
-    Repositories --> Mongo["MongoDB"]
-    Repositories --> OAuth["OAuthClient"]
-    Repositories --> TenantProgress["TenantOnboardingProgress"]
-    Repositories --> UserProgress["UserOnboardingProgress"]

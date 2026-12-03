@@ -1,7 +1,0 @@
-flowchart TD
-    Target["AssignableTarget with DEVICE type"] --> Loader["machineDataLoader"]
-    Loader --> Keys["Non-null machineId set"]
-    Keys --> Repository["MachineRepository.findByMachineIdIn"]
-    Repository --> Machines["Machine records"]
-    Machines --> Mapping["Map by Machine.getMachineId"]
-    Mapping --> Results["Ordered Machine results"]

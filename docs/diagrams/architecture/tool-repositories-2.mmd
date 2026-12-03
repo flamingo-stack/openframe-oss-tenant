@@ -1,9 +1,0 @@
-flowchart TD
-    Start["Receive Filter and Search"] --> FilterCheck{"Filter Present?"}
-    FilterCheck -->|"Yes"| AddFilter["Add Non-Null Equality Criteria"]
-    FilterCheck -->|"No"| SearchCheck{"Search Has Text?"}
-    AddFilter --> SearchCheck
-    SearchCheck -->|"Yes"| Quote["Quote Search as Literal Pattern"]
-    Quote --> TextCriteria["Match Name or Description"]
-    SearchCheck -->|"No"| QueryReady["Query Ready"]
-    TextCriteria --> QueryReady

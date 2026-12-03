@@ -1,7 +1,0 @@
-flowchart LR
-    Request["Tool installation request"] --> Handler["Tool installation handler"]
-    Handler --> Service["Tool installation service"]
-    Service --> Result["ToolInstallationResult"]
-    Result --> Serializer["Serde serialization"]
-    Serializer --> Delivery["Result delivery or persistence"]
-    Delivery --> Consumer["Platform or API consumer"]

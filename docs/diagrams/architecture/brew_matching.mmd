@@ -1,8 +1,0 @@
-flowchart LR
-    Programs["Installed Programs"] --> Formula["BrewPackageMatcher"]
-    Programs --> Apps["BrewAppMatcher"]
-    Casks["BrewCaskPackageMatcher"] --> Formula
-    Formula --> Catalog["Package Catalog Repository"]
-    Apps --> Cache["Brew Cask Index Cache"]
-    Cache --> Index["Brew Cask Index"]
-    Index --> Apps

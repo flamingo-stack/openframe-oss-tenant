@@ -1,8 +1,0 @@
-flowchart TD
-    Start["API service starts"] --> Scan["Spring scans processor components"]
-    Scan --> Check["Is a custom processor bean present?"]
-    Check -->|"Yes"| Custom["Use deployment-specific processor"]
-    Check -->|"No"| Default["Register conditional default processor"]
-    Custom --> Event["API workflow emits lifecycle callback"]
-    Default --> Event
-    Event --> SideEffect["Custom side effect or default debug logging"]

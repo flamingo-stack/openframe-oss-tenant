@@ -1,9 +1,0 @@
-stateDiagram-v2
-    [*] --> Received
-    Received --> Accepted: begin returns Accepted
-    Accepted --> Submitted: runner.submit
-    Submitted --> Deferred: run returns Deferred
-    Deferred --> Completed: runner publishes result
-    Deferred --> Recovered: owed delivery restored
-    Recovered --> Completed: deferred work settles
-    Completed --> [*]

@@ -1,8 +1,0 @@
-flowchart LR
-    Workflow["Client Lifecycle Workflow"] --> Close["ask_to_close"]
-    Workflow --> Reopen["reopen"]
-    Close --> WindowsClose["Windows PowerShell CloseMainWindow"]
-    Close --> UnixSignal["Unix SIGTERM"]
-    Reopen --> WindowsLaunch["Windows Session Launch"]
-    Reopen --> MacLaunch["macOS Console User Launch"]
-    Reopen --> Unsupported["Unsupported Platform Result"]

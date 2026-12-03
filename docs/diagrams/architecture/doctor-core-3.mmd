@@ -1,9 +1,0 @@
-flowchart TD
-    Start["Start Network Checks"] --> Dns["Resolve Server DNS"]
-    Dns --> DnsDecision{{"DNS Resolution Passed?"}}
-    DnsDecision -->|"No"| Stop["Stop Network Checks"]
-    DnsDecision -->|"Yes"| Tcp["Connect to TCP Port"]
-    Tcp --> Tls["Perform HTTPS TLS Request"]
-    Tls --> Ws["Request WebSocket Upgrade"]
-    Ws --> Proxy["Report Proxy Environment"]
-    Proxy --> Complete["Append Results to Doctor Report"]

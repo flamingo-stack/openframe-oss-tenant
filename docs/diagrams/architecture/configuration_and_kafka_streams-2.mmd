@@ -1,6 +1,0 @@
-flowchart TD
-    Start["Application Startup"] --> Flag{"Script Error Status Enabled?"}
-    Flag -->|"true"| Script["Create Script-Error-Aware Classifier"]
-    Flag -->|"false or missing"| Legacy["Create Legacy Classifier"]
-    Script --> Bean["ExecutionOutcomeClassifier Bean"]
-    Legacy --> Bean

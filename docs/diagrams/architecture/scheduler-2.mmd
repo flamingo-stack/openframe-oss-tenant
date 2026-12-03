@@ -1,7 +1,0 @@
-flowchart TD
-    Trigger["Scheduled Trigger"] --> Enabled{{"Feature Enabled?"}}
-    Enabled -->|"No"| Skip["Component Not Created"]
-    Enabled -->|"Yes"| Acquire["Acquire ShedLock When Configured"]
-    Acquire --> Invoke["Invoke Collaborator"]
-    Invoke --> Success["Sweep Completes"]
-    Invoke --> Failure["Log Error and Continue"]

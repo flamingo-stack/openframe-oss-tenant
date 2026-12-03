@@ -1,8 +1,0 @@
-flowchart LR
-    ApiLayer["API and Service Layers"] --> RepositoryContract["CustomTimeEntryRepository"]
-    RepositoryContract --> RepositoryImpl["CustomTimeEntryRepositoryImpl"]
-    RepositoryImpl --> TenantSupport["TenantAwareRepositorySupport"]
-    TenantSupport --> MongoTemplate["TenantAwareMongoTemplate"]
-    MongoTemplate --> MongoDB["MongoDB TimeEntry Collection"]
-    RepositoryImpl --> QueryFilter["TimeEntryQueryFilter"]
-    RepositoryImpl --> CursorTypes["CursorPosition and KeysetCursor"]

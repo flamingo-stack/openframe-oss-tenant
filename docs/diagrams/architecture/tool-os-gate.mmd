@@ -1,5 +1,0 @@
-flowchart LR
-    Config["DownloadConfiguration"] --> Gate["Tool Os Gate"]
-    Version["OsVersionNumber"] --> Gate
-    Gate --> Result["ToolChange or shortfall message"]
-    Gate --> Client["OpenFrame Client Tool Flow"]

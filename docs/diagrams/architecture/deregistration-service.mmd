@@ -1,7 +1,0 @@
-flowchart LR
-    Uninstall["Client Uninstall"] --> Service["Deregistration Service"]
-    Service --> Config["Configuration Services"]
-    Service --> Credentials["Persisted Machine Credentials"]
-    Service --> Client["Registration Client"]
-    Client --> Endpoint["Platform Uninstall Endpoint"]
-    Endpoint --> Backend["Platform Machine Record"]

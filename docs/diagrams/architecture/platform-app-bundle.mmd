@@ -1,8 +1,0 @@
-flowchart LR
-    Client["OpenFrame Client"] --> Platform["Platform Layer"]
-    Platform --> Bundle["Platform App Bundle"]
-    Bundle --> Plist["Contents/Info.plist"]
-    Bundle --> Metadata["Filesystem Metadata"]
-    Bundle --> Identity["Bundle Identity"]
-    Bundle --> Version["Short Version"]
-    Bundle --> Owner["Owner UID"]

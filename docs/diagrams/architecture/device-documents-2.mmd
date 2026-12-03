@@ -1,6 +1,0 @@
-flowchart LR
-    Tenant["Tenant context"] --> TenantId["Device.tenantId"]
-    TenantId --> TenantIndex["MongoDB tenant index"]
-    DeviceRecord["Device instance"] --> Collection["devices collection"]
-    DeviceRecord --> Identifier["Device.id"]
-    Identifier --> MongoId["MongoDB document identifier"]

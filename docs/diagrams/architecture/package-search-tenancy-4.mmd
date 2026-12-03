@@ -1,6 +1,0 @@
-flowchart TD
-    Config["TENANT_ID Configuration"] --> Provider["DefaultTenantIdProvider"]
-    Override["Custom TenantIdProvider"] --> Selection["Conditional Bean Selection"]
-    Provider --> Selection
-    Selection --> Identity["Resolved Tenant Identity"]
-    Identity --> Consumer["Tenant-Aware Application Service"]

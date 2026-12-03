@@ -1,7 +1,0 @@
-flowchart TD
-    Row["Debezium after Row"] --> Transform["Optional Event Transformation"]
-    Transform --> Timestamp["Source Timestamp or Processing Timestamp"]
-    Timestamp --> Identity["Composite Identity or Content Hash"]
-    Identity --> Mapping["Source Type to Unified Type"]
-    Mapping --> Details["Error, Result, and Additional Details"]
-    Details --> Message["Deserialized Debezium Message"]

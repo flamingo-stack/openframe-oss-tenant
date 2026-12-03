@@ -1,9 +1,0 @@
-flowchart TD
-    Contract["OpenFrameClientUpdateMessage"] --> Version["Target Version"]
-    Contract --> Options["Download Configurations"]
-    Options --> Matching["Platform Matching"]
-    Version --> State["Client Update State"]
-    Matching --> Reservation["Update Reservation"]
-    Reservation --> Launch["Updater Launch"]
-    Launch --> Replacement["Binary Replacement"]
-    Replacement --> Report["Updated Client Status"]

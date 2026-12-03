@@ -1,8 +1,0 @@
-flowchart LR
-    Reader["Windows Inventory Reader"] --> Inventory["WindowsInventory"]
-    Inventory --> Report["Os Updates Report"]
-    Manageability["Manageability Decision"] --> Report
-    Report --> Message["MachineOsUpdatesMessage"]
-    Message --> Publisher["Os Updates Report Publisher"]
-    Publisher --> Nats["NATS Message Publisher"]
-    RunManager["Os Updates Report Run Manager"] --> Publisher

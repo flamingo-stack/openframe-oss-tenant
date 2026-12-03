@@ -1,8 +1,0 @@
-flowchart TD
-    Start["Batch of update-count keys"] --> Group["Group keys by device scope"]
-    Group --> IDs["Collect update IDs per scope"]
-    IDs --> Count["Call OsUpdateService.countDevices"]
-    Count --> Index["Index counts by update ID"]
-    Index --> Fallback["Use NONE for missing update counts"]
-    Fallback --> Restore["Restore original key order"]
-    Restore --> Return["Return completed future"]

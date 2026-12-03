@@ -1,8 +1,0 @@
-flowchart TD
-    Operation["Protected Client Operation"] --> CapabilityCheck["Check Required Capability"]
-    CapabilityCheck -->|"Available"| FilesystemOrCommand["Update Filesystem Or Run Command"]
-    CapabilityCheck -->|"Unavailable"| Elevate["Request Elevation Or Report Failure"]
-    Elevate -->|"Granted"| FilesystemOrCommand
-    Elevate -->|"Denied"| Diagnostics["Log Warning Or Return PermissionError"]
-    FilesystemOrCommand --> VerifyResult["Verify Result"]
-    VerifyResult --> Complete["Complete Operation"]

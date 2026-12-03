@@ -1,9 +1,0 @@
-flowchart TD
-    Service["Application Service"] --> Repository["Repository Contract"]
-    Repository --> QueryBuilder["Query Builder"]
-    QueryBuilder --> Criteria["Mongo Criteria"]
-    Criteria --> MongoTemplate["Mongo Template"]
-    MongoTemplate --> Documents["Integrated Tool Documents"]
-    Documents --> Service
-    Repository --> Distinct["Distinct Metadata Queries"]
-    Distinct --> MongoTemplate

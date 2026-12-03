@@ -1,8 +1,0 @@
-flowchart TD
-    NameRecord["Machine Event Record"] --> NameApply["Compute Preferred Name"]
-    NameApply --> NameWrite["Update Ticket Device Names"]
-    NameWrite --> NameBatch["Optional Cursor Batch"]
-    NameWrite --> NameCheck["Reconciliation Check"]
-    NameCheck --> NameLookup["Load Source Machines"]
-    NameLookup --> NameCompare["Compare Copied and Current Names"]
-    NameCompare --> NameMismatch["Emit Mismatch When Source Exists"]

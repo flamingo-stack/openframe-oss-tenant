@@ -1,9 +1,0 @@
-flowchart TD
-    Create["Create Ticket"] --> Live["Live Status"]
-    Live --> Resolve["Transition to RESOLVED"]
-    Resolve --> Archive["Transition to ARCHIVED"]
-    Live -.->|"Rejected direct transition"| Archive
-    Live --> TakeOver["Take Over and Assign"]
-    TakeOver --> Live
-    Live --> Edit["Edit, Reassign, or Unlink"]
-    Edit --> Live

@@ -1,6 +1,0 @@
-flowchart TD
-    Start["Build RunScriptRequest"] --> Submit["Submit script execution request"]
-    Submit --> Select["Select agents, shell, and execution options"]
-    Select --> Execute["Execute script on target agents"]
-    Execute --> Results["Collect output and status"]
-    Results --> Assert["Assert returned behavior in test flow"]

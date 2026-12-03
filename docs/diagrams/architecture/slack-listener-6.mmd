@@ -1,4 +1,0 @@
-flowchart LR
-    Listener["Slack Integration/Slack Listener"] -->|"JUnit API"| JUnit["JUnit Platform TestExecutionListener"]
-    Listener -->|"Injected collaborator"| Client["SlackClient"]
-    Listener -->|"Logging"| Lombok["Lombok Slf4j"]

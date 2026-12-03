@@ -1,9 +1,0 @@
-flowchart TD
-    Event["Non-DONE Status"] --> Error["Build Error from Reason and Message"]
-    Error --> Finish["Finish In-Progress State as FAILED"]
-    Finish -->|"Already finalized"| Ignore["Log and Ignore"]
-    Finish -->|"Transition succeeded"| Record["Record Failed Execution"]
-    Record --> Rollup["Roll Up Request Status"]
-    Rollup --> DeliveryLookup["Find Package Adoption Delivery"]
-    DeliveryLookup -->|"Found"| DeliveryFail["Fail Delivery"]
-    DeliveryLookup -->|"Not found"| Log["Retain Persisted Failure and Log"]

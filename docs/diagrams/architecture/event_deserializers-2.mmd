@@ -1,9 +1,0 @@
-flowchart TD
-    Start["Incoming Record"] --> Presence{{"Payload Row Present?"}}
-    Presence -->|"No"| Skip["Return Null or Skipped Message"]
-    Presence -->|"Yes"| Extract["Extract Source Fields"]
-    Extract --> Time["Resolve Event Timestamp"]
-    Time --> Identity["Build Stable Tool Event ID"]
-    Identity --> Type["Map to Unified Event Type"]
-    Type --> Details["Build Message, Error, Result, and Details"]
-    Details --> Output["Return Deserialized Message"]

@@ -1,7 +1,0 @@
-flowchart LR
-    Test["Devices Test"] --> DeviceApi["DeviceApi"]
-    DeviceApi --> DeviceService["Device GraphQL operations"]
-    DeviceApi --> FleetService["Fleet inventory"]
-    DeviceApi --> MeshService["MeshCentral inventory"]
-    Test --> Wait["FleetWait polling"]
-    Test --> Context["PipelineContext organization scope"]

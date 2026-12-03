@@ -1,8 +1,0 @@
-flowchart LR
-    Lifecycle["Client lifecycle operation"] --> Launcher["spawn_detached"]
-    Launcher --> Selector["Compile-time platform selection"]
-    Selector --> MacOS["macOS session detachment"]
-    Selector --> Windows["Windows detached process"]
-    Selector --> Unsupported["Unsupported-platform error"]
-    MacOS --> Child["Detached client child"]
-    Windows --> Child

@@ -1,6 +1,0 @@
-flowchart LR
-    Collector["OS update collector"] -->|"MachineOsUpdatesMessage"| Publisher["Os Updates Report Publisher"]
-    Publisher -->|"get_machine_id()"| Config["Agent Configuration Service"]
-    Publisher -->|"max_payload() and publish_acked()"| Nats["NATS Message Publisher"]
-    Nats -->|"machine ID and os-updates subject"| Broker["NATS broker"]
-    Broker --> Consumer["OS update consumers"]

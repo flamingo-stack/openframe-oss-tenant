@@ -1,7 +1,0 @@
-flowchart LR
-    Config["Agent Configuration Service"] -->|"machine ID"| Listener["Remote Access Message Listener"]
-    Nats["NATS Connection Manager"] -->|"current client"| Listener
-    Nats -->|"client replacement signal"| Listener
-    Broker["NATS Broker"] -->|"machine remote-access subject"| Listener
-    Listener -->|"ensure GUI app running"| Runs["Tool Run Manager"]
-    Runs --> Chat["Chat Tool Agent"]

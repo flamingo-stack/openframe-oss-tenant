@@ -1,6 +1,0 @@
-flowchart TD
-    Input["Device Log Arguments"] --> Validate["Validate IDs, terms, range, and cursor"]
-    Validate -->|"Invalid"| Reject["Reject with constraint message"]
-    Validate -->|"Valid"| Defaults["Resolve default from and to"]
-    Defaults --> Normalize["Normalize IDs and convert timestamps"]
-    Normalize --> Prepared["Prepared Query"]

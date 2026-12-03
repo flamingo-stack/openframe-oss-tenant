@@ -1,8 +1,0 @@
-flowchart TD
-    ParsePath["Input parsing"] --> Model["OsVersionNumber"]
-    Model --> FormatPath["Formatting and string conversion"]
-    Model --> SerializationPath["Serde serialization and deserialization"]
-    Model --> EqualityPath["Equality"]
-    Model --> OrderingPath["Ordering"]
-    EqualityPath --> VersionRules["Numeric normalized parts"]
-    OrderingPath --> VersionRules

@@ -1,9 +1,0 @@
-flowchart LR
-    Agent["OpenFrame Agent"] --> Nats["NATS and JetStream"]
-    Nats --> Subjects["Machine and User Subjects"]
-    Subjects --> Listeners["Core Listeners"]
-    Listeners --> Json["ObjectMapper Deserialization"]
-    Json --> Services["Client Domain Services"]
-    Services --> State["Machine, Agent, and Tool State"]
-    Delivery["DeliveryDoneEvent"] --> Uninstall["ToolUninstallDoneListener"]
-    Uninstall --> Reconcile["Tool OS Support Reconciler"]

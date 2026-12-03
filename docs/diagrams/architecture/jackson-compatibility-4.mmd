@@ -1,7 +1,0 @@
-flowchart LR
-    Start["Application Starts"] --> Discover["Discover Auto-Configuration"]
-    Discover --> Bean["Create JsonMapperBuilderCustomizer"]
-    Bean --> Order["Apply With Highest Precedence"]
-    Order --> Apply["Apply Compatibility Policy"]
-    Apply --> Boot["Apply Remaining Spring Boot Customizers"]
-    Boot --> Ready["Spring-Managed JsonMapper Ready"]

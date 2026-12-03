@@ -1,8 +1,0 @@
-flowchart LR
-    Transport["Command Transport"] --> Decode["Serde Deserialization"]
-    Decode --> Message["ToolUninstallMessage"]
-    Message --> Handler["Tool Uninstall Command Handler"]
-    Handler --> Uninstall["Tool Uninstall Service"]
-    Uninstall --> Kill["Tool Kill Service"]
-    Uninstall --> Registry["Installed Tools Service"]
-    Uninstall --> Result["Delivery And Result Services"]

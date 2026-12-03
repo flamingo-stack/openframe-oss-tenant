@@ -1,9 +1,0 @@
-flowchart TD
-    Start["Notification request"] --> BotConfigured{"Bot token and channel configured?"}
-    BotConfigured -->|"Yes"| BotTransport["Use Slack Web API"]
-    BotConfigured -->|"No"| WebhookConfigured{"Webhook URL configured?"}
-    WebhookConfigured -->|"Yes"| WebhookTransport["Use Slack incoming webhook"]
-    WebhookConfigured -->|"No"| LogFallback["Log notification locally"]
-    BotTransport --> Complete["Return to caller"]
-    WebhookTransport --> Complete
-    LogFallback --> Complete

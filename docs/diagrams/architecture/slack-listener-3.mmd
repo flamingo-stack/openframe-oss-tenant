@@ -1,8 +1,0 @@
-flowchart TD
-    Outcome["Skipped or aborted outcome"] --> IsTest{"Individual test?"}
-    IsTest -->|"Yes"| One["Count one case"]
-    IsTest -->|"No"| PlanCheck{"TestPlan available?"}
-    PlanCheck -->|"No"| Zero["Count zero cases"]
-    PlanCheck -->|"Yes"| Descendants["Inspect descendant identifiers"]
-    Descendants --> Filter["Keep identifiers marked as tests"]
-    Filter --> Count["Count descendant test cases"]

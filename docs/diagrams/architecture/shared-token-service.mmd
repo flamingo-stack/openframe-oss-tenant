@@ -1,7 +1,0 @@
-flowchart LR
-    ClientRuntime["OpenFrame Client Runtime"] --> AuthFlow["Authentication or Token Update Flow"]
-    AuthFlow --> SharedService["Shared Token Service"]
-    SharedService --> DirectoryManager["Directory Manager"]
-    SharedService --> SharedTokenCrypto["Shared Token Encryption"]
-    SharedService --> AtomicWriter["Atomic File Writer"]
-    AtomicWriter --> SecuredFile["Encrypted Shared Token File"]

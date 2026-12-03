@@ -1,8 +1,0 @@
-flowchart LR
-    Request["Tool List Request"] --> Validate["Validate Sort Field"]
-    Validate --> Build["Build Filter and Search Query"]
-    Build --> Direction["Resolve Sort Direction"]
-    Direction --> Primary["Apply Requested Field"]
-    Primary --> Tie["Apply ID Tie-Breaker"]
-    Tie --> Execute["Execute Mongo Query"]
-    Execute --> Result["Return Integrated Tools"]

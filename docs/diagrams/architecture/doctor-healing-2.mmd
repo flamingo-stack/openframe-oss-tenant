@@ -1,9 +1,0 @@
-flowchart TD
-    Report["Doctor report input"] --> CheckResult["CheckResult"]
-    CheckResult --> RemediationField["Optional Remediation"]
-    RemediationField --> Dedup["First-seen deduplication"]
-    Dedup --> Dispatcher["Remediation dispatcher"]
-    Dispatcher --> WebView2["WebView2 installer"]
-    WebView2 --> HealOutcome["HealOutcome"]
-    Dispatcher --> HealResult["HealResult"]
-    HealOutcome --> HealResult

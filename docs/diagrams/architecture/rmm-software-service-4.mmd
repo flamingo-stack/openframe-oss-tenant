@@ -1,7 +1,0 @@
-flowchart TD
-    CveEvent["CVE Inventory Change"] --> Rollup["Roll Up CVE by Tenant"]
-    Rollup --> Exists{{"Rollup Exists?"}}
-    Exists -->|"No"| Delete["Delete Vulnerability Projection"]
-    Exists -->|"Yes"| Convert["Convert Affected Software Titles"]
-    Convert --> Preserve["Preserve Discovery Timestamp"]
-    Preserve --> Save["Save Device Count and Updated Timestamp"]

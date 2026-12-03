@@ -1,7 +1,0 @@
-flowchart LR
-    Test["IntegratedToolsTest"] --> Client["ToolApi"]
-    Client --> Api["GraphQL API"]
-    Api --> Registry["Tenant tool registry"]
-    Api --> Facets["Derived tool facets"]
-    Registry --> Records["IntegratedTool records"]
-    Facets --> Filters["ToolFilters"]

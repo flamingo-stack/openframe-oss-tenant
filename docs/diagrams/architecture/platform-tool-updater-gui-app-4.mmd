@@ -1,7 +1,0 @@
-flowchart LR
-    User["Console User"] --> Resolve["Resolve Command Arguments"]
-    Resolve --> Pair["Convert Arguments To Preferences"]
-    Pair --> Write["Write Bundle Preferences"]
-    Write --> Launch["Launch Updated App As User"]
-    User --> Launch
-    Launch --> Running["Updated GUI App Process"]

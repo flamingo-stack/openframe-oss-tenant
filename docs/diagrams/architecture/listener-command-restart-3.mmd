@@ -1,8 +1,0 @@
-flowchart TD
-    Admission["Command Admission"] --> ReadTry["Try Read Lock"]
-    ReadTry -->|"Lock unavailable"| Reject["Reject Admission"]
-    ReadTry -->|"Lock acquired"| ClosingCheck{"Closing?"}
-    ClosingCheck -->|"Yes"| Reject
-    ClosingCheck -->|"No"| Accepted["Return Owned Read Guard"]
-    Accepted --> Command["Run Command"]
-    Command --> Release["Release Guard"]

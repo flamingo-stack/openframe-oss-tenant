@@ -1,7 +1,0 @@
-flowchart LR
-    ControlPlane["Control Plane"] -->|"Installation Message"| Client["OpenFrame Client"]
-    Client --> Decode["Deserialize Tool Installation Message"]
-    Decode --> Resolve["Resolve Effective Versions and Platform Assets"]
-    Resolve --> Download["Download Tool or Assets"]
-    Download --> Execute["Execute Installation Commands"]
-    Execute --> State["Record Installation Outcome"]

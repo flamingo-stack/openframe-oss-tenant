@@ -1,9 +1,0 @@
-flowchart LR
-    Result["Result Store"] --> Encode["Encode Result"]
-    Encode --> Contract["ResultPublisher Trait"]
-    Contract --> Raw["publish_raw"]
-    Contract --> Acked["publish_acked"]
-    Contract --> Limit["max_payload"]
-    Raw --> Core["Core NATS"]
-    Acked --> Stream["NATS JetStream"]
-    Limit --> ServerInfo["Server Information"]

@@ -1,6 +1,0 @@
-flowchart TD
-    Application["OpenFrame Application"] --> AuditService["Audit Event Workflow"]
-    AuditService --> AuditRepository["AuditEventRepository"]
-    AuditRepository --> MongoInfrastructure["Mongo Sync Infrastructure"]
-    MongoInfrastructure --> MongoStore["MongoDB"]
-    OtherRepositories["Other Repository Groups"] --> MongoInfrastructure

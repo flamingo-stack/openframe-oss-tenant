@@ -1,7 +1,0 @@
-flowchart LR
-    RunManager["Machine Heartbeat Run Manager"] -->|"periodic trigger"| Publisher["Machine Heartbeat Publisher"]
-    Publisher -->|"read machine ID"| Config["Agent Configuration Service"]
-    Publisher -->|"construct payload"| Message["Machine Heartbeat Message"]
-    Message -->|"sessionId"| Serializer["Serde JSON"]
-    Serializer -->|"publish"| Nats["NATS Message Publisher"]
-    Nats --> Subject["machine.{machine_id}.heartbeat"]

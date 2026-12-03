@@ -1,7 +1,0 @@
-flowchart LR
-    Tool["Installed Tool"] --> Stop["Stop Installed Tool"]
-    Stop --> ServiceCheck{"Installation Is A Service?"}
-    ServiceCheck -->|"Yes"| ExplicitStart["Start OS Service"]
-    ServiceCheck -->|"No"| ManagedStart["Run New Tool Through Supervisor"]
-    ExplicitStart --> Running["Restart Triggered"]
-    ManagedStart --> Running

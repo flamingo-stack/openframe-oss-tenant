@@ -1,6 +1,0 @@
-flowchart LR
-    ClientFlow["OpenFrame Client Flow"] --> PublisherContract["EventLogsPublisher Contract"]
-    PublisherContract --> DefaultPublisher["DefaultEventLogsPublisher"]
-    DefaultPublisher --> RetryProducer["OssTenantRetryingKafkaProducer"]
-    RetryProducer --> Kafka["OSS Tenant Kafka"]
-    Kafka --> LogsTopic["Configured Logs Events Topic"]

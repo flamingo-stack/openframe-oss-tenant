@@ -1,7 +1,0 @@
-flowchart LR
-    Operation["Retryable persistence operation"] --> Retry["Spring Retry interceptor"]
-    Retry --> Listener["Optimistic Locking Retry Listener"]
-    Listener --> Classifier["Retryable exception classifier"]
-    Classifier --> Logs["SLF4J logs"]
-    Retry --> Persistence["Mongo persistence operation"]
-    Persistence --> Retry

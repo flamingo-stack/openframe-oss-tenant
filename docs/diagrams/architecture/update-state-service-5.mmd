@@ -1,5 +1,0 @@
-flowchart TD
-    Check["has_incomplete_update"] --> Load["load state"]
-    Load --> ParsedState{"Parsed state exists?"}
-    ParsedState -->|"Yes"| Recover["Return true"]
-    ParsedState -->|"No, missing or corrupt"| Fresh["Return false"]

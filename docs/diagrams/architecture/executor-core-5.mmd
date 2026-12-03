@@ -1,5 +1,0 @@
-flowchart LR
-    Model["Execution Request"] -->|"borrowed fields"| Params["Script Params"]
-    Params --> Process["Platform Process"]
-    Process -->|"captured output"| Result["Execution Result"]
-    Result -->|"owned fields"| Report["RMM Result"]

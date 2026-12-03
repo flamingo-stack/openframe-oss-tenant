@@ -1,8 +1,0 @@
-flowchart TD
-    Start["User Search Request"] --> Filter["Build User Query Filter"]
-    Filter --> Criteria["Add Status, Name, and Email Criteria"]
-    Criteria --> Exclude["Apply Self-Deleted Email Rule"]
-    Exclude --> Sort["Sort by Created Time and Identifier"]
-    Sort --> Limit["Apply Result Limit"]
-    Limit --> Execute["Execute MongoDB Query"]
-    Execute --> Results["Return User Results"]
