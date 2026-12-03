@@ -1,0 +1,23 @@
+sequenceDiagram
+    participant Client as Delivery Client
+    participant Results as Services Delivery Results
+    participant Store as Result Store
+    participant Nats as NATS Publisher
+    participant Backend as Backend Consumer
+    Client->>Results: settle(machine_id, message)
+    alt Result store enabled
+        Results->>Store: delivery_settle(subject, message)
+        Store-->>Results: Persisted
+        Results-->>Client: true
+        Results->>Nats: Flush persisted result
+    else Result store disabled
+        Results->>Nats: Serialize and publish
+        alt Acked outcome
+            Nats-->>Results: Best-effort send
+        else Done or Failed outcome
+            Nats->>Backend: Publish with acknowledgement
+            Backend-->>Nats: Stream acknowledgement
+        end
+        Nats-->>Results: Send result
+        Results-->>Client: true or false
+    end

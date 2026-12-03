@@ -1,0 +1,14 @@
+sequenceDiagram
+    participant Source as Metadata source
+    participant Model as DownloadConfiguration
+    participant Service as Download service
+    participant Installer as Installation workflow
+
+    Source->>Model: Deserialize configuration
+    Model-->>Service: Parsed configuration
+    Service->>Model: matches_current_os()
+    Model-->>Service: Selection result
+    Service->>Model: with_version_override()
+    Model-->>Service: Independent resolved clone
+    Service->>Service: Download and extract using metadata
+    Service->>Installer: Pass artifact and installation metadata

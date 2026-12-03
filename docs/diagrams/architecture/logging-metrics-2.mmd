@@ -1,0 +1,12 @@
+flowchart TD
+    Start["Receive tracing event"] --> Record["Record event fields into MetricVisitor"]
+    Record --> Recognize{{"Recognized metric field?"}}
+    Recognize -->|"No"| Ignore["Ignore event"]
+    Recognize -->|"Yes"| Initialize["Initialize metric value and empty labels"]
+    Initialize --> Fields["Process remaining fields"]
+    Fields --> Label["Add debug fields as labels"]
+    Label --> Write["Acquire write lock"]
+    Write --> Type{{"Metric type"}}
+    Type -->|"Counter"| ReplaceCounter["Replace counter entry"]
+    Type -->|"Gauge"| ReplaceGauge["Replace gauge entry"]
+    Type -->|"Histogram"| AppendSample["Append histogram sample"]

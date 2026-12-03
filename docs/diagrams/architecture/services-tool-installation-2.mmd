@@ -1,0 +1,22 @@
+sequenceDiagram
+    participant Listener as Command Listener
+    participant Service as Installation Service
+    participant Gate as OS Gate
+    participant Download as Download Service
+    participant Host as Tool Host
+    participant Store as Installed Tools Store
+    participant Publisher as Message Publisher
+    Listener->>Service: install_reserved(message, operation guard)
+    Service->>Gate: Check current OS against download configurations
+    Gate-->>Service: Supported or not supported
+    Service->>Download: Resolve current OS and effective version
+    Download-->>Service: Selected download configuration
+    Service->>Host: Stop processes and clear old installation
+    Service->>Download: Download and install main executable
+    Download-->>Service: Executable path
+    Service->>Host: Download assets and run installer command
+    Host-->>Service: Installation result
+    Service->>Store: Save installed tool as Installed
+    Service->>Host: Start tool and process its connection
+    Service->>Publisher: Publish installed-agent message
+    Service-->>Listener: ToolChange Done

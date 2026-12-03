@@ -1,0 +1,7 @@
+flowchart LR
+    Device["Device"] --> Health["DeviceHealth"]
+    Health --> Utilization["CPU Memory Disk Usage"]
+    Health --> Processes["Active Processes"]
+    Health --> Alerts["Alert List"]
+    Alerts --> Severity["Severity Message Timestamp"]
+    Alerts --> Resolution["Resolved Flag"]

@@ -1,0 +1,7 @@
+flowchart LR
+    ClientRuntime["OpenFrame Client Runtime"] --> Processor["InitialAuthenticationProcessor"]
+    Processor --> Config["AgentConfigurationService"]
+    Config --> TokenStore["Persisted Client Configuration"]
+    Processor --> Auth["AgentAuthService"]
+    Auth --> AuthEndpoint["Authentication Endpoint"]
+    Auth --> Config

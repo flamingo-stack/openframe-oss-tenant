@@ -1,0 +1,17 @@
+sequenceDiagram
+    participant Agent as OpenFrame Agent
+    participant Socket as Unix Socket
+    participant Chat as OpenFrame Chat
+    participant Security as macOS Security APIs
+    Agent->>Socket: bind endpoint
+    Chat->>Socket: connect
+    Socket-->>Agent: accepted UnixStream
+    Agent->>Security: read peer audit token
+    Security-->>Agent: audit token
+    Agent->>Security: check audit session
+    Security-->>Agent: graphical access result
+    Agent->>Security: validate peer code signature
+    Security-->>Agent: signature result
+    Agent->>Chat: write response payload
+    Agent->>Socket: shutdown stream
+    Socket-->>Chat: end of response

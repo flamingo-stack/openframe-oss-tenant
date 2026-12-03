@@ -1,0 +1,6 @@
+flowchart LR
+    Collector["Operating-System Information"] --> Version["OsVersionNumber"]
+    Version --> Message["OsInfoReportMessage"]
+    Build["Operating-System Build"] --> Message
+    Message --> Publisher["OsInfoReportPublisher"]
+    Publisher --> Transport["Client Message Transport"]

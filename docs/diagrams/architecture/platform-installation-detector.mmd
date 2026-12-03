@@ -1,0 +1,5 @@
+flowchart LR
+    Config["DownloadConfiguration"] --> Detector["detect_actual_installation"]
+    Dirs["DirectoryManager"] --> Detector
+    Detector --> Platform["Platform-specific service lookup"]
+    Platform --> Result["Installation::Service or None"]

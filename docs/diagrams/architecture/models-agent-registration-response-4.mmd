@@ -1,0 +1,9 @@
+stateDiagram-v2
+    [*] --> AwaitingResponse
+    AwaitingResponse --> Deserializing: Registration response received
+    Deserializing --> RegistrationDataReady: All fields decoded
+    Deserializing --> RegistrationFailed: Payload invalid or incomplete
+    RegistrationDataReady --> Persisted: Configuration service stores data
+    Persisted --> AvailableForAuthentication
+    RegistrationFailed --> [*]
+    AvailableForAuthentication --> [*]

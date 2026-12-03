@@ -1,0 +1,14 @@
+flowchart TD
+    Offline["Device offline"] --> Zone{"Known valid time zone?"}
+    Zone -->|"No"| OneShot{"One-shot schedule?"}
+    OneShot -->|"Yes"| Bound["Use UTC-12 latest possible bound"]
+    Bound --> Expired{"Window expired?"}
+    Expired -->|"Yes"| Missed["Record MISSED"]
+    Expired -->|"No"| Wait["Wait for later evaluation"]
+    OneShot -->|"No"| Wait
+    Zone -->|"Yes"| Occurrence["Calculate due occurrence"]
+    Occurrence --> Policy{"Retry on reconnect?"}
+    Policy -->|"No"| Missed
+    Policy -->|"Yes"| Deadline{"Reconnect deadline reached?"}
+    Deadline -->|"No"| Retry["Hold route or arm reconnect retry"]
+    Deadline -->|"Yes"| Missed

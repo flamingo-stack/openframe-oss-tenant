@@ -1,0 +1,7 @@
+flowchart LR
+    Caller["Client Service"] -->|"set_device_mode(mode)"| RemoteAccessClient["RemoteAccessClient"]
+    RemoteAccessClient -->|"get_access_token()"| ConfigService["AgentConfigurationService"]
+    ConfigService -->|"Bearer token"| RemoteAccessClient
+    RemoteAccessClient -->|"PUT /clients/api/v1/remote-access/device-mode"| Backend["OpenFrame API"]
+    Backend -->|"HTTP status"| RemoteAccessClient
+    RemoteAccessClient -->|"DeviceModeOutcome or error"| Caller

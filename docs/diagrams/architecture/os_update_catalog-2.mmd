@@ -1,0 +1,8 @@
+flowchart LR
+    Api["OpenFrame API Services"] --> Domain["RMM OS Update Domain"]
+    Domain --> CatalogRepo["Os Update Catalog Repository"]
+    CatalogRepo --> MongoSync["Synchronous Mongo Data Layer"]
+    MongoSync --> Mongo["MongoDB"]
+    Domain --> DeviceRepo["Os Update Devices Repository"]
+    Domain --> StateRepo["Device Os State Repository"]
+    Domain --> HistoryRepo["Device Os Update History Repository"]

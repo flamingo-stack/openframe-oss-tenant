@@ -1,0 +1,17 @@
+sequenceDiagram
+    participant Worker as "Delivery Worker"
+    participant Payload as "Payload Repository"
+    participant Rollout as "Rollout Repository"
+    participant Mongo as "MongoDB Primary"
+
+    Worker->>Payload: Read held payload by ID
+    Payload->>Mongo: Primary-preference lookup
+    Mongo-->>Payload: Optional payload
+    Payload-->>Worker: Payload or empty result
+    Worker->>Rollout: Advance rollout ID and sequence
+    Rollout->>Mongo: Set cursor and increment dispatched count
+    Mongo-->>Rollout: Updated document count
+    Rollout-->>Worker: Update result
+    Worker->>Rollout: Finish rollout ID and sequence
+    Rollout->>Mongo: Set status to DONE and increment count
+    Mongo-->>Rollout: Updated document count

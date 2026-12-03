@@ -1,0 +1,7 @@
+flowchart TD
+    Client["OpenFrame Client or API Consumer"] --> AuthFlow["Authorization or Authentication Flow"]
+    AuthFlow --> RepositoryBoundary["Oauth Repositories"]
+    RepositoryBoundary --> TokenStore["MongoDB Token Store"]
+    TokenStore --> RepositoryBoundary
+    RepositoryBoundary --> AuthFlow
+    AuthFlow --> Client

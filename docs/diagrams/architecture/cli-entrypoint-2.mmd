@@ -1,0 +1,13 @@
+flowchart TD
+    Entry["run()"] --> Console["platform::configure_console()"]
+    Console --> Parse["Cli::parse()"]
+    Parse --> Runtime["Runtime::new()"]
+    Runtime --> Match["Match Commands"]
+    Match --> InstallHandler["install::run()"]
+    Match --> AuthHandler["auth::run()"]
+    Match --> DoctorHandler["healthcheck::run()"]
+    Match --> UninstallHandler["uninstall::run()"]
+    Match --> AgentHandler["agent::run_as_service()"]
+    Match --> PermissionHandler["permissions::run()"]
+    Match --> RestartHandler["restart::run()"]
+    Match --> LegacyHandler["agent::run_legacy()"]

@@ -1,0 +1,8 @@
+flowchart LR
+    Client["API Client"] --> Gateway["OpenFrame Gateway"]
+    Gateway --> Controller["Api Controllers"]
+    Controller --> Service["Application Services"]
+    Service --> Domain["Domain and Data Services"]
+    Domain --> Storage["MongoDB, Redis, or External Storage"]
+    Service --> Events["Messaging and Agent Workflows"]
+    Controller --> Response["HTTP Response and DTO"]

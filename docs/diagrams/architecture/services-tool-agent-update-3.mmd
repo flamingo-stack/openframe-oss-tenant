@@ -1,0 +1,21 @@
+sequenceDiagram
+    participant Caller as "Update Caller"
+    participant Service as "Tool Agent Update Service"
+    participant Registry as "Installed Tools Service"
+    participant Download as "GitHub Download Service"
+    participant Process as "Tool Kill Service"
+    participant Files as "Tool Files"
+    participant Publish as "Installed Agent Publisher"
+    Caller->>Service: Submit guarded update
+    Service->>Registry: Load installed record
+    Service->>Service: Check OS and versions
+    Service->>Download: Fetch selected assets
+    Download-->>Service: Return asset bytes
+    Service->>Service: Update or migrate main tool
+    Service->>Process: Stop installed tool
+    Process-->>Service: Stop result
+    Service->>Files: Replace or write assets
+    Service->>Registry: Save tool and asset metadata
+    Service->>Process: Restart applicable installation
+    Service->>Publish: Publish installed versions
+    Service-->>Caller: Return ToolChange

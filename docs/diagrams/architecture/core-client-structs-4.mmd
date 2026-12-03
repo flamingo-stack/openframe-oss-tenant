@@ -1,0 +1,13 @@
+flowchart LR
+    Server["OpenFrame Server"] --> Http["HTTP API Clients"]
+    Server --> Nats["NATS Connection"]
+    Http --> Identity["Registration and Authentication"]
+    Nats --> Publisher["NATS Message Publisher"]
+    Nats --> Incoming["Command and Execution Listeners"]
+    Incoming --> Services["Tool, Package, Update, and Execution Services"]
+    Services --> Store["Result Store"]
+    Store --> Outbox["Result Outbox Manager"]
+    Outbox --> Publisher
+    Publisher --> Server
+    Services --> Reports["Heartbeat and Inventory Publishers"]
+    Reports --> Publisher

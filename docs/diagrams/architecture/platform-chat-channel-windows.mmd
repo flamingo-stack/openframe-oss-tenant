@@ -1,0 +1,6 @@
+flowchart LR
+    ChatService["Chat Channel Service"] --> WindowsChannel["Platform Chat Channel Windows"]
+    WindowsChannel --> NamedPipe["Windows Named Pipe"]
+    NamedPipe --> ChatApp["Installed Interactive Chat Application"]
+    WindowsChannel --> ProcessChecks["Caller Process Validation"]
+    ProcessChecks --> WindowsSecurity["Windows Process and Session APIs"]

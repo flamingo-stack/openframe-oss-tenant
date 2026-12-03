@@ -1,0 +1,11 @@
+flowchart LR
+    Input["GraphQL Input"] --> Kind{"Scalar Kind"}
+    Kind --> Date["Date: LocalDate"]
+    Kind --> Instant["Instant: java.time.Instant"]
+    Kind --> Json["JSON: Object Pass Through"]
+    Kind --> Long["Long: 64-bit Number"]
+    Date --> Validate["Validate and Coerce"]
+    Instant --> Validate
+    Json --> Validate
+    Long --> Validate
+    Validate --> Resolver["Data Fetcher or Response"]

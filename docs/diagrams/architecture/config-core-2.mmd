@@ -1,0 +1,9 @@
+flowchart TD
+    Start["Stop or Restart Requested"] --> Grace["Allow Graceful Shutdown"]
+    Grace -->|"Within 5 seconds"| Exit["Process or Service Exits"]
+    Grace -->|"Still Running"| Force["Attempt Force-Kill"]
+    Force --> Poll["Poll State Every 500 ms"]
+    Poll -->|"Exited"| Exit
+    Poll -->|"Not Exited"| Retry["Retry Up to 3 Times"]
+    Retry -->|"Budget Available"| Force
+    Retry -->|"Budget Exhausted"| Failure["Escalate Failure"]

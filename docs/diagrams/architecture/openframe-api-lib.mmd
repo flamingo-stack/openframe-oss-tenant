@@ -1,0 +1,7 @@
+flowchart LR
+    EntryPoints["API Controllers and Data Fetchers"] --> Contracts["DTOs and Validation Contracts"]
+    Contracts --> Services["Ticket, Device, RMM, and Read-Model Services"]
+    Services --> Data["Repositories and Tenant Context"]
+    Services --> Messaging["NATS and Execution Publishers"]
+    Services --> Metrics["Micrometer Metrics"]
+    Data --> Documents["Mongo Domain Documents"]

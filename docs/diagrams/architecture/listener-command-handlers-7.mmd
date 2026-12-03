@@ -1,0 +1,11 @@
+flowchart LR
+    ToolInstall["Tool Installation"] --> ToolGuard["ToolOpGuard"]
+    ToolUpdate["Tool Update"] --> ToolGuard
+    ToolUninstall["Tool Uninstall"] --> ToolGuard
+    ToolGuard --> ToolState["Per-tool exclusivity"]
+    ClientUpdate["Client Update"] --> UpdateGuard["UpdateGuard"]
+    UpdateGuard --> ClientState["Client-update exclusivity"]
+    ClientState -.-> ToolState
+    FeatureFlags["Feature Flags"] --> Sequence["Applied sequence"]
+    ToolUpdate --> Sequence
+    ClientUpdate --> Sequence

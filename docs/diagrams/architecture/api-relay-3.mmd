@@ -1,0 +1,10 @@
+flowchart TD
+    Target["AssignableTarget object"] --> OrganizationCheck{"Is Organization?"}
+    OrganizationCheck -->|"yes"| Organization["Organization"]
+    OrganizationCheck -->|"no"| MachineCheck{"Is Machine?"}
+    MachineCheck -->|"yes"| Machine["Machine"]
+    MachineCheck -->|"no"| TicketCheck{"Is Ticket?"}
+    TicketCheck -->|"yes"| Ticket["Ticket"]
+    TicketCheck -->|"no"| KnowledgeCheck{"Is KnowledgeBaseItem?"}
+    KnowledgeCheck -->|"yes"| Knowledge["KnowledgeBaseItem"]
+    KnowledgeCheck -->|"no"| Error["IllegalArgumentException"]

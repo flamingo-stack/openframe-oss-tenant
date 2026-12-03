@@ -1,0 +1,9 @@
+flowchart LR
+    Listener["Command Listener"] -->|"admit command"| Gate["Restart Gate"]
+    Gate -->|"read lock"| Work["Admitted Command Work"]
+    Gate -->|"inspect activity"| Tools["Busy Tools"]
+    Gate -->|"inspect activity"| Scripts["Running Scripts"]
+    Gate -->|"inspect activity"| Packages["Package Upgrades"]
+    Gate -->|"inspect activity"| Update["Pending Client Update"]
+    Restart["Restart Coordinator"] -->|"drain and request"| Gate
+    Gate -->|"restart notification"| Restart

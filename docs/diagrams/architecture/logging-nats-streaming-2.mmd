@@ -1,0 +1,12 @@
+flowchart TD
+    Start["Discovery Tick"] --> MeshCheck["Check Installed Tools"]
+    MeshCheck --> MeshFound{{"MeshCentral Available?"}}
+    MeshFound -->|"yes"| RegisterMesh["Register MeshCentral Source"]
+    MeshFound -->|"no"| Homes["Enumerate User Homes"]
+    RegisterMesh --> Homes
+    Homes --> ChatCheck["Check Chat Log Per Home"]
+    ChatCheck --> ChatFound{{"New Existing Chat Log?"}}
+    ChatFound -->|"yes"| RegisterChat["Register From File End"]
+    ChatFound -->|"no"| Next["Wait 30 Seconds"]
+    RegisterChat --> Next
+    Next --> Start

@@ -1,0 +1,13 @@
+sequenceDiagram
+    participant Caller
+    participant Checks
+    participant Platform
+    participant Network
+    participant Doctor
+    Caller->>Checks: Run local or network check
+    Checks->>Platform: Read permissions, paths, or registry
+    Checks->>Network: Resolve, connect, or send HTTP probe
+    Platform-->>Checks: Local observation
+    Network-->>Checks: Network observation
+    Checks-->>Doctor: CheckResult or optional result
+    Doctor-->>Caller: Report status and remediation

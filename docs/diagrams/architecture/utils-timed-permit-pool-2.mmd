@@ -1,0 +1,12 @@
+flowchart TD
+    Start["Call Requested"] --> Acquire["Wait For Owned Permit"]
+    Acquire --> AcquireTimeout{{"Permit Available Before Timeout?"}}
+    AcquireTimeout -->|"No"| Busy["Return Busy"]
+    AcquireTimeout -->|"Semaphore Closed"| Closed["Return Closed"]
+    AcquireTimeout -->|"Yes"| Spawn["Spawn Blocking Task"]
+    Spawn --> ExecuteTimeout{{"Task Completes Before Timeout?"}}
+    ExecuteTimeout -->|"No"| TimedOut["Return Timed Out"]
+    ExecuteTimeout -->|"Join Failure"| Failed["Return Task Failed"]
+    ExecuteTimeout -->|"Yes"| Success["Return Closure Value"]
+    Spawn --> Held["Permit Held Inside Closure"]
+    Held --> Release["Release Permit When Closure Returns"]

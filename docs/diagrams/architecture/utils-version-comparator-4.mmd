@@ -1,0 +1,11 @@
+flowchart TD
+    Current["Current Client Version"] --> Decision["compare_versions"]
+    Target["Candidate Target Version"] --> Decision
+    Decision --> Invalid["Invalid Version"]
+    Decision --> Upgrade["Target Is Newer"]
+    Decision --> Same["Equal Precedence"]
+    Decision --> Downgrade["Target Is Older"]
+    Upgrade --> UpdateFlow["Continue Update Evaluation"]
+    Same --> NoChange["Keep Current Version"]
+    Downgrade --> Policy["Apply Downgrade Policy"]
+    Invalid --> Safe["Fail Closed or Report Invalid Input"]

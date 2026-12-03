@@ -1,0 +1,15 @@
+flowchart TD
+    Tick["Scheduler Tick"] --> Timeout["Apply 30-Second Timeout"]
+    Timeout --> Publish["publish_heartbeat()"]
+    Publish --> MachineId["Get Machine ID"]
+    MachineId --> Message["Create Machine Heartbeat Message"]
+    Message --> Serialize["Serialize JSON"]
+    Serialize --> Subject["Build machine.{machine_id}.heartbeat Subject"]
+    Subject --> Transport["Publish Through NATS"]
+    Transport --> Outcome{{"Publication Outcome?"}}
+    Outcome -->|"Success"| Continue["Log or Record Success"]
+    Outcome -->|"Publisher Error"| Error["Log Error"]
+    Outcome -->|"Timeout"| TimedOut["Log Timeout"]
+    Continue --> Next["Continue Scheduling"]
+    Error --> Next
+    TimedOut --> Next

@@ -1,0 +1,7 @@
+flowchart LR
+    Caller["Uninstall or cleanup caller"] --> Remove["unregister"]
+    Remove --> Key["Open HKLM uninstall root"]
+    Key --> Delete["Delete com.openframe.client and descendants"]
+    Delete -->|"Deleted"| Success["Return success"]
+    Delete -->|"Not found"| Success
+    Delete -->|"Other registry error"| Failure["Return contextual error"]

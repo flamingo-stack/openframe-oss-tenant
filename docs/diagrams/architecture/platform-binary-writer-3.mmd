@@ -1,0 +1,9 @@
+sequenceDiagram
+    participant Caller as Update Caller
+    participant Writer as Binary Writer
+    participant Stage as Staging File
+    participant Target as Destination
+    Caller->>Writer: replace executable bytes
+    Writer->>Stage: write, flush, sync, close
+    Writer->>Target: rename staged file over destination
+    Writer-->>Caller: replacement result

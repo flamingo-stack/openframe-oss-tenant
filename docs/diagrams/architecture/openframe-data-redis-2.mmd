@@ -1,0 +1,16 @@
+sequenceDiagram
+    participant Service as "OpenFrame service"
+    participant Config as "Spring configuration"
+    participant Builder as "Redis key builder"
+    participant Template as "Redis template or cache manager"
+    participant Store as "Redis or Valkey"
+
+    Service->>Config: Start with Redis properties
+    Config->>Builder: Register tenant-aware key builder
+    Config->>Template: Create enabled Redis infrastructure
+    Service->>Builder: Request a relative key
+    Builder-->>Service: Return prefixed and scoped key
+    Service->>Template: Read or write using the key
+    Template->>Store: Execute serialized Redis operation
+    Store-->>Template: Return string or JSON value
+    Template-->>Service: Return operation result

@@ -1,0 +1,29 @@
+sequenceDiagram
+    participant App as Management Service
+    participant Lock as ShedLock
+    participant Scheduler as IdpConfigurationScheduler
+    participant Repo as RegisteredClientMongoRepository
+    participant Mongo as MongoDB
+    participant Encoder as PasswordEncoder
+
+    App->>Lock: Acquire initialization lock
+    Lock->>Scheduler: Permit startup initialization
+    Scheduler->>Repo: Find client by configured client ID
+    alt Client does not exist
+        Scheduler->>Encoder: Encode configured secret
+        Encoder-->>Scheduler: Secret hash
+        Scheduler->>Repo: Save complete default client
+        Repo->>Mongo: Insert registered client
+    else Client exists
+        Scheduler->>Scheduler: Reconcile custom grants
+        Scheduler->>Scheduler: Reconcile authentication method
+        Scheduler->>Encoder: Compare configured secret with stored hash
+        Encoder-->>Scheduler: Match result
+        alt Client changed
+            Scheduler->>Repo: Save reconciled client
+            Repo->>Mongo: Update registered client
+        else Client already matches
+            Scheduler-->>App: Log no changes
+        end
+    end
+    Scheduler-->>App: Complete initialization

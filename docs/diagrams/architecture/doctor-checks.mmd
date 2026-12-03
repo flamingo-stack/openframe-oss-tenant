@@ -1,0 +1,10 @@
+flowchart TD
+    DoctorCore["Doctor Core"] --> Checks["Doctor Checks"]
+    Checks --> InstallParams["Installation Configuration Parameters"]
+    Checks --> Permissions["Platform Permission Utilities"]
+    Checks --> Filesystem["Filesystem And Disk APIs"]
+    Checks --> Resolver["DNS And Socket Resolver"]
+    Checks --> Http["HTTP Client"]
+    Checks --> Registry["Windows Registry"]
+    Checks --> Results["Check Result"]
+    Results --> Report["Doctor Report"]

@@ -1,0 +1,8 @@
+flowchart LR
+    JavaModel["Java DTO"] --> Jackson["Jackson Mapping"]
+    Jackson --> WirePayload["OIDC JSON Payload"]
+    WirePayload --> Jackson
+    Jackson --> JavaModel
+    Config["OpenIDConfiguration"] --> Jackson
+    UserInfoModel["UserInfo"] --> Jackson
+    UserRequestModel["UserInfoRequest"] --> Jackson

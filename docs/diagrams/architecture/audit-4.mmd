@@ -1,0 +1,9 @@
+flowchart TD
+    Request["Log Query Request"] --> FilterInput["Optional LogFilterInput"]
+    Request --> SortInput["Optional LogSortInput"]
+    SortInput --> SortField["LogSortField.TIMESTAMP"]
+    SortInput --> SortDirection["Shared SortDirection"]
+    FilterInput --> Criteria["Combined Query Criteria"]
+    SortField --> Criteria
+    SortDirection --> Criteria
+    Criteria --> Execution["Log Query Execution"]

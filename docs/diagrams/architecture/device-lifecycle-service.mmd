@@ -1,0 +1,10 @@
+flowchart LR
+    Trigger["Lifecycle Trigger"] --> Service["Device Lifecycle Service"]
+    Service --> Flag["Managed Status Feature Flag"]
+    Service --> MachineRepo["Machine Repository"]
+    Service --> ToolRepo["Tool Connection Repository"]
+    Service --> OsSupport["Tool OS Support Service"]
+    Service --> MachineWriter["Machine Writer"]
+    MachineWriter --> Database["Machine Store"]
+    MachineWriter --> Event["Device First Connected Event"]
+    Event --> Listeners["Application Event Listeners"]

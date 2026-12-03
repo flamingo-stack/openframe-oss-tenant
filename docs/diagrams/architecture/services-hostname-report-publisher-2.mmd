@@ -1,0 +1,21 @@
+sequenceDiagram
+    participant Startup as Client Startup
+    participant Publisher as HostnameReportPublisher
+    participant Device as DeviceDataFetcher
+    participant Config as AgentConfigurationService
+    participant Nats as NatsMessagePublisher
+    participant Backend as OpenFrame Backend
+
+    Startup->>Publisher: publish()
+    Publisher->>Device: get_hostname()
+    Device-->>Publisher: Optional hostname
+    alt hostname unavailable
+        Publisher-->>Publisher: Log warning and skip
+    else hostname available
+        Publisher->>Config: get_machine_id()
+        Config-->>Publisher: machine_id or error
+        Publisher->>Nats: publish(machine subject, HostnameReportMessage)
+        Nats->>Backend: Core NATS message
+        Backend-->>Nats: Publish result
+        Publisher-->>Publisher: Log successful report
+    end

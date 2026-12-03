@@ -1,0 +1,11 @@
+flowchart TD
+    Start["Adoption request"] --> Ref["Inspect PackageRef"]
+    Ref --> Supported{{"macOS Homebrew cask and manager supported?"}}
+    Supported -->|"yes"| Gate["Acquire install gate and Homebrew lock"]
+    Supported -->|"no"| Unsupported["Create NotSupported refusal"]
+    Gate --> Wait["Run platform adoption until outcome or deadline"]
+    Wait --> Result["AdoptOutcome"]
+    Unsupported --> Failed["AdoptState Failed"]
+    Result --> State["AdoptState Done"]
+    State --> Publish["Publish status and record delivery"]
+    Failed --> Publish

@@ -1,0 +1,10 @@
+flowchart LR
+    PackageRef["Package Reference"] --> Resolve["resolve"]
+    Resolve --> Identity["App Identity"]
+    Snapshot["Process Snapshot"] --> Processes["Running Processes"]
+    Identity --> Check["check"]
+    Processes --> Check
+    Check --> Decision["Gate Decision"]
+    Decision --> UpdateFlow["Package Update Flow"]
+    Resolve -->|"platform-specific lookup"| Platform["Brew or Winget Resolver"]
+    Snapshot -->|"blocking system inspection"| Worker["Blocking Worker Task"]

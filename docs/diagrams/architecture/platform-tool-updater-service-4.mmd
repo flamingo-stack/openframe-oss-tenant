@@ -1,0 +1,12 @@
+flowchart TD
+    Config["Download Configuration"] --> Fetch["Fetch Asset"]
+    Tool["Installed Tool"] --> Resolve["Resolve Executable"]
+    Fetch --> Prepare["Prepare And Backup"]
+    Resolve --> Prepare
+    Prepare --> Context["Update Context"]
+    Fetch --> Apply["Apply Replacement"]
+    Context --> Apply
+    Apply --> Finalize["Finalize And Start Service"]
+    Context --> Rollback["Rollback On Failure"]
+    Rollback --> Restore["Restore Backup"]
+    Restore --> Restart["Restart Previous Service"]

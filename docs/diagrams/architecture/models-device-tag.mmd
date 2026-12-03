@@ -1,0 +1,11 @@
+flowchart TD
+    RawInput["Raw CLI tag arguments"] --> EachTag["Process each argument"]
+    EachTag --> Separator{{"Contains '='?"}}
+    Separator -->|"No"| Skip["Ignore argument"]
+    Separator -->|"Yes"| Trim["Trim key and value"]
+    Trim --> NonEmpty{{"Key and value non-empty?"}}
+    NonEmpty -->|"No"| Skip
+    NonEmpty -->|"Yes"| Group["Append value under key"]
+    Group --> Next["Process next argument"]
+    Skip --> Next
+    Next --> Complete["Return grouped DeviceTag values"]

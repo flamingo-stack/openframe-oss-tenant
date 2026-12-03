@@ -1,0 +1,13 @@
+sequenceDiagram
+    participant Caller
+    participant Permissions
+    participant Filesystem
+    Caller->>Permissions: Create mode with directory() or file()
+    Caller->>Permissions: apply(path)
+    Permissions->>Filesystem: Read metadata or set permissions
+    Filesystem-->>Permissions: Success or I/O error
+    Permissions-->>Caller: Result
+    Caller->>Permissions: verify(path)
+    Permissions->>Filesystem: Read metadata
+    Filesystem-->>Permissions: Permission metadata
+    Permissions-->>Caller: Boolean or error

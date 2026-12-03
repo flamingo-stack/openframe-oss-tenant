@@ -1,0 +1,11 @@
+sequenceDiagram
+    participant Service as Agent Service
+    participant Repo as AgentLogKeyRepository
+    participant Spring as Spring Data MongoDB
+    participant Store as MongoDB
+    Service->>Repo: existsAny()
+    Repo->>Spring: Execute explicit existence query
+    Spring->>Store: Check for any matching document
+    Store-->>Spring: Boolean existence result
+    Spring-->>Repo: true or false
+    Repo-->>Service: Existence result

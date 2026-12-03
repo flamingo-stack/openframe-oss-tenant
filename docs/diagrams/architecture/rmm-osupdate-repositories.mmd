@@ -1,0 +1,8 @@
+flowchart LR
+    Callers["OS update services and APIs"] --> Contracts["Custom repository contracts"]
+    Contracts --> Implementations["MongoTemplate repository implementations"]
+    Implementations --> Criteria["Tenant, platform, filter, and cursor criteria"]
+    Implementations --> Aggregations["MongoDB queries and aggregations"]
+    Criteria --> Mongo["MongoDB OS update collections"]
+    Aggregations --> Mongo
+    Cursor["OsUpdateKeysetCursor"] --> Implementations

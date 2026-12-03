@@ -1,0 +1,14 @@
+sequenceDiagram
+    participant Update as Package Update Flow
+    participant Gate as Update Gate Core
+    participant Resolver as Platform Resolver
+    participant OS as Process Snapshot
+    Update->>Gate: resolve(package reference)
+    Gate->>Resolver: resolve package identity
+    Resolver-->>Gate: AppIdentity or Undetermined
+    Update->>Gate: snapshot()
+    Gate->>OS: collect executable process records
+    OS-->>Gate: process vector or Snapshot error
+    Update->>Gate: check(identity result, process result)
+    Gate-->>Update: Clear or Blocked decision
+    Update->>Update: continue or defer update

@@ -1,0 +1,7 @@
+flowchart LR
+    Client["HTTP Client"] --> Gateway["Shared Gateway"]
+    Gateway -->|"Resolve Host to Tenant Domain"| Header["X-Tenant-Domain Header"]
+    Header --> Api["openframe-api Service"]
+    Api --> Provider["GatewayTenantDomainProvider"]
+    Provider --> Contract["RequestTenantDomainProvider"]
+    Contract --> TenantService["Tenant-Aware Service"]

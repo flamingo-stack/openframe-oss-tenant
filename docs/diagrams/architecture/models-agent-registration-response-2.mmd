@@ -1,0 +1,7 @@
+flowchart TD
+    Receive["Receive registration response"] --> Parse["Deserialize JSON with Serde"]
+    Parse --> Names["Map camelCase fields"]
+    Names --> Required["Require three string fields"]
+    Required --> Model["Construct AgentRegistrationResponse"]
+    Model --> Consume["Registration workflow consumes credentials"]
+    Parse -->|"invalid JSON or missing or invalid field"| Error["Deserialization error"]

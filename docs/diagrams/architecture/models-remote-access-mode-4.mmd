@@ -1,0 +1,7 @@
+flowchart TD
+    Start["Incoming Configuration"] --> Parse["from_wire_name"]
+    Parse --> Known{{"Known mode?"}}
+    Known -->|"Yes"| Apply["Pass typed mode to consumer"]
+    Known -->|"No"| Handle["Caller handles unknown value"]
+    Apply --> Runtime["Remote-access behavior"]
+    Handle --> EndState["Service-defined recovery"]

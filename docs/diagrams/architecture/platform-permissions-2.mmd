@@ -1,0 +1,11 @@
+flowchart TD
+    Start["Privilege Operation"] --> Cached{{"Cached Privilege Granted?"}}
+    Cached -->|"Yes"| Continue["Continue With Operation"]
+    Cached -->|"No"| Detect["Detect Current Privilege"]
+    Detect --> Elevated{{"Already Elevated?"}}
+    Elevated -->|"Yes"| Continue
+    Elevated -->|"No"| Request["Request Platform Elevation"]
+    Request --> Result{{"Elevation Probe Succeeded?"}}
+    Result -->|"Yes"| Remember["Set Process-Local Granted Flag"]
+    Remember --> Continue
+    Result -->|"No"| Failure["Return PermissionError"]

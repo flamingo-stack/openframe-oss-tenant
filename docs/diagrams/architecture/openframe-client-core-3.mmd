@@ -1,0 +1,10 @@
+flowchart LR
+    Install["Install or Start"] --> InitialConfig["Initial Configuration"]
+    InitialConfig --> Register["Register Agent"]
+    Register --> Authenticate["Authenticate Agent"]
+    Authenticate --> Connect["Connect to NATS"]
+    Connect --> Receive["Receive Commands and Events"]
+    Receive --> Execute["Execute Scripts or Tool Operations"]
+    Execute --> Report["Publish Results and Device Reports"]
+    Report --> Monitor["Monitor Health and Lifecycle"]
+    Monitor --> Update["Update or Uninstall"]

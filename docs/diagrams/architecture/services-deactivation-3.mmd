@@ -1,0 +1,17 @@
+sequenceDiagram
+    participant Gateway as Gateway
+    participant Service as DeactivationService
+    participant Gate as Outbound gate
+    participant Tools as ToolRunManager
+
+    Gateway->>Service: Token response status
+    alt Five consecutive 410 or 403 responses
+        Service->>Gate: Set suspended to true
+        Service->>Tools: Queue StopTools
+        Service-->>Gateway: Schedule one backoff probe
+    else 2xx response
+        Service->>Gate: Set suspended to false
+        Service->>Tools: Queue RestartTools when previously suspended
+    else Other status
+        Service-->>Gateway: Leave state unchanged
+    end

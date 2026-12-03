@@ -1,0 +1,7 @@
+flowchart LR
+    Platform["Platform OS Version"] --> Publisher["OsInfoReportPublisher"]
+    Config["AgentConfigurationService"] --> Publisher
+    Publisher --> Message["OsInfoReportMessage"]
+    Publisher --> Nats["NatsMessagePublisher"]
+    Nats --> Broker["NATS Broker"]
+    Broker --> Server["OpenFrame Server Consumers"]

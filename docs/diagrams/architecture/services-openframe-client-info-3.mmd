@@ -1,0 +1,17 @@
+sequenceDiagram
+    participant Caller as Client Runtime
+    participant Service as Info Service
+    participant Reader as JSON Reader
+    participant Writer as Atomic Writer
+    participant Disk as Client Info File
+    Caller->>Service: Request read or update
+    Service->>Reader: Read JSON with recovery
+    Reader->>Disk: Load openframe_client_info.json
+    Disk-->>Reader: Missing or parsed content
+    Reader-->>Service: Model or read error
+    Service->>Service: Apply requested field changes
+    Service->>Writer: Serialize and atomically write
+    Writer->>Disk: Replace file after flush
+    Disk-->>Writer: Write result
+    Writer-->>Service: Success or error
+    Service-->>Caller: Result

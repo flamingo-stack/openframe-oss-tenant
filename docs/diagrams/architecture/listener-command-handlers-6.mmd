@@ -1,0 +1,6 @@
+flowchart TD
+    Uninstall["Client uninstall delivery"] --> Platform{{"macOS or Windows?"}}
+    Platform -->|"No"| Unsupported["Failed: unsupported platform"]
+    Platform -->|"Yes"| Done["Done"]
+    Done --> Request["DeactivationService request_uninstall"]
+    Request --> Removal["Client removes itself"]

@@ -1,0 +1,14 @@
+flowchart TD
+    Start["execute called"] --> Track["Increment running count"]
+    Track --> Clock["Capture start time"]
+    Clock --> Timeout["Normalize timeout"]
+    Timeout --> Privilege["Resolve privilege"]
+    Privilege --> Params["Build ScriptParams"]
+    Params --> Execute["Run platform executor"]
+    Execute --> StartFailure{{"Return code 85?"}}
+    StartFailure -->|"Yes"| Error["Record start error from stderr"]
+    StartFailure -->|"No"| Result["Build successful or failed result"]
+    Error --> Result
+    Result --> Metadata["Attach IDs, timing, output, and timeout state"]
+    Metadata --> Release["Drop running guard"]
+    Release --> Done["Return RmmResult"]

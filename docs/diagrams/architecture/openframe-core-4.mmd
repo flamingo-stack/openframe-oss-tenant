@@ -1,0 +1,14 @@
+sequenceDiagram
+    participant Caller as "Registration or Invitation"
+    participant Checker as "Disposable Domain Checker"
+    participant HTTP as "Disposable Domain HTTP Client"
+    participant API as "External Domain API"
+
+    Caller->>Checker: Check normalized domain
+    Checker->>HTTP: Request domain status
+    HTTP->>API: GET domain path
+    API-->>HTTP: JSON disposable flag
+    HTTP-->>Checker: Disposable domain response
+    Checker-->>Caller: Block only on positive result
+    API-->>Checker: Timeout or failure
+    Checker-->>Caller: Treat failure as not disposable

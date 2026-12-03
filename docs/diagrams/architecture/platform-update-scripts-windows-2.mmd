@@ -1,0 +1,17 @@
+flowchart TD
+    A["Start script"] --> B["Set strict error behavior"]
+    B --> C{{"Transcript path provided?"}}
+    C -->|"Yes"| D["Start transcript when possible"]
+    C -->|"No"| E["Continue"]
+    D --> E
+    E --> F{{"Rollback-only mode?"}}
+    F -->|"Yes"| G["Enter failure path with swap marked"]
+    F -->|"No"| H["Validate update inputs"]
+    H --> I["Stop service and wait"]
+    I --> J["Move target to previous reserve"]
+    J --> K["Copy staged executable to target"]
+    K --> L["Start service"]
+    L --> M["Verify service and boot marker"]
+    M --> N["Stamp verifying phase and remove staged file"]
+    N --> O["Exit successfully"]
+    G --> P["Restore reserve and restart service"]

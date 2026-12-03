@@ -1,0 +1,13 @@
+sequenceDiagram
+    participant Agent as Device Agent
+    participant Service as Device Service
+    participant Repository as Device Repository
+    participant Mongo as MongoDB
+    participant Api as API Consumer
+    Agent->>Service: Report identity configuration and health
+    Service->>Service: Map report into Device model
+    Service->>Repository: Save tenant-scoped Device
+    Repository->>Mongo: Upsert devices document
+    Mongo-->>Repository: Persisted document
+    Repository-->>Service: Device result
+    Service->>Api: Return device data and derived states

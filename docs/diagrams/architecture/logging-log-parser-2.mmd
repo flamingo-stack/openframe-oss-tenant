@@ -1,0 +1,9 @@
+flowchart TD
+    Start["Raw Log Line"] --> Trace{"Valid Tracing Format?"}
+    Trace -->|"Yes"| TraceEntry["Create Client Entry"]
+    Trace -->|"No"| Stdout["Remove Optional stdout Prefix"]
+    Stdout --> Tool{"Structured Tool Format?"}
+    Tool -->|"Yes"| ToolEntry["Create Tool Entry"]
+    Tool -->|"No"| Ignore["Return None"]
+    TraceEntry --> Result["Return Log Entry"]
+    ToolEntry --> Result

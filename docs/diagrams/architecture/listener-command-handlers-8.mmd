@@ -1,0 +1,9 @@
+flowchart TD
+    Gateway["OpenFrame Command Producer"] --> Subject["Machine-scoped subject"]
+    Subject --> Listener["CommandListener"]
+    Listener --> Admission["Handler begin"]
+    Admission --> Execution["Handler run"]
+    Execution --> Services["Client services"]
+    Services --> Mapping["Outcome mapping"]
+    Mapping --> Settlement["Delivery settlement"]
+    Settlement --> Restart["Optional restart or removal"]

@@ -1,0 +1,6 @@
+stateDiagram-v2
+    [*] --> Pending
+    Pending --> Pending: "Flag disabled or eligibility check fails"
+    Pending --> Managed: "Heartbeat and required tools verified"
+    Pending --> Managed: "Conditional write succeeds"
+    Managed --> Managed: "Repeated promotion request ignored"

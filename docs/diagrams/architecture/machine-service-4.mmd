@@ -1,0 +1,13 @@
+flowchart TD
+    Start["Receive actual and min"] --> ActualCheck{"Actual has text?"}
+    ActualCheck -->|"no"| Reject["Return false"]
+    ActualCheck -->|"yes"| MinimumCheck{"Minimum has text?"}
+    MinimumCheck -->|"no"| Accept["Return true"]
+    MinimumCheck -->|"yes"| Split["Split both values on dots"]
+    Split --> Parts["Read paired components"]
+    Parts --> Digits["Parse leading digits"]
+    Digits --> Missing["Use zero for missing components"]
+    Missing --> Compare["Compare normalized components"]
+    Compare --> Difference{"Difference found?"}
+    Difference -->|"yes"| NumericResult["Return comparison result"]
+    Difference -->|"no"| Equal["Return true"]

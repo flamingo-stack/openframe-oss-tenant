@@ -1,0 +1,14 @@
+flowchart TD
+    Request["Tool catalog request"] --> FilterInput["Enabled, type, category, platform category"]
+    Request --> SearchInput["Optional search text"]
+    Request --> SortInput["Optional sort field and direction"]
+    FilterInput --> QueryBuilder["buildToolQuery"]
+    SearchInput --> QueryBuilder
+    QueryBuilder --> Query["MongoDB Query"]
+    SortInput --> SortValidation["Sortable-field validation by caller"]
+    SortValidation --> SortedQuery["Query with deterministic sort"]
+    Query --> Find["MongoTemplate find"]
+    SortedQuery --> Find
+    Find --> Results["List of IntegratedTool"]
+    Query --> Distinct["Distinct metadata queries"]
+    Distinct --> Metadata["Types, categories, platform categories"]

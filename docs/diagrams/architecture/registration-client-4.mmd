@@ -1,0 +1,11 @@
+flowchart TD
+    RegistrationService["Agent Registration Service"] -->|"initial key and request"| RegistrationClient["Registration Client"]
+    RegistrationService -->|"optional saved credentials"| RegistrationClient
+    RegistrationClient -->|"POST register or reinstall"| AgentApi["Agent API"]
+    AgentApi -->|"registration credentials"| RegistrationClient
+    RegistrationClient -->|"decoded response"| RegistrationService
+    RegistrationService -->|"persist returned credentials"| ConfigurationStore["Configuration Store"]
+    UninstallService["Deregistration Service"] -->|"saved credentials"| RegistrationClient
+    RegistrationClient -->|"POST uninstall"| AgentApi
+    AgentApi -->|"status"| RegistrationClient
+    RegistrationClient -->|"Deregistered or AlreadyGone"| UninstallService

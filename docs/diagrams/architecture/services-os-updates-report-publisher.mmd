@@ -1,0 +1,9 @@
+flowchart LR
+    Inventory["Windows Inventory"] --> Gate["Manageability Gate"]
+    Gate --> Report["OS Updates Report Builder"]
+    Report --> RunManager["OS Updates Report Run Manager"]
+    RunManager --> Publisher["Services Os Updates Report Publisher"]
+    Config["Agent Configuration Service"] --> Publisher
+    Nats["NATS Message Publisher"] --> Publisher
+    Publisher --> Subject["machine.{machine_id}.os-updates"]
+    Subject --> JetStream["NATS JetStream"]

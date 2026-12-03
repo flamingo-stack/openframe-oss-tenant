@@ -1,0 +1,7 @@
+flowchart LR
+    Agent["Fleet MDM Agent"] --> Client["OpenFrame Client"]
+    Client --> Registration["Agent Registration"]
+    Registration --> Transformer["Fleet Mdm Transformer"]
+    Transformer --> Fleet["Fleet MDM API"]
+    Transformer --> Facts["Fleet Host Facts Writer"]
+    Transformer --> RegistrationResult["Canonical Fleet Host ID"]

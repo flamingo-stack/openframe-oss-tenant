@@ -1,0 +1,24 @@
+sequenceDiagram
+    participant Process
+    participant Client
+    participant Auth
+    participant NATS
+    participant Recovery
+    participant Listeners
+
+    Process->>Client: start()
+    Client->>Client: Start deactivation supervisor
+    Client->>Client: Reconcile version and record boot state
+    Client->>Client: Initialize log streaming
+    Client->>Client: Process registration
+    Client->>Auth: Process initial authentication
+    Auth-->>Client: Agent token available
+    Client->>Client: Start token refresh and remote-access mode
+    Client->>NATS: Connect and start watchdog
+    NATS-->>Client: Connection ready
+    Client->>Recovery: Recover result outbox
+    Recovery-->>Client: Recovery complete or degraded
+    Client->>Listeners: Start command and execution listeners
+    Listeners-->>Client: Listeners active
+    Client->>Client: Start reports, managers, metrics, and self-healing
+    Client->>Process: Keep running until externally stopped

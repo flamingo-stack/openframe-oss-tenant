@@ -1,0 +1,16 @@
+flowchart TD
+    Start["Process Command Arguments"] --> HasArgs{{"Argument List Present?"}}
+    HasArgs -->|"No"| NullResult["Return null"]
+    HasArgs -->|"Yes"| Iterate["Process Each Argument"]
+    Iterate --> NullArg{{"Argument Is Null?"}}
+    NullArg -->|"Yes"| KeepNull["Keep Null"]
+    NullArg -->|"No"| Placeholder{{"Contains Registration Placeholder?"}}
+    Placeholder -->|"No"| KeepOriginal["Keep Original Argument"]
+    Placeholder -->|"Yes"| Select["Select Retriever by Tool ID"]
+    Select --> Found{{"Matching Retriever Found?"}}
+    Found -->|"No"| Failure["Throw IllegalStateException"]
+    Found -->|"Yes"| Secret["Retrieve Secret"]
+    Secret --> Replace["Replace Placeholder"]
+    KeepNull --> Complete["Return Resolved List"]
+    KeepOriginal --> Complete
+    Replace --> Complete

@@ -1,0 +1,5 @@
+flowchart LR
+    CliArgs["CLI arguments"] --> Parser["DeviceTag::parse_from_cli"]
+    Parser --> Accumulator["HashMap key to values"]
+    Accumulator --> Model["Vec<DeviceTag>"]
+    Model --> ClientFlow["OpenFrame client configuration or registration flow"]

@@ -1,0 +1,9 @@
+flowchart LR
+    Client["API Client"] --> Gateway["OpenFrame Gateway"]
+    Gateway --> Api["OpenFrame API"]
+    Api --> Controllers["Content And Operations Controllers"]
+    Controllers --> ImageService["Knowledge Base Image Service"]
+    Controllers --> ReleaseService["Release Version Query Service"]
+    Controllers --> Health["Health Response"]
+    ImageService --> Storage["Object Storage"]
+    ReleaseService --> ReleaseData["Release Version Data"]

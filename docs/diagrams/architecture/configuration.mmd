@@ -1,0 +1,11 @@
+flowchart TD
+    Properties["Spring Properties"] --> Outcome["ExecutionOutcomeConfig"]
+    Properties --> Streams["KafkaStreamsConfig"]
+    Headers["Kafka Message Headers"] --> HeaderConverter["MessageType Converter"]
+    Outcome --> Classifier["ExecutionOutcomeClassifier"]
+    Streams --> Runtime["Kafka Streams Runtime"]
+    Streams --> Serdes["Activity and Host Activity Serdes"]
+    HeaderConverter --> Consumers["Kafka Consumers and Handlers"]
+    Serdes --> Topology["Stream Topology"]
+    Runtime --> Topology
+    Classifier --> ExecutionHandlers["Execution Outcome Handlers"]

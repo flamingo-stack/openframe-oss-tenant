@@ -1,0 +1,7 @@
+flowchart TD
+    Runtime["OpenFrame Client Runtime"] -->|"constructs"| AuthClient["Auth Client"]
+    Runtime -->|"provides"| HttpClient["reqwest HTTP Client"]
+    Runtime -->|"provides"| Deactivation["Deactivation Service"]
+    AuthClient -->|"returns"| TokenModel["Agent Token Response"]
+    AuthClient -->|"reports HTTP status"| Deactivation
+    AuthClient -->|"POST /clients/oauth/token"| Authorization["Tenant Authorization Service"]

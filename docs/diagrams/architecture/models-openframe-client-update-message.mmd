@@ -1,0 +1,8 @@
+flowchart LR
+    ControlPlane["Update instruction source"] --> Message["OpenFrameClientUpdateMessage"]
+    Message --> Configs["DownloadConfiguration entries"]
+    Message --> UpdateService["OpenFrameClientUpdateService"]
+    Configs --> Selection["Platform and installation selection"]
+    Selection --> Download["Download and staging workflow"]
+    UpdateService --> State["Update state and recovery"]
+    UpdateService --> Runtime["Client runtime and tool coordination"]

@@ -1,0 +1,16 @@
+sequenceDiagram
+    participant Attempt as Attempt Loop
+    participant Policy as FailureLogBackoff
+    participant Logger as Log Sink
+    Attempt->>Policy: should_log()
+    Policy-->>Attempt: true or false
+    Attempt->>Attempt: Execute operation
+    alt operation fails
+        Attempt->>Logger: Emit failure when decision allows
+        Attempt->>Policy: record_failure(logged)
+        Policy-->>Attempt: Current streak length
+    else operation succeeds
+        Attempt->>Policy: record_success()
+        Policy-->>Attempt: Completed streak summary or none
+        Attempt->>Logger: Emit recovery immediately when a streak ended
+    end

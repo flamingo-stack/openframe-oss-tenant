@@ -1,0 +1,10 @@
+stateDiagram-v2
+    [*] --> Starting
+    Starting --> Subscribing
+    Subscribing --> Active: subscription succeeds
+    Subscribing --> Backoff: subscription or connection error
+    Active --> Handling: message received
+    Handling --> Active: handler spawned
+    Active --> Backoff: client replaced
+    Active --> Backoff: stream ends
+    Backoff --> Subscribing: delay expires

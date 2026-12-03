@@ -1,0 +1,13 @@
+sequenceDiagram
+    participant Heartbeat as Heartbeat Trigger
+    participant Tool as Tool Trigger
+    participant Service as Device Lifecycle Service
+    participant Store as Machine Store
+    participant Events as Event Publisher
+    Heartbeat->>Service: promoteIfReady(machineId)
+    Tool->>Service: promoteIfReady(machineId)
+    Service->>Store: Conditional update where status is PENDING
+    Store-->>Service: One update succeeds
+    Service->>Events: Publish DeviceFirstConnectedEvent
+    Service->>Store: Other conditional update finds no PENDING row
+    Store-->>Service: No update

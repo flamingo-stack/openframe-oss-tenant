@@ -1,0 +1,8 @@
+flowchart TD
+    Input["PackageUpdateMessage"] --> Handler["PackageUpdateHandler"]
+    Handler --> Order["Stored Package Update Order"]
+    Order --> Pending["Pending delivery set"]
+    Order --> Processing["Package update processing"]
+    Processing --> Terminal["Done, failed, or waiting status"]
+    Terminal --> Status["StatusReporter"]
+    Terminal --> Delivery["DeliveryResults"]

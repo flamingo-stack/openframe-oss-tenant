@@ -1,0 +1,9 @@
+flowchart LR
+    Registry["Installed Tools Service"] --> Manager["Services Tool Run Manager"]
+    Resolver["Tool Command Params Resolver"] --> Manager
+    Ops["Tool Ops"] --> Manager
+    Killer["Tool Kill Service"] --> Manager
+    Manager --> Standard["Standard Process"]
+    Manager --> Gui["GUI Application"]
+    Manager --> Service["Operating-System Service"]
+    Manager --> Logs["Tracing Logs"]

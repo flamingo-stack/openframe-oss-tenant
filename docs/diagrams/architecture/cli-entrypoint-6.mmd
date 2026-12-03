@@ -1,0 +1,4 @@
+flowchart LR
+    Start["openframe-client"] --> NoCommand["No Subcommand"]
+    NoCommand --> Legacy["agent::run_legacy()"]
+    Legacy --> Client["Legacy Client Startup"]

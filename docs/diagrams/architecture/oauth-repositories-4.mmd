@@ -1,0 +1,10 @@
+classDiagram
+    class OAuthTokenRepository {
+        <<interface>>
+        +findByAccessToken(String) Optional~OAuthToken~
+        +findByRefreshToken(String) Optional~OAuthToken~
+    }
+    class OAuthToken {
+        OAuth token document
+    }
+    OAuthTokenRepository --> OAuthToken : manages

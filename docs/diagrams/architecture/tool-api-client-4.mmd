@@ -1,0 +1,8 @@
+flowchart TD
+    Caller["Tool installation or update workflow"] -->|"tool_id and asset_path"| ToolClient["Tool Api Client"]
+    ToolClient -->|"get_access_token"| AgentConfig["Agent configuration service"]
+    AgentConfig -->|"Bearer token"| ToolClient
+    ToolClient -->|"Authenticated GET"| ToolApi["Tool API endpoint"]
+    ToolApi -->|"Raw response body"| ToolClient
+    ToolClient -->|"bytes::Bytes or error"| Caller
+    Caller --> Consumer["Asset validation, storage, or execution layer"]

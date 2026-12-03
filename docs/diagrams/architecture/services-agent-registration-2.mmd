@@ -1,0 +1,17 @@
+flowchart TD
+    Start["Start Registration"] --> Key["Read Initial Key"]
+    Key --> Valid{{"Initial Key Present?"}}
+    Valid -->|"No"| Reject["Fail and Require Fresh Install Command"]
+    Valid -->|"Yes"| Read["Read Persisted Credentials"]
+    Read --> Found{{"Credentials Found?"}}
+    Found -->|"No"| Fresh["Build Request and Register Fresh Machine"]
+    Found -->|"Yes"| Reinstall["Build Request and Register with Saved Credentials"]
+    Reinstall --> Secret{{"Client Secret Accepted?"}}
+    Secret -->|"Yes"| Response["Receive Registration Response"]
+    Secret -->|"No, Secret Invalid"| Renew["Renew Local Machine ID if Restored"]
+    Renew --> Fresh
+    Secret -->|"Other Error"| Fail["Return Registration Error"]
+    Fresh --> Response
+    Response --> Persist["Persist Machine Info"]
+    Persist --> Save["Save Registration Data"]
+    Save --> Done["Return Registration Response"]

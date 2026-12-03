@@ -1,0 +1,13 @@
+flowchart LR
+    Client["API or GraphQL Client"] --> Gateway["OpenFrame Gateway"]
+    Gateway --> Security["API Security and Tenant Context"]
+    Security --> Rest["REST Controllers"]
+    Security --> GraphQL["GraphQL Data Fetchers"]
+    GraphQL --> Loaders["GraphQL DataLoaders and Relay"]
+    Rest --> Services["Application Services"]
+    GraphQL --> Services
+    Services --> Repositories["Repositories and Data Services"]
+    Services --> Messaging["Messaging and Agent Workflows"]
+    Services --> External["External Providers"]
+    Rest --> Dto["API DTOs"]
+    GraphQL --> Dto

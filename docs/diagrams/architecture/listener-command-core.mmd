@@ -1,0 +1,10 @@
+flowchart LR
+    Nats["NATS Command Subject"] --> Listener["Command Listener"]
+    Listener --> Handler["Command Handler"]
+    Handler --> Services["Client Services"]
+    Listener --> Delivery["Delivery Coordinator"]
+    Delivery --> ResultStore["Result Store"]
+    Delivery --> Results["Delivery Results"]
+    Results --> NatsResult["NATS Result Subject"]
+    Listener --> Restart["Restart Gate"]
+    Listener --> Config["Agent Configuration Service"]

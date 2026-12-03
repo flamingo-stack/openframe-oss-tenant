@@ -1,0 +1,12 @@
+flowchart TD
+    Start["Reported Fleet Identifier"] --> Blank{"Identifier blank?"}
+    Blank -->|"yes"| Reject["Throw IllegalArgumentException"]
+    Blank -->|"no"| Uuid["Search hosts by UUID"]
+    Uuid --> MatchUuid{"Valid UUID match?"}
+    MatchUuid -->|"yes"| Select["Select newest enrolled host"]
+    MatchUuid -->|"no"| Osquery["Fetch host by identifier"]
+    Osquery --> MatchOsquery{"Exact osquery host ID and valid host?"}
+    MatchOsquery -->|"yes"| Select
+    MatchOsquery -->|"no"| Fail["Throw unresolved-host failure"]
+    Select --> Facts["Attempt host-facts write"]
+    Facts --> Return["Return positive numeric host ID"]

@@ -1,0 +1,9 @@
+flowchart LR
+    ClientRuntime["OpenFrame Client Runtime"] --> MachineId["Services Machine Id"]
+    MachineId --> Directory["Directory Manager"]
+    Directory --> IdFile["Application-Support machine_id File"]
+    MachineId --> MachineInfo["Persisted Machine Information"]
+    MachineId --> Cache["In-Memory UUID Cache"]
+    MachineId -.-> Heartbeat["Machine Heartbeat Services"]
+    MachineId -.-> Configuration["Agent Configuration Services"]
+    MachineInfo --> IntegratedAgents["Integrated Tool Agents"]

@@ -1,0 +1,9 @@
+flowchart LR
+    Client["Administrative Client"] --> Gateway["OpenFrame Gateway"]
+    Gateway --> Api["OpenFrame API"]
+    Api --> Controllers["Identity And Tenant Administration Controllers"]
+    Controllers --> Services["Domain Services"]
+    Services --> Mongo["MongoDB Repositories"]
+    Services --> Mail["Notification And Mail Services"]
+    Services --> Security["Security And SSO Services"]
+    Services --> Audit["Audit Infrastructure"]

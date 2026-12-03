@@ -1,0 +1,12 @@
+sequenceDiagram
+    participant Runner as OS Updates Report Run Manager
+    participant Reader as Windows Inventory Reader
+    participant Reporter as Report Function
+    participant Publisher as OS Updates Report Publisher
+    participant Bus as Client Message Transport
+    Runner->>Reader: Collect inventory
+    Reader-->>Runner: Windows inventory and manageability
+    Runner->>Reporter: Build report
+    Reporter-->>Runner: Machine OS updates message
+    Runner->>Publisher: Publish message
+    Publisher->>Bus: Send serialized report

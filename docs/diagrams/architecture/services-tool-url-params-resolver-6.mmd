@@ -1,0 +1,7 @@
+stateDiagram-v2
+    [*] --> Constructed
+    Constructed --> Resolving: process called
+    Resolving --> Resolved: configuration read succeeds
+    Resolving --> Failed: configuration read fails
+    Resolved --> [*]
+    Failed --> [*]

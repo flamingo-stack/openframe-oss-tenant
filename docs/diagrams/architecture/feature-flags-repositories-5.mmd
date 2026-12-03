@@ -1,0 +1,8 @@
+stateDiagram-v2
+    [*] --> RequestReceived
+    RequestReceived --> TenantContextAvailable
+    TenantContextAvailable --> QueryExecuted
+    QueryExecuted --> DocumentReturned: document exists
+    QueryExecuted --> DefaultsRequired: document missing
+    DocumentReturned --> [*]
+    DefaultsRequired --> [*]

@@ -1,0 +1,8 @@
+flowchart LR
+    Startup["Client Startup"] --> Publisher["HostnameReportPublisher"]
+    Publisher --> Fetcher["DeviceDataFetcher"]
+    Publisher --> Config["AgentConfigurationService"]
+    Publisher --> Message["HostnameReportMessage"]
+    Publisher --> Nats["NatsMessagePublisher"]
+    Nats --> Subject["machine.{machine_id}.hostname"]
+    Subject --> Backend["OpenFrame Backend"]

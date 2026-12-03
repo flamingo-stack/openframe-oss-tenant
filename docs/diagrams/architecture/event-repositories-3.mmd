@@ -1,0 +1,4 @@
+flowchart TD
+    Request["User ID and Time Window"] --> Derived["Derived Query: userId and timestamp between start and end"]
+    Derived --> Mongo["MongoDB Event Documents"]
+    Mongo --> Results["List of ExternalApplicationEvent"]

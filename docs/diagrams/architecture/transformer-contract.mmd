@@ -1,0 +1,9 @@
+flowchart TD
+    Registration["Agent Registration Flow"] --> TransformerSelection["Transformer Selection"]
+    TransformerSelection --> TransformerContract["Transformer Contract"]
+    TransformerContract --> Fleet["FleetMdm Transformer"]
+    TransformerContract --> Mesh["MeshCentral Transformer"]
+    TransformerContract --> Tool["Tool Agent Transformer"]
+    Fleet --> RegistrationResult["Registration Result"]
+    Mesh --> RegistrationResult
+    Tool --> RegistrationResult

@@ -1,0 +1,8 @@
+flowchart LR
+    Caller["Client Service Caller"] -->|"creates or receives"| Dto["Dto Module"]
+    Dto --> Request["CreateClientRequest"]
+    Dto --> Metrics["MetricsMessage"]
+    Request -->|"client request payload"| ClientFlow["Client Management Flow"]
+    Metrics -->|"telemetry message"| MetricsFlow["Metrics Flow"]
+    ClientFlow --> Transport["Service Transport and Serialization"]
+    MetricsFlow --> Transport

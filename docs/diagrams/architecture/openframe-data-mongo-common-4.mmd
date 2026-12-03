@@ -1,0 +1,7 @@
+flowchart TD
+    start["Resolve tenant"] --> custom{"Custom provider available?"}
+    custom -->|"yes"| usecustom["Use application provider"]
+    custom -->|"no"| env["Read TENANT_ID"]
+    env --> fallback{"Value configured?"}
+    fallback -->|"yes"| configured["Use configured tenant"]
+    fallback -->|"no"| default["Use oss"]

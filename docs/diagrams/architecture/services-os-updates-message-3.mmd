@@ -1,0 +1,10 @@
+sequenceDiagram
+    participant Reader as "Operating-System Reader"
+    participant Builder as "Message Builder"
+    participant Serializer as "Serde Serializer"
+    participant Publisher as "Update Report Publisher"
+    Reader->>Builder: "Collect Windows facts and update results"
+    Builder->>Builder: "Assemble envelope and optional update state"
+    Builder->>Serializer: "Serialize camel-case message"
+    Serializer-->>Publisher: "Serialized update report"
+    Publisher->>Publisher: "Publish through client messaging pipeline"

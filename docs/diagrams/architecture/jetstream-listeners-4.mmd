@@ -1,0 +1,13 @@
+flowchart TD
+    Start["Package-manager message delivered"] --> Decode["Decode UTF-8 payload"]
+    Decode --> Extract["Extract machine ID"]
+    Extract --> Parse["Deserialize package-manager report"]
+    Parse --> Entries{{"Package-manager entries present?"}}
+    Entries -->|"No"| Empty["Warn and acknowledge without update"]
+    Entries -->|"Yes"| Apply["Apply through package-managers service"]
+    Apply --> Success{{"Application succeeded?"}}
+    Success -->|"Yes"| Ack["Acknowledge message"]
+    Success -->|"No"| Retry["Log unexpected error and leave unacknowledged"]
+    Parse --> Bad["Malformed input"]
+    Extract --> Bad
+    Bad --> Drop["Log and acknowledge"]

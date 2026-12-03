@@ -1,0 +1,8 @@
+flowchart TD
+    Shutdown["Application Shutdown"] --> Exists{{"Dispatcher Exists?"}}
+    Exists -->|"No"| Complete["Cleanup Complete"]
+    Exists -->|"Yes"| Drain["Drain Dispatcher For Five Seconds"]
+    Drain --> Success["Log Successful Drain"]
+    Drain --> Failure["Log Drain Error"]
+    Success --> Complete
+    Failure --> Complete

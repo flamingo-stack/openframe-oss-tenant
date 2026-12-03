@@ -1,0 +1,22 @@
+sequenceDiagram
+    participant Runtime as Client Runtime
+    participant Manager as Run Manager
+    participant Publisher as Heartbeat Publisher
+    participant NATS as NATS Transport
+
+    Runtime->>Manager: start()
+    Manager->>Manager: Spawn background task
+    Manager->>Manager: Wait for interval tick
+    Manager->>Publisher: publish_heartbeat(), timeout 30 seconds
+    Publisher->>NATS: Publish heartbeat
+    alt Publish succeeds
+        NATS-->>Publisher: Success
+        Publisher-->>Manager: Ok
+    else Publish returns an error
+        NATS-->>Publisher: Error
+        Publisher-->>Manager: Err
+        Manager->>Manager: Log failure and continue
+    else Publish exceeds timeout
+        Manager->>Manager: Log timeout and continue
+    end
+    Manager->>Manager: Wait for the next 60-second tick

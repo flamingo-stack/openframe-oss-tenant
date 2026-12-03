@@ -1,0 +1,7 @@
+flowchart LR
+    UserUid["Console User UID"] --> DockCheck["pgrep Dock"]
+    UserUid --> FinderCheck["pgrep Finder"]
+    DockCheck --> Ready{{"Dock and Finder Present?"}}
+    FinderCheck --> Ready
+    Ready -->|"Yes"| ReadyResult["GUI Session Ready"]
+    Ready -->|"No"| NotReady["GUI Session Not Ready"]

@@ -1,0 +1,9 @@
+flowchart TD
+    Start["Client starts"] --> Recover["Command listener recovers pending deliveries"]
+    Recover --> Owed["PackageAdoptHandler.owed_deliveries()"]
+    Owed --> Queue["Runner returns waiting and running dispatch IDs"]
+    Queue --> Subscribe["Listener subscribes to package-adoption subject"]
+    Subscribe --> Receive["Receive new command"]
+    Receive --> Submit["Submit job to runner"]
+    Submit --> Deferred["Return deferred outcome"]
+    Deferred --> Complete["Worker completes adoption and reports status"]

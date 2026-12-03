@@ -1,0 +1,14 @@
+sequenceDiagram
+    participant Orchestrator as Tool Asset Orchestrator
+    participant Gate as Services Tool Os Gate
+    participant Config as DownloadConfiguration
+    participant Version as OsVersionNumber
+
+    Orchestrator->>Gate: Pass configurations and current version
+    Gate->>Config: Check matches_current_os()
+    Config-->>Gate: Matching configuration
+    Gate->>Config: Read min_os_version
+    Config-->>Gate: Minimum version or none
+    Gate->>Version: Compare current version with minimum
+    Version-->>Gate: Older or compatible
+    Gate-->>Orchestrator: Optional shortfall reason

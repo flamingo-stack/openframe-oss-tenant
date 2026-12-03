@@ -1,0 +1,12 @@
+flowchart LR
+    ApiService["OpenFrame API Service"] --> ClientContract["PackageManagerClient"]
+    ClientContract --> Brew["BrewPackageClient"]
+    ClientContract --> Choco["ChocoPackageClient"]
+    ClientContract --> Winget["WingetPackageClient"]
+    Brew --> Catalog["PackageCatalogRepository"]
+    Winget --> Catalog
+    Choco --> Chocolatey["Chocolatey Community Feed"]
+    Winget --> WingetCdn["winget CDN Manifests"]
+    Brew --> SharedDtos["Shared Package DTOs"]
+    Choco --> SharedDtos
+    Winget --> SharedDtos

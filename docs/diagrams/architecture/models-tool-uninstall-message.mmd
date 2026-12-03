@@ -1,0 +1,9 @@
+flowchart LR
+    Transport["Command transport"] --> Deserialize["Serde deserialization"]
+    Deserialize --> Message["ToolUninstallMessage"]
+    Message --> Handler["Tool uninstall command handler"]
+    Handler --> Service["Tool uninstall service"]
+    Service --> Kill["Tool kill and process cleanup"]
+    Service --> Files["Tool files and installation cleanup"]
+    Service --> State["Installed-tool state"]
+    Handler --> Result["Delivery or execution result"]

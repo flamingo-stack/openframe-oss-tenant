@@ -1,0 +1,5 @@
+flowchart TD
+    Tenant["OpenFrame OSS Tenant"] --> Artifact["openframe-data-mongo-sync 7.0.11"]
+    Artifact --> Contract["ExternalApplicationEventRepository"]
+    Contract --> Event["ExternalApplicationEvent"]
+    Contract --> MongoDriver["Spring Data MongoDB"]

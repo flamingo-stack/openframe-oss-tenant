@@ -1,0 +1,15 @@
+flowchart LR
+    FleetActivity["Fleet MDM activity topic"] --> ActivityService["ActivityEnrichmentService"]
+    HostActivity["Fleet MDM host activity topic"] --> ActivityService
+    ActivityService --> EnrichedActivity["Enriched Fleet MDM event topic"]
+    EnrichedActivity --> Downstream["Downstream stream consumers"]
+
+    IntegratedEvents["Tenant-cluster integrated-tool topics"] --> JsonListener["JsonKafkaListener"]
+    JsonListener --> GenericProcessor["Generic JSON message processor"]
+    GenericProcessor --> PreEnriched["Pre-enriched data path"]
+    GenericProcessor --> RmmPath["RMM results path"]
+    PreEnriched --> EventProcessing["Event processing and delivery"]
+    RmmPath --> EventProcessing
+
+    Cache["Machine and organization cache"] --> RmmPath
+    RmmRepositories["RMM execution and script repositories"] --> RmmPath

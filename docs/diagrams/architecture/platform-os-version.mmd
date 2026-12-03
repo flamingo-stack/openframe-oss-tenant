@@ -1,0 +1,6 @@
+flowchart LR
+    Client["OpenFrame Client"] --> Platform["Platform Os Version"]
+    Platform --> Model["OsVersionNumber Model"]
+    Platform --> MacOS["macOS sw_vers"]
+    Platform --> Windows["Windows Registry"]
+    Platform --> Cache["Process Lifetime Cache"]

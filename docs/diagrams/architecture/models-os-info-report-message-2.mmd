@@ -1,0 +1,11 @@
+flowchart TD
+    Start["Report Requested"] --> VersionValue["Provide OsVersionNumber"]
+    VersionValue --> BuildValue["Provide osBuild"]
+    BuildValue --> Serialize["Serialize With Serde"]
+    Serialize --> VersionField["Emit osVersion"]
+    Serialize --> BuildCheck{"osBuild Empty?"}
+    BuildCheck -->|"Yes"| PayloadWithoutBuild["Omit osBuild"]
+    BuildCheck -->|"No"| PayloadWithBuild["Emit osBuild"]
+    VersionField --> Payload["OS Information Payload"]
+    PayloadWithoutBuild --> Payload
+    PayloadWithBuild --> Payload

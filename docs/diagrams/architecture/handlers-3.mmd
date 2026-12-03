@@ -1,0 +1,10 @@
+flowchart TD
+    Start["Incoming Message"] --> Valid["Validate Message"]
+    Valid -->|"Invalid"| Drop["Drop Message"]
+    Valid -->|"Valid"| Transform["Transform Message"]
+    Transform --> Operation["Resolve Operation Type"]
+    Operation -->|"CREATE"| Create["Handle Create"]
+    Operation -->|"READ"| Read["Handle Read"]
+    Operation -->|"UPDATE"| Update["Handle Update"]
+    Operation -->|"DELETE"| Delete["Handle Delete"]
+    Operation -->|"Unknown or Null"| Ignore["Ignore Operation"]

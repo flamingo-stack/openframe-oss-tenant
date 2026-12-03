@@ -1,0 +1,19 @@
+sequenceDiagram
+    participant Caller as OpenFrame Client Caller
+    participant Publisher as InstalledAgentMessagePublisher
+    participant Nats as NatsMessagePublisher
+    participant Broker as NATS Transport
+    Caller->>Publisher: publish(machine_id, agent_type, version)
+    Publisher->>Publisher: Build machine subject
+    Publisher->>Publisher: Build InstalledAgentMessage
+    Publisher->>Nats: publish(topic, message)
+    Nats->>Broker: Send serialized message
+    alt Publication succeeds
+        Broker-->>Nats: Success
+        Nats-->>Publisher: Ok
+        Publisher-->>Caller: Ok
+    else Publication fails
+        Broker-->>Nats: Error
+        Nats-->>Publisher: Error
+        Publisher-->>Caller: Error with topic context
+    end

@@ -1,0 +1,10 @@
+flowchart TD
+    Request["Update Request"] --> Service["Client Update Service"]
+    Service --> Model["Models Update State"]
+    Model --> Store["Update State Service"]
+    Service --> Launcher["Updater Launcher"]
+    Launcher --> Handler["Update Handler"]
+    Handler --> Store
+    Store --> Model
+    Handler --> Info["Client Information Service"]
+    Service --> Cleanup["Update Cleanup Service"]

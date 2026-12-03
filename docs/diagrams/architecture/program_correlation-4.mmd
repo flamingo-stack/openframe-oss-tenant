@@ -1,0 +1,12 @@
+flowchart TD
+    Start["Authentication Requested"] --> Mode{"Credential Mode"}
+    Mode -->|"Client credentials"| SecretForm["Build Client Credentials Form"]
+    Mode -->|"Refresh token"| RefreshForm["Build Refresh Token Form"]
+    SecretForm --> TokenRequest["POST OAuth Token Endpoint"]
+    RefreshForm --> TokenRequest
+    TokenRequest --> Status["Read HTTP Status"]
+    Status --> DeactivationCheck["Notify Deactivation Service"]
+    DeactivationCheck --> Success{"Successful Response?"}
+    Success -->|"Yes"| ParseToken["Deserialize Agent Token Response"]
+    Success -->|"No"| AuthError["Return Authentication Error"]
+    ParseToken --> Complete["Return Token Response"]

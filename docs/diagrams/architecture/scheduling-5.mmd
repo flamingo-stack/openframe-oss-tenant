@@ -1,0 +1,11 @@
+flowchart LR
+    Schedule["ScheduleScript"] --> Resolve["Resolve active scripts"]
+    Resolve --> FireId["Create shared execution ID"]
+    FireId --> Header["Schedule execution header"]
+    FireId --> Leaves["Script execution leaves"]
+    FireId --> Message["Script schedule message"]
+    Message --> Retry["Store delivery retry state"]
+    Retry --> Seed["Create delivery seed with offline rule"]
+    Seed --> Router["DeliveryRouter"]
+    Router --> MachineA["Machine A"]
+    Router --> MachineB["Machine B"]

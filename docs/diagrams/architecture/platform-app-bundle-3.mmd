@@ -1,0 +1,4 @@
+flowchart LR
+    Request["Bundle path"] --> Metadata["Filesystem metadata lookup"]
+    Metadata --> Uid["Unix owner UID"]
+    Metadata --> Error["Contextual read error"]

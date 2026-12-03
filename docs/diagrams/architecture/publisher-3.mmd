@@ -1,0 +1,7 @@
+flowchart TD
+    Contract["EventLogsPublisher contract"] --> Implementation["DefaultEventLogsPublisher"]
+    KafkaModel["KafkaMessage"] --> Implementation
+    Headers["Event headers"] --> Implementation
+    Implementation --> Producer["OssTenantRetryingKafkaProducer"]
+    TopicProperty["openframe.oss-tenant.kafka.topics.outbound.logs-events"] --> Implementation
+    Producer --> Broker["OSS Tenant Kafka"]

@@ -1,0 +1,7 @@
+flowchart TD
+    Model["Hostname Report Message"]
+    Model --> Field["hostname: String"]
+    Model --> Debug["Debug Derive"]
+    Model --> Serialize["Serialize Derive"]
+    Field --> Payload["Hostname Report Payload"]
+    Serialize --> Payload

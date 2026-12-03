@@ -1,0 +1,9 @@
+flowchart LR
+    GraphQL["GraphQL field resolver"] --> DGS["DGS data-loader registry"]
+    DGS --> Batch["BatchLoader implementation"]
+    Batch --> Service["Domain service"]
+    Batch --> Repository["Mongo repository"]
+    Service --> Data["Batch result"]
+    Repository --> Data
+    Data --> Ordered["Values aligned to requested keys"]
+    Ordered --> GraphQL

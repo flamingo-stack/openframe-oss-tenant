@@ -1,0 +1,12 @@
+sequenceDiagram
+    participant Service as "Client Service"
+    participant Model as "AgentConfiguration"
+    participant Codec as "Serde Codec"
+    participant Store as "Configuration Store"
+    Service->>Store: Read persisted configuration
+    Store-->>Codec: Serialized fields
+    Codec-->>Model: Deserialize AgentConfiguration
+    Model-->>Service: Machine identity and credentials
+    Service->>Model: Update in-memory values
+    Service->>Codec: Serialize AgentConfiguration
+    Codec->>Store: Persist serialized fields

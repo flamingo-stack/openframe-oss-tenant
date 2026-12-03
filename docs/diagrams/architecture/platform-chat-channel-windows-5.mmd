@@ -1,0 +1,15 @@
+flowchart TD
+    Start["Start Windows Chat Channel"] --> Bind["Bind Named Pipe"]
+    Bind --> Wait["Wait for Client"]
+    Wait --> Accept["Accept Connection"]
+    Accept --> Replace["Create Replacement Instance"]
+    Replace --> Identity["Read PID, Session, and Image"]
+    Identity --> Session{"Interactive Session?"}
+    Session -->|"No"| Reject["Reject Connection"]
+    Session -->|"Yes"| Binary{"Installed Binary?"}
+    Binary -->|"No"| Reject
+    Binary -->|"Yes"| Handle["Handle Chat Request"]
+    Handle --> Answer["Write Complete Answer"]
+    Answer --> Close["Close Connection"]
+    Reject --> Close
+    Close --> Wait

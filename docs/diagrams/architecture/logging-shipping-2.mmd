@@ -1,0 +1,11 @@
+sequenceDiagram
+    participant Caller
+    participant Shipper as LogShipper
+    participant Worker as Background Task
+    participant Http as HTTP Endpoint
+    Caller->>Shipper: new(endpoint, agent_id)
+    Shipper->>Worker: spawn receiver and configuration
+    Shipper-->>Caller: return LogShipper
+    Caller->>Shipper: send(log)
+    Shipper->>Worker: enqueue log
+    Worker->>Http: POST LogBatch when flush condition is met

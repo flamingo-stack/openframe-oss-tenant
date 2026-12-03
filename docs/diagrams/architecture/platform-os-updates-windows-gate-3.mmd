@@ -1,0 +1,7 @@
+flowchart TD
+    Reading["Read Inventory Signal"] --> Valid{"Reading Successful?"}
+    Valid -->|"No"| Unreadable["Add Unreadable"]
+    Valid -->|"Yes"| Check["Evaluate Signal"]
+    Unreadable --> Continue["Continue Other Checks"]
+    Check --> Continue
+    Continue --> Final["Aggregate Reasons"]

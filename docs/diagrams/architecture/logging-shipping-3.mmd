@@ -1,0 +1,6 @@
+flowchart TD
+    Start["Producer calls send"] --> Enqueue["Await channel send"]
+    Enqueue --> Decision{{"Channel accepts message?"}}
+    Decision -->|"Yes"| Accepted["Return Ok"]
+    Decision -->|"No"| Rejected["Return channel error"]
+    Accepted --> Worker["Worker processes message later"]

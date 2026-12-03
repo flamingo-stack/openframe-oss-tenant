@@ -1,0 +1,13 @@
+sequenceDiagram
+    participant Exec as Execution Service
+    participant Store as Result Store
+    participant Pub as Result Publisher
+    participant Bus as NATS Transport
+    Exec->>Store: journal_batch
+    Exec->>Store: journal_mark_started
+    Exec->>Store: complete
+    Pub->>Store: pending_keys
+    Pub->>Store: load_payload
+    Pub->>Bus: publish_raw or publish_acked
+    Bus-->>Pub: delivery outcome
+    Pub->>Store: remove after successful delivery

@@ -1,0 +1,18 @@
+flowchart LR
+    Report["Device OS Update Report"] --> Catalog["OsUpdateService"]
+    Report --> State["DeviceOsStateService"]
+    Report --> Pending["DeviceOsPendingUpdateService"]
+    Report --> History["DeviceOsUpdateHistoryService"]
+    State --> Projection["OsUpdateDeviceService"]
+    Pending --> Projection
+    History --> Projection
+    Catalog --> CatalogStore["OsUpdate Repository"]
+    State --> StateStore["Device OS State Repository"]
+    Pending --> PendingStore["Pending Update Repository"]
+    History --> HistoryStore["Update History Repository"]
+    Projection --> DeviceStore["OS Update Device Repository"]
+    History --> Log["Event Logs Publisher"]
+    Catalog --> Metrics["Device OS Report Metrics"]
+    State --> Metrics
+    Pending --> Metrics
+    History --> Metrics

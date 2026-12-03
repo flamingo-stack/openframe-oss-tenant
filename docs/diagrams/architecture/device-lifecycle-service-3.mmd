@@ -1,0 +1,18 @@
+flowchart TD
+    Start["Promotion Request"] --> Enabled{"Managed Status Enabled?"}
+    Enabled -->|"No"| Stop["Return"]
+    Enabled -->|"Yes"| Lookup["Load Machine"]
+    Lookup --> Exists{"Machine Found?"}
+    Exists -->|"No"| Unknown["Warn And Return"]
+    Exists -->|"Yes"| Status{"Status Is PENDING?"}
+    Status -->|"No"| Stop
+    Status -->|"Yes"| Heartbeat{"Post-Registration Heartbeat?"}
+    Heartbeat -->|"No"| Wait["Remain PENDING"]
+    Heartbeat -->|"Yes"| Required["Remove OS-Unsupported Required Tools"]
+    Required --> Connected["Load CONNECTED Tool Connections"]
+    Connected --> Complete{"Every Required Tool Has Agent ID?"}
+    Complete -->|"No"| Wait
+    Complete -->|"Yes"| Guarded["Conditional PENDING To MANAGED Write"]
+    Guarded --> Updated{"Write Succeeded?"}
+    Updated -->|"No"| Concurrent["Another Promotion Won"]
+    Updated -->|"Yes"| Publish["Publish DeviceFirstConnectedEvent"]

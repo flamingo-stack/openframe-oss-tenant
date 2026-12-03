@@ -1,0 +1,6 @@
+flowchart LR
+    Storage["Configuration Storage"] -->|"deserialize"| Model["AgentConfiguration"]
+    Model -->|"credentials and identity"| ConfigService["Agent Configuration Service"]
+    Model -->|"authentication inputs"| AuthService["Agent Authentication Service"]
+    Model -->|"registration state"| RegistrationService["Agent Registration Service"]
+    ConfigService -->|"serialize"| Storage

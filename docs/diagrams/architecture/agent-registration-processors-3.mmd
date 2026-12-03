@@ -1,0 +1,11 @@
+sequenceDiagram
+    participant Flow as Registration flow
+    participant Processor as Default processor
+    participant Machine as Machine
+    participant Request as Registration request
+    participant Log as Debug logger
+    Flow->>Processor: postProcessAgentRegistration(machine, request)
+    Processor->>Machine: Read machineId
+    Processor->>Request: Read hostname
+    Processor->>Log: Write diagnostic message
+    Processor-->>Flow: Return with no result

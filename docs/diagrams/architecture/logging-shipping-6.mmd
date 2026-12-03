@@ -1,0 +1,9 @@
+stateDiagram-v2
+    [*] --> Ready
+    Ready --> Queued: send accepts log
+    Queued --> Collecting: worker receives log
+    Collecting --> Collecting: fewer than 100 logs
+    Collecting --> Sending: 100 logs reached
+    Collecting --> Sending: timeout with pending logs
+    Collecting --> Ready: timeout with empty batch
+    Sending --> Ready: HTTP success or failure logged

@@ -1,0 +1,7 @@
+flowchart TD
+    Start["Publication Requested"] --> Load["Load Installed Tools"]
+    Load --> Filter["Keep Installed Records"]
+    Filter --> Tool["Publish Tool Version"]
+    Tool --> Assets["Publish Each Asset Version"]
+    Assets --> Complete["Reconciliation Complete"]
+    Load -->|"Read Failure"| Log["Log And Stop Publication"]

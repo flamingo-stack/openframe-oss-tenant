@@ -1,0 +1,12 @@
+sequenceDiagram
+    participant Kafka as "Kafka record"
+    participant Deserializer as "RMM result deserializer"
+    participant Repository as "Execution repository"
+    participant Classifier as "Outcome classifier"
+    participant Stream as "Stream handlers"
+
+    Kafka->>Deserializer: "Provide execution result"
+    Deserializer->>Classifier: "Classify timeout and failure state"
+    Deserializer->>Repository: "Resolve command, script, or package context"
+    Repository-->>Deserializer: "Return optional execution metadata"
+    Deserializer-->>Stream: "Emit normalized result and details"

@@ -1,0 +1,14 @@
+flowchart TD
+    Start["Uninstall Requested"] --> Detach{"Current Process Must Stop Itself?"}
+    Detach -->|"Yes"| Spawn["Spawn Detached uninstall Process"]
+    Detach -->|"No"| Stop["Stop And Uninstall Client Service"]
+    Spawn --> Exit["Original Process Exits"]
+    Exit --> Stop
+    Stop --> Deregister["Best-Effort Deregistration"]
+    Deregister --> ToolCleanup["Uninstall Integrated Tools"]
+    ToolCleanup --> LocalCleanup["Remove Logs And Application Data"]
+    LocalCleanup --> Orbit["Remove Orbit State"]
+    Orbit --> Updates["Remove Update Artifacts And Temporary Files"]
+    Updates --> PlatformCleanup["Platform-Specific Finalization"]
+    PlatformCleanup --> Report["Retry Unreported Deregistration"]
+    Report --> Complete["Uninstall Complete"]

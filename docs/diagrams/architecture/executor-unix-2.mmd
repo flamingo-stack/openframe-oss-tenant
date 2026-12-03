@@ -1,0 +1,14 @@
+flowchart TD
+    Start["Receive ScriptParams"] --> Identity["Resolve RunAs identity"]
+    Identity -->|"failure"| SpawnError["Return startup ExecResult"]
+    Identity --> Normalize["Normalize CRLF to LF"]
+    Normalize --> Write["Write temporary script"]
+    Write --> Permissions["Set mode 0700"]
+    Permissions --> Ownership["Chown when running as another user"]
+    Ownership --> Guard["Register TempFileGuard"]
+    Guard --> Command["Build command and append args"]
+    Command --> Environment["Apply environment variables"]
+    Environment --> Preexec["Configure pre-execution identity"]
+    Preexec -->|"failure"| SpawnError
+    Preexec --> Run["Execute with timeout"]
+    Run --> Outcome["Return ExecResult"]

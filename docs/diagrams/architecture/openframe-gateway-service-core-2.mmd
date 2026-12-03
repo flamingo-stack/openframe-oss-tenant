@@ -1,0 +1,11 @@
+flowchart TD
+    Start["Incoming Request"] --> Origin["Normalize Unsafe Origin Header"]
+    Origin --> Version["Record Client Version"]
+    Version --> Upgrade["Apply Minimum Client Version Gate"]
+    Upgrade --> Auth["Authenticate JWT or API Key"]
+    Auth --> Tenant["Apply Tenant Context and Limits"]
+    Tenant --> Route["Resolve Upstream and Forward"]
+    Route --> Observe["Record Metrics and Audit"]
+    Upgrade --> Reject["Return Upgrade Required"]
+    Auth --> Unauthorized["Return Unauthorized"]
+    Tenant --> Limited["Return Rate Limit Error"]

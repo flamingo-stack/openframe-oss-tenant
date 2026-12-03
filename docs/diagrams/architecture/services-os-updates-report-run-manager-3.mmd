@@ -1,0 +1,13 @@
+sequenceDiagram
+    participant RunLoop as "Run Loop"
+    participant Guard as "InProgress Guard"
+    participant ReaderThread as "Reader Thread"
+    participant PlatformReader as "Platform Reader"
+    RunLoop->>Guard: Check for active read
+    Guard-->>RunLoop: Permit or error
+    RunLoop->>ReaderThread: Spawn os-updates-read
+    ReaderThread->>PlatformReader: Read local update inventory
+    PlatformReader-->>ReaderThread: Inventory or no result
+    ReaderThread->>Guard: Release read marker
+    ReaderThread-->>RunLoop: Send result over one-shot channel
+    RunLoop->>RunLoop: Apply five-minute timeout

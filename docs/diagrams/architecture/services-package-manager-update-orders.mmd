@@ -1,0 +1,13 @@
+flowchart LR
+    Message["Package Update Message"] --> Submit["OrderStore.submit"]
+    Submit --> Decision{"Accepted or ignored?"}
+    Decision -->|"Accepted, attached, or superseded"| Queue["Durable pending order queue"]
+    Decision -->|"Stale or already failed"| End["No new installation"]
+    Queue --> Pending["OrderStore.pending"]
+    Pending --> Worker["Package Update Worker"]
+    Worker --> Start["start_installing"]
+    Start --> Install["Package Manager Installation"]
+    Install --> Finish["finish"]
+    Finish --> Delivery["Delivery Results"]
+    Finish --> History["Finished or failed-dispatch memory"]
+    History --> Submit

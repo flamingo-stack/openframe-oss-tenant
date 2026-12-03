@@ -1,0 +1,10 @@
+flowchart LR
+    Client["API Client"] --> Gateway["Openframe Gateway"]
+    Gateway --> ExternalApi["External API Service"]
+    ExternalApi --> Auth["Gateway Identity Headers"]
+    ExternalApi --> Controllers["REST Controllers"]
+    Controllers --> Domain["Shared OpenFrame Domain Services"]
+    Domain --> Mongo["MongoDB Domain Data"]
+    Controllers --> Proxy["Integrated Tool Proxy"]
+    Proxy --> Tools["Fleet MDM and Other Tools"]
+    ExternalApi --> Docs["OpenAPI and Swagger Metadata"]

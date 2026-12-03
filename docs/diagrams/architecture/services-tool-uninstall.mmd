@@ -1,0 +1,10 @@
+flowchart LR
+    Request["Uninstall Request"] --> Service["ToolUninstallService"]
+    Service --> Records["InstalledToolsService"]
+    Service --> Resolver["ToolCommandParamsResolver"]
+    Service --> Kill["ToolKillService"]
+    Service --> Directories["DirectoryManager"]
+    Service --> Connections["ToolConnectionService"]
+    Service --> Runner["Installed Tool Executable"]
+    Service --> Platform["Platform Cleanup"]
+    Service --> RunManager["ToolRunManager"]

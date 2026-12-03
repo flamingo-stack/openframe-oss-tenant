@@ -1,0 +1,11 @@
+flowchart LR
+    Entry["install()"] --> Platform["Platform Selection"]
+    Platform -->|"Windows"| TryInstall["try_install()"]
+    Platform -->|"Non-Windows"| Unsupported["Failed Outcome"]
+    TryInstall --> Stage["Secured Staging"]
+    Stage --> Download["Download Bootstrapper"]
+    Download --> Signature["Verify Authenticode Signature"]
+    Signature --> Execute["Run Silent Installer"]
+    Execute --> Poll["Poll Machine-Wide Runtime"]
+    Poll --> Healed["Healed Outcome"]
+    Poll --> Failed["Failed Outcome"]

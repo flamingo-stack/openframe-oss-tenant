@@ -1,0 +1,11 @@
+flowchart TD
+    Request["RMM Request"] --> TenantScope["Apply Tenant Scope"]
+    TenantScope --> Filter["Apply Filter and Search"]
+    Filter --> QueryType{"Read or Write?"}
+    QueryType -->|"Read page"| Cursor["Apply Keyset Cursor"]
+    Cursor --> Sort["Sort with Stable Tie Breaker"]
+    Sort --> Result["Return Page and Count or Facets"]
+    QueryType -->|"Aggregate"| Pipeline["Match, Lookup, Group, Project"]
+    Pipeline --> Result
+    QueryType -->|"Write"| Conditional["Bulk Upsert or Conditional Update"]
+    Conditional --> Outcome["Return Mutation Count or Boolean"]

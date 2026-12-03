@@ -1,0 +1,11 @@
+stateDiagram-v2
+    [*] --> WaitingForConnection
+    WaitingForConnection --> ReportingReady: NATS connected
+    ReportingReady --> Resolving: Interval tick
+    ReportingReady --> Resolving: Reconnect event
+    Resolving --> ReportingReady: Timezone unavailable
+    Resolving --> Suppressed: Interval and timezone unchanged
+    Suppressed --> ReportingReady: Next trigger
+    Resolving --> Publishing: Changed or reconnect
+    Publishing --> ReportingReady: Publish acknowledged
+    Publishing --> ReportingReady: Publish failed or timed out

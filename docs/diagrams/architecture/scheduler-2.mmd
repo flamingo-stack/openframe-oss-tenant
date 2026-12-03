@@ -1,0 +1,8 @@
+flowchart TD
+    Trigger["Timer trigger"] --> Enabled{"Feature enabled?"}
+    Enabled -->|"No"| Disabled["Component not created"]
+    Enabled -->|"Yes"| LockCheck{"Lock available?"}
+    LockCheck -->|"No"| Skip["Run skipped by ShedLock"]
+    LockCheck -->|"Yes"| Invoke["Invoke delegated service"]
+    Invoke --> Success["Sweep completes"]
+    Invoke --> Failure["Log error and finish run"]

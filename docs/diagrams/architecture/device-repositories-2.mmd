@@ -1,0 +1,9 @@
+flowchart TD
+    Request["Page Request"] --> Validate["Validate Sort and Cursor"]
+    Validate --> FieldSort{{"Ranked Sort?"}}
+    FieldSort -->|"No"| FieldQuery["Query Sort Field and _id"]
+    FieldSort -->|"Yes"| RankStage["Add Computed Rank"]
+    RankStage --> RankCursor["Apply Rank and _id Cursor"]
+    FieldQuery --> Fetch["Fetch Limited Page"]
+    RankCursor --> Fetch
+    Fetch --> Cursor["Return Machines and Next Cursor"]

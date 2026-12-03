@@ -1,0 +1,14 @@
+sequenceDiagram
+    participant Caller as "API Caller"
+    participant Fetcher as "Package Search Data Fetcher"
+    participant Client as "Selected Package Manager Client"
+    participant Source as "Catalog or External Source"
+    participant Result as "Shared Package DTOs"
+
+    Caller->>Fetcher: Search or request package details
+    Fetcher->>Client: search or findPackage
+    Client->>Source: Query provider-specific source
+    Source-->>Client: Page, package entry, or provider metadata
+    Client->>Result: Map to shared result model
+    Result-->>Fetcher: Return normalized result
+    Fetcher-->>Caller: Return package data

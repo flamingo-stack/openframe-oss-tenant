@@ -1,0 +1,13 @@
+flowchart TD
+    Start["Permission check starts"] --> Timestamp["Record last-check timestamp"]
+    Timestamp --> Health["Run directory health check"]
+    Health --> Decision{{"Health check succeeds?"}}
+    Decision -->|"Yes"| Success["Log successful completion"]
+    Decision -->|"No"| ErrorMetric["Increment permission error counter"]
+    ErrorMetric --> Repair["Attempt permission repair"]
+    Repair --> RepairDecision{{"Repair succeeds?"}}
+    RepairDecision -->|"Yes"| FixMetric["Increment permission fix counter"]
+    RepairDecision -->|"No"| RepairError["Log repair failure"]
+    Success --> Wait["Wait for next interval"]
+    FixMetric --> Wait
+    RepairError --> Wait

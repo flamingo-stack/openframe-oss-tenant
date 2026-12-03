@@ -1,0 +1,15 @@
+sequenceDiagram
+    participant Caller as Client Service
+    participant Shared as SharedTokenService
+    participant Dirs as DirectoryManager
+    participant Crypto as Shared Token Helper
+    participant FS as Atomic File Writer
+
+    Caller->>Shared: update(token)
+    Shared->>Dirs: secured_dir()
+    Dirs-->>Shared: secured directory path
+    Shared->>Crypto: encrypt(KEY, token)
+    Crypto-->>Shared: encrypted token bytes
+    Shared->>FS: atomic_write(path, encrypted bytes)
+    FS-->>Shared: success or error
+    Shared-->>Caller: Ok or propagated error

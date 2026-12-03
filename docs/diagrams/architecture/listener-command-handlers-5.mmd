@@ -1,0 +1,22 @@
+sequenceDiagram
+    participant Listener as Command Listener
+    participant Handler as Client Update Handler
+    participant Update as Client Update Service
+    participant Tools as Tool Run Manager
+    participant Process as Client Process
+    Listener->>Handler: client-update delivery
+    Handler->>Update: reserve(command)
+    Update-->>Handler: UpdateGuard
+    Handler->>Update: apply(command, guard)
+    alt update launched
+        Update-->>Handler: Launched
+        Handler-->>Listener: Restarting
+        Listener->>Process: Exit and start updated client
+    else update skipped
+        Update-->>Handler: Skipped
+        Handler-->>Listener: Done
+    else update failed
+        Update-->>Handler: Error
+        Handler->>Tools: clear_client_update_pending()
+        Handler-->>Listener: Failed
+    end

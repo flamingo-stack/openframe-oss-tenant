@@ -1,0 +1,11 @@
+flowchart TD
+    Start["Receive Machine OS Updates Message"] --> Machine["Resolve Machine ID"]
+    Machine --> Limit["Read NATS Maximum Payload"]
+    Limit --> Budget["Calculate Payload Budget"]
+    Budget --> Encode["Serialize Complete Message"]
+    Encode --> Fits{"Fits Within Budget?"}
+    Fits -->|"Yes"| Publish["Publish With JetStream Ack"]
+    Fits -->|"No"| Trim["Set Update List To TooLarge And Remove Items"]
+    Trim --> Reencode["Serialize Reduced Message"]
+    Reencode --> Publish
+    Publish --> Log["Log Report Summary"]

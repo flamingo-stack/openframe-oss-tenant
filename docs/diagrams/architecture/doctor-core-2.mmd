@@ -1,0 +1,21 @@
+flowchart TD
+    Start["Doctor Operation"] --> Mode{"Lifecycle Stage"}
+    Mode -->|"Pre-install"| Pre["Validate Arguments And Privileges"]
+    Mode -->|"Parameterless Pre-install"| Package["Validate Local Install Prerequisites"]
+    Mode -->|"Authentication"| Auth["Validate Parameters And Privileges"]
+    Mode -->|"Health Check"| Health["Validate Installed State"]
+    Pre --> PreGate{""Preconditions Pass?""}
+    PreGate -->|"No"| PreReport["Return Partial Report"]
+    PreGate -->|"Yes"| PreLocal["Check Runtime, Disk, Directories, And Service Config"]
+    PreLocal --> Network["Run Network Checks"]
+    Package --> PackageReport["Return Local Prerequisite Report"]
+    Auth --> AuthGate{""Preconditions Pass?""}
+    AuthGate -->|"No"| AuthReport["Return Partial Report"]
+    AuthGate -->|"Yes"| AuthLocal["Check WebView2 And Disk"]
+    AuthLocal --> Network
+    Health --> ReadConfig["Read And Parse Initial Configuration"]
+    ReadConfig --> ConfigGate{""Configuration Available?""}
+    ConfigGate -->|"No, Not Found"| Await["Return Informational Report"]
+    ConfigGate -->|"Invalid Or Unreadable"| ConfigFail["Return Failure Report"]
+    ConfigGate -->|"Yes"| Network
+    Network --> Report["Return Doctor Report"]

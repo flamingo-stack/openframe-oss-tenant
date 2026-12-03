@@ -1,0 +1,7 @@
+flowchart TD
+    Services["OS Update Services"] --> Repository["Device Os State Repository"]
+    Repository --> MongoAdapter["Mongo Sync Data Access"]
+    MongoAdapter --> MongoDB["MongoDB"]
+    Services --> DeviceRepo["OS Update Device Repository"]
+    Services --> HistoryRepo["Device OS Update History Repository"]
+    Services --> CatalogRepo["OS Update Catalog Repository"]

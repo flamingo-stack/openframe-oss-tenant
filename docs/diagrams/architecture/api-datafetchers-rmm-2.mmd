@@ -1,0 +1,14 @@
+sequenceDiagram
+    participant Client as "GraphQL Client"
+    participant Resolver as "RMM Datafetcher"
+    participant Codec as "Relay ID Codec"
+    participant Service as "RMM Service"
+    participant Loader as "Request DataLoader"
+
+    Client->>Resolver: Query or mutation with global ids
+    Resolver->>Codec: Decode ids and normalize arguments
+    Resolver->>Service: Apply filter, sort, pagination, and user context
+    Service-->>Resolver: Domain result or dispatch result
+    Resolver->>Loader: Resolve requested nested fields in batches
+    Loader-->>Resolver: Machines, users, scripts, or tags
+    Resolver-->>Client: GraphQL response and Relay connection

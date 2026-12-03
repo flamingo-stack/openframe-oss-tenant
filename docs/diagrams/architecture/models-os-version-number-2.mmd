@@ -1,0 +1,13 @@
+flowchart TD
+    Start["Receive input string"] --> Trim["Trim surrounding whitespace"]
+    Trim --> Split["Split on periods"]
+    Split --> Check["Check each component"]
+    Check --> Decision{{"Non-empty ASCII digits?"}}
+    Decision -->|"No"| Reject["Return validation error"]
+    Decision -->|"Yes"| ParseNumber["Parse as u32"]
+    ParseNumber --> NumberDecision{{"Fits in u32?"}}
+    NumberDecision -->|"No"| Reject
+    NumberDecision -->|"Yes"| More["Process next component"]
+    More --> Check
+    More --> Normalize["Remove trailing zero components"]
+    Normalize --> Build["Build OsVersionNumber"]

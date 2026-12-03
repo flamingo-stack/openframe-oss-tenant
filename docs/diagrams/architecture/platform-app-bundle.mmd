@@ -1,0 +1,11 @@
+flowchart TD
+    Caller["OpenFrame Client Caller"] --> BundleId["bundle_id"]
+    Caller --> ShortVersion["short_version"]
+    Caller --> OwnerUid["owner_uid"]
+    BundleId --> InfoString["info_string helper"]
+    ShortVersion --> InfoString
+    InfoString --> InfoPlist["Contents/Info.plist"]
+    InfoPlist --> PlistParser["plist parser"]
+    OwnerUid --> Filesystem["Filesystem metadata"]
+    PlistParser --> MetadataResult["String metadata result"]
+    Filesystem --> OwnershipResult["UID result"]

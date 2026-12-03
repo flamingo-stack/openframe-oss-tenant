@@ -1,0 +1,10 @@
+flowchart LR
+    Runtime["OpenFrame Client Runtime"] --> Factory["build_agent_http_client"]
+    Factory --> SharedClient["Configured reqwest Client"]
+    SharedClient --> Auth["AuthClient"]
+    SharedClient --> Registration["RegistrationClient"]
+    Auth --> TokenEndpoint["/clients/oauth/token"]
+    Registration --> RegisterEndpoint["/clients/api/agents/register"]
+    Registration --> ReinstallEndpoint["/clients/api/agents/reinstall"]
+    Registration --> UninstallEndpoint["/clients/api/agents/uninstall"]
+    Auth --> DeactivationService["DeactivationService"]

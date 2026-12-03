@@ -1,0 +1,8 @@
+stateDiagram-v2
+    [*] --> Acked: Delivery accepted
+    Acked --> Done: Processing completed
+    Acked --> Failed: Processing failed
+    [*] --> Done: Immediate completion
+    [*] --> Failed: Immediate failure
+    Done --> [*]
+    Failed --> [*]

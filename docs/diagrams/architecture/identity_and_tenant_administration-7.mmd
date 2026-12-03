@@ -1,0 +1,8 @@
+flowchart TD
+    LoginClient["Login Client"] --> Providers["GET /sso/providers"]
+    Providers --> Enabled["Enabled Provider Status"]
+    AdminClient["Administrative Client"] --> Available["GET /sso/providers/available"]
+    AdminClient --> Config["Provider Configuration"]
+    Config --> SsoService["SSOConfigService"]
+    SsoService --> Store["SSO Persistence And Provider Strategies"]
+    SsoService --> AuditTrail["SSO Audit Trail"]

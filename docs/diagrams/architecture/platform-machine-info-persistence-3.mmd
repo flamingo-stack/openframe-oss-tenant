@@ -1,0 +1,8 @@
+stateDiagram-v2
+    [*] --> Absent
+    Absent --> Valid: write valid record
+    Valid --> Valid: read valid record
+    Valid --> Invalid: partial, corrupt, or inaccessible store
+    Invalid --> Valid: repair permissions and successful retry
+    Invalid --> [*]: repair or decode failure
+    Valid --> Valid: atomic replacement

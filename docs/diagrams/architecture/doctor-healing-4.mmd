@@ -1,0 +1,8 @@
+flowchart TD
+    Result["CheckResult With InstallWebview2"] --> Pending["pending()"]
+    Pending --> Heal["heal()"]
+    Heal --> Action["run_action(InstallWebview2)"]
+    Action --> Installer["webview2_installer::install()"]
+    Installer --> Attempt["try_install()"]
+    Attempt --> Success["HealOutcome::Healed"]
+    Attempt --> Failure["HealOutcome::Failed(error)"]

@@ -1,0 +1,9 @@
+flowchart LR
+    Logs["Buffered log strings"] --> Construct["Construct LogBatch"]
+    Agent["Agent identifier"] --> Construct
+    Clock["Current UTC time"] --> Construct
+    Construct --> Serialize["Serialize as JSON"]
+    Serialize --> Post["reqwest POST"]
+    Post --> Status["Check response status"]
+    Status -->|"Success status"| Delivered["Return Ok"]
+    Status -->|"Transport or HTTP error"| Failed["Return error"]

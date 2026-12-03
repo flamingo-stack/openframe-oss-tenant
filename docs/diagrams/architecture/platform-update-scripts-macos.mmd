@@ -1,0 +1,8 @@
+flowchart LR
+    UpdateService["Client Update Service"] --> Launcher["Macos Updater Launcher"]
+    Launcher --> Scripts["Platform Update Scripts Macos"]
+    Scripts --> Launchd["launchd Service"]
+    Scripts --> Binary["Target Executable"]
+    Scripts --> State["Update State and Boot Marker"]
+    Scripts --> Reserve["Last-Known-Good or Previous Binary"]
+    Handler["Update Handler Service"] --> State

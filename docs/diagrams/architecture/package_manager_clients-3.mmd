@@ -1,0 +1,13 @@
+flowchart TD
+    Query["Search query and cursor"] --> Select["Select package manager client"]
+    Select --> BrewSearch["Homebrew catalog search"]
+    Select --> ChocoSearch["Chocolatey OData search"]
+    Select --> WingetSearch["winget catalog search"]
+    BrewSearch --> BrewPage["Catalog page with popularity order"]
+    ChocoSearch --> ChocoPage["Feed page with offset and probe row"]
+    WingetSearch --> WingetPage["Catalog page with name order"]
+    BrewPage --> Normalize["Normalize DTOs and cursors"]
+    ChocoPage --> Rank["Rank feed entries"]
+    Rank --> Normalize
+    WingetPage --> Normalize
+    Normalize --> Result["PackageSearchResult"]

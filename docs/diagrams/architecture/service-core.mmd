@@ -1,0 +1,10 @@
+flowchart LR
+    Installer["Installer Or CLI"] --> Service["Service Core"]
+    Service --> Config["Initial Configuration"]
+    Service --> Directories["Directory Manager"]
+    Service --> Adapter["Cross-Platform Service Manager"]
+    Adapter --> Windows["Windows Service"]
+    Adapter --> MacOS["macOS LaunchDaemon"]
+    Adapter --> Linux["Linux systemd"]
+    Service --> Client["OpenFrame Client Runtime"]
+    Client --> Messaging["Messaging And Management Workflows"]

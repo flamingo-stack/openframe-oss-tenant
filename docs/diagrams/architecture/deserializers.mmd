@@ -1,0 +1,17 @@
+flowchart LR
+    Source["CDC or poller event"] --> Envelope["CommonDebeziumMessage"]
+    Envelope --> Dispatch["MessageType dispatch"]
+    Dispatch --> Family["Family-specific deserializer"]
+    Family --> Normalize["DeserializedDebeziumMessage"]
+    Normalize --> Enrich["Handlers and enrichment"]
+    Enrich --> Stores["Event log and domain stores"]
+
+    subgraph families["Deserializer families"]
+        Fleet["Fleet events"]
+        Mesh["MeshCentral events"]
+        Audit["Cloud audit events"]
+        Rmm["RMM results"]
+        System["OS and session events"]
+    end
+
+    Family --> families

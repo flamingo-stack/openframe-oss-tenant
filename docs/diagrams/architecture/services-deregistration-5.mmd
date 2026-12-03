@@ -1,0 +1,10 @@
+flowchart TD
+    Wipe["Local Wipe Completes"] --> Retry["retry_if_unreported"]
+    Retry --> Accepted{{"Reported Flag Set?"}}
+    Accepted -->|"Yes"| Exit["Return"]
+    Accepted -->|"No"| Credentials{{"Credentials In Memory?"}}
+    Credentials -->|"No"| Exit
+    Credentials -->|"Yes"| Attempts["Run Bounded Attempts"]
+    Attempts --> Success{{"Terminal Outcome?"}}
+    Success -->|"Yes"| Exit
+    Success -->|"No"| Exit

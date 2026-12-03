@@ -1,0 +1,14 @@
+sequenceDiagram
+    participant Caller as Notification Caller
+    participant Service as SmtpEmailService
+    participant Sender as JavaMailSender
+    participant SMTP as SMTP Server
+
+    Caller->>Service: Invoke supported email operation
+    Service->>Service: Resolve template and compose subject and body
+    Service->>Sender: send(SimpleMailMessage)
+    Sender->>SMTP: Transfer plain-text message
+    SMTP-->>Sender: Delivery result
+    Sender-->>Service: Return or throw transport result
+    Service->>Service: Log successful send
+    Service-->>Caller: Return normally

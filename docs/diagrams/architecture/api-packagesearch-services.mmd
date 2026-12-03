@@ -1,0 +1,12 @@
+flowchart LR
+    api["API Package Search Data Fetcher"] --> contract["Package Manager Client"]
+    contract --> brew["Brew Package Client"]
+    contract --> choco["Choco Package Client"]
+    contract --> winget["Winget Package Client"]
+    brew --> catalog["Package Catalog Repository"]
+    winget --> catalog
+    choco --> feed["Chocolatey Community Feed"]
+    winget --> cdn["winget Catalog CDN"]
+    brew --> dto["Shared Package Search DTOs"]
+    choco --> dto
+    winget --> dto

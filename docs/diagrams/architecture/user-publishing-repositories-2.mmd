@@ -1,0 +1,8 @@
+flowchart TD
+    Start["User event received"] --> Name["Compute full name"]
+    Name --> HasName{"Name is usable?"}
+    HasName -->|"No"| Keep["Keep existing ticket copies"]
+    HasName -->|"Yes"| Count["Count changed ticket copies"]
+    Count --> Batch["Update ticket names in bounded batches"]
+    Batch --> Complete["Projection complete"]
+    Keep --> Complete

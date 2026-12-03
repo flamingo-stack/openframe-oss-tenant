@@ -1,0 +1,6 @@
+flowchart TD
+    Request["Delivery state request"] --> Guard["Match tenant, status, and dispatch identity"]
+    Guard --> Update["Apply targeted MongoDB update"]
+    Update --> Changed{{"Document changed?"}}
+    Changed -->|"Yes"| Accepted["Return true"]
+    Changed -->|"No"| Rejected["Return false"]

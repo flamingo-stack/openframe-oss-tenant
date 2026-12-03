@@ -1,0 +1,6 @@
+flowchart LR
+    Library["OpenFrame OSS Library"] --> Artifact["openframe-api-service-core"]
+    Artifact --> Api["openframe-api"]
+    Api --> Dto["UpdateInvitationStatusRequest"]
+    Dto --> Validator["Jakarta Validation"]
+    Validator --> Consumer["Status Processing Consumer"]

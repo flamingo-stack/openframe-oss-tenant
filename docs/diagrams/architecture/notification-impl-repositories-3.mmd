@@ -1,0 +1,9 @@
+flowchart TD
+    Start["Bulk insert requested"] --> Empty{{"Rows empty or null?"}}
+    Empty -->|"yes"| Return["Return without database work"]
+    Empty -->|"no"| Insert["Execute unordered bulk insert"]
+    Insert --> Success["Insert succeeds"]
+    Insert --> Failure["BulkOperationException"]
+    Failure --> Duplicate{{"All errors are duplicate-key errors?"}}
+    Duplicate -->|"yes"| Ignore["Log at debug level and continue"]
+    Duplicate -->|"no"| Throw["Rethrow exception"]

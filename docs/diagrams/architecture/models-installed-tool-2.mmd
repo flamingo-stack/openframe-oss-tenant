@@ -1,0 +1,9 @@
+flowchart TD
+    Request["Installation Or Update Request"] --> Create["Create InstalledTool Record"]
+    Create --> Installing["state = installing"]
+    Installing --> Assets["Resolve Assets And Installation Details"]
+    Assets --> Success{{"Installation Succeeds?"}}
+    Success -->|"yes"| Installed["state = installed"]
+    Success -->|"no"| WorkflowResult["Workflow Reports Failure"]
+    Installed --> Save["Save Or Publish Installed Record"]
+    Save --> Run["Run, Report, Update, Or Uninstall"]

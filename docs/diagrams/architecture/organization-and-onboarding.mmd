@@ -1,0 +1,7 @@
+flowchart LR
+    Tenant["OpenFrame OSS Tenant"] -->|"consumes 7.0.11"| Library["OpenFrame OSS Library"]
+    Library -->|"provides"| Common["openframe-data-mongo-common"]
+    Common -->|"defines"| Org["Organization Documents"]
+    Common -->|"defines"| Onboarding["Onboarding Enums"]
+    Org -->|"embedded in"| Organization["Organization Aggregate"]
+    Onboarding -->|"tracked by"| Progress["Progress Records"]

@@ -1,0 +1,7 @@
+flowchart LR
+    ClientRuntime["OpenFrame Client Runtime"] --> LastKnownGood["Services Last Known Good"]
+    LastKnownGood --> DirectoryManager["Directory Manager"]
+    LastKnownGood --> FileUtilities["Filesystem Utilities"]
+    LastKnownGood --> LocalState["Secured State and Logs"]
+    UpdateWorkflow["Update and Recovery Workflow"] --> LastKnownGood
+    LastKnownGood --> Reserve["Executable Reserve"]

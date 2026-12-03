@@ -1,0 +1,9 @@
+flowchart TD
+    Start["NATS Message"] --> Decode["Decode UTF-8 Payload"]
+    Decode --> Extract["Extract Machine ID"]
+    Extract --> Validate{{"Complete Event?"}}
+    Validate -->|"No"| AckBad["Log and Acknowledge"]
+    Validate -->|"Yes"| Process["Call Status Processor"]
+    Process --> AckGood["Acknowledge"]
+    Process --> Unexpected["Unexpected Failure"]
+    Unexpected --> Redeliver["Leave Unacknowledged for Redelivery"]

@@ -1,0 +1,8 @@
+flowchart TD
+    Start["Connection Accepted"] --> Identity["Read Peer Audit Token"]
+    Identity --> Session{"Graphical Session?"}
+    Session -->|"No"| RejectSession["Reject Connection"]
+    Session -->|"Yes"| Signature{"Expected Code Signature?"}
+    Signature -->|"No"| RejectSignature["Reject Connection"]
+    Signature -->|"Yes"| Process["Process Request"]
+    Process --> Respond["Write Payload and Shutdown"]

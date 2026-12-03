@@ -1,0 +1,19 @@
+flowchart TD
+    Start["Serialized delivery arrives"] --> Select["Select delivery channel"]
+    Select --> Lookup["Registry lookup"]
+    Lookup --> ChannelCheck{"Registered channel?"}
+    ChannelCheck -->|"No"| LookupFailure["Fail with missing republisher error"]
+    ChannelCheck -->|"Yes"| Republish["Invoke republish"]
+    Republish --> TypeCheck{"Schedule or software?"}
+    TypeCheck -->|"Schedule"| ScheduleParse["Parse ScriptScheduleExecutionMessage"]
+    ScheduleParse --> ScheduleDecrypt["Decrypt tenant script environment values"]
+    ScheduleDecrypt --> SchedulePublish["Publish through schedule NATS publisher"]
+    TypeCheck -->|"Software"| SoftwareParse["Parse ScriptMessage"]
+    SoftwareParse --> SoftwarePublish["Publish through software NATS publisher"]
+    SchedulePublish --> Complete["Recovery attempt completes"]
+    SoftwarePublish --> Complete
+    ScheduleParse -->|"Exception"| Warn["Log warning"]
+    ScheduleDecrypt -->|"Exception"| Warn
+    SchedulePublish -->|"Exception"| Warn
+    SoftwareParse -->|"Exception"| Warn
+    SoftwarePublish -->|"Exception"| Warn

@@ -1,0 +1,14 @@
+sequenceDiagram
+    participant Client as Client Process
+    participant State as Models Update State
+    participant Store as State Store
+    participant Updater as Updater Process
+    Client->>State: new(target_version)
+    Client->>State: set_phase(Downloading)
+    Client->>Store: Serialize state
+    Store-->>Updater: Read persisted state
+    Updater->>State: set_phase(UpdaterLaunched)
+    Updater->>Store: Save progress or failure metadata
+    Store-->>Client: Load state after restart
+    Client->>State: set_phase(Verifying)
+    Client->>Store: Save terminal phase

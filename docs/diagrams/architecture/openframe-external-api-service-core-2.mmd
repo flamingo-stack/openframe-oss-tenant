@@ -1,0 +1,18 @@
+sequenceDiagram
+    participant Client as "API Client"
+    participant Gateway as "Openframe Gateway"
+    participant API as "External API"
+    participant Resolver as "Caller Resolver"
+    participant Service as "Shared Domain Service"
+    participant Store as "Domain Store"
+
+    Client->>Gateway: Request with X-API-Key
+    Gateway->>Gateway: Authenticate API key and apply limits
+    Gateway->>API: Forward request with identity headers
+    API->>Resolver: Resolve ApiCaller
+    Resolver-->>API: User ID and API key ID
+    API->>Service: Validate, filter, and execute operation
+    Service->>Store: Read or write tenant-scoped data
+    Store-->>Service: Domain result
+    Service-->>API: Domain result
+    API-->>Client: External response

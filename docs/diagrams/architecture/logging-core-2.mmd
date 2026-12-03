@@ -1,0 +1,22 @@
+flowchart TD
+    Start["Startup calls init or init_file_only"] --> Once["Enter one-time initialization gate"]
+    Once --> Mode{"Development mode?"}
+    Mode -->|"Yes"| UserDirs["Use development user log directory"]
+    Mode -->|"No"| SystemDirs["Use system log directory"]
+    UserDirs --> Health["Run directory health check"]
+    SystemDirs --> Health
+    Health -->|"Failure"| InitError["Report initialization error"]
+    Health -->|"Success"| Path["Resolve openframe.log"]
+    Path --> Fallback["Open direct fallback file"]
+    Fallback --> Metrics["Create metrics layer and global store"]
+    Metrics --> Filter["Build EnvFilter"]
+    Filter --> Format{"JSON format?"}
+    Format -->|"Yes"| Json["Install JsonLayer and metrics layer"]
+    Format -->|"No"| Text["Install text layers and metrics layer"]
+    Json --> Subscriber["Set global tracing subscriber"]
+    Text --> Subscriber
+    Subscriber --> Initial["Emit initialization records"]
+    Initial --> Ship{"Endpoint and agent ID present?"}
+    Ship -->|"Yes"| StartShip["Construct LogShipper"]
+    Ship -->|"No"| Ready["Logging ready"]
+    StartShip --> Ready

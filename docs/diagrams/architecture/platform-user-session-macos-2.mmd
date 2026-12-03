@@ -1,0 +1,11 @@
+flowchart TD
+    Caller["OpenFrame Client Caller"] --> Discovery["Console User Discovery"]
+    Caller --> Readiness["GUI Session Readiness"]
+    Caller --> Liveness["Process Liveness"]
+    Caller --> Launch["User-Context Launch"]
+    Discovery --> ConsoleUser["ConsoleUser: Username and UID"]
+    Launch --> BundleDetect["Application Bundle Detection"]
+    BundleDetect --> BundleLaunch["launchctl asuser + open -g"]
+    BundleDetect --> ExecutableLaunch["launchctl asuser + executable"]
+    BundleLaunch --> SudoFallback["sudo -u Fallback"]
+    ExecutableLaunch --> SudoFallback

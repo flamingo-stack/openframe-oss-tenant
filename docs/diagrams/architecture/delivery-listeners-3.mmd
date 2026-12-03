@@ -1,0 +1,8 @@
+stateDiagram-v2
+    [*] --> Dispatched
+    Dispatched --> Acknowledged: ACKED
+    Acknowledged --> Completed: DONE
+    Dispatched --> Failed: FAILED
+    Acknowledged --> Failed: FAILED
+    Completed --> [*]
+    Failed --> [*]

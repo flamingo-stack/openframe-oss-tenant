@@ -1,0 +1,14 @@
+sequenceDiagram
+    participant R as Run Manager
+    participant P as Timezone Publisher
+    participant D as Device Data Fetcher
+    participant M as MachineTimezoneMessage
+    participant N as NATS Publisher
+
+    R->>P: Trigger timezone report
+    P->>D: Request machine timezone
+    D-->>P: Return timezone text
+    P->>M: Construct message
+    M-->>P: Serializable model
+    P->>N: Publish serialized payload
+    N-->>P: Return transport result

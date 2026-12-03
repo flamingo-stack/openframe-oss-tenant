@@ -1,0 +1,9 @@
+flowchart TD
+    Start["Resolve Service Executable"] --> Explicit{"Has Service Executable Path?"}
+    Explicit -->|"No"| Agent["Use Agent Path"]
+    Explicit -->|"Yes"| Absolute{"Absolute Or Drive-qualified?"}
+    Absolute -->|"Yes"| Direct["Use Configured Path"]
+    Absolute -->|"No"| Relative["Join Path With Agent Directory"]
+    Agent --> Result["Resolved Executable Path"]
+    Direct --> Result
+    Relative --> Result

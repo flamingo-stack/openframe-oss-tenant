@@ -1,0 +1,8 @@
+flowchart LR
+    Caller["Client Lifecycle Caller"] --> AuthService["AgentAuthService"]
+    AuthService --> AuthClient["AuthClient"]
+    AuthService --> ConfigService["AgentConfigurationService"]
+    AuthService --> SharedToken["SharedTokenService"]
+    AuthClient --> AuthBackend["Authentication Backend"]
+    ConfigService --> CredentialStore["Agent Configuration Store"]
+    SharedToken --> TokenConsumers["In-Process Token Consumers"]

@@ -1,0 +1,11 @@
+flowchart LR
+    Caller["OS Update Service or API"] --> Contract["Custom Os Update Device Repository"]
+    Contract --> Implementation["Custom Os Update Device Repository Implementation"]
+    Implementation --> Scope["Tenant, Platform, and Update Scope"]
+    Implementation --> Filters["Status and Organization Filters"]
+    Implementation --> Sort["Pending or Installed Sort"]
+    Scope --> Mongo["MongoDB"]
+    Filters --> Mongo
+    Sort --> Mongo
+    Mongo --> Page["Device Page and Next Cursor"]
+    Page --> Caller

@@ -1,0 +1,23 @@
+sequenceDiagram
+    participant Service as OpenFrame Client Service
+    participant Session as Platform User Session Macos
+    participant OS as macOS Commands
+    participant App as GUI Application
+    Service->>Session: get_console_user()
+    Session->>OS: stat /dev/console
+    OS-->>Session: username
+    Session->>OS: id -u username
+    OS-->>Session: uid
+    Session-->>Service: ConsoleUser
+    Service->>Session: is_gui_session_ready(uid)
+    Session->>OS: pgrep Dock and Finder
+    OS-->>Session: readiness status
+    Session-->>Service: ready or not ready
+    Service->>Session: is_process_running(executable)
+    Session->>OS: pgrep -f executable
+    OS-->>Session: liveness status
+    Service->>Session: launch_as_user(executable, args, user)
+    Session->>OS: launchctl asuser
+    OS-->>Session: child process
+    Session->>App: open bundle or execute binary
+    App-->>Service: process output through child pipes

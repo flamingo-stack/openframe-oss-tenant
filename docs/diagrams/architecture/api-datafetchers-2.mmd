@@ -1,0 +1,16 @@
+sequenceDiagram
+    participant Client as "GraphQL Client"
+    participant DGS as "DGS Runtime"
+    participant Fetcher as "Api Datafetcher"
+    participant Service as "Domain Service"
+    participant Loader as "DataLoader"
+
+    Client->>DGS: Query or mutation
+    DGS->>Fetcher: Bind arguments and invoke method
+    Fetcher->>Fetcher: Validate and decode identifiers
+    Fetcher->>Service: Execute domain operation
+    Service-->>Fetcher: Domain result
+    Fetcher->>Loader: Resolve selected nested fields
+    Loader-->>Fetcher: Batched related objects
+    Fetcher-->>DGS: GraphQL result
+    DGS-->>Client: Response

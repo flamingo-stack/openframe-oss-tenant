@@ -1,0 +1,7 @@
+flowchart TD
+    Tenant["OpenFrame OSS Tenant"] --> Client["OpenFrame client"]
+    Client --> AgentLib["openframe_agent_lib"]
+    AgentLib --> Executor["Executor Windows"]
+    Executor --> Windows["Windows process and user context"]
+    Client --> Messaging["Execution request and result services"]
+    Messaging --> Executor

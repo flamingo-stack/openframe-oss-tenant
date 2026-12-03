@@ -1,0 +1,11 @@
+flowchart TD
+    Entrypoints["Client Doctor Entry Points"] --> Core["Doctor Core"]
+    Core --> Checks["Doctor Checks"]
+    Core --> Directories["Directory Manager"]
+    Core --> Service["Service Installation API"]
+    Core --> MachineId["Machine ID Service"]
+    Core --> Config["Persisted Initial Configuration"]
+    Checks --> Platform["Platform And Network Probes"]
+    Core --> Report["Doctor Report"]
+    Report --> Output["Terminal Output And Callers"]
+    Report --> Healing["Healing Metadata"]

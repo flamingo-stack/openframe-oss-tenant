@@ -1,0 +1,7 @@
+flowchart LR
+    Caller["OpenFrame Client Caller"] --> Spawn["spawn_detached"]
+    Spawn --> Mac["macOS Implementation"]
+    Spawn --> Win["Windows Implementation"]
+    Spawn --> Unsupported["Unsupported Platform Error"]
+    Mac --> Child["Detached Child Process"]
+    Win --> Child

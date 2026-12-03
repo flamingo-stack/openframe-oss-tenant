@@ -1,0 +1,10 @@
+flowchart TD
+    Request["Organization Mutation"] --> Exists{"Organization Exists?"}
+    Exists -->|"No"| NotFound["ORGANIZATION_NOT_FOUND"]
+    Exists -->|"Yes"| Operation["Create, Update, Or Status Command"]
+    Operation --> ArchiveCheck{"Archive Request?"}
+    ArchiveCheck -->|"Yes"| Devices["Check Active Devices"]
+    ArchiveCheck -->|"No"| Persist["Persist Organization Change"]
+    Devices -->|"Active Devices Present"| Conflict["Conflict Response"]
+    Devices -->|"No Active Devices"| Persist
+    Persist --> Response["Organization Response Or No Content"]

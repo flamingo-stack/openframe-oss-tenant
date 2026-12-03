@@ -1,0 +1,6 @@
+stateDiagram-v2
+    [*] --> New: Matching device-online event
+    New --> Dispatched: Downstream dispatch processing
+    Dispatched --> Completed: Script result accepted
+    Dispatched --> Failed: Script result failed
+    New --> [*]: Duplicate or already-existing sentinel

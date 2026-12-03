@@ -1,0 +1,9 @@
+flowchart LR
+    Backend["OpenFrame Backend"] -->|"Package adoption command"| Subject["machine.<machine_id>.<package_adopt_kind>"]
+    Subject --> Listener["Command Listener"]
+    Listener --> Handler["PackageAdoptHandler"]
+    Handler --> Runner["PackageAdoptRunner"]
+    Runner --> Worker["Package Adoption Worker"]
+    Worker --> Managers["Package Manager Operations"]
+    Worker --> Status["Package Adoption Status"]
+    Status --> Result["Machine Status Subject"]

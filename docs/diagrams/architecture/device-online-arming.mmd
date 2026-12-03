@@ -1,0 +1,8 @@
+flowchart LR
+    EventSource["Device Came Online Event"] --> Listener["Device Online Criteria Arming Listener"]
+    Listener --> ScheduleRepository["Script Schedule Repository"]
+    Listener --> TargetResolver["Schedule Device Target Resolver"]
+    Listener --> DispatchRepository["Device Online Dispatch Repository"]
+    ScheduleRepository --> Schedules["Active Device Online Schedules"]
+    TargetResolver --> Match["Schedule Criteria Match"]
+    DispatchRepository --> Sentinel["Device First Online Dispatch"]

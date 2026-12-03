@@ -1,0 +1,8 @@
+flowchart TD
+    Send["Send HTTP request"] --> Status{"Response is 2xx?"}
+    Status -->|"Yes"| Release["Release response body"]
+    Release --> LogSuccess["Log email sent"]
+    LogSuccess --> Return["Return to caller"]
+    Status -->|"No"| ReadBody["Read response body as text"]
+    ReadBody --> Raise["Raise IllegalStateException"]
+    Raise --> Propagate["Propagate through block"]

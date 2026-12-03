@@ -1,0 +1,9 @@
+flowchart TD
+    ClientService["OpenFrame Client Service"] --> OsUpdates["Platform Os Updates"]
+    OsUpdates --> Read["read()"]
+    Read --> PlatformGate{{"Windows target?"}}
+    PlatformGate -->|"yes"| InventoryReader["Windows Inventory Reader"]
+    InventoryReader --> Inventory["Windows Inventory"]
+    Inventory --> Manageability["Manageability Evaluation"]
+    Manageability --> Result["Inventory and Manageability"]
+    PlatformGate -->|"no"| Unsupported["None"]

@@ -1,0 +1,12 @@
+sequenceDiagram
+    participant Api as API Service
+    participant Client as PackageManagerClient
+    participant Source as Package Source
+    Api->>Client: search(query, afterCursor, limit)
+    Client->>Source: manager-specific lookup
+    Source-->>Client: source records
+    Client-->>Api: PackageSearchResult
+    Api->>Client: findPackage(packageId, packageType)
+    Client->>Source: manager-specific detail lookup
+    Source-->>Client: detail records
+    Client-->>Api: PackageDetails

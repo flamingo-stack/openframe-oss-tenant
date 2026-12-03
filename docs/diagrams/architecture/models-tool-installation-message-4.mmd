@@ -1,0 +1,14 @@
+flowchart TD
+    Request["Installation Request"] --> Decode["Deserialize ToolInstallationMessage"]
+    Decode --> Configs["Select matching download configuration"]
+    Decode --> AssetList["Inspect optional asset list"]
+    AssetList --> Filename["Select matching local filename"]
+    Configs --> Version["Resolve effective tool version"]
+    AssetList --> AssetVersion["Resolve effective asset versions"]
+    Version --> Plan["Build installation plan"]
+    AssetVersion --> Plan
+    Filename --> Plan
+    Decode --> Args["Collect lifecycle and run arguments"]
+    Args --> Plan
+    Plan --> Execute["Client-side installation orchestration"]
+    Execute --> Result["Installation result and installed-tool state"]

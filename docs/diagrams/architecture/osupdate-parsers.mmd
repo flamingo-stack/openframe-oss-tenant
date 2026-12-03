@@ -1,0 +1,18 @@
+flowchart LR
+    Agent["Agent OS update report"] --> Message["MachineOsUpdatesMessage"]
+    Message --> Pending["Reported Pending Updates Parser"]
+    Message --> Update["OS Update Parser"]
+    Message --> State["Device OS State Parser"]
+    Message --> History["Device OS Update History Parser"]
+    Context["Reporting Device"] --> Pending
+    Context --> Update
+    Context --> State
+    Context --> History
+    Enum["Reported Enum Parser"] --> Pending
+    Enum --> Update
+    Enum --> State
+    Enum --> History
+    Pending --> PendingDocs["DeviceOsPendingUpdate documents"]
+    Update --> UpdateDocs["OsUpdate documents"]
+    State --> StateDocs["DeviceOsState document"]
+    History --> HistoryDocs["DeviceOsUpdateHistoryEntry documents"]

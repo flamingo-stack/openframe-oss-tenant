@@ -1,0 +1,10 @@
+flowchart TD
+    Request["Feature Flag Read Request"] --> Service["Application Service"]
+    Service --> Query["findFirstBy()"]
+    Query --> Scope["Apply Current Tenant Scope"]
+    Scope --> Database["MongoDB Query"]
+    Database --> Result{{"Document Found?"}}
+    Result -->|"Yes"| Present["Return FeFeatureFlags"]
+    Result -->|"No"| Empty["Return Empty Optional"]
+    Present --> Service
+    Empty --> Service

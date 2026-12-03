@@ -1,0 +1,6 @@
+flowchart TD
+    Factory["build_agent_http_client"] --> Anyhow["anyhow Result and Context"]
+    Factory --> Reqwest["reqwest Client Builder"]
+    Factory --> Headers["reqwest HeaderMap and HeaderValue"]
+    Factory --> Duration["std Duration"]
+    Factory --> MachineHeader["MACHINE_ID_HEADER"]

@@ -1,0 +1,18 @@
+sequenceDiagram
+    participant H as Package Adopt Handler
+    participant R as Package Adopt Runner
+    participant Q as Queue
+    participant A as Adoption Dispatch
+    participant O as Status Outbox
+    participant S as Result Store
+
+    H->>R: submit(machine, delivery, order)
+    R->>Q: append job and notify worker
+    R->>Q: claim next job
+    Q-->>R: FIFO job with deadline
+    R->>A: adopt(order, install gate, Homebrew lock)
+    A-->>R: outcome or refusal
+    R->>O: publish adoption status event
+    R->>S: record delivery done when enabled
+    R->>Q: clear running dispatch identifier
+    R-->>H: asynchronous processing continues

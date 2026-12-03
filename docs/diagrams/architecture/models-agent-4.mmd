@@ -1,0 +1,8 @@
+stateDiagram-v2
+    [*] --> Empty
+    Empty --> Registered: "identity populated"
+    Registered --> Authenticated: "access and refresh tokens populated"
+    Authenticated --> Authenticated: "access token refreshed"
+    Authenticated --> Registered: "session tokens cleared"
+    Registered --> Empty: "configuration reset"
+    Authenticated --> Empty: "configuration replaced"

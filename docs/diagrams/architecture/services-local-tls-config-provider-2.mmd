@@ -1,0 +1,17 @@
+flowchart TD
+    Start["create_tls_config called"] --> Resolve["Read local CA path from initial configuration"]
+    Resolve --> Empty{{"Path configured?"}}
+    Empty -->|"No"| Missing["Return missing-path error"]
+    Empty -->|"Yes"| Exists{{"Certificate file exists?"}}
+    Exists -->|"No"| NotFound["Return non-existent-file error"]
+    Exists -->|"Yes"| Read["Read certificate file"]
+    Read --> ReadOk{{"File read successfully?"}}
+    ReadOk -->|"No"| ReadError["Return contextual read error"]
+    ReadOk -->|"Yes"| Parse["Parse PEM certificates"]
+    Parse --> ParseOk{{"PEM parsed successfully?"}}
+    ParseOk -->|"No"| ParseError["Return contextual parse error"]
+    ParseOk -->|"Yes"| Add["Add certificates to root store"]
+    Add --> AddOk{{"All certificates accepted?"}}
+    AddOk -->|"No"| AddError["Return root-store error"]
+    AddOk -->|"Yes"| Build["Build client config without client auth"]
+    Build --> Done["Return ClientConfig"]

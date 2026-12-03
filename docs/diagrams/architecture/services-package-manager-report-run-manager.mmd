@@ -1,0 +1,8 @@
+flowchart LR
+    Startup["OpenFrame Client Startup"] --> RunManager["Package Manager Report Run Manager"]
+    RunManager --> Publisher["Package Manager Report Publisher"]
+    Publisher --> Probe["Package Manager State Probes"]
+    Publisher --> Message["Package Manager Report"]
+    Message --> Nats["NATS Message Publisher"]
+    WakeSource["Client Event or Service Signal"] --> Wake["Tokio Notify"]
+    Wake --> RunManager

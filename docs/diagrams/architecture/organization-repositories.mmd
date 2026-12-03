@@ -1,0 +1,11 @@
+flowchart LR
+    Consumer["Organization service or API consumer"] --> Contract["CustomOrganizationRepository"]
+    Contract --> Implementation["CustomOrganizationRepositoryImpl"]
+    Implementation --> Builder["Filter and search query builder"]
+    Implementation --> Cursor["Keyset cursor resolver"]
+    Implementation --> Mongo["Spring MongoTemplate"]
+    Mongo --> Documents["Organization documents"]
+    Filter["OrganizationQueryFilter"] --> Builder
+    Search["Search text"] --> Builder
+    Builder --> Mongo
+    Cursor --> Mongo

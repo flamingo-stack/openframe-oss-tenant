@@ -1,0 +1,12 @@
+flowchart TD
+    Start["Application startup"] --> GitDir["Check cache/.git"]
+    GitDir -->|"Missing"| Skip["Skip repair"]
+    GitDir -->|"Present"| Locks["Find stale .lock files"]
+    Locks --> Delete["Delete stale lock files"]
+    Delete --> Status["Open repository and inspect status"]
+    Status -->|"Clean"| Ready["Leave cache unchanged"]
+    Status -->|"Dirty"| Reset["Hard reset and force clean"]
+    Reset --> Ready
+    Delete -->|"I O, Git, or runtime failure"| Wipe["Delete cache directory"]
+    Status -->|"I O, Git, or runtime failure"| Wipe
+    Wipe --> Reclone["Spring Cloud Config can re-clone later"]

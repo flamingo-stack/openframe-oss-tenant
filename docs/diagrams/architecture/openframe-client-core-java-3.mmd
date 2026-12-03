@@ -1,0 +1,6 @@
+flowchart TD
+    Messages["Agent and Delivery Messages"] --> Services["Client Services"]
+    Services --> State["Device, Tool, Package, and Update State"]
+    State --> Results["Execution and Delivery Results"]
+    Services --> Utilities["Shared Utilities"]
+    Utilities --> Platform["Platform Implementations"]

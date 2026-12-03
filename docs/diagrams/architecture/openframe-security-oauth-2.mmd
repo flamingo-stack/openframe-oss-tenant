@@ -1,0 +1,16 @@
+sequenceDiagram
+    participant Client as "Client"
+    participant Gateway as "Gateway"
+    participant Auth as "Authorization Server"
+    participant OAuth as "OAuth Service"
+
+    Client->>Gateway: GET /oauth/login
+    Gateway->>OAuth: Build authorization redirect
+    OAuth-->>Gateway: URL and state data
+    Gateway-->>Client: 302 to authorization URL and state cookie
+    Client->>Auth: Authorize with state and PKCE
+    Auth-->>Client: Redirect with code and state
+    Client->>Gateway: GET /oauth/callback
+    Gateway->>OAuth: Exchange code and validate state
+    OAuth-->>Gateway: Tokens and redirect target
+    Gateway-->>Client: 302 target with auth cookies

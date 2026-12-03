@@ -1,0 +1,10 @@
+sequenceDiagram
+    participant Service as "OS update service"
+    participant Repo as "Repository implementation"
+    participant Mongo as "MongoDB"
+    Service->>Repo: Request filtered page with cursor
+    Repo->>Repo: Validate cursor and build tenant criteria
+    Repo->>Mongo: Execute sorted query or aggregation
+    Mongo-->>Repo: Return documents or aggregate rows
+    Repo->>Repo: Map results and encode next cursor
+    Repo-->>Service: Page and pagination metadata

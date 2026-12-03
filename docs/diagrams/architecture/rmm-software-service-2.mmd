@@ -1,0 +1,8 @@
+flowchart TD
+    BrewRequest["Brew Package Request"] --> NameCheck{{"Package Name Present?"}}
+    NameCheck -->|"No"| BadName["Bad Request"]
+    NameCheck -->|"Yes"| TypeCheck{{"Package Type Present?"}}
+    TypeCheck -->|"No"| BadType["Bad Request"]
+    TypeCheck -->|"Yes"| CaskCheck{{"Package Type Is Cask?"}}
+    CaskCheck -->|"Yes"| CaskArgs["--cask and Package Name"]
+    CaskCheck -->|"No"| FormulaArgs["Package Name"]

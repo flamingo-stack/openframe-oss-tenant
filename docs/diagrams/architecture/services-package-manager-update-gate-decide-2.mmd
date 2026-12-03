@@ -1,0 +1,11 @@
+flowchart TD
+    Start["Application identity and process list"] --> Kind{"Application identity?"}
+    Kind -->|"NoApp"| ClearNoApp["Return Clear"]
+    Kind -->|"App"| Under["Keep images strictly below install directory"]
+    Under --> Service["Remove service processes"]
+    Service --> Parent["Remove same-image parent entries"]
+    Parent --> Main["Apply derived main-image filter when available"]
+    Main --> Holders["Build Holder values"]
+    Holders --> Any{"Any holders?"}
+    Any -->|"No"| Clear["Return Clear"]
+    Any -->|"Yes"| Block["Return Blocked with Running holders"]

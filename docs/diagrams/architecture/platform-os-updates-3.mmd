@@ -1,0 +1,4 @@
+flowchart LR
+    Caller["Caller"] --> Boundary["read()"]
+    Boundary --> Gate{{"Non-Windows target?"}}
+    Gate -->|"yes"| NoneValue["None"]

@@ -1,0 +1,16 @@
+sequenceDiagram
+    participant Producer as "Client Component"
+    participant Subscriber as "Tracing Subscriber"
+    participant Layer as "MetricsLayer"
+    participant Visitor as "MetricVisitor"
+    participant Store as "MetricsStore"
+    participant Reader as "Metrics Reader"
+    Producer->>Subscriber: Emit tracing event with metric field
+    Subscriber->>Layer: Invoke on_event
+    Layer->>Visitor: Record event fields
+    Visitor-->>Layer: Return metric value and labels
+    Layer->>Store: Acquire write lock
+    Layer->>Store: Record or append metric
+    Store-->>Layer: Release write lock
+    Reader->>Store: Acquire read lock
+    Store-->>Reader: Return metric references

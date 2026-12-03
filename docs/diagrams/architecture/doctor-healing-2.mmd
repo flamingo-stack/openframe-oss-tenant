@@ -1,0 +1,11 @@
+flowchart TD
+    Start["Input CheckResult Values"] --> Scan["Scan Results In Order"]
+    Scan --> HasRemediation{{"Has Remediation?"}}
+    HasRemediation -->|"No"| Next["Continue To Next Result"]
+    HasRemediation -->|"Yes"| Seen{{"Already Collected?"}}
+    Seen -->|"Yes"| Next
+    Seen -->|"No"| Add["Append To Pending List"]
+    Add --> Next
+    Next --> More{{"More Results?"}}
+    More -->|"Yes"| Scan
+    More -->|"No"| Return["Return Ordered, Deduplicated List"]

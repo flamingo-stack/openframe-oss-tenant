@@ -1,0 +1,20 @@
+sequenceDiagram
+    participant Client as "OpenFrame Client"
+    participant Launcher as "Windows Launcher"
+    participant FS as "Filesystem"
+    participant PS as "PowerShell"
+    participant Watch as "Exit Watch Task"
+
+    Client->>Launcher: launch_updater(UpdaterParams)
+    Launcher->>FS: Resolve update staging directory
+    Launcher->>FS: Create staging directory
+    Launcher->>FS: Write BOM-prefixed .ps1 script
+    Launcher->>FS: Create updater output log
+    Launcher->>PS: Spawn with update arguments
+    PS-->>Launcher: Child process handle
+    Launcher->>Watch: Start wait task
+    Launcher-->>Client: LaunchedUpdater with exit watch
+    Watch->>PS: Wait for child exit
+    PS-->>Watch: ExitStatus
+    Watch->>FS: Read output log tail
+    Watch-->>Watch: Log early exit and output tail

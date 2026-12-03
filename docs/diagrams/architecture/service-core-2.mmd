@@ -1,0 +1,12 @@
+flowchart TD
+    Start["Install Requested"] --> Existing{{"Already Installed?"}}
+    Existing -->|"Yes"| Preserve["Preserve Machine Information"]
+    Preserve --> OldUninstall["Uninstall Previous Copy With Reinstall Marker"]
+    Existing -->|"No"| Health["Check Directory Health"]
+    OldUninstall --> Health
+    Health --> InitialConfig{{"Parameterized Install?"}}
+    InitialConfig -->|"Yes"| SaveConfig["Build And Save Initial Configuration"]
+    InitialConfig -->|"No"| Copy["Copy Client Binary"]
+    SaveConfig --> Copy
+    Copy --> Register["Register Platform Service"]
+    Register --> Complete["Installation Complete"]

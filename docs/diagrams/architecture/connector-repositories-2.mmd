@@ -1,0 +1,13 @@
+sequenceDiagram
+    participant Service as "Connector Service"
+    participant Repo as "Repository Proxy"
+    participant Mongo as "MongoDB"
+
+    Service->>Repo: Request connector state
+    Repo->>Mongo: Execute derived query
+    Mongo-->>Repo: Return documents or aggregate result
+    Repo-->>Service: Return typed result
+    Service->>Repo: Save or delete connector state
+    Repo->>Mongo: Execute persistence operation
+    Mongo-->>Repo: Confirm operation
+    Repo-->>Service: Return saved entity or count

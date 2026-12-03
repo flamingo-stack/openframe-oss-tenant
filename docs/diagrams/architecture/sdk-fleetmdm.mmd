@@ -1,0 +1,7 @@
+flowchart LR
+    Tenant["OpenFrame OSS Tenant"] -->|"Maven dependency 7.0.11"| FleetSdk["Fleet MDM SDK"]
+    FleetSdk --> Assigned["AssignedHost"]
+    FleetSdk --> Table["OsqueryTableSchema"]
+    Table --> Column["OsqueryColumnSchema"]
+    FleetMdm["Fleet MDM API"] -->|"JSON payloads"| Tenant
+    Tenant -->|"Jackson mapping"| FleetSdk

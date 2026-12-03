@@ -1,0 +1,9 @@
+stateDiagram-v2
+    [*] --> Downloaded
+    Downloaded --> Prepared: "Process stopped and backup created"
+    Prepared --> Applied: "Archive extracted and bundle verified"
+    Applied --> Finalized: "Backup removed and app launch attempted"
+    Prepared --> RolledBack: "Update fails after preparation"
+    Applied --> RolledBack: "Later update step requests rollback"
+    RolledBack --> [*]
+    Finalized --> [*]

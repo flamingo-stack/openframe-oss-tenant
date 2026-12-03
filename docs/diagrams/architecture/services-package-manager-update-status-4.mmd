@@ -1,0 +1,7 @@
+flowchart TD
+    Order["Pending Order"] -->|"Replaced"| Superseded["Failed: Superseded"]
+    Message["Incoming Update Message"] -->|"Refused"| Rejected["Failed: Rejected Reason"]
+    Superseded --> Build["Build Status Event"]
+    Rejected --> Build
+    Build --> Key["Event ID and Request ID"]
+    Key --> Durable["Durable Outbox Handoff"]

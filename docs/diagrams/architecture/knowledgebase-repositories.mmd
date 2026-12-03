@@ -1,0 +1,6 @@
+flowchart TD
+    Caller["Knowledge-base application caller"] --> Contract["CustomKnowledgeBaseItemRepository"]
+    Contract --> Query["Knowledge-base query implementation"]
+    Query --> Documents["KnowledgeBaseItem documents"]
+    Documents --> Mongo["MongoDB persistence"]
+    Contract --> Types["Filters, cursors, and article statuses"]

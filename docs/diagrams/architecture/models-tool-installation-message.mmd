@@ -1,0 +1,9 @@
+flowchart LR
+    ControlPlane["Control Plane Installation Request"] -->|"JSON message"| Message["ToolInstallationMessage"]
+    Message --> Assets["Asset Definitions"]
+    Message --> Installer["Tool Installation Service"]
+    Assets --> Downloader["Tool API or GitHub Download Path"]
+    Installer --> Commands["Install, Uninstall, and Run Arguments"]
+    Installer --> State["Installed Tool State"]
+    Overrides["Tool Version Overrides"] -->|"effective version"| Message
+    Overrides -->|"asset version override"| Assets

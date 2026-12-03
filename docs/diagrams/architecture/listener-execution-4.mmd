@@ -1,0 +1,9 @@
+flowchart TD
+    Received["Execution message received"] --> Journal["Journal batch"]
+    Journal -->|"accepted"| Mark["Mark script started"]
+    Mark --> Execute["Execute script"]
+    Execute --> Encode["Encode result within payload limit"]
+    Encode --> Complete["Complete journal entry"]
+    Complete --> Flush["Notify result flush"]
+    Journal -->|"already in flight"| Skip["Skip redelivery"]
+    Journal -->|"persistence error"| Direct["Execute and publish directly"]

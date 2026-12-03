@@ -1,0 +1,11 @@
+flowchart TD
+    Request["Token Lookup Request"] --> Choice{{"Lookup by access or refresh token?"}}
+    Choice -->|"access token"| AccessQuery["findByAccessToken(accessToken)"]
+    Choice -->|"refresh token"| RefreshQuery["findByRefreshToken(refreshToken)"]
+    AccessQuery --> DerivedAccess["Derived MongoDB property query"]
+    RefreshQuery --> DerivedRefresh["Derived MongoDB property query"]
+    DerivedAccess --> Result["Optional<OAuthToken>"]
+    DerivedRefresh --> Result
+    Result --> Match{{"Matching document found?"}}
+    Match -->|"yes"| Token["OAuthToken"]
+    Match -->|"no"| Empty["Optional.empty()"]

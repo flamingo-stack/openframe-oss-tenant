@@ -1,0 +1,8 @@
+flowchart LR
+    Reader["Windows Inventory Reader"] --> Model["Platform Os Updates Windows Model"]
+    Model --> Inventory["WindowsInventory"]
+    Inventory --> Gate["Windows Manageability Gate"]
+    Inventory --> Report["OS Updates Report"]
+    Report --> Message["OS Updates Message"]
+    Message --> Publisher["OS Updates Report Publisher"]
+    Model --> Serialization["Camel-Case JSON Serialization"]

@@ -1,0 +1,8 @@
+flowchart LR
+    Startup["OpenFrame Client Startup"] --> Processor["Services Registration Processor"]
+    Processor --> Config["Agent Configuration Service"]
+    Processor --> Registration["Agent Registration Service"]
+    Registration --> Client["Registration Client"]
+    Registration --> Device["Device Data Fetcher"]
+    Config --> ConfigFile["Secured Agent Configuration"]
+    Registration --> Credentials["Persisted Machine Credentials"]

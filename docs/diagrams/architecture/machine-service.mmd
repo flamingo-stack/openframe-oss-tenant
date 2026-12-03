@@ -1,0 +1,6 @@
+flowchart LR
+    Caller["Machine or agent workflow"] --> Gate["AgentVersion.isAtLeast()"]
+    Gate --> Result["Version gate result"]
+    Result --> Allowed["Continue when compatible"]
+    Result --> Blocked["Handle unsupported or missing version"]
+    Gate -.-> Dependency["Spring StringUtils.hasText"]

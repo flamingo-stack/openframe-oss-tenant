@@ -1,0 +1,28 @@
+sequenceDiagram
+    participant Runtime as Client Runtime
+    participant Monitor as PermissionMonitor
+    participant Timer as Tokio Interval
+    participant Directories as DirectoryManager
+    participant Metrics as MetricsStore
+
+    Runtime->>Monitor: start_monitoring()
+    Monitor->>Timer: Create interval
+    Timer-->>Monitor: Tick
+    Monitor->>Metrics: Record last-check gauge
+    Monitor->>Directories: perform_health_check()
+    alt Health check succeeds
+        Directories-->>Monitor: Ok
+        Monitor->>Runtime: Log successful check
+    else Health check fails
+        Directories-->>Monitor: Err
+        Monitor->>Metrics: Increment permission error counter
+        Monitor->>Directories: fix_permissions()
+        alt Repair succeeds
+            Directories-->>Monitor: Ok
+            Monitor->>Metrics: Increment permission fix counter
+        else Repair fails
+            Directories-->>Monitor: Err
+            Monitor->>Runtime: Log repair failure
+        end
+    end
+    Monitor->>Timer: Wait for next tick

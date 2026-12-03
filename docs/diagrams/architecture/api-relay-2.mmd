@@ -1,0 +1,15 @@
+sequenceDiagram
+    participant Client as "GraphQL Client"
+    participant Relay as "Relay Runtime"
+    participant Loader as "Node Loader"
+    participant Service as "Domain Service or Repository"
+    participant Store as "Data Store"
+
+    Client->>Relay: Request node by type and raw ID
+    Relay->>Loader: Load node
+    Loader->>Service: Delegate lookup
+    Service->>Store: Query domain data
+    Store-->>Service: Optional result
+    Service-->>Loader: Optional domain object
+    Loader-->>Relay: Resolved node or null
+    Relay-->>Client: GraphQL node response

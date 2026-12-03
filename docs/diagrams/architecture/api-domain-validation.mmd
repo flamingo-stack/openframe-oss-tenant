@@ -1,0 +1,6 @@
+flowchart LR
+    Consumer["API Service Consumer"] --> Contract["DomainExistenceValidator"]
+    Contract --> Default["DefaultDomainExistenceValidator"]
+    Default --> Decision["Returns false"]
+    Override["Tenant Validator Bean"] -.-> Contract
+    Override -.-> Default

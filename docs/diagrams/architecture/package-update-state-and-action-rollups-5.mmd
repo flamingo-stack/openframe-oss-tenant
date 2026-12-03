@@ -1,0 +1,9 @@
+flowchart LR
+    Action["Software Action Result"] -->|"executionId And tenantId"| Lookup["MongoDB Lookup"]
+    Executions["script_executions"] --> Lookup
+    Lookup --> Group["Group Device Execution Facts"]
+    Group --> Responded["Responded Machines"]
+    Group --> Waiting["Waiting Machines"]
+    Group --> Progress["In Progress Indicator"]
+    Group --> Failed["Failure Indicator"]
+    Group --> Times["First Dispatch And Last Finish"]

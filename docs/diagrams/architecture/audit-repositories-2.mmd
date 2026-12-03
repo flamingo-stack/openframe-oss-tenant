@@ -1,0 +1,4 @@
+flowchart TD
+    AuditEvent["AuditEvent"] -->|"Mapped entity"| RepositoryContract["AuditEventRepository"]
+    RepositoryContract -->|"Identifier type: String"| EntityId["Audit event identifier"]
+    RepositoryContract -->|"Inherited CRUD methods"| Persistence["MongoDB persistence"]

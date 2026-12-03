@@ -1,0 +1,20 @@
+sequenceDiagram
+    participant Client as OpenFrame Client
+    participant Rust as Cleanup Function
+    participant Stage as Update Staging Directory
+    participant PS as PowerShell Process
+    participant FS as Windows File System
+
+    Client->>Rust: Request binary cleanup
+    Rust->>Rust: Read current process ID
+    Rust->>Stage: Create staging directory
+    Rust->>Rust: Generate script content
+    Rust->>Stage: Write UUID-named script
+    Rust->>PS: Spawn hidden detached process
+    Rust-->>Client: Return success after spawn
+    PS->>Client: Poll process ID
+    Client-->>PS: Process exits
+    PS->>FS: Remove binary with retries
+    PS->>FS: Apply ownership and ACL fallback if needed
+    PS->>Stage: Remove script and empty directories
+    PS-->>PS: Exit

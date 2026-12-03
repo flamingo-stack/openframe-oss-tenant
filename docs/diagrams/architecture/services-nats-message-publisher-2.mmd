@@ -1,0 +1,14 @@
+sequenceDiagram
+    participant S as Caller Service
+    participant P as NatsMessagePublisher
+    participant M as NatsConnectionManager
+    participant N as NATS Client
+
+    S->>P: publish(subject, serializable payload)
+    P->>P: Serialize payload as JSON
+    P->>M: get_client()
+    M-->>P: Connected client or error
+    P->>N: publish(subject, JSON bytes)
+    P->>N: flush()
+    N-->>P: Publish and flush result
+    P-->>S: Result

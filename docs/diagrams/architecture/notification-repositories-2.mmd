@@ -1,0 +1,5 @@
+flowchart TD
+    Input["Notification documents"] --> Group["MongoDB group by category"]
+    Group --> Result["Aggregation result with _id and count"]
+    Result --> Map["Spring Data field mapping"]
+    Map --> Output["CategoryCount(category, count)"]

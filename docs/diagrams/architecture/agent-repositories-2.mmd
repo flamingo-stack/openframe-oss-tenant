@@ -1,0 +1,5 @@
+flowchart TD
+    Request["Service Requests Current Log Key"] --> Sort["Sort AgentLogKey Documents By createdAt Descending"]
+    Sort --> Select["Select First Document"]
+    Select --> Present["Return Optional With AgentLogKey"]
+    Select --> Empty["Return Optional.empty When No Document Exists"]

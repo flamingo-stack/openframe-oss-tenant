@@ -1,0 +1,11 @@
+flowchart LR
+    Bus["Command Message Bus"] --> Listener["Command Listener"]
+    Listener --> Handlers["Listener Command Handlers"]
+    Handlers --> Flags["Feature Flags Service"]
+    Handlers --> ToolInstall["Tool Installation Service"]
+    Handlers --> ToolUpdate["Tool Agent Update Service"]
+    Handlers --> ToolUninstall["Tool Uninstall Service"]
+    Handlers --> ClientUpdate["OpenFrame Client Update Service"]
+    Handlers --> Deactivation["Deactivation Service"]
+    Handlers --> Outcome["Command Outcome"]
+    Outcome --> Delivery["Delivery Result and Restart State"]

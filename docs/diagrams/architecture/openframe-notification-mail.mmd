@@ -1,0 +1,10 @@
+flowchart LR
+    Caller["OpenFrame application service"] --> Contract["EmailService contract"]
+    Config["Spring mail configuration"] --> Selection["Conditional provider selection"]
+    Contract --> Selection
+    Selection --> SMTP["SmtpEmailService"]
+    Selection --> HubSpot["HubspotApiEmailService"]
+    SMTP --> MailSender["JavaMailSender"]
+    MailSender --> SmtpServer["SMTP server"]
+    HubSpot --> WebClient["Configured WebClient"]
+    WebClient --> HubSpotApi["HubSpot Marketing API"]

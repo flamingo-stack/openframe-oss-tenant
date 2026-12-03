@@ -1,0 +1,10 @@
+flowchart LR
+    Client["GraphQL Client"] --> Gateway["GraphQL DGS Runtime"]
+    Gateway --> Fetchers["Api Datafetchers"]
+    Fetchers --> Validation["Validation and Relay ID Conversion"]
+    Fetchers --> Mappers["GraphQL Mappers"]
+    Fetchers --> Services["Domain Services"]
+    Fetchers --> Loaders["DataLoaders"]
+    Services --> Data["Repositories and Data Services"]
+    Loaders --> Data
+    Fetchers --> Audit["Authorization and Audit"]

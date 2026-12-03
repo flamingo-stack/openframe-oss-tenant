@@ -1,0 +1,9 @@
+flowchart LR
+    Caller["Ticket service or API caller"] --> Contract["CustomTicketRepository"]
+    Contract --> Impl["CustomTicketRepositoryImpl"]
+    Impl --> Scope["Tenant and owner scope"]
+    Scope --> Query["MongoDB Query and Aggregation"]
+    Query --> Mongo["TenantAwareMongoTemplate"]
+    Mongo --> Tickets["Ticket documents"]
+    Impl --> Publisher["Optional OutboxPublisher"]
+    Publisher --> Projections["Ticket aggregate projections"]

@@ -1,0 +1,6 @@
+flowchart TD
+    Start["Receive URL Path"] --> Read["Read Configured Server URL"]
+    Read --> Valid["Configuration Read Succeeds?"]
+    Valid -->|"No"| Fail["Return Configuration Error"]
+    Valid -->|"Yes"| Replace["Replace ${client.serverUrl} Occurrences"]
+    Replace --> Return["Return Resolved String"]

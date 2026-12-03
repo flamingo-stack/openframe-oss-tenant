@@ -1,0 +1,15 @@
+sequenceDiagram
+    participant Publisher as "Machine Publisher"
+    participant Projection as "Projection Runner"
+    participant Repository as "Ticket Projection Repository"
+    participant Machine as "Machine Repository"
+    participant Tickets as "Ticket Read Model"
+
+    Publisher->>Projection: Publish MachineEvent with tenant and machine IDs
+    Projection->>Repository: Update ticket device name
+    Repository-->>Tickets: Store preferred machine name
+    Projection->>Repository: Resolve current organization and archived status
+    Projection->>Machine: Load current machine state for reconciliation
+    Repository-->>Projection: Return affected ticket count or continuation ID
+    Machine-->>Projection: Return current machine records
+    Projection->>Tickets: Archive tickets opened under a former organization

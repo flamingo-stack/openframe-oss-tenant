@@ -1,0 +1,15 @@
+sequenceDiagram
+    participant Client as Caller
+    participant Module as Platform File Lock
+    participant RM as Restart Manager
+    Client->>Module: Query file or directory locks
+    Module->>RM: RmStartSession
+    RM-->>Module: Session handle and session key
+    Module->>RM: RmRegisterResources(paths)
+    RM-->>Module: Registration result
+    Module->>RM: RmGetList with no output buffer
+    RM-->>Module: Required holder count
+    Module->>RM: RmGetList with allocated RM_PROCESS_INFO buffer
+    RM-->>Module: Holder records
+    Module-->>Client: Mapped lock-holder result
+    Module->>RM: RmEndSession via SessionGuard

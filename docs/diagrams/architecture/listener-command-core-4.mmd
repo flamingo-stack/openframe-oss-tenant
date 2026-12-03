@@ -1,0 +1,10 @@
+stateDiagram-v2
+    [*] --> Listening
+    Listening --> Running: command accepted
+    Running --> AwaitingRestart: command requests restart
+    AwaitingRestart --> Restarted: process starts again
+    Restarted --> ResultReported: restart result reported
+    ResultReported --> Listening
+    Running --> Listening: outcome published
+    Listening --> Recovering: process starts with pending delivery
+    Recovering --> Listening: recovery complete

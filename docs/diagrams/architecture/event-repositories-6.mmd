@@ -1,0 +1,6 @@
+flowchart LR
+    Service["Tenant Application Service"] --> EventRepo["ExternalApplicationEventRepository"]
+    EventRepo --> EventDoc["ExternalApplicationEvent"]
+    EventRepo --> MongoConfig["Shared MongoDB Configuration"]
+    EventDoc --> Mongo["MongoDB"]
+    MongoConfig --> Mongo

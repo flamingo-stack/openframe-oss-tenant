@@ -1,0 +1,11 @@
+flowchart TD
+    Root["Api Datafetchers"] --> Domain["Domain Services"]
+    Root --> GraphQL["DGS and GraphQL DTOs"]
+    Root --> Identity["Relay ID Codec"]
+    Root --> Batch["DataLoaders"]
+    Root --> Security["Spring Security Principals"]
+    Root --> Auditing["Audit Runner"]
+    Domain --> Mongo["Mongo Data Services"]
+    Domain --> External["External APIs and Package Managers"]
+    Batch --> Mongo
+    GraphQL --> Connections["Cursor Connections"]

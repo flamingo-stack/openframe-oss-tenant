@@ -1,0 +1,10 @@
+flowchart LR
+    Admin["Administrator"] --> UserApi["User Endpoints"]
+    Admin --> InviteApi["Invitation Endpoints"]
+    Admin --> OrgApi["Organization Endpoints"]
+    UserApi --> UserService["UserService"]
+    InviteApi --> InviteService["InvitationService"]
+    OrgApi --> OrgService["Organization Services"]
+    UserService --> UserStore["User Repositories"]
+    InviteService --> MailStore["Invitation And Mail Infrastructure"]
+    OrgService --> OrgStore["Organization Repositories"]

@@ -1,0 +1,16 @@
+sequenceDiagram
+    participant Caller as "Tool Workflow"
+    participant Service as "InstalledToolsService"
+    participant Lock as "Writer Mutex"
+    participant File as "installed_tools.json"
+
+    Caller->>Service: save or set_state or delete
+    Service->>Lock: acquire
+    Lock-->>Service: guard
+    Service->>File: read current JSON
+    File-->>Service: records
+    Service->>Service: modify in memory
+    Service->>File: atomic write complete JSON
+    File-->>Service: write result
+    Service-->>Caller: Result
+    Service->>Lock: release

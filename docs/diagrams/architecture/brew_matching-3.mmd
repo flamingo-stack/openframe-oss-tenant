@@ -1,0 +1,19 @@
+flowchart LR
+    Start["Process Start"] --> Console["Configure Console"]
+    Console --> Parse["Parse CLI Arguments"]
+    Parse --> Runtime["Create Tokio Runtime"]
+    Runtime --> Choice{"Command Selected?"}
+    Choice -->|"Install"| Install["Install Handler"]
+    Choice -->|"Auth"| AuthCommand["Authentication Handler"]
+    Choice -->|"Doctor"| Doctor["Health Check Handler"]
+    Choice -->|"Uninstall"| Uninstall["Uninstall Handler"]
+    Choice -->|"Restart"| Restart["Restart Handler"]
+    Choice -->|"Run as service"| Service["Service Handler"]
+    Choice -->|"No command"| Legacy["Legacy Agent Handler"]
+    AuthCommand --> Result["Return Result"]
+    Install --> Result
+    Doctor --> Result
+    Uninstall --> Result
+    Restart --> Result
+    Service --> Result
+    Legacy --> Result

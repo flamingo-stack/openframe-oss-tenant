@@ -1,0 +1,8 @@
+flowchart TD
+    Search["Windows Update Search"] --> Applicable["ApplicableSet"]
+    Search --> Scan["ScanDates"]
+    HistoryRead["Windows Update History Read"] --> History["HistoryWindow"]
+    Applicable --> Classification["Definition And Upgrade Classification"]
+    History --> Filter["History Filtering"]
+    Classification --> Inventory["WindowsInventory"]
+    Filter --> Inventory

@@ -1,0 +1,12 @@
+sequenceDiagram
+    participant Client as Client Update Service
+    participant Core as Platform Updater Launcher Core
+    participant OS as Operating System Launcher
+    participant Updater as Updater Process
+    Client->>Core: Build UpdaterParams
+    Core->>OS: Call launch_updater
+    OS->>Updater: Start updater with update context
+    OS-->>Core: Return LaunchedUpdater
+    Core-->>Client: Return optional exit watcher
+    Updater-->>OS: Exit with status
+    OS-->>Client: Watch task resolves when observable

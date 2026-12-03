@@ -1,0 +1,15 @@
+sequenceDiagram
+    participant Publisher as "Ticket event publisher"
+    participant Projection as "TicketOnTimeEntriesProjection"
+    participant TimeRepo as "Time-entry projection repository"
+    participant TicketRepo as "Ticket projection repository"
+    participant Checker as "Reconciliation runner"
+
+    Publisher->>Projection: Publish tenant, ticketId, title
+    Projection->>TimeRepo: Update copied title for matching time entries
+    TimeRepo-->>Projection: Updated row count
+    Projection-->>Publisher: Projection application completes
+    Checker->>Projection: Reconcile projected views
+    Projection->>TicketRepo: Load current titles by tenant and ticket IDs
+    TicketRepo-->>Projection: Current ticket titles
+    Projection-->>Checker: ReconciliationResult with mismatches

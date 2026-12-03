@@ -1,0 +1,8 @@
+stateDiagram-v2
+    [*] --> NoPendingWipe
+    NoPendingWipe --> WipePending: startWipe for connected machine
+    WipePending --> PreviousState: takeBackWipe with matching request
+    WipePending --> Wiped: completeWipe within request window
+    WipePending --> Failed: failWipe within request window
+    Failed --> Wiped: completeWipe within request window
+    Wiped --> Wiped: repeat matching completion

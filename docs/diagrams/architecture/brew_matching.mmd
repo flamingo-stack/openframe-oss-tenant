@@ -1,0 +1,9 @@
+flowchart TD
+    Operator["Operator or Service Manager"] --> Cli["CLI Entry Point"]
+    Cli --> Dispatch["Command Dispatch"]
+    Dispatch --> Runtime["Tokio Runtime"]
+    Dispatch --> Auth["Auth Client"]
+    Dispatch --> Operations["Install, Doctor, Restart, or Service Operations"]
+    Auth --> TokenEndpoint["Tenant OAuth Token Endpoint"]
+    Auth --> TokenResponse["Agent Token Response"]
+    Matching["Software Matching Context"] -.-> Operations

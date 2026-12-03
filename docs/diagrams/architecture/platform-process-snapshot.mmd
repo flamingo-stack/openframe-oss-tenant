@@ -1,0 +1,8 @@
+flowchart LR
+    Client["OpenFrame Client"] --> Snapshot["Process Snapshot API"]
+    Snapshot --> Sysinfo["sysinfo Process Table"]
+    Sysinfo --> Image["Executable Image"]
+    Sysinfo --> Parent["Parent Process Image"]
+    Snapshot --> Session["Session Resolver"]
+    Session --> Windows["Windows ProcessIdToSessionId"]
+    Snapshot --> Records["RunningProcess Records"]

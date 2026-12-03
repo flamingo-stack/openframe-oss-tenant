@@ -1,0 +1,12 @@
+flowchart TD
+    State["Update State Service"] --> Context["UpdaterParams"]
+    Version["Target Version"] --> Context
+    Paths["Binary and Recovery Paths"] --> Context
+    Service["Service Identity"] --> Context
+    Mode{{"Rollback Only?"}} --> Context
+    Context --> Launch["launch_updater"]
+    Launch --> Update["Updater Process"]
+    Update --> StateFile["Persisted Update State"]
+    Update --> Marker["Boot Marker"]
+    Update --> Lkg["Last-Known-Good Data"]
+    Update --> Transcript["Update Transcript"]

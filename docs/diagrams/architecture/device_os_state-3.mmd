@@ -1,0 +1,8 @@
+flowchart LR
+    Discover["Discover Available Update"] --> Target["Associate Update With Device"]
+    Target --> ReadState["Read Device OS State"]
+    ReadState --> Decide["Evaluate Update Eligibility"]
+    Decide --> Dispatch["Dispatch Update"]
+    Dispatch --> RecordState["Persist New Device OS State"]
+    RecordState --> History["Record Update History"]
+    RecordState --> Observe["Observe Subsequent State"]

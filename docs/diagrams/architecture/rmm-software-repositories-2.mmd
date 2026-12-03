@@ -1,0 +1,8 @@
+flowchart TD
+    QueryInput["Software Title Query"] --> TenantFilter["Restrict to Tenant"]
+    TenantFilter --> DeviceFilter["Require Devices Count Greater Than Zero"]
+    DeviceFilter --> OptionalFilters["Apply Optional Filters"]
+    OptionalFilters --> CountQuery["Count Matching Software"]
+    OptionalFilters --> PageQuery["Apply Pageable"]
+    PageQuery --> SoftwarePage["Return Paged Software Titles"]
+    CountQuery --> SoftwarePage

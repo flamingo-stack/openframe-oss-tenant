@@ -1,0 +1,9 @@
+flowchart LR
+    External["Tenant APIs and Agent Messages"] --> Boundary["Controllers and Listeners"]
+    Boundary --> Services["Client Services"]
+    Services --> Domain["Core Models and State"]
+    Services --> Messaging["NATS and Kafka Messaging"]
+    Services --> Persistence["Repositories and Configuration"]
+    Services --> Platform["Platform and Executor Components"]
+    Platform --> OperatingSystem["Linux, macOS, and Windows"]
+    Services --> Observability["Logging, Metrics, and Diagnostics"]

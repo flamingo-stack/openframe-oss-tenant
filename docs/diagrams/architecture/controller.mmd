@@ -1,0 +1,12 @@
+flowchart TD
+    Client["OpenFrame Client or Agent"] --> Gateway["OpenFrame Gateway"]
+    Gateway --> AuthController["Agent Auth Controller"]
+    Gateway --> AgentControllerNode["Agent Controller"]
+    Gateway --> LogKeyController["Agent Log Key Controller"]
+    AuthController --> AuthService["Agent Auth Service"]
+    AgentControllerNode --> RegistrationService["Agent Registration Service"]
+    AgentControllerNode --> UninstallService["Agent Uninstall Service"]
+    LogKeyController --> LogKeyService["Agent Log Key Fetch Service"]
+    AuthService --> AuthResponse["Agent Token Response"]
+    RegistrationService --> RegistrationResponse["Agent Registration Response"]
+    LogKeyService --> LogKeyResponse["Agent Key Response"]

@@ -1,0 +1,12 @@
+flowchart TD
+    ClientService["OpenFrame client service"] --> FsApi["Utils Fs API"]
+    FsApi --> AtomicWrite["atomic_write"]
+    FsApi --> JsonRead["read_json"]
+    FsApi --> QuarantineRead["read_json_or_quarantine"]
+    AtomicWrite --> TempFile["Same-directory temporary file"]
+    TempFile --> Rename["Atomic rename or replacement"]
+    JsonRead --> Deserialize["Serde JSON deserialization"]
+    QuarantineRead --> Deserialize
+    Deserialize --> Parsed["Parsed value"]
+    Deserialize --> Corrupt["CorruptJson diagnostics"]
+    Corrupt --> Quarantine["Rename to .corrupt"]

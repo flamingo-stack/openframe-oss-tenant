@@ -1,0 +1,8 @@
+flowchart LR
+    Service["Assignment Application Service"] --> Contract["Custom Item Assignment Repository"]
+    Contract --> Implementation["Custom Item Assignment Repository Implementation"]
+    Implementation --> Support["Tenant Aware Repository Support"]
+    Support --> Template["Tenant Aware Mongo Template"]
+    Template --> Mongo["MongoDB Item Assignment Documents"]
+    Implementation --> Cursor["Cursor Position and Keyset Cursor"]
+    Implementation --> Domain["Assignment Item and Target Types"]

@@ -1,0 +1,14 @@
+flowchart TD
+    Inputs["Generated Plist Arguments"] --> Script["Bash Updater"]
+    Script --> Validate["Validate Files and Size"]
+    Validate --> Stop["Stop launchd Service"]
+    Stop --> Preserve["Move Current Binary to .prev"]
+    Preserve --> Swap["Copy Replacement and Set Permissions"]
+    Swap --> Start["Load Service Plist"]
+    Start --> Verify["Verify Boot Marker"]
+    Verify --> Complete["Stamp Verifying and Clean Up"]
+    Verify --> Rollback["Restore Reserve and Restart"]
+    Stop --> Preswap["Pre-Swap Failure"]
+    Validate --> Preswap
+    Swap --> Rollback
+    Start --> Rollback

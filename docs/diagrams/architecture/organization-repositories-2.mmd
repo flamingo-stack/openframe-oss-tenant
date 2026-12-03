@@ -1,0 +1,11 @@
+flowchart TD
+    Start["Receive base query and page parameters"] --> HasCursor{"Cursor supplied?"}
+    HasCursor -->|"No"| Limit["Apply page limit"]
+    HasCursor -->|"Yes"| Resolve["Resolve cursor for requested sort field"]
+    Resolve --> Valid{"Cursor valid?"}
+    Valid -->|"No"| Error["Throw InvalidCursorException"]
+    Valid -->|"Yes"| Keyset["Apply direction-aware keyset criteria"]
+    Keyset --> Limit
+    Limit --> Sort["Apply primary sort and _id tie-breaker"]
+    Sort --> Read["Read Organization documents"]
+    Read --> Finish["Return page"]

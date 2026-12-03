@@ -1,0 +1,14 @@
+sequenceDiagram
+    participant Registration as "Registration Policy"
+    participant AddressSource as "Address Policy Source"
+    participant DomainSource as "Domain Policy Source"
+    participant Mongo as "MongoDB"
+
+    Registration->>AddressSource: Check canonical email address
+    AddressSource->>Mongo: existsById(address)
+    Mongo-->>AddressSource: Match or no match
+    AddressSource-->>Registration: Blocked or allowed
+    Registration->>DomainSource: Check normalized domain
+    DomainSource->>Mongo: existsById(domain)
+    Mongo-->>DomainSource: Match or no match
+    DomainSource-->>Registration: Blocked or allowed

@@ -1,0 +1,11 @@
+stateDiagram-v2
+    [*] --> Bound
+    Bound --> Waiting: accept()
+    Waiting --> Connected: client connects
+    Connected --> ReplacementReady: create next pipe instance
+    ReplacementReady --> Validating: return Connection
+    Validating --> Answering: caller checks pass
+    Validating --> Rejected: caller check fails
+    Answering --> Closed: write payload completes
+    Rejected --> Closed: connection dropped
+    Closed --> Waiting: accept next connection

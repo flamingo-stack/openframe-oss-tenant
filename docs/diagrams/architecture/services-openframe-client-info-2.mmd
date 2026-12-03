@@ -1,0 +1,5 @@
+flowchart TD
+    Construct["Construct Service"] --> Resolve["Resolve Secured Directory"]
+    Resolve --> Ensure["Ensure Directory Exists"]
+    Ensure --> Join["Append openframe_client_info.json"]
+    Join --> Ready["Service Ready"]

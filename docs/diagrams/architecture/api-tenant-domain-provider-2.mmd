@@ -1,0 +1,8 @@
+flowchart TD
+    Start["currentTenantDomain()"] --> ReadContext["Read RequestContextHolder"]
+    ReadContext --> IsServlet{{"Servlet Request Context?"}}
+    IsServlet -->|"No"| EmptyNoRequest["Return Optional.empty()"]
+    IsServlet -->|"Yes"| ReadHeader["Read X-Tenant-Domain Header"]
+    ReadHeader --> HeaderPresent{{"Header Present?"}}
+    HeaderPresent -->|"No"| EmptyNoHeader["Return Optional.empty()"]
+    HeaderPresent -->|"Yes"| ReturnDomain["Return Optional.of(domain)"]

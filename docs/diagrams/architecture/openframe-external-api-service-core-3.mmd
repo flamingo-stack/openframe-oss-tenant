@@ -1,0 +1,9 @@
+flowchart TD
+    Request["External Request"] --> GatewayAuth["Gateway API-Key Authentication"]
+    GatewayAuth --> Identity["X-User-Id and X-Api-Key-Id"]
+    Identity --> Resolver["ApiCallerArgumentResolver"]
+    Resolver --> Controller["Resource Controller"]
+    Controller --> Filter["External Filter or Command Mapping"]
+    Filter --> Shared["openframe-api-lib Services"]
+    Shared --> Tenant["Tenant-Aware Data Services"]
+    Tenant --> Response["Mapped External DTO"]

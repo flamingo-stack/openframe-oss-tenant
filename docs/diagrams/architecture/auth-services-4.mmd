@@ -1,0 +1,10 @@
+flowchart TD
+    Failure["Authentication Failure"] --> Audit["Agent Auth Audit"]
+    Audit --> JwtFailure{"Bad JWT?"}
+    JwtFailure -->|"Yes"| Refused["Record Refused Outcome"]
+    JwtFailure -->|"No"| Resolve["Resolve Failure Outcome"]
+    Refused --> Record["Record DEVICE_AUTH_FAIL"]
+    Resolve --> Record
+    Failure --> Deleted{"Machine Deleted?"}
+    Deleted -->|"Yes"| Gone["Return 410 Gone"]
+    Deleted -->|"No"| Default["Continue Default Status Resolution"]

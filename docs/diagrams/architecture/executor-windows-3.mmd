@@ -1,0 +1,16 @@
+sequenceDiagram
+    participant E as Executor Windows
+    participant F as Script file
+    participant I as Interpreter runner
+    E->>F: Open generated script
+    alt File is readable
+        F-->>E: Open succeeds
+        E->>I: Launch with interpreter and flags
+    else Transient lock or access denial
+        F-->>E: Windows error 32, 33, or 5
+        E->>E: Wait 200 milliseconds
+        E->>F: Retry, up to three attempts
+    else Lock remains
+        F-->>E: Locked after retry budget
+        E-->>E: Return spawn error
+    end

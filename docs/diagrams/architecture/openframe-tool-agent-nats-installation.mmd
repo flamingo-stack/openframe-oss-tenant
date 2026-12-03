@@ -1,0 +1,10 @@
+flowchart LR
+    CommandFlow["Tool Installation Command Flow"] --> Resolver["Tool Command Params Resolver"]
+    Resolver --> Retriever["Tool Agent Registration Secret Retriever"]
+    Retriever --> IntegratedTool["Integrated Tool Configuration"]
+    IntegratedTool --> ToolUrl["Fleet MDM API URL"]
+    IntegratedTool --> Credentials["Fleet MDM API Credentials"]
+    Retriever --> FleetClient["Fleet MDM Client"]
+    FleetClient --> EnrollSecret["Fleet MDM Enroll Secret"]
+    EnrollSecret --> Resolver
+    Resolver --> ResolvedArgs["Resolved Command Arguments"]

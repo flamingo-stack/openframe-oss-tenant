@@ -1,0 +1,6 @@
+flowchart TD
+    InstallMessage["Tool Installation Message"] --> InstallationService["Tool Installation Service"]
+    InstallationService --> InstallationResult["Tool Installation Result"]
+    InstallationResult --> ResultStore["Result Store or Delivery Layer"]
+    InstallationService --> ToolState["Installed Tool Service"]
+    InstallationResult -.-> Identity["tool_agent_id"]

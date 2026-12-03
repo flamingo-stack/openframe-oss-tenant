@@ -1,0 +1,8 @@
+flowchart LR
+    Inventory["Windows Inventory"] --> Gate["Platform Os Updates Windows Gate"]
+    Gate --> Decision["Manageability Decision"]
+    Decision --> Report["OS Updates Report"]
+    Decision --> Workflow["OS Update Workflow"]
+    System["Windows System Facts"] --> Inventory
+    Management["Management Signals"] --> Inventory
+    Security["BitLocker And Write Filter Facts"] --> Inventory

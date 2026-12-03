@@ -1,0 +1,9 @@
+stateDiagram-v2
+    [*] --> Binding
+    Binding --> Serving: Bind succeeds
+    Binding --> Waiting: Bind fails
+    Waiting --> Binding: Three-second delay
+    Serving --> Handling: Connection accepted
+    Handling --> Serving: Caller task started
+    Serving --> Waiting: Accept fails
+    Waiting --> Binding: Retry

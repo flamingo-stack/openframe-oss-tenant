@@ -1,0 +1,27 @@
+sequenceDiagram
+    participant Runtime as OpenFrame Client Runtime
+    participant Processor as InitialAuthenticationProcessor
+    participant Config as AgentConfigurationService
+    participant Auth as AgentAuthService
+    participant Remote as Authentication Endpoint
+
+    Runtime->>Processor: process()
+    Processor->>Config: get_access_token()
+    Config-->>Processor: access token or read error
+    alt token read fails
+        Processor-->>Runtime: contextual error
+    else token is non-empty
+        Processor-->>Runtime: success, authentication skipped
+    else token is empty
+        loop until authentication succeeds
+            Processor->>Auth: authenticate_initial()
+            Auth->>Remote: authenticate
+            Remote-->>Auth: success or failure
+            Auth-->>Processor: result
+            alt authentication succeeds
+                Processor-->>Runtime: success
+            else authentication fails
+                Processor-->>Processor: log warning and wait 60 seconds
+            end
+        end
+    end

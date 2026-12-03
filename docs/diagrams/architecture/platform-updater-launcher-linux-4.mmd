@@ -1,0 +1,7 @@
+flowchart LR
+    Params["UpdaterParams"] --> Linux["launch_updater"]
+    Linux --> Tracing["tracing::info"]
+    Linux --> Error["anyhow::Error"]
+    Linux -.-> Systemd["systemd Service Restart, Planned"]
+    Linux -.-> Process["Updater Process, Not Spawned"]
+    Linux -.-> Watch["LaunchedUpdater, Not Returned"]

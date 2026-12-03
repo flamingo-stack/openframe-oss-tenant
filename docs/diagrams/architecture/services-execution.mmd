@@ -1,0 +1,10 @@
+flowchart LR
+    RequestSource["Client command or execution listener"] --> ExecutionService["ExecutionService"]
+    ExecutionService --> RequestModel["ExecutionRequest"]
+    ExecutionService --> PrivilegeResolution["Privilege resolution"]
+    PrivilegeResolution --> PlatformExecutor["Unix or Windows executor"]
+    PlatformExecutor --> ExecutionResult["Executor result"]
+    ExecutionResult --> RmmResult["RmmResult"]
+    RmmResult --> ResultDelivery["Result delivery pipeline"]
+    ExecutionService --> RunningState["RunningScripts"]
+    RunningState --> Lifecycle["Lifecycle coordination"]

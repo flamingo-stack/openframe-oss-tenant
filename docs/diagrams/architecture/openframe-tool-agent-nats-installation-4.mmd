@@ -1,0 +1,15 @@
+sequenceDiagram
+    participant Resolver as "Tool Command Params Resolver"
+    participant Retriever as "Fleet MDM Secret Retriever"
+    participant Tools as "Integrated Tool Service"
+    participant URLs as "Tool URL Service"
+    participant Fleet as "Fleet MDM Client"
+
+    Resolver->>Retriever: getSecret()
+    Retriever->>Tools: getToolByKey(fleetmdm-server)
+    Tools-->>Retriever: Integrated tool and credentials
+    Retriever->>URLs: getUrlByToolType(API)
+    URLs-->>Retriever: API URL and port
+    Retriever->>Fleet: Construct client with URL, API key, tenant ID
+    Fleet-->>Retriever: getEnrollSecret()
+    Retriever-->>Resolver: Enroll secret

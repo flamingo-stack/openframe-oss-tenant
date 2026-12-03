@@ -1,0 +1,12 @@
+flowchart TD
+    Config["Gateway OAuth Configuration"] --> ClientId["Client ID"]
+    Config --> Secret["Client Secret"]
+    ClientId --> Lookup["Lookup Registered Client"]
+    Secret --> Compare["Compare With Stored Hash"]
+    Lookup --> Decision{{"Client exists?"}}
+    Decision -->|"No"| Create["Create Confidential Client"]
+    Decision -->|"Yes"| Reconcile["Reconcile Grants, Auth Method, and Secret"]
+    Compare --> Reconcile
+    Create --> Store["Store Client With Encoded Secret"]
+    Reconcile --> Store
+    Store --> Auth["Authorization Server Uses Client"]

@@ -1,0 +1,14 @@
+flowchart LR
+    App["OpenFrame Service"] --> Spring["Spring Application Context"]
+    Spring --> Config["JwtSecurityConfig"]
+    Config --> KeySource["JwtConfig key source"]
+    KeySource --> PublicKey["RSA public key"]
+    KeySource --> PrivateKey["RSA private key"]
+    PublicKey --> Decoder["Nimbus JwtDecoder"]
+    PublicKey --> Jwk["RSA JWK"]
+    PrivateKey --> Jwk
+    Jwk --> Encoder["Nimbus JwtEncoder"]
+    Decoder --> Validate["JWT validation"]
+    Encoder --> Sign["JWT signing"]
+    Spring --> Observer["AccessDeniedObserver implementations"]
+    Observer --> Denied["Authorization failure handling"]

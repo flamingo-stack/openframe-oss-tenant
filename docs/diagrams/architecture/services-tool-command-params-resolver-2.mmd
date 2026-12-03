@@ -1,0 +1,14 @@
+flowchart TD
+    Start["Receive tool-agent ID and command arguments"] --> Detect["Detect standard placeholders"]
+    Detect --> Server{{"Server URL used?"}}
+    Server -->|"yes"| ReadServer["Read configured server host and prefix https://"]
+    Server -->|"no"| NoServer["Skip server configuration read"]
+    ReadServer --> Standard["Replace standard placeholders"]
+    NoServer --> Standard
+    Standard --> Token["Build secured shared-token path"]
+    Token --> Machine{{"Machine ID used?"}}
+    Machine -->|"yes"| ReadMachine["Read machine identifier"]
+    Machine -->|"no"| NoMachine["Skip machine configuration read"]
+    ReadMachine --> Assets["Replace asset-path placeholders"]
+    NoMachine --> Assets
+    Assets --> Result["Return resolved arguments"]

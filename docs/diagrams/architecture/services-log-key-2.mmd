@@ -1,0 +1,27 @@
+classDiagram
+    class LogKeyService {
+        +Client http_client
+        +String base_url
+        +InitialConfigurationService initial_config_service
+        +AgentConfigurationService agent_config_service
+        +DeactivationService deactivation
+        +RetryTiming timing
+        +Notify connect_failed
+        +new(...)
+        +connect_failed()
+        +start(RestartGate)
+    }
+    class InitialConfigurationService {
+        +get_log_key()
+        +save_log_key(key)
+        +clear_initial_key()
+    }
+    class AgentConfigurationService {
+        +get_access_token()
+    }
+    class DeactivationService {
+        +retry state
+    }
+    LogKeyService --> InitialConfigurationService
+    LogKeyService --> AgentConfigurationService
+    LogKeyService --> DeactivationService

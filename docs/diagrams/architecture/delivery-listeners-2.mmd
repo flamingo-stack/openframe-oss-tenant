@@ -1,0 +1,13 @@
+flowchart TD
+    Receive["Receive Kafka Dispatch"] --> Outer["Validate Message Envelope"]
+    Outer -->|"invalid"| RejectIncomplete["Record Incomplete Rejection"]
+    Outer -->|"valid"| Ref["Convert Delivery Reference"]
+    Ref --> RefCheck["Validate Type, Target, And Dispatch ID"]
+    RefCheck -->|"invalid"| RejectRef["Record Incomplete Rejection"]
+    RefCheck -->|"valid"| Duplicate["Check Processed Command Repository"]
+    Duplicate -->|"exists"| Skip["Record Duplicate And Skip"]
+    Duplicate -->|"new"| Resolve["Resolve Delivery Specification"]
+    Resolve --> Convert["Convert Command To Typed Payload"]
+    Convert --> Accept["Accept At Local Delivery Sink"]
+    Accept --> Save["Save Processed Command"]
+    Save --> Complete["Dispatch Complete"]

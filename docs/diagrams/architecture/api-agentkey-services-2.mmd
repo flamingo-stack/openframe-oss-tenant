@@ -1,0 +1,11 @@
+sequenceDiagram
+    participant Consumer as "API Consumer"
+    participant Provider as "LogAgentKeyProvider"
+    participant Service as "AgentLogKeyService"
+    participant Audit as "Audit Infrastructure"
+
+    Consumer->>Provider: current or rotate
+    Provider->>Audit: Record view or rotation action
+    Provider->>Service: Delegate operation
+    Service-->>Provider: AgentKeyResponse
+    Provider-->>Consumer: AgentKeyResponse

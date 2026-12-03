@@ -1,0 +1,26 @@
+sequenceDiagram
+    participant Caller as Restart caller
+    participant Service as ToolRestartService
+    participant Ops as ToolOps
+    participant Registry as InstalledToolsService
+    participant Kill as ToolKillService
+    participant Runner as ToolRunManager
+
+    Caller->>Service: restart_guarded(tool_agent_id)
+    Service->>Ops: try_lock(tool_agent_id)
+    Ops-->>Service: operation guard
+    Service->>Ops: mark_busy()
+    Service->>Registry: get_by_tool_agent_id(tool_agent_id)
+    Registry-->>Service: InstalledTool or none
+    alt tool is missing
+        Service-->>Caller: NotInstalled
+    else tool is installed
+        Service->>Kill: stop_installed_tool(tool, false)
+        alt service installation
+            Service->>Kill: start_service_tool(tool, service_name)
+        else supervised installation
+            Service->>Runner: run_new_tool(tool)
+        end
+        Service-->>Caller: Restarted
+    end
+    Service->>Ops: drop guard and clear busy state

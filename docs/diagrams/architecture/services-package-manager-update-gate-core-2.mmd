@@ -1,0 +1,8 @@
+flowchart TD
+    Start["Package Reference"] --> Kind{{"Supported Package Type?"}}
+    Kind -->|"Brew formula"| NoApp["AppIdentity::NoApp"]
+    Kind -->|"Windows Winget"| Winget["Windows Resolver"]
+    Kind -->|"macOS Brew cask"| Brew["macOS Resolver"]
+    Kind -->|"Anything else"| Unsupported["ManagerUnsupported"]
+    Winget --> Identity["Resolved App Identity"]
+    Brew --> Identity

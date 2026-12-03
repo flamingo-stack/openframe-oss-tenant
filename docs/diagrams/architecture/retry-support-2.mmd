@@ -1,0 +1,18 @@
+sequenceDiagram
+    participant Retry as Spring Retry
+    participant Listener as Retry Listener
+    participant Callback as Data Access Callback
+    participant Log as Logging Backend
+    Retry->>Callback: Execute update
+    Callback-->>Retry: Retryable exception
+    Retry->>Listener: onError(context, callback, throwable)
+    Listener->>Listener: Check exception type
+    Listener->>Log: WARN retry attempt, method, and failure
+    Retry->>Callback: Execute next attempt
+    alt Update succeeds
+        Retry->>Listener: close(context, callback, null)
+        Listener->>Log: INFO retry succeeded and count
+    else Retries are exhausted
+        Retry->>Listener: close(context, callback, final throwable)
+        Listener->>Log: ERROR stable marker and unsaved update
+    end

@@ -1,0 +1,10 @@
+flowchart LR
+    Backend["OpenFrame Backend"] -->|"package-update delivery"| Delivery["Client Delivery Envelope"]
+    Delivery --> Listener["Package Update Command Handler"]
+    Listener --> Model["PackageUpdateMessage"]
+    Model --> Manager["Package Manager Update Run Manager"]
+    Manager --> Orders["Package Update Order Store"]
+    Manager --> Gate["Update Gate"]
+    Manager --> Installer["Package Installation Workflow"]
+    Installer --> Status["Package Update Status Message"]
+    Status --> Publisher["Result And Status Publisher"]

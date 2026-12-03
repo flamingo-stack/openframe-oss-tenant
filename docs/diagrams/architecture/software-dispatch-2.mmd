@@ -1,0 +1,16 @@
+flowchart TD
+    Start["Software Operation"] --> Packages{"Packages Present?"}
+    Packages -->|"No"| Stop["Stop Without Dispatch"]
+    Packages -->|"Yes"| Manager{"Package Manager Usable?"}
+    Manager -->|"No"| SkipManager["Skip Operation"]
+    Manager -->|"Yes"| Script["Resolve Tenant Software Script"]
+    Script --> Found{"Script Found?"}
+    Found -->|"No"| SkipScript["Skip Package"]
+    Found -->|"Yes"| Platform["Check Device Platform And Package Manager"]
+    Platform --> Compatible{"Compatible Target?"}
+    Compatible -->|"No"| SkipPlatform["Skip Package Or Target"]
+    Compatible -->|"Yes"| Order{"Eligible For Update Order?"}
+    Order -->|"Yes"| Admin["Enable Policy And Dispatch Admin Update"]
+    Order -->|"No"| Queue["Save Queued Execution"]
+    Queue --> Publish["Publish Software Message"]
+    Publish --> Retry["Store Delivery Retry"]

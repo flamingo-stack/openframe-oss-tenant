@@ -1,0 +1,14 @@
+flowchart LR
+    TenantStart["Tenant Initial Setup"] --> Msp["MSP_SETUP"]
+    Msp --> Customers["CUSTOMERS_SETUP"]
+    Customers --> Devices["DEVICE_MANAGEMENT"]
+    Devices --> TenantMingo["MEET_MINGO"]
+
+    UserStart["User Get Started"] --> UserMingo["MEET_MINGO"]
+    UserMingo --> UserDevices["DEVICES"]
+    UserDevices --> Tickets["TICKETS"]
+    Tickets --> Scripting["SCRIPTING"]
+    Scripting --> Monitoring["MONITORING"]
+    Monitoring --> Logging["LOGGING"]
+    Logging --> Incidents["INCIDENTS"]
+    Incidents --> Knowledge["KNOWLEDGE_MANAGEMENT"]

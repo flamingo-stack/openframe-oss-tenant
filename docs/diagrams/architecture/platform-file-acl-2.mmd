@@ -1,0 +1,13 @@
+flowchart TD
+    Start["Windows Path"] --> Choice{{"Maintenance Or Protection?"}}
+    Choice -->|"Maintenance"| Writable["ensure_writable"]
+    Writable --> Clear["Clear Read-only, System, And Hidden Attributes"]
+    Clear --> Own["Take Ownership Recursively"]
+    Own --> Grant["Grant Full Control To Administrators And Local System"]
+    Grant --> WritableDone["Writable Attempt Complete"]
+    Choice -->|"Protection"| Harden["harden_executable"]
+    Harden --> AdminOwner["Set Administrators As Owner"]
+    AdminOwner --> RemoveInheritance["Remove Inherited Permissions"]
+    RemoveInheritance --> RestrictedGrant["System And Administrators: Full Control"]
+    RestrictedGrant --> UserGrant["Users: Read And Execute"]
+    UserGrant --> HardenDone["Hardening Attempt Complete"]

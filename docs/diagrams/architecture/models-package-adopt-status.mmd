@@ -1,0 +1,7 @@
+flowchart LR
+    Request["Package Adopt Request"] --> Processor["Package Adoption Processing"]
+    Processor --> State["AdoptState"]
+    State --> Message["PackageAdoptStatusMessage"]
+    Message --> Subject["package_adopt_status_subject"]
+    Subject --> Publisher["Client Message Publisher"]
+    Publisher --> Broker["Message Transport"]

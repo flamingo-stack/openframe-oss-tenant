@@ -1,0 +1,6 @@
+flowchart LR
+    Entry["Time Entry"] --> DateKey["UTC Started At Day Key"]
+    DateKey --> Created["Created At Tie Breaker"]
+    Created --> EntryId["MongoDB ID Tie Breaker"]
+    EntryId --> Cursor["Keyset Cursor"]
+    Cursor --> NextPage["Next Page Boundary"]

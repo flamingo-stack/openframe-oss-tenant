@@ -1,0 +1,10 @@
+flowchart TD
+    Online["Device becomes online or reconnects"] --> DeviceSweep["Device online dispatch"]
+    Online --> BundleSweep["Software bundle online dispatch"]
+    Online --> ScheduleSweep["Software schedule reconnect dispatch"]
+    DeviceSweep --> DeviceService["DeviceOnlineDispatchService"]
+    BundleSweep --> BundleService["SoftwareBundleOnlineDispatchService"]
+    ScheduleSweep --> ScheduleService["SoftwareScheduleOnlineDispatchService"]
+    DeviceService --> Delivery["RMM delivery work"]
+    BundleService --> Delivery
+    ScheduleService --> Delivery

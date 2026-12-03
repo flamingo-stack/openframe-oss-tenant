@@ -1,0 +1,7 @@
+stateDiagram-v2
+    [*] --> Idle
+    Idle --> Active: begin increments count
+    Active --> Active: another begin increments count
+    Active --> Active: one guard drops and count remains above zero
+    Active --> Idle: final guard drops
+    Idle --> [*]

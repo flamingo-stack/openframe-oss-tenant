@@ -1,0 +1,7 @@
+flowchart LR
+    Workflow["Tool Management Workflows"] --> Model["Models Installed Tool"]
+    Model --> Persistence["Installed Tools Persistence"]
+    Model --> Reporting["Installed Version Reporting"]
+    Model --> Execution["Tool Execution And Restart"]
+    Model --> Uninstall["Tool Uninstallation"]
+    Model --> Wire["JSON Wire Representation"]

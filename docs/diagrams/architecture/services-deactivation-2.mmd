@@ -1,0 +1,10 @@
+stateDiagram-v2
+    [*] --> Healthy
+    Healthy --> Healthy: "Transient status"
+    Healthy --> Healthy: "2xx resets counters"
+    Healthy --> Suspended: "Five consecutive 410s"
+    Healthy --> Suspended: "Five consecutive 403s"
+    Suspended --> Healthy: "2xx clears marker and restarts tools"
+    Suspended --> Suspended: "Probe receives 410 or 403"
+    Suspended --> Uninstalling: "Confirmed 410 reaches deadline"
+    Uninstalling --> Uninstalling: "Duplicate request ignored"

@@ -1,0 +1,8 @@
+flowchart TD
+    Tenant["OpenFrame OSS Tenant"] -->|"Consumes openframe_agent_lib v0.0.5"| Library["OpenFrame OSS Library"]
+    Library --> Client["OpenFrame Client"]
+    Client --> System["System Info"]
+    System --> Sysinfo["sysinfo"]
+    System --> SysInfo["sys-info"]
+    System --> Serde["serde"]
+    System --> Anyhow["anyhow"]

@@ -1,0 +1,12 @@
+sequenceDiagram
+    participant User
+    participant CLI
+    participant Model
+    participant Config
+
+    User->>CLI: Select a remote-access mode
+    CLI->>Model: Parse a ValueEnum value
+    Model-->>CLI: RemoteAccessMode or validation error
+    CLI->>Config: Save the selected mode
+    Config->>Model: Convert persisted name when loading
+    Model-->>Config: Known mode or None

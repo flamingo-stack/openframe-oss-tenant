@@ -1,0 +1,9 @@
+flowchart LR
+    MachineEvent["Machine Event"] --> NameProjection["Machine On Tickets Projection"]
+    MachineEvent --> OwnerProjection["Machine On Client Tickets Projection"]
+    NameProjection --> TicketRepo["Ticket Projection Repository"]
+    OwnerProjection --> TicketRepo
+    NameProjection --> MachineRepo["Machine Repository"]
+    OwnerProjection --> MachineRepo
+    TicketRepo --> TicketReadModel["Ticket Read Model"]
+    MachineRepo --> MachineStore["Machine Store"]

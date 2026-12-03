@@ -1,0 +1,5 @@
+flowchart LR
+    WriterA["Thread A: Latch::set()"] --> Shared["Arc<AtomicBool>"]
+    WriterB["Thread B: Latch::set()"] --> Shared
+    ReaderA["Thread C: Latch::is_set()"] --> Shared
+    ReaderB["Thread D: LatchView::is_set()"] --> Shared

@@ -1,0 +1,18 @@
+sequenceDiagram
+    participant Caller as "Uninstall Service"
+    participant Client as "Registration Client"
+    participant Platform as "Platform API"
+    Caller->>Client: "deregister(machine_info)"
+    Client->>Client: "Build uninstall URL and headers"
+    Client->>Client: "Create deletedAt JSON body"
+    Client->>Platform: "POST /clients/api/agents/uninstall"
+    alt "Successful status"
+        Platform-->>Client: "2xx response"
+        Client-->>Caller: "Deregistered"
+    else "Already gone status"
+        Platform-->>Client: "401, 403, 404, or 410"
+        Client-->>Caller: "AlreadyGone(status)"
+    else "Other failure"
+        Platform-->>Client: "Other error response"
+        Client-->>Caller: "Error with status and body"
+    end

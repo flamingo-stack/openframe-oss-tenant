@@ -1,0 +1,6 @@
+stateDiagram-v2
+    [*] --> Unpublished
+    Unpublished --> Published: Connection message accepted
+    Published --> Unpublished: Connection requires republishing
+    Published --> [*]
+    Unpublished --> [*]

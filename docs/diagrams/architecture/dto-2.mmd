@@ -1,0 +1,14 @@
+sequenceDiagram
+    participant Caller as "Client Service Caller"
+    participant Request as "CreateClientRequest"
+    participant Client as "Client Management Flow"
+    participant Agent as "Machine or Agent"
+    participant Message as "MetricsMessage"
+    participant Metrics as "Metrics Flow"
+
+    Caller->>Request: Populate grant types and scopes
+    Request->>Client: Submit client request payload
+    Client-->>Caller: Return processing result
+    Agent->>Message: Populate machine metrics and timestamp
+    Message->>Metrics: Publish telemetry message
+    Metrics-->>Caller: Expose or process telemetry outcome

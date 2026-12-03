@@ -1,0 +1,14 @@
+sequenceDiagram
+    participant Source as Update instruction source
+    participant Model as Client update message
+    participant Handler as Client update handler
+    participant Service as Client update service
+    participant Config as Download configuration
+    participant Updater as Updater workflow
+    Source->>Model: Construct or deserialize target version and configurations
+    Model-->>Handler: Provide typed update request
+    Handler->>Service: Forward update request
+    Service->>Config: Select configuration for current platform
+    Config-->>Service: Return applicable artifact metadata
+    Service->>Updater: Download, stage, and apply selected artifact
+    Updater-->>Service: Report update outcome

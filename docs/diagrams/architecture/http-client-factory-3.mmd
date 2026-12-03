@@ -1,0 +1,17 @@
+sequenceDiagram
+    participant Caller as Client Module
+    participant Factory as Http Client Factory
+    participant Headers as Header Map
+    participant Http as reqwest Client
+
+    Caller->>Factory: build_agent_http_client(machine_id, timeout, tls_policy)
+    Factory->>Headers: Convert machine_id to HeaderValue
+    alt Invalid header value
+        Headers-->>Factory: Conversion error
+        Factory-->>Caller: anyhow error with context
+    else Valid header value
+        Headers-->>Factory: Header value
+        Factory->>Http: Set default machine identity header
+        Http-->>Factory: Built client
+        Factory-->>Caller: Configured client
+    end

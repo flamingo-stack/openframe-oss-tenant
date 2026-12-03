@@ -1,0 +1,12 @@
+flowchart TD
+    Start["Client Starts"] --> Open["Open Result Store"]
+    Open --> Check["Read Journal Entries"]
+    Check --> Started{"Entry Started?"}
+    Started -->|"Yes"| Interrupted["Create Interrupted Result"]
+    Started -->|"No"| NotStarted["Create Not Started Result"]
+    Interrupted --> Encode["Encode Within Payload Limit"]
+    NotStarted --> Encode
+    Encode --> Complete["Write Outbox And Remove Journal Entry"]
+    Complete --> Next{"More Entries?"}
+    Next -->|"Yes"| Check
+    Next -->|"No"| Ready["Client Ready To Publish"]

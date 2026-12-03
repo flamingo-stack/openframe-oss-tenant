@@ -1,0 +1,22 @@
+sequenceDiagram
+    participant N as NATS
+    participant L as Execution Listener
+    participant P as Execution Message
+    participant E as Execution Service
+    participant R as Result Store
+    participant O as NATS Publisher
+
+    N->>L: Deliver execution payload
+    L->>P: Parse payload
+    P-->>L: Execution metadata and requests
+    L->>O: Publish receipt acknowledgement
+    L->>E: Execute each request
+    E-->>L: Return RMM result
+    alt Durable delivery enabled
+        L->>R: Journal batch
+        L->>R: Mark request started
+        L->>R: Complete result entry
+        L->>R: Notify flush worker
+    else Best-effort delivery
+        L->>O: Publish result with bounded retry
+    end

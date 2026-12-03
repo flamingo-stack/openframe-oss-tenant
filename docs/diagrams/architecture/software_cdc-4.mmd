@@ -1,0 +1,21 @@
+sequenceDiagram
+    participant Cdc as Debezium event
+    participant H as DeviceSoftwareHandler
+    participant R as FleetHostResolver
+    participant M as MachineFleetMembership
+    participant F as FleetHostSoftwareCache
+    participant Api as Fleet MDM API
+    participant Repo as Device software repository
+    participant P as Projection trigger
+    Cdc->>H: Deliver host_software change
+    H->>R: Resolve Fleet host ID
+    R-->>H: Return tenant and machine
+    H->>M: Check active Fleet membership
+    M-->>H: Accept or reject machine
+    H->>F: Load host software by tenant, host, commit
+    F->>Api: Fetch paginated host software
+    Api-->>F: Return software titles
+    F-->>H: Return complete inventory
+    H->>Repo: Read existing machine software
+    H->>Repo: Save changed rows and delete stale rows
+    H->>P: Invalidate affected titles and CVEs

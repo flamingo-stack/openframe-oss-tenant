@@ -1,0 +1,8 @@
+flowchart TD
+    Start["Schedule criteria"] --> Scope["Calculate platform scope"]
+    Scope --> Empty{{"Scope empty?"}}
+    Empty -->|"yes"| None["Return no devices"]
+    Empty -->|"no"| Filter["Build managed-device filter"]
+    Filter --> Optional["Apply organizations, device types, and package managers"]
+    Optional --> Query["Query machine repository"]
+    Query --> Result["Return IDs or count"]

@@ -1,0 +1,24 @@
+sequenceDiagram
+    participant Caller as Authentication Caller
+    participant Client as Auth Client
+    participant Http as HTTP Client
+    participant Gateway as Tenant Authorization Service
+    participant Deactivation as Deactivation Service
+
+    Caller->>Client: authenticate with credentials
+    Client->>Client: Build base URL plus /clients/oauth/token
+    Client->>Http: POST form encoded token request
+    Http->>Gateway: Send token request
+    Gateway-->>Http: HTTP status and response body
+    Http-->>Client: Response
+    Client->>Deactivation: on_gateway_status(status)
+    alt HTTP status is unsuccessful
+        Client-->>Caller: Error with status and, for secret flow, body
+    else HTTP status is successful
+        Client->>Client: Deserialize AgentTokenResponse
+        alt Response body is invalid
+            Client-->>Caller: Parse error
+        else Response body is valid
+            Client-->>Caller: AgentTokenResponse
+        end
+    end

@@ -1,0 +1,12 @@
+flowchart TD
+    TokenRequest["POST /oauth/token"] --> TokenService["Issue client token"]
+    TokenService --> Success["Token issued"]
+    TokenService --> Deleted["Machine deleted"]
+    TokenService --> Blocked["Tenant blocked"]
+    TokenService --> Invalid["Invalid argument"]
+    TokenService --> Unexpected["Unexpected failure"]
+    Success --> Ok["200 OK with token response"]
+    Deleted --> Gone["410 GONE with message"]
+    Blocked --> Forbidden["403 FORBIDDEN with message"]
+    Invalid --> Unauthorized["401 with message"]
+    Unexpected --> BadRequest["400 with server error description"]

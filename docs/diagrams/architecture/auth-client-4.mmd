@@ -1,0 +1,10 @@
+flowchart LR
+    Start["Authentication Attempt"] --> Request["Send Token Request"]
+    Request --> Status["Observe HTTP Status"]
+    Status --> Notify["Notify Deactivation Service"]
+    Notify --> Decision{{"HTTP Success?"}}
+    Decision -->|"No"| Failure["Return Authentication Error"]
+    Decision -->|"Yes"| Decode["Decode Agent Token Response"]
+    Decode --> Parsed{{"Body Valid?"}}
+    Parsed -->|"No"| ParseFailure["Return Parse Error"]
+    Parsed -->|"Yes"| Success["Return Token Response"]

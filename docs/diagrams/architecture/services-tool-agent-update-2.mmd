@@ -1,0 +1,10 @@
+flowchart TD
+    Message["Tool Agent Update Message"] --> ToolVersion["Target Tool Version"]
+    Message --> AssetList["Optional Asset Updates"]
+    AssetList --> AssetVersion["Target Asset Version"]
+    AssetList --> AssetConfig["OS Download Configurations"]
+    ToolVersion --> Decision["Version And Repair Decision"]
+    AssetVersion --> Decision
+    AssetConfig --> Decision
+    Decision --> Update["Apply Update"]
+    Decision --> Publish["Publish Installed Versions"]

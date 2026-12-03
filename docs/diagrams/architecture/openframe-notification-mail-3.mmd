@@ -1,0 +1,12 @@
+sequenceDiagram
+    participant App as OpenFrame application
+    participant Mail as EmailService implementation
+    participant Transport as Provider transport
+    participant Provider as External mail provider
+    App->>Mail: Invoke notification operation
+    Mail->>Mail: Resolve template and compose content
+    Mail->>Transport: Submit synchronous send request
+    Transport->>Provider: Deliver through SMTP or HubSpot API
+    Provider-->>Transport: Return provider response
+    Transport-->>Mail: Return or raise transport result
+    Mail-->>App: Return normally or propagate failure

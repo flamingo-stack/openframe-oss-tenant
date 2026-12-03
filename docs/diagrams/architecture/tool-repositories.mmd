@@ -1,0 +1,6 @@
+flowchart LR
+    Consumer["Higher-level OpenFrame service"] --> Contract["CustomIntegratedToolRepository"]
+    Contract --> Implementation["CustomIntegratedToolRepositoryImpl"]
+    Implementation --> Template["Spring Data MongoTemplate"]
+    Template --> Mongo["MongoDB IntegratedTool documents"]
+    Filter["ToolQueryFilter and search text"] --> Implementation

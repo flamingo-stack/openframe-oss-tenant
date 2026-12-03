@@ -1,0 +1,9 @@
+flowchart LR
+    App["OpenFrame Client Service"] --> Spring["Spring Application Context"]
+    Spring --> Password["Password Encoder Configuration"]
+    Spring --> Lock["ShedLock Configuration"]
+    Spring --> Delivery["Delivery Dispatch Listener Configuration"]
+    Password --> BCrypt["BCrypt Password Encoder"]
+    Lock --> Redis["Tenant-Scoped Redis Lock"]
+    Delivery --> Kafka["Kafka Delivery Dispatch Consumer"]
+    Delivery --> Metrics["Delivery Rejection Metrics"]

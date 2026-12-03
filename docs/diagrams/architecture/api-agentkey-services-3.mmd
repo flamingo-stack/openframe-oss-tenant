@@ -1,0 +1,8 @@
+flowchart TD
+    RegistrationRequest["Registration Key Request"] --> RegistrationProvider["RegistrationAgentKeyProvider"]
+    RegistrationProvider --> SecretService["AgentRegistrationSecretService"]
+    SecretService --> ActiveSecret["Active Registration Secret"]
+    SecretService --> NewSecret["Generated Registration Secret"]
+    ActiveSecret --> Mapper["toResponse"]
+    NewSecret --> Mapper
+    Mapper --> AgentResponse["AgentKeyResponse"]

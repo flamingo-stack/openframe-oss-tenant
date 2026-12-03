@@ -1,0 +1,24 @@
+sequenceDiagram
+    participant Caller as "Projection Caller"
+    participant Projector as "Software Projector"
+    participant Aggregation as "Device Software Aggregation"
+    participant Matcher as "Software Package Matcher"
+    participant Repository as "Software Repository"
+
+    Caller->>Projector: Project tenant and software title
+    Projector->>Aggregation: Roll up title
+    alt Rollup exists
+        Aggregation-->>Projector: Software title rollup
+        Projector->>Projector: Build installed program
+        Projector->>Projector: Check identity keys and match freshness
+        opt Keys changed or matches stale
+            Projector->>Matcher: Match package and adoption candidates
+            Matcher-->>Projector: Stored match results
+        end
+        Projector->>Repository: Save software read model
+        Projector-->>Caller: Device count
+    else Rollup missing
+        Aggregation-->>Projector: No rollup
+        Projector->>Repository: Delete software read model
+        Projector-->>Caller: Zero
+    end

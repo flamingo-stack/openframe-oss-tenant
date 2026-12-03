@@ -1,0 +1,7 @@
+flowchart TD
+    Registration["Agent Registration"] -->|"May establish client credentials"| AuthService["Agent Authentication Service"]
+    AuthService -->|"Uses token response model"| TokenResponse["AgentTokenResponse"]
+    TokenResponse -->|"Typed access and refresh data"| Configuration["Agent Configuration Service"]
+    Configuration -->|"Supplies stored credentials"| RefreshManager["Token Refresh Run Manager"]
+    RefreshManager -->|"Refresh operation"| AuthClient["Authentication Client"]
+    AuthClient -->|"Produces next response"| TokenResponse

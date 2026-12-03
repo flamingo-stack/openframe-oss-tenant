@@ -1,0 +1,7 @@
+flowchart LR
+    Raw["REG_SZ raw bytes"] --> Decode["UTF-16LE decode"]
+    Decode --> Inspect["Check for percent-delimited variables"]
+    Inspect --> Preserve["Preserve path text"]
+    Preserve --> Encode["UTF-16LE encode"]
+    Encode --> Metadata["Set registry type to REG_EXPAND_SZ"]
+    Metadata --> Expand["Windows expands variables when consumed"]

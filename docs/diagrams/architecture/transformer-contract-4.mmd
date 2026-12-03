@@ -1,0 +1,7 @@
+flowchart TD
+    Machine["Machine Identifier"] --> TransformInput["Transformation Inputs"]
+    Agent["Tool Agent Identifier"] --> TransformInput
+    Attempt["Final Attempt Flag"] --> TransformInput
+    TransformInput --> Transformer["ToolAgentIdTransformer"]
+    Transformer --> Output["Transformed Identifier"]
+    Output --> Registration["Agent Registration Processing"]

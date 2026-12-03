@@ -1,0 +1,6 @@
+flowchart TD
+    Start["Compare two package references"] --> SameWinget{"Both are Winget?"}
+    SameWinget -->|"Yes"| IgnoreCase["Compare IDs without case sensitivity"]
+    SameWinget -->|"No"| Exact["Use derived enum equality"]
+    IgnoreCase --> Result["Return match result"]
+    Exact --> Result

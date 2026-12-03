@@ -1,0 +1,8 @@
+sequenceDiagram
+    participant Caller as Application Caller
+    participant Repo as Event Repository
+    participant Mongo as MongoDB
+    Caller->>Repo: findByTypeAndTags(type, tags)
+    Repo->>Mongo: Match type and metadata.tags
+    Mongo-->>Repo: Matching event documents
+    Repo-->>Caller: List of ExternalApplicationEvent

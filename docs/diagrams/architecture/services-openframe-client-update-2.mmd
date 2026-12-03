@@ -1,0 +1,18 @@
+flowchart TD
+    Receive["Receive Update Request"] --> Reserve["Reserve Update Slot"]
+    Reserve --> Duplicate{{"Another Update Active?"}}
+    Duplicate -->|"Yes"| Reject["Reject For Redelivery"]
+    Duplicate -->|"No"| Conflict["Check Tool And Package Activity"]
+    Conflict --> Busy{{"Conflicting Work Active?"}}
+    Busy -->|"Yes"| Defer["Defer And Redeliver"]
+    Busy -->|"No"| Validate["Validate And Parse Version"]
+    Validate --> Current{{"Already Running Version?"}}
+    Current -->|"Yes"| Skip["Clear Pending Flag And Skip"]
+    Current -->|"No"| Downgrade["Apply Last Known Good Guard"]
+    Downgrade --> Download["Select And Download Current OS Asset"]
+    Download --> Stage["Stage Binary"]
+    Stage --> Verify["Verify Staged Version When Available"]
+    Verify --> Persist["Persist Updater Launched State"]
+    Persist --> Launch["Launch Platform Updater"]
+    Launch --> Shutdown["Signal Tool Shutdown"]
+    Shutdown --> Replace["Updater Stops Service And Replaces Binary"]

@@ -1,0 +1,8 @@
+flowchart TD
+    Request["ExecutionRequest"] --> Platform{{"Target platform"}}
+    Platform -->|"Unix"| UnixLevel["Map privilege level"]
+    Platform -->|"Windows"| WindowsPolicy["Evaluate privilege policy"]
+    UnixLevel --> UnixPrivilege["Privilege::Agent or Privilege::User"]
+    WindowsPolicy --> WindowsPrivilege["Privilege::ElevatedUser or base privilege"]
+    UnixPrivilege --> Params["ScriptParams"]
+    WindowsPrivilege --> Params

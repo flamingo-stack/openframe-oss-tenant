@@ -1,0 +1,7 @@
+flowchart TD
+    Start["Application starts"] --> FindBean{{"Custom AgentRegistrationProcessor exists?"}}
+    FindBean -->|"Yes"| Custom["Use application-provided processor"]
+    FindBean -->|"No"| Default["Register DefaultAgentRegistrationProcessor"]
+    Custom --> Invoke["Invoke post-registration hook"]
+    Default --> Invoke
+    Invoke --> Complete["Continue registration flow"]

@@ -1,0 +1,9 @@
+flowchart LR
+    Client["OpenFrame Client"] --> Publisher["Package Manager Report Publisher"]
+    Publisher --> Config["Agent Configuration Service"]
+    Publisher --> State["Package Manager State Resolver"]
+    State --> Managers["Manager Identifiers"]
+    State --> Console["Console User Detection"]
+    Publisher --> Dependencies["Dependency Presence Resolver"]
+    Publisher --> Nats["NATS Message Publisher"]
+    Nats --> Subject["machine.<machine-id>.package-managers"]

@@ -1,0 +1,19 @@
+sequenceDiagram
+    participant Caller as OpenFrame Client Caller
+    participant Acl as Platform File Acl
+    participant Windows as Windows Command Utilities
+    participant Fs as Windows Filesystem
+    Caller->>Acl: ensure_writable(path)
+    Acl->>Windows: Run attrib
+    Windows->>Fs: Clear restrictive attributes
+    Acl->>Windows: Run takeown
+    Windows->>Fs: Take ownership recursively
+    Acl->>Windows: Run icacls
+    Windows->>Fs: Grant maintenance permissions
+    Acl-->>Caller: Ok or warning logs
+    Caller->>Acl: harden_executable(path)
+    Acl->>Windows: Run takeown /A
+    Windows->>Fs: Set Administrators owner
+    Acl->>Windows: Run icacls
+    Windows->>Fs: Remove inheritance and apply explicit grants
+    Acl-->>Caller: Ok or warning logs

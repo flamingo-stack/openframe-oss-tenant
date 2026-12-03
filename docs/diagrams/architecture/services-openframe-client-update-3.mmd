@@ -1,0 +1,17 @@
+sequenceDiagram
+    participant S as Update Service
+    participant D as Download Service
+    participant V as Binary Version Probe
+    participant U as Updater Launcher
+    participant C as Client Service
+    S->>D: Select current OS configuration
+    D-->>S: Extracted binary bytes
+    S->>S: Write UUID-named staged binary
+    S->>V: Probe staged version
+    V-->>S: Matching, mismatching, or unavailable
+    S->>S: Save UpdaterLaunched state
+    S->>U: Launch with replacement parameters
+    U-->>S: Process handle and optional exit watch
+    S->>C: Signal tool supervision shutdown
+    U->>C: Stop service and replace executable
+    C-->>U: Restart under the new binary

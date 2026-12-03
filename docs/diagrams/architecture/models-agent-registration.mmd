@@ -1,0 +1,5 @@
+flowchart LR
+    Discovery["Device data discovery"] --> Request["AgentRegistrationRequest"]
+    Request --> Registration["Registration client"]
+    Registration --> Gateway["OpenFrame gateway"]
+    Gateway --> RegistrationService["Agent registration service"]

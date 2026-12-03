@@ -1,0 +1,7 @@
+flowchart TD
+    Start["Application Startup"] --> AgentConfig["Integrated Tool-Agent Configuration, Order 20"]
+    AgentConfig --> ClientConfig["OpenFrame Client Configuration, Order 30"]
+    ClientConfig --> ClientVersion["OpenFrame Client Version, Order 40"]
+    ClientVersion --> FeatureFlags["OpenFrame Client Feature Flags, Order 50"]
+    Start --> Secrets["Agent Log Key and Registration Secret"]
+    Start --> StreamsInit["NATS Stream Configuration"]

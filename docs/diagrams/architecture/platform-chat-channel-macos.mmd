@@ -1,0 +1,8 @@
+flowchart LR
+    ChatApp["OpenFrame Chat"] -->|"Unix domain socket"| Listener["Platform Chat Channel Macos"]
+    Listener --> Connection["Accepted Connection"]
+    Connection --> Caller["Peer Identity"]
+    Caller --> Session["Graphical Session Check"]
+    Caller --> Signature["Code Signature Check"]
+    Connection --> Answer["Payload Response"]
+    Answer --> ChatApp

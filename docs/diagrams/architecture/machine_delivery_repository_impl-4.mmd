@@ -1,0 +1,16 @@
+stateDiagram-v2
+    [*] --> PENDING
+    PENDING --> PUBLISHED: dispatch is published
+    PUBLISHED --> ACKED: matching agent acknowledgement
+    PUBLISHED --> DONE: matching completion
+    PUBLISHED --> FAILED: matching published failure
+    PUBLISHED --> PENDING: schedule rerun
+    ACKED --> DONE: matching completion
+    ACKED --> FAILED: matching failure
+    ACKED --> PENDING: schedule rerun
+    PENDING --> PUBLISHED: rerun publication
+    PUBLISHED --> PUBLISHED: postpone or republish
+    PUBLISHED --> CANCELLED: matching cancellation
+    DONE --> [*]
+    FAILED --> [*]
+    CANCELLED --> [*]

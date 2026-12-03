@@ -1,0 +1,12 @@
+flowchart TD
+    Start["Receive Updater Parameters"] --> Directory["Create Update Staging Directory"]
+    Directory --> WriteScript["Write Unique macOS Script"]
+    WriteScript --> Permissions["Set Executable Permissions"]
+    Permissions --> RemoveOld["Remove Previous launchd Job"]
+    RemoveOld --> Render["Render Updater Property List"]
+    Render --> WritePlist["Write Property List"]
+    WritePlist --> Load["Run launchctl load"]
+    Load --> Decision{{"Load Successful?"}}
+    Decision -->|"Yes"| Return["Return LaunchedUpdater"]
+    Decision -->|"No"| Error["Return launchctl Error"]
+    Return --> Job["launchd Continues Update Independently"]

@@ -1,0 +1,7 @@
+flowchart LR
+    UpdateService["Client Update Orchestration"] --> VersionService["Client Information Reconciliation"]
+    VersionService --> BinaryVersion["Platform Binary Version"]
+    BinaryVersion --> BinaryWriter["Binary Permission and Lock Helpers"]
+    BinaryVersion --> Executable["OpenFrame Client Executable"]
+    BinaryVersion --> Comparator["Version Comparator"]
+    BinaryVersion --> Tokio["Tokio Process and Timeout Runtime"]

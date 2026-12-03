@@ -1,0 +1,8 @@
+flowchart LR
+    Policy["Windows Update Policies"] --> Signals["ManagementSignals"]
+    Enrollment["MDM And Join State"] --> Signals
+    Services["Update Services And Start Types"] --> Signals
+    Security["BitLocker And Write Filter Facts"] --> Signals
+    Signals --> Gate["Manageability Evaluation"]
+    Gate --> Manageable["Manageable"]
+    Gate --> Blocked["Not Manageable With Reasons"]

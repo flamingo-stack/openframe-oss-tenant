@@ -1,0 +1,7 @@
+stateDiagram-v2
+    [*] --> Waiting
+    Waiting --> Done: update completes
+    Waiting --> Failed: update rejected
+    Waiting --> Failed: newer request supersedes order
+    Done --> [*]
+    Failed --> [*]

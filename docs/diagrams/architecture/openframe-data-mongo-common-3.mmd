@@ -1,0 +1,10 @@
+sequenceDiagram
+    participant caller as "Catalog Service"
+    participant repository as "Package Catalog Repository"
+    participant mongo as "MongoDB"
+    caller->>repository: searchByName(manager, query, order, cursor, limit)
+    repository->>mongo: Match manager and calculate score
+    mongo-->>repository: Ranked candidates
+    repository->>mongo: Apply cursor and request limit plus one
+    mongo-->>repository: Page, total, and hasMore candidate
+    repository-->>caller: PackageCatalogPage

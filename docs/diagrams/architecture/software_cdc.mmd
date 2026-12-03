@@ -1,0 +1,9 @@
+flowchart LR
+    FleetDb["Fleet MDM database"] --> Debezium["Debezium change event"]
+    Debezium --> Stream["OpenFrame stream service"]
+    Stream --> Handler["DeviceSoftwareHandler"]
+    Handler --> Resolver["FleetHostResolver"]
+    Handler --> FleetCache["FleetHostSoftwareCache"]
+    Handler --> Membership["MachineFleetMembership"]
+    Handler --> Mongo["Device software repository"]
+    Handler --> Projections["Software projection trigger"]

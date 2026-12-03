@@ -1,0 +1,7 @@
+flowchart LR
+    Orchestrator["OS Update Orchestration"] --> HistoryPort["History Repository Boundary"]
+    HistoryPort --> HistoryModule["Device Os Update History"]
+    HistoryModule --> Mongo["MongoDB"]
+    HistoryModule -.-> State["Device OS State"]
+    HistoryModule -.-> Catalog["OS Update Catalog"]
+    HistoryModule --> ReadModels["RMM Read Services"]

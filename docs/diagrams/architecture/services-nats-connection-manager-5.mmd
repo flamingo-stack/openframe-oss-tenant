@@ -1,0 +1,10 @@
+stateDiagram-v2
+    [*] --> Monitoring
+    Monitoring --> Monitoring: Byte counters change
+    Monitoring --> Grace: Suspension or scheduler gap
+    Grace --> Monitoring: Grace period ends
+    Monitoring --> Suspect: No byte activity reaches stall window
+    Suspect --> Monitoring: Activity resumes
+    Suspect --> Replacing: Client considered stalled
+    Replacing --> Monitoring: connect succeeds, window widens
+    Replacing --> Monitoring: connect fails, retry on next probe

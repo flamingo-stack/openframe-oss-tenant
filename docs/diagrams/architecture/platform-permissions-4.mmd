@@ -1,0 +1,9 @@
+flowchart TD
+    Operation["Client Operation"] --> Check["Check Required Capability"]
+    Check --> Allowed{{"Capability Available?"}}
+    Allowed -->|"Yes"| Perform["Perform Filesystem Or Process Operation"]
+    Allowed -->|"No"| Elevate["Request Elevation Or Report Remediation"]
+    Elevate --> Elevated{{"Elevation Successful?"}}
+    Elevated -->|"Yes"| Perform
+    Elevated -->|"No"| Report["Return Error Or Log Warning"]
+    Perform --> Verify["Optionally Verify Result"]

@@ -1,0 +1,11 @@
+flowchart LR
+    Caller["OpenFrame Client Update Flow"] --> Launcher["Platform Updater Launcher Windows"]
+    Launcher --> Params["UpdaterParams"]
+    Launcher --> Directory["Update Staging Directory"]
+    Launcher --> Script["Windows Update Script"]
+    Launcher --> PowerShell["PowerShell"]
+    PowerShell --> Target["Target Executable"]
+    PowerShell --> State["Update State and Boot Marker"]
+    PowerShell --> Transcript["Transcript and Output Logs"]
+    Launcher --> Result["LaunchedUpdater"]
+    Result --> Watcher["Exit Watch Task"]

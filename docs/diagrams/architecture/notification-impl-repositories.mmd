@@ -1,0 +1,8 @@
+flowchart TD
+    Application["OpenFrame application services"] --> Contracts["Notification repository contracts"]
+    Contracts --> Implementations["Notification Impl Repositories"]
+    Implementations --> Support["TenantAwareRepositorySupport"]
+    Support --> Template["TenantAwareMongoTemplate"]
+    Template --> Mongo["Tenant-isolated MongoDB"]
+    Implementations --> Documents["Notification documents and read-state models"]
+    Documents --> Mongo

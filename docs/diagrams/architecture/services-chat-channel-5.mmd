@@ -1,0 +1,10 @@
+flowchart LR
+    Listener["Listener"] --> Queue["Accepted connections"]
+    Queue --> Slots["Semaphore, eight permits"]
+    Slots --> Task1["Caller task"]
+    Slots --> Task2["Caller task"]
+    Slots --> TaskN["Up to eight tasks"]
+    Task1 --> Join["JoinSet cleanup"]
+    Task2 --> Join
+    TaskN --> Join
+    Join --> Slots

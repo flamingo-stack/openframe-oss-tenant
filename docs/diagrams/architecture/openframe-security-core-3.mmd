@@ -1,0 +1,12 @@
+flowchart TD
+    Library["OpenFrame OSS Library"] --> Artifact["openframe-security-core 7.0.11"]
+    Artifact --> Api["OpenFrame API"]
+    Artifact --> Auth["Authorization Server"]
+    Artifact --> Gateway["OpenFrame Gateway"]
+    Artifact --> Client["OpenFrame Client"]
+    Artifact --> External["External API"]
+    Api --> Runtime["Tenant Runtime"]
+    Auth --> Runtime
+    Gateway --> Runtime
+    Client --> Runtime
+    External --> Runtime

@@ -1,0 +1,7 @@
+flowchart LR
+    BuildConfig["Build Features And Version Environment"] -->|"Compile-time embedding"| OverrideTable["Models Tool Version Overrides"]
+    ToolFlow["Client Tool Installation Or Update Flow"] -->|"lookup(tool_key)"| OverrideTable
+    OverrideTable -->|"Some(static version)"| VersionResolver["Effective Version Resolution"]
+    OverrideTable -->|"None"| DefaultResolution["Default Or Remote Version Resolution"]
+    VersionResolver --> ToolFlow
+    DefaultResolution --> ToolFlow

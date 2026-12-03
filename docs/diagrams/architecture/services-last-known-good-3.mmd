@@ -1,0 +1,11 @@
+sequenceDiagram
+    participant Runtime as Client Runtime
+    participant Service as Last Known Good Service
+    participant Disk as Local Filesystem
+    Runtime->>Service: promote(version)
+    Service->>Disk: Copy running executable to temporary reserve
+    Service->>Disk: Flush temporary reserve
+    Service->>Disk: Rename temporary reserve to executable.lkg
+    Service->>Disk: Atomically write last_known_good.json
+    Disk-->>Service: Writes completed
+    Service-->>Runtime: Promotion successful

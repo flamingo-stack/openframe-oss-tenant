@@ -1,0 +1,7 @@
+flowchart LR
+    Provider["GatewayTenantDomainProvider"] --> Contract["RequestTenantDomainProvider"]
+    Provider --> ContextHolder["RequestContextHolder"]
+    ContextHolder --> Attributes["RequestAttributes"]
+    Attributes --> ServletAttributes["ServletRequestAttributes"]
+    ServletAttributes --> Request["HttpServletRequest"]
+    Request --> Header["X-Tenant-Domain"]

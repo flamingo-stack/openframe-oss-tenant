@@ -1,0 +1,17 @@
+flowchart TD
+    Begin["read_all(max_total)"] --> Order["Build primary-first rotating order"]
+    Order --> Active["Mark all sources active"]
+    Active --> Quota["Divide remaining budget among active sources"]
+    Quota --> ReadSource["Read one source quota"]
+    ReadSource --> Result{{"Entries returned?"}}
+    Result -->|"No"| Deactivate["Deactivate source for this call"]
+    Result -->|"Error"| LogError["Log error and deactivate source"]
+    Result -->|"Yes"| Collect["Collect entries and reduce budget"]
+    Collect --> Partial{{"Returned fewer than requested?"}}
+    Partial -->|"Yes"| Deactivate
+    Partial -->|"No"| More{{"Budget and active sources remain?"}}
+    Deactivate --> More
+    LogError --> More
+    More -->|"Yes"| Quota
+    More -->|"No"| Deduplicate["Deduplicate collected entries"]
+    Deduplicate --> Done["Return batch"]

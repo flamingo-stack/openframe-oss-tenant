@@ -1,0 +1,18 @@
+sequenceDiagram
+    participant Caller
+    participant Detector
+    participant Config as DownloadConfiguration
+    participant Platform as Platform lookup
+    participant Dirs as DirectoryManager
+
+    Caller->>Detector: detect_actual_installation(tool_id, config, directory_manager)
+    Detector->>Config: Read installation_type and service_name
+    Detector->>Platform: Check launch daemon or Windows service
+    Platform-->>Detector: Found or not found
+    alt Service found
+        Detector->>Dirs: get_tool_executable_path(tool_id, target_file_name)
+        Dirs-->>Detector: Executable path
+        Detector-->>Caller: Installation::Service
+    else Service not found or unsupported
+        Detector-->>Caller: None
+    end

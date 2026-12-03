@@ -1,0 +1,29 @@
+sequenceDiagram
+    participant Caller as Async Caller
+    participant Pool as TimedPermitPool
+    participant Sem as Tokio Semaphore
+    participant Task as Blocking Task
+
+    Caller->>Pool: call(what, timeout, closure)
+    Pool->>Sem: acquire_owned()
+    alt permit unavailable before timeout
+        Sem-->>Pool: acquisition timeout
+        Pool-->>Caller: Busy
+    else semaphore closed
+        Sem-->>Pool: AcquireError
+        Pool-->>Caller: Closed
+    else permit acquired
+        Sem-->>Pool: Owned permit
+        Pool->>Task: spawn_blocking(permit, closure)
+        alt closure completes in time
+            Task-->>Pool: value
+            Note over Task: permit is released when the closure returns
+            Pool-->>Caller: value
+        else async execution timeout
+            Pool-->>Caller: TimedOut
+            Note over Task: closure may continue while retaining the permit
+        else join failure
+            Task-->>Pool: JoinError
+            Pool-->>Caller: TaskFailed
+        end
+    end

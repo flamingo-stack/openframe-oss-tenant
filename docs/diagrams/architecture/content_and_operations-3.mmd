@@ -1,0 +1,13 @@
+sequenceDiagram
+    participant User as Authenticated Client
+    participant Api as OpenFrame API
+    participant Controller as Knowledge Base Image Controller
+    participant ImageService as Knowledge Base Image Service
+    participant Storage as Object Storage
+    User->>Api: POST /knowledge-base/images with metadata
+    Api->>Controller: Authenticate and validate request
+    Controller->>ImageService: Create upload for principal and file metadata
+    ImageService-->>Controller: Image identity and signed PUT URL
+    Controller-->>User: 201 Created with stable URL and upload URL
+    User->>Storage: Upload bytes to signed PUT URL
+    Storage-->>User: Upload result

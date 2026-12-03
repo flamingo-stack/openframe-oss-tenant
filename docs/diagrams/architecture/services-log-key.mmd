@@ -1,0 +1,8 @@
+flowchart LR
+    Stream["Log Stream"] -->|"connection failure"| Service["Services Log Key"]
+    Service -->|"access token"| AgentConfig["Agent Configuration Service"]
+    Service -->|"read and save key"| InitialConfig["Initial Configuration Service"]
+    Service -->|"retry policy and deactivation"| Deactivation["Deactivation Service"]
+    Service -->|"HTTP GET"| Backend["Agent Backend"]
+    Service -->|"restart request"| RestartGate["Restart Gate"]
+    RestartGate --> Client["OpenFrame Client"]

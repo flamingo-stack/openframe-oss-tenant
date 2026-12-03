@@ -1,0 +1,10 @@
+flowchart TD
+    Request["Client Update Request"] --> Validate["Validate Target Version"]
+    Validate --> Guard["Apply Version And Recovery Guards"]
+    Guard --> State["Record Updating State"]
+    State --> Launch["Invoke Linux Launcher"]
+    Launch --> Decision{{"Launcher Implemented?"}}
+    Decision -->|"No"| Failure["Return Launch Error"]
+    Decision -->|"Yes"| Watch["Return LaunchedUpdater"]
+    Failure --> Cleanup["Mark Failure And Clear Stale State"]
+    Watch --> Monitor["Monitor Update Or Service Restart"]

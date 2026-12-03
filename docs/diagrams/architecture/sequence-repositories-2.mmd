@@ -1,0 +1,12 @@
+sequenceDiagram
+    participant Caller as "Repository caller"
+    participant Impl as "Active implementation"
+    participant Mongo as "MongoDB template"
+    participant Document as "TenantSequence"
+
+    Caller->>Impl: getNextValue(sequenceName)
+    Impl->>Mongo: Query name and increment value
+    Mongo->>Document: findAndModify with upsert
+    Document-->>Mongo: Updated counter document
+    Mongo-->>Impl: Return new value
+    Impl-->>Caller: Integer sequence value

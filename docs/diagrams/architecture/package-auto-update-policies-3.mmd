@@ -1,0 +1,7 @@
+stateDiagram-v2
+    [*] --> DisabledOrAbsent
+    DisabledOrAbsent --> Enabled: Enable upsert
+    Enabled --> Enabled: Update settings
+    Enabled --> DisabledOrAbsent: Disable by software
+    Enabled --> DisabledOrAbsent: Disable conflicting policy
+    DisabledOrAbsent --> Enabled: Re-enable matching policy

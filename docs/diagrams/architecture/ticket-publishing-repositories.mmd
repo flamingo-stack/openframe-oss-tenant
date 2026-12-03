@@ -1,0 +1,6 @@
+flowchart LR
+    TicketSource["Ticket repository"] -->|"publishes TicketEvent"| Projection["TicketOnTimeEntriesProjection"]
+    Projection -->|"updates copied title"| TimeEntries["Time-entry projection repository"]
+    TimeEntries -->|"reads TimeEntryTicketView"| Reconcile["Reconciliation"]
+    Reconcile -->|"loads current titles"| TicketSource
+    Reconcile -->|"returns mismatches"| Result["ReconciliationResult"]

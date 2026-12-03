@@ -1,0 +1,16 @@
+classDiagram
+    class FeFeatureFlagsRepository {
+        <<interface>>
+        +findFirstBy() Optional~FeFeatureFlags~
+        +save(FeFeatureFlags) FeFeatureFlags
+        +findById(String) Optional~FeFeatureFlags~
+        +delete(FeFeatureFlags) void
+    }
+    class MongoRepository {
+        <<Spring Data contract>>
+    }
+    class FeFeatureFlags {
+        <<tenant-scoped document>>
+    }
+    FeFeatureFlagsRepository --|> MongoRepository
+    FeFeatureFlagsRepository ..> FeFeatureFlags : persists

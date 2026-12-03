@@ -1,0 +1,12 @@
+sequenceDiagram
+    participant ToolFlow as Tool Management Flow
+    participant Lookup as Models Tool Version Overrides
+    participant Build as Compiled Build Metadata
+    participant Resolver as Effective Version Resolver
+
+    ToolFlow->>Lookup: lookup(tool_key)
+    Lookup->>Build: Read enabled static match arm
+    Build-->>Lookup: Embedded version or no arm
+    Lookup-->>ToolFlow: Some(version) or None
+    ToolFlow->>Resolver: Apply override when present
+    Resolver-->>ToolFlow: Effective tool version

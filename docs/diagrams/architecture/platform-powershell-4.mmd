@@ -1,0 +1,8 @@
+flowchart LR
+    Input["Relative Executable Path"] --> Join["PathBuf Join"]
+    Environment["WINDIR or SystemRoot"] --> Join
+    Join --> Candidate["Candidate Absolute Path"]
+    Candidate --> Check["Filesystem File Check"]
+    Check -->|"Existing File"| Absolute["Absolute Path Result"]
+    Check -->|"Missing File"| Bare["Bare Name Result"]
+    BareInput["Fallback Name"] --> Bare

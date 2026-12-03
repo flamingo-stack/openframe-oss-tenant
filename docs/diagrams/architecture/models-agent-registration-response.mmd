@@ -1,0 +1,5 @@
+flowchart LR
+    RegistrationClient["Registration Client"] -->|"HTTP response JSON"| ResponseModel["Agent Registration Response"]
+    ResponseModel -->|"machine identity and credentials"| RegistrationService["Agent Registration Service"]
+    RegistrationService -->|"persist registration data"| ConfigurationService["Agent Configuration Service"]
+    ConfigurationService -->|"credentials for later authentication"| AuthService["Agent Auth Service"]

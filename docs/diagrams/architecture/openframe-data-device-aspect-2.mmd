@@ -1,0 +1,13 @@
+sequenceDiagram
+    participant Caller
+    participant Aspect as "MachineTagEventAspect"
+    participant Service as "MachineTagEventServiceImpl"
+    participant Repositories as "Device repositories"
+    participant Kafka as "Kafka producer"
+
+    Caller->>Aspect: save or update machine
+    Aspect->>Service: process machine after success
+    Service->>Repositories: load assignments and tags
+    Service->>Service: build MachinePinotMessage
+    Service->>Kafka: publish keyed by machine ID
+    Kafka-->>Caller: asynchronous delivery path

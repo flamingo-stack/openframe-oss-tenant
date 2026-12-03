@@ -1,0 +1,9 @@
+flowchart LR
+    Metadata["Download metadata"] --> Model["DownloadConfiguration"]
+    Model --> Selector["Operating-system selection"]
+    Model --> Layout["Archive layout decision"]
+    Model --> Override["Version URL override"]
+    Selector --> Download["Download workflow"]
+    Layout --> Download
+    Override --> Download
+    Download --> Install["Higher-level installation service"]

@@ -1,0 +1,7 @@
+flowchart LR
+    Rows["Installed Program Rows"] --> Strategies["Manager-Specific Matchers"]
+    Strategies --> Catalog["Package Catalog"]
+    Strategies --> Correlator["Program Package Correlator"]
+    Strategies --> Results["Ordered Package Matches"]
+    Catalog --> Results
+    Correlator --> Results

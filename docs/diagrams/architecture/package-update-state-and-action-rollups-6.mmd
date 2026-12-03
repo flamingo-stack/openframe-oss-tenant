@@ -1,0 +1,9 @@
+flowchart TD
+    Leaves["Execution Leaves Exist?"] -->|"No"| Stored["Use Stored Action Status"]
+    Leaves -->|"Yes"| Waiting["Any Waiting Device?"]
+    Waiting -->|"Yes"| WaitingStatus["WAITING"]
+    Waiting -->|"No"| Active["Any Queued Or Running Device?"]
+    Active -->|"Yes"| ActiveStatus["IN_PROGRESS"]
+    Active -->|"No"| Error["Any Script Error Or Failure?"]
+    Error -->|"Yes"| FailedStatus["FAILED"]
+    Error -->|"No"| Completed["COMPLETED"]

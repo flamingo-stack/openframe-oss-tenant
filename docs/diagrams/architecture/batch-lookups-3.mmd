@@ -1,0 +1,17 @@
+sequenceDiagram
+    participant Client as GraphQL Client
+    participant Api as OpenFrame API
+    participant Resolver as Field Resolver
+    participant Loader as DataLoader
+    participant Service as Domain Service
+    participant Store as Repository or Data Store
+    Client->>Api: Query parent records and related fields
+    Api->>Resolver: Resolve related fields
+    Resolver->>Loader: Enqueue keys by loader name
+    Loader->>Service: Submit one batch lookup
+    Service->>Store: Query documents or aggregate counts
+    Store-->>Service: Return matching records
+    Service-->>Loader: Return records or collections
+    Loader-->>Resolver: Restore key order and fill defaults
+    Resolver-->>Api: Complete GraphQL fields
+    Api-->>Client: Return response

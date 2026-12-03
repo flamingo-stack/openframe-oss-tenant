@@ -1,0 +1,9 @@
+flowchart TD
+    Bind["Bind Named Pipe"] --> Descriptor["Apply SYSTEM-Owned Security Descriptor"]
+    Descriptor --> Options["Configure Pipe Options"]
+    Options --> LocalOnly["Reject Remote Clients"]
+    Options --> FirstOnly["Claim First Pipe Instance"]
+    Options --> Direction["Inbound Connection and Outbound Response"]
+    LocalOnly --> Ready["Listener Ready"]
+    FirstOnly --> Ready
+    Direction --> Ready

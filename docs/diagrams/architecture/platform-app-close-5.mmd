@@ -1,0 +1,8 @@
+stateDiagram-v2
+    [*] --> LaunchRequested
+    LaunchRequested --> Relaunched: Launcher accepted request
+    LaunchRequested --> RelaunchFailed: User or session unavailable
+    LaunchRequested --> RelaunchFailed: Launch error
+    LaunchRequested --> RelaunchFailed: Unsupported target
+    Relaunched --> [*]
+    RelaunchFailed --> [*]

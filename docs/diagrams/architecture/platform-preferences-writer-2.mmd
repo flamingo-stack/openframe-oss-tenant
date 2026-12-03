@@ -1,0 +1,13 @@
+flowchart TD
+    Start["Read next argument"] --> Prefix{"Starts with --?"}
+    Prefix -->|"no"| Skip["Ignore argument"]
+    Skip --> More{"More arguments?"}
+    Prefix -->|"yes"| Next{"Next argument is a value?"}
+    Next -->|"yes"| EmitValue["Emit key and supplied value"]
+    EmitValue --> AdvanceTwo["Advance by two"]
+    Next -->|"no"| EmitFlag["Emit key with value 1"]
+    EmitFlag --> AdvanceOne["Advance by one"]
+    AdvanceTwo --> More
+    AdvanceOne --> More
+    More -->|"yes"| Start
+    More -->|"no"| Done["Return pairs"]

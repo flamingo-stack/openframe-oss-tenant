@@ -1,0 +1,20 @@
+sequenceDiagram
+    participant Service as "Organization service"
+    participant Repo as "CustomOrganizationRepository"
+    participant Mongo as "MongoTemplate"
+    participant Store as "MongoDB organization collection"
+
+    Service->>Repo: Build base query with filters and search
+    Repo->>Service: Return Query
+    Service->>Repo: Count base query
+    Repo->>Mongo: Count Organization documents
+    Mongo->>Store: Execute unpaged count
+    Store-->>Mongo: Return total
+    Mongo-->>Repo: Return total
+    Service->>Repo: Read page with cursor and sort
+    Repo->>Repo: Resolve cursor and apply keyset criteria
+    Repo->>Mongo: Find with limit and stable sort
+    Mongo->>Store: Execute paged query
+    Store-->>Mongo: Return page
+    Mongo-->>Repo: Return organizations
+    Repo-->>Service: Return page

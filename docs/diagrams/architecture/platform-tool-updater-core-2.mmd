@@ -1,0 +1,27 @@
+sequenceDiagram
+    participant Caller as Update Requester
+    participant Core as Platform Tool Updater Core
+    participant Impl as Selected Tool Updater
+    participant Download as GitHub Download Service
+    participant Process as Tool Kill Service
+    participant Files as Installation Files
+
+    Caller->>Core: run_update(tool, config, dependencies)
+    Core->>Core: create_updater(tool.installation)
+    Core->>Impl: fetch(tool, config)
+    Impl->>Download: download artifact
+    Download-->>Impl: fetched bytes
+    Core->>Impl: prepare(tool)
+    Impl->>Process: stop running tool
+    Process-->>Impl: update context
+    Core->>Impl: apply(tool, config, bytes)
+    Impl->>Files: write or install new artifact
+    alt apply succeeds
+        Core->>Impl: finalize(updated tool, context)
+        Impl-->>Core: success
+        Core-->>Caller: optional new installation
+    else apply fails
+        Core->>Impl: rollback(tool, context)
+        Impl->>Files: restore prior state
+        Core-->>Caller: update error
+    end

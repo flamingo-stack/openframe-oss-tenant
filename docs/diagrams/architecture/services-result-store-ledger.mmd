@@ -1,0 +1,8 @@
+flowchart LR
+    CommandService["Client Work Service"] -->|"accept delivery"| Ledger["Services Result Store Ledger"]
+    Ledger -->|"persist state"| Database["redb Result Store"]
+    Ledger -->|"settle result"| Outbox["Result Store Outbox"]
+    Outbox --> Runner["Result Outbox Run Manager"]
+    Runner --> Publisher["Result Publisher"]
+    Publisher --> Backend["Backend Delivery Endpoint"]
+    Ledger -->|"read and write sequence"| Sequence["Delivery Sequence Table"]

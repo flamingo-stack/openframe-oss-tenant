@@ -1,0 +1,23 @@
+sequenceDiagram
+    participant Orchestrator as "Tool Updater Core"
+    participant Updater as "GuiAppToolUpdater"
+    participant Download as "Download Service"
+    participant Process as "Tool Kill Service"
+    participant Disk as "Application File System"
+    participant User as "Console User Session"
+    Orchestrator->>Updater: fetch(tool, configuration)
+    Updater->>Download: download_archive(configuration)
+    Download-->>Updater: archive bytes
+    Orchestrator->>Updater: prepare(tool)
+    Updater->>Process: stop_installed_tool(tool, graceful=false)
+    Process-->>Updater: stopped or error
+    Updater->>Disk: move existing bundle to backup
+    Disk-->>Updater: optional backup path
+    Updater-->>Orchestrator: UpdateContext
+    Orchestrator->>Updater: apply(tool, configuration, bytes)
+    Updater->>Disk: extract archive into /Applications
+    Disk-->>Updater: new application bundle
+    Updater-->>Orchestrator: new GUI installation
+    Orchestrator->>Updater: finalize(tool, context)
+    Updater->>Disk: remove backup
+    Updater->>User: launch updated app as console user

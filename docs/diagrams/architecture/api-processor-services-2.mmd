@@ -1,0 +1,15 @@
+sequenceDiagram
+    participant Workflow as "API workflow"
+    participant Contract as "Processor contract"
+    participant Spring as "Spring bean"
+    participant Log as "Debug logger"
+
+    Workflow->>Contract: Complete primary operation
+    Contract->>Spring: Invoke lifecycle callback
+    alt Default bean selected
+        Spring->>Log: Record non-sensitive event details
+        Log-->>Spring: Logging completed
+    else Custom bean supplied
+        Spring->>Spring: Run deployment-specific behavior
+    end
+    Spring-->>Workflow: Return from callback

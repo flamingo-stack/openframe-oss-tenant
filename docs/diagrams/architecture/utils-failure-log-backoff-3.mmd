@@ -1,0 +1,6 @@
+flowchart TD
+    Start["Evaluate failure logging"] --> Count{"At least five failures?"}
+    Count -->|"No"| Every["Log this failure"]
+    Count -->|"Yes"| Duration{"Failure streak at least one hour?"}
+    Duration -->|"No"| TwoMinutes["Require two minutes since last log"]
+    Duration -->|"Yes"| OneHour["Require one hour since last log"]

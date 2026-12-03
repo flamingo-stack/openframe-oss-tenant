@@ -1,0 +1,8 @@
+flowchart LR
+    GraphQLClient["GraphQL Client"] -->|"clientFeatureFlags query"| DgsRuntime["Netflix DGS Runtime"]
+    DgsRuntime --> Fetcher["ClientFeatureFlagsDataFetcher"]
+    Fetcher --> ConfigService["OpenFrameClientConfigurationService"]
+    ConfigService --> TenantProvider["TenantIdProvider"]
+    ConfigService --> Repository["OpenFrameClientConfigurationRepository"]
+    Repository --> ConfigDocument["Tenant Client Configuration"]
+    Fetcher --> Response["List of ClientFeatureFlagResponse"]

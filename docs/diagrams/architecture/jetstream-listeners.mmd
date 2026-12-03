@@ -1,0 +1,11 @@
+flowchart LR
+    Nats["NATS JetStream"] --> ListenerBase["Abstract JetStream Push Listener"]
+    ListenerBase --> OsListener["Machine OS Updates Listener"]
+    ListenerBase --> PackageListener["Machine Package Managers Listener"]
+    ListenerBase --> AckListener["Script Execution Acknowledge Listener"]
+    OsListener --> OsFacade["Device OS Report Facade"]
+    PackageListener --> PackageService["Machine Package Managers Service"]
+    AckListener --> AckService["Script Execution Acknowledge Service"]
+    OsFacade --> ClientState["Client RMM State"]
+    PackageService --> ClientState
+    AckService --> DeliveryState["Execution Acknowledgement State"]

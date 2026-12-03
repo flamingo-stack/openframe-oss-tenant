@@ -1,0 +1,7 @@
+flowchart LR
+    AssetService["Tool Asset Orchestrator"] --> Configs["DownloadConfiguration List"]
+    DeviceInfo["Current Device OS"] --> Version["OsVersionNumber"]
+    Configs --> Gate["Services Tool Os Gate"]
+    Version --> Gate
+    Gate --> Decision["ToolChange Decision"]
+    Decision --> Install["Installation or Update Flow"]

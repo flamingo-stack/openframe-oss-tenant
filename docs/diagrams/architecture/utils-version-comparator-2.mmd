@@ -1,0 +1,8 @@
+flowchart TD
+    Start["Source and Target Strings"] --> Normalize["Trim Whitespace and Remove One v Prefix"]
+    Normalize --> Parse["Parse Both Values as Semantic Versions"]
+    Parse --> Valid{"Both Values Valid?"}
+    Valid -->|"No"| Invalid["Return None"]
+    Valid -->|"Yes"| Fields["Compare Major, Minor, Patch, and Pre-release"]
+    Fields --> Build["Ignore Build Metadata"]
+    Build --> Order["Return Ordering"]

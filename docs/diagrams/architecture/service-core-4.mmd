@@ -1,0 +1,11 @@
+stateDiagram-v2
+    [*] --> StartupChecks
+    StartupChecks --> AwaitingAuth: Configuration missing
+    StartupChecks --> ClientStarting: Configuration available
+    AwaitingAuth --> AwaitingAuth: Poll for configuration
+    AwaitingAuth --> ClientStarting: Configuration detected
+    ClientStarting --> Running: Client starts successfully
+    ClientStarting --> Failed: Construction or startup fails
+    Running --> Stopped: Shutdown requested
+    Failed --> [*]
+    Stopped --> [*]

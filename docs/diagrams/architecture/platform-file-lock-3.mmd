@@ -1,0 +1,14 @@
+flowchart TD
+    Start["Directory Query"] --> Enumerate["Recursively Read Directory"]
+    Enumerate --> Limit{{"Reached 1,024 Files?"}}
+    Limit -->|"No"| Add["Add Entry Path"]
+    Add --> Enumerate
+    Limit -->|"Yes"| Register["Register Collected Files"]
+    Enumerate --> Empty{{"No Regular Files?"}}
+    Empty -->|"Yes"| Fallback["Register Directory Path"]
+    Empty -->|"No"| Register
+    Fallback --> Register
+    Register --> Results["Read Restart Manager Holders"]
+    Results --> Sort["Sort By PID"]
+    Sort --> Dedupe["Deduplicate By PID"]
+    Dedupe --> Return["Return LockHolder List"]

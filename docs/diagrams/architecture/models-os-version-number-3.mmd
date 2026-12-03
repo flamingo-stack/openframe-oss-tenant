@@ -1,0 +1,8 @@
+sequenceDiagram
+    participant Wire as "Serialized data"
+    participant Serde as "Serde"
+    participant Model as "OsVersionNumber"
+    Wire->>Serde: "Read version string"
+    Serde->>Model: "TryFrom<String>"
+    Model-->>Serde: "Validated value or error"
+    Serde-->>Wire: "Write retained text as string"

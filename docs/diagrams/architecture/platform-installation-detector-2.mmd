@@ -1,0 +1,17 @@
+flowchart TD
+    Start["Receive tool configuration"] --> Type{"Installation type?"}
+    Type -->|"Service"| Name["Read configured service name"]
+    Type -->|"GuiApp"| NoGui["Return None"]
+    Type -->|"Standard"| NoStandard["Return None"]
+    Name --> Present{"Service name present?"}
+    Present -->|"No"| NoName["Return None"]
+    Present -->|"Yes"| Platform{"Supported platform?"}
+    Platform -->|"macOS"| LaunchDaemon["Check launch daemon plist"]
+    Platform -->|"Windows"| WindowsService["Check Windows service"]
+    Platform -->|"Other Unix"| OtherUnix["No service lookup"]
+    LaunchDaemon --> Found{"Service found?"}
+    WindowsService --> Found
+    OtherUnix --> Missing["Return None"]
+    Found -->|"No"| Missing
+    Found -->|"Yes"| Path["Resolve tool executable path"]
+    Path --> Detected["Return Installation::Service"]

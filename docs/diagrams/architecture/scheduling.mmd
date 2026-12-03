@@ -1,0 +1,8 @@
+flowchart LR
+    Scheduler["Client scheduler"] --> LocalService["DeviceLocalScheduleService"]
+    LocalService --> Occurrence["DeviceLocalOccurrence"]
+    LocalService --> Dispatcher["ScheduleFireDispatcher"]
+    LocalService --> Repositories["Schedule and device repositories"]
+    Dispatcher --> Execution["Execution records"]
+    Dispatcher --> Delivery["DeliveryRouter and NATS delivery"]
+    Delivery --> Device["Target device"]

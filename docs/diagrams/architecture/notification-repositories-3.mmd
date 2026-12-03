@@ -1,0 +1,10 @@
+sequenceDiagram
+    participant Query as Notification query
+    participant Mongo as MongoDB
+    participant Mapper as Spring Data mapper
+    participant Consumer as Notification consumer
+    Query->>Mongo: Execute category aggregation
+    Mongo-->>Mapper: Return _id and count
+    Mapper->>Mapper: Map _id to category
+    Mapper-->>Consumer: Provide CategoryCount
+    Consumer->>Consumer: Use category and count

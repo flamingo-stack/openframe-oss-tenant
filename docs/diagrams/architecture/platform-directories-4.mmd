@@ -1,0 +1,17 @@
+sequenceDiagram
+    participant Service as Client Service
+    participant Manager as DirectoryManager
+    participant FS as Filesystem
+    Service->>Manager: perform_health_check()
+    Manager->>FS: Create missing directories
+    Manager->>FS: Apply platform permissions
+    Manager->>FS: Apply secured-directory policy
+    Manager->>FS: Create and remove write-test file
+    Manager->>FS: Validate existence, mode, ownership, and access
+    alt Validation succeeds
+        Manager-->>Service: Ok
+    else Validation fails
+        Manager-->>Service: DirectoryError
+        Service->>Manager: fix_permissions()
+        Manager->>FS: Reapply directory policies
+    end

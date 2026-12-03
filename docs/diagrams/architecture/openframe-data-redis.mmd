@@ -1,0 +1,12 @@
+flowchart LR
+    App["OpenFrame API service"] --> Auto["Openframe Data Redis auto-configuration"]
+    Auto --> Props["Openframe Redis properties"]
+    Props --> Keys["Tenant-aware key builder"]
+    Auto --> Templates["Redis templates"]
+    Auto --> Cache["Redis cache manager"]
+    Auto --> Lettuce["Lettuce client customizer"]
+    Templates --> Redis["Redis or Valkey cluster"]
+    Cache --> Redis
+    Lettuce --> Redis
+    Keys --> Templates
+    Keys --> Cache

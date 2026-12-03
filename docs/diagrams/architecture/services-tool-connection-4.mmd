@@ -1,0 +1,12 @@
+sequenceDiagram
+    participant Manager as Tool Connection Processing Manager
+    participant Store as Tool Connection Service
+    participant Tools as Installed Tools Service
+    participant Publisher as Tool Connection Message Publisher
+    participant Nats as NATS Message Publisher
+    Manager->>Tools: Inspect installed tool state
+    Manager->>Store: Read or update connection records
+    Manager->>Manager: Coordinate running tools and wake signals
+    Manager->>Publisher: Publish connection message when required
+    Publisher->>Nats: Send message through NATS
+    Manager->>Store: Save resulting connection state

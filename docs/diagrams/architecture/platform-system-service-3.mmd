@@ -1,0 +1,20 @@
+sequenceDiagram
+    participant Workflow as Client Workflow
+    participant Module as Platform System Service
+    participant SCM as Windows SCM
+    participant Registry as Saved Actions Registry
+
+    Workflow->>Module: suspend_restart(service)
+    Module->>SCM: Read failure actions
+    Module->>Registry: Save original actions
+    Module->>SCM: Clear restart actions
+    Workflow->>Module: stop_service(service, policy)
+    Module->>SCM: Stop and poll
+    alt Stop completes
+        Workflow->>Module: suspension.restore()
+        Module->>SCM: Restore failure actions
+        Module->>Registry: Delete saved copy
+    else Stop or process is wedged
+        Module->>SCM: Force-stop or conditionally delete
+        Module->>Registry: Retain pending copy if restore fails
+    end

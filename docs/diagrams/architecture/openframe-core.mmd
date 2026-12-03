@@ -1,0 +1,12 @@
+flowchart LR
+    Services["OpenFrame Services"] --> Core["Openframe Core"]
+    Core --> Email["Email Domain Policy"]
+    Core --> Jackson["Jackson Compatibility"]
+    Core --> Extension["Asset URL Extension"]
+    Core --> Utilities["Shared Utilities"]
+    Email --> External["Disposable Domain API"]
+    Services --> Assets["Deployment Asset URL Provider"]
+    Assets -.-> Extension
+    Utilities --> Text["Text and String Helpers"]
+    Utilities --> Validation["Email and Tool Validation"]
+    Utilities --> Disconnect["Disconnect Classification"]

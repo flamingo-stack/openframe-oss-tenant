@@ -1,0 +1,8 @@
+stateDiagram-v2
+    [*] --> Available
+    Available --> Locked: try_lock succeeds
+    Available --> Available: try_lock returns Busy
+    Locked --> Busy: mark_busy
+    Busy --> Available: ToolOpGuard dropped
+    Busy --> Released: ToolOpGuard dropped
+    Released --> Available: release marker consumed

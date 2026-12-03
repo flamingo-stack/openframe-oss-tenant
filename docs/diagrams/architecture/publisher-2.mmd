@@ -1,0 +1,12 @@
+sequenceDiagram
+    participant Caller as Client Event Producer
+    participant Publisher as DefaultEventLogsPublisher
+    participant Producer as OssTenantRetryingKafkaProducer
+    participant Kafka as OSS Tenant Kafka
+    Caller->>Publisher: publish key, event, headers
+    Publisher->>Producer: publish topic, key, event, headers
+    Producer->>Kafka: Send event to configured topic
+    Kafka-->>Producer: Publish result or failure
+    Producer-->>Publisher: Return or propagate producer outcome
+    Publisher-->>Caller: Return or propagate outcome
+    Publisher->>Publisher: Write debug log after delegation

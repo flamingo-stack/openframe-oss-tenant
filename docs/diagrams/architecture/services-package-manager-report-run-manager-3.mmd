@@ -1,0 +1,18 @@
+sequenceDiagram
+    participant Timer as Scheduler
+    participant Manager as Report Run Manager
+    participant Publisher as Report Publisher
+    participant Config as Agent Configuration
+    participant Probe as Manager Probes
+    participant Nats as NATS Publisher
+
+    Timer->>Manager: Timer tick or wake notification
+    Manager->>Publisher: publish within timeout
+    Publisher->>Config: Read machine identifier
+    Config-->>Publisher: Machine identifier
+    Publisher->>Probe: Evaluate manager presence
+    Probe-->>Publisher: Manager states
+    Publisher->>Nats: Publish machine package-manager report
+    Nats-->>Publisher: Result
+    Publisher-->>Manager: Success or error
+    Manager-->>Timer: Continue scheduling

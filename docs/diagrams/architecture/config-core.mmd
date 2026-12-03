@@ -1,0 +1,7 @@
+flowchart LR
+    Client["OpenFrame Client"] --> Config["Config Core"]
+    Config --> Stop["Service and Process Stop Logic"]
+    Config --> Update["Binary Replacement and Restart Logic"]
+    Config --> Legacy["Legacy Serializable Logging Models"]
+    Stop --> Platform["Platform Service Adapters"]
+    Update --> Platform

@@ -1,0 +1,6 @@
+flowchart LR
+    Tenant["OpenFrame OSS Tenant"] --> ClientService["openframe-client service"]
+    ClientService --> Library["openframe-client-core 7.0.11"]
+    Library --> Controllers["Controller module"]
+    Controllers --> Services["Agent authentication and lifecycle services"]
+    Services --> Runtime["Configured security, data, and messaging runtime"]

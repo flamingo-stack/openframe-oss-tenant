@@ -1,0 +1,30 @@
+sequenceDiagram
+    participant EventBus as Spring Event Bus
+    participant Listener as Arming Listener
+    participant ScheduleRepo as Schedule Repository
+    participant Resolver as Target Resolver
+    participant DispatchRepo as Dispatch Repository
+    participant Store as Dispatch Store
+    EventBus->>Listener: DeviceCameOnlineEvent
+    Listener->>Listener: Read machine from event
+    alt Machine identity is incomplete
+        Listener-->>EventBus: Ignore event
+    else Machine identity is valid
+        Listener->>ScheduleRepo: Find active DEVICE_ONLINE schedules for tenant
+        ScheduleRepo-->>Listener: Schedule list
+        loop For each schedule
+            Listener->>Resolver: Match schedule criteria against machine
+            Resolver-->>Listener: Match result
+            alt Criteria match
+                Listener->>DispatchRepo: Find tenant, machine, and schedule dispatch
+                alt Dispatch already exists
+                    DispatchRepo-->>Listener: Existing dispatch
+                else Dispatch is absent
+                    Listener->>DispatchRepo: Save NEW first-online dispatch
+                    DispatchRepo->>Store: Persist sentinel
+                    Store-->>DispatchRepo: Saved or duplicate key
+                end
+            end
+        end
+        Listener-->>EventBus: Processing complete
+    end

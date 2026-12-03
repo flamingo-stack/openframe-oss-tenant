@@ -1,0 +1,6 @@
+flowchart TD
+    Input["Policy Template And Machine IDs"] --> Validate["Check Machine ID Collection"]
+    Validate --> Build["Build Criteria And Update"]
+    Build --> Bulk["Bulk Upsert Or Multi Document Update"]
+    Bulk --> Mongo["MongoDB Policy Documents"]
+    Mongo --> Result["Updated Documents Or Count"]

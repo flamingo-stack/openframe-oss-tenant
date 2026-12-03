@@ -1,0 +1,8 @@
+flowchart TD
+    InitArgs["Initialization arguments"] --> EndpointCheck{"Endpoint present?"}
+    EndpointCheck -->|"No"| NoShip["Do not create shipper"]
+    EndpointCheck -->|"Yes"| AgentCheck{"Agent ID present?"}
+    AgentCheck -->|"No"| NoShip
+    AgentCheck -->|"Yes"| Create["Construct LogShipper"]
+    Create --> Background["Start shipper background task"]
+    Background --> ShippingReady["Log shipping initialized"]

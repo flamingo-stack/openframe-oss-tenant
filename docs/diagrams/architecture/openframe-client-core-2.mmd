@@ -1,0 +1,16 @@
+sequenceDiagram
+    participant Server as OpenFrame Backend
+    participant Nats as NATS Connection Manager
+    participant Listener as Command Listener
+    participant Handler as Command Handler
+    participant Service as Client Service
+    participant Publisher as Result Publisher
+
+    Server->>Nats: Deliver machine command
+    Nats->>Listener: Receive message
+    Listener->>Handler: Dispatch typed command
+    Handler->>Service: Execute client operation
+    Service-->>Handler: Return outcome
+    Handler->>Publisher: Create delivery result
+    Publisher-->>Nats: Publish result
+    Nats-->>Server: Deliver outcome

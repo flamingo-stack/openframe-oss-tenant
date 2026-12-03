@@ -1,0 +1,18 @@
+sequenceDiagram
+    participant Caller as API Caller
+    participant Api as OpenFrame API
+    participant Client as Client Update Service
+    participant Tool as Tool Update Service
+    participant Agent as OpenFrame Client or Tool Agent
+    Caller->>Api: Submit client update request
+    Api->>Client: Pass machineIds
+    Client->>Agent: Deliver client update command
+    Agent-->>Client: Report delivery or execution outcome
+    Client-->>Api: Complete client update flow
+    Api-->>Caller: Return operation result
+    Caller->>Api: Submit tool update request
+    Api->>Tool: Pass machineIds and toolAgentId
+    Tool->>Agent: Deliver tool-agent update command
+    Agent-->>Tool: Report tool-agent outcome
+    Tool-->>Api: Build response items
+    Api-->>Caller: Return ForceToolAgentUpdateResponse

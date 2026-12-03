@@ -1,0 +1,11 @@
+stateDiagram-v2
+    [*] --> Unreported
+    Unreported --> Attempting: deregister_best_effort
+    Attempting --> Reported: Deregistered
+    Attempting --> Reported: AlreadyGone
+    Attempting --> Unreported: retryable failure
+    Unreported --> FinalAttempt: retry_if_unreported
+    FinalAttempt --> Reported: accepted or already gone
+    FinalAttempt --> Unreported: final failure
+    Reported --> [*]
+    Unreported --> [*]: uninstall continues

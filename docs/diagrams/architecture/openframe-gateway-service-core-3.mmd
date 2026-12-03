@@ -1,0 +1,18 @@
+sequenceDiagram
+    participant Client as "NATS WebSocket Client"
+    participant Filter as "NATS Session Filter"
+    participant Validator as "Ordered Validators"
+    participant Nats as "NATS Server"
+    Client->>Filter: "WebSocket frame"
+    Filter->>Filter: "Assemble complete command"
+    Filter->>Validator: "Validate command and session context"
+    alt allowed
+        Validator-->>Filter: "Allowed"
+        Filter->>Nats: "Original command bytes"
+    else refused
+        Validator-->>Filter: "Refused"
+        Filter-->>Client: "NATS permission error"
+    else protocol violation
+        Validator-->>Filter: "Close session"
+        Filter-->>Client: "Policy-violation close"
+    end

@@ -1,0 +1,36 @@
+flowchart LR
+    User["Browser, API Client, or Agent"] --> Gateway["OpenFrame Gateway"]
+    Gateway --> Auth["Authorization Server"]
+    Gateway --> Api["OpenFrame API"]
+    Gateway --> External["External API"]
+    Gateway --> Client["OpenFrame Client Service"]
+    Gateway --> Frontend["OpenFrame Frontend"]
+
+    Config["OpenFrame Config"] --> Api
+    Config --> Auth
+    Config --> Client
+    Config --> External
+    Config --> Management
+    Config --> Stream
+
+    Management["OpenFrame Management"] --> Mongo["MongoDB"]
+    Management --> Redis["Redis"]
+    Management --> Nats["NATS"]
+    Management --> Kafka["Kafka"]
+
+    Api --> Mongo
+    Api --> Redis
+    Api --> Kafka
+    Api --> Nats
+
+    Client --> Kafka
+    Client --> Nats
+    External --> Mongo
+    External --> Redis
+    Stream --> Kafka
+    Stream --> Mongo
+    Stream --> Pinot["Pinot"]
+
+    Agent["Managed Device Agent"] --> Client
+    Client --> Fleet["Fleet MDM"]
+    Client --> Mesh["MeshCentral"]

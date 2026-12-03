@@ -1,0 +1,9 @@
+flowchart TD
+    Request["Page Request"] --> Validate["Validate Sort And Cursor"]
+    Validate --> Base["Build Tenant, Owner, And Filter Criteria"]
+    Base --> Search["Add Optional Search Criteria"]
+    Search --> Cursor["Add Keyset Cursor Predicate"]
+    Cursor --> Query["Apply Direction And Limit"]
+    Query --> Fetch["Fetch Page Plus One Row"]
+    Fetch --> Encode["Encode Boundary Cursor"]
+    Encode --> Response["Return Items, Count, Facets, And Page Info"]

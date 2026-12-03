@@ -1,0 +1,6 @@
+flowchart TD
+    Source["Platform or remote version text"] --> Model["OsVersionNumber parser"]
+    Model --> Valid["Validated client model"]
+    Valid --> Rules["Version comparison or gating"]
+    Valid --> Report["Client report or message"]
+    Report --> Wire["String serialization"]

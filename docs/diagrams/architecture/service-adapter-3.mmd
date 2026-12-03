@@ -1,0 +1,8 @@
+flowchart TD
+    Config["ServiceConfig and RecoveryConfig"] --> Adapter["CrossPlatformServiceManager"]
+    Adapter --> ServiceManager["service-manager crate"]
+    Adapter --> Directories["Client Platform Directories"]
+    Adapter --> Plist["macOS plist serialization"]
+    Adapter --> Json["Linux advanced-options JSON"]
+    Adapter --> Windows["Windows SCM recovery API"]
+    ServiceManager --> Native["Operating-System Service Infrastructure"]

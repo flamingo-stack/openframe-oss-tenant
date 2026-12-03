@@ -1,0 +1,12 @@
+sequenceDiagram
+    participant Caller as Package Service
+    participant Support as Services Package Manager Support
+    participant Cache as OnceLock
+    participant Host as Operating System
+    participant Log as Tracing
+    Caller->>Support: is_supported(manager)
+    Support->>Cache: current()
+    Cache->>Host: Detect host specification on first call
+    Host-->>Cache: OsSpec
+    Support->>Log: Log all manager verdicts once
+    Support-->>Caller: true or false

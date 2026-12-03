@@ -1,0 +1,13 @@
+sequenceDiagram
+    participant Agent as "Endpoint agent"
+    participant Nats as "NATS subject"
+    participant Listener as "RMM result listener"
+    participant Parser as "RMM result parser"
+    participant Service as "RMM result service"
+
+    Agent->>Nats: Publish execution result
+    Nats->>Listener: Deliver matching subject
+    Listener->>Parser: Parse payload and message type
+    Parser-->>Listener: Typed result message
+    Listener->>Service: Process machine and result
+    Service-->>Listener: Complete domain handling

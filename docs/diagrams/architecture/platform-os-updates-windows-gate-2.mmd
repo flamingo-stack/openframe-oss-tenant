@@ -1,0 +1,13 @@
+flowchart TD
+    Start["Receive Windows Inventory"] --> System["Evaluate System Facts"]
+    System --> Channel{"Supported Channel?"}
+    Channel -->|"No"| UnsupportedEdition["Add Unsupported Edition"]
+    Channel -->|"Yes"| Build["Parse Current Build"]
+    Build --> BuildValid{"Build Supported?"}
+    BuildValid -->|"No Or Unreadable"| BuildReason["Add Version Or Readability Reason"]
+    BuildValid -->|"Yes"| Signals["Evaluate Management And Security Signals"]
+    UnsupportedEdition --> Signals
+    BuildReason --> Signals
+    Signals --> Reasons{"Any Reasons?"}
+    Reasons -->|"No"| Manageable["Return Manageable"]
+    Reasons -->|"Yes"| Blocked["Return Not Manageable With Reasons"]

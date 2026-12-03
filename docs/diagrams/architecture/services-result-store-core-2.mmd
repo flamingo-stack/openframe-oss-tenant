@@ -1,0 +1,12 @@
+stateDiagram-v2
+    [*] --> Journaled
+    Journaled --> Started
+    Started --> Completed
+    Started --> Recovered
+    Completed --> Outboxed
+    Recovered --> Outboxed
+    Outboxed --> Published
+    Published --> Removed
+    Outboxed --> Pruned
+    Removed --> [*]
+    Pruned --> [*]

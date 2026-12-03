@@ -1,0 +1,11 @@
+sequenceDiagram
+    participant Fetcher as Device Data Fetcher
+    participant Message as Hostname Report Message
+    participant Serializer as Serde Serializer
+    participant Publisher as Hostname Report Publisher
+    participant Transport as Message Transport
+    Fetcher->>Message: Provide hostname value
+    Message->>Serializer: Serialize hostname payload
+    Serializer-->>Publisher: Encoded report
+    Publisher->>Transport: Publish report
+    Transport-->>Publisher: Delivery result

@@ -1,0 +1,7 @@
+flowchart TD
+    Config["Client or installer configuration"] --> Cli["CLI-style strings"]
+    Cli --> Normalize["args_to_pairs"]
+    Normalize --> Domain["Application bundle preference domain"]
+    Domain --> Persist["write"]
+    Persist --> Applied["Preferences applied"]
+    Persist --> Error["Contextual error"]

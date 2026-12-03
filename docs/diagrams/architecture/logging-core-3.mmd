@@ -1,0 +1,14 @@
+sequenceDiagram
+    participant Caller as "Client Code"
+    participant Tracing as "Tracing Subscriber"
+    participant Layer as "JsonLayer"
+    participant Span as "Active Span Context"
+    participant Store as "Metrics Store"
+    participant File as "Log File"
+    participant Process as "Stdout or Stderr"
+    Caller->>Tracing: Emit span or event
+    Tracing->>Layer: on_new_span or on_event
+    Layer->>Span: Read enclosing fields
+    Layer->>Store: Record log_count by level
+    Layer->>File: Append serialized JSON
+    Layer->>Process: Write JSON by severity

@@ -1,0 +1,11 @@
+flowchart TD
+    Failure["Failed Automatic Update"] --> Eligible{{"Retryable and Under Limit?"}}
+    Eligible -->|"No"| KeepFailed["Keep Failed State"]
+    Eligible -->|"Yes"| Policy["Load Current Enabled Policy"]
+    Policy --> Match{{"Execution Still Matches?"}}
+    Match -->|"No"| Abandon["Do Not Retry"]
+    Match -->|"Yes"| Mark["Mark Retry Scheduled"]
+    Mark --> Updated{{"Policy Update Succeeded?"}}
+    Updated -->|"No"| Abandon
+    Updated -->|"Yes"| Schedule["Schedule Delivery After Backoff"]
+    Schedule --> Reset["Increment Retry and Reset Deadline"]

@@ -1,0 +1,5 @@
+flowchart TD
+    Start["Create SystemInfo"] --> Refresh["Configure CPU and memory refresh"]
+    Refresh --> Provider["Create sysinfo System"]
+    Provider --> Lock["Store System in Mutex"]
+    Lock --> Ready["Return initialized SystemInfo"]

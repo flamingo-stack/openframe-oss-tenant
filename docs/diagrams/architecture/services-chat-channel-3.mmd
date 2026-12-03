@@ -1,0 +1,12 @@
+flowchart TD
+    Accept["Accept connection"] --> Caller["Resolve platform caller"]
+    Caller --> Session["Check caller session"]
+    Session --> DevMode{{"Development mode?"}}
+    DevMode -->|"Yes"| Read["Read answer data"]
+    DevMode -->|"No"| Binary["Check installed chat binary"]
+    Binary --> Read
+    Read --> Ready{{"Token and machine ID available?"}}
+    Ready -->|"No"| NoAnswer["Close without answer"]
+    Ready -->|"Yes"| Serialize["Serialize ChatSettings as JSON"]
+    Serialize --> Write["Write response within two seconds"]
+    Write --> Done["Caller complete"]

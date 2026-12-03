@@ -1,0 +1,14 @@
+sequenceDiagram
+    participant Client as GraphQL client
+    participant Api as OpenFrame API
+    participant Enum as OrganizationSortField
+    participant Query as Organization query
+    participant Store as Organization data store
+    Client->>Api: Request organizations with sort field
+    Api->>Enum: Resolve typed sort value
+    Enum-->>Api: LAST_ACTIVITY
+    Api->>Query: Build organization query
+    Query->>Store: Apply last-activity ordering
+    Store-->>Query: Ordered organizations
+    Query-->>Api: Organization results
+    Api-->>Client: GraphQL response

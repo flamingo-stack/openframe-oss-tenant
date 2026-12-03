@@ -1,0 +1,11 @@
+stateDiagram-v2
+    [*] --> Open
+    Open --> Admitting: "try read lock and latch check"
+    Admitting --> Open: "read guard held"
+    Open --> Closing: "drain_and_request"
+    Closing --> Draining: "closing latch set"
+    Draining --> Waiting: "wait for write lock"
+    Waiting --> Polling: "command readers released"
+    Polling --> Polling: "activity remains and deadline remains"
+    Polling --> Signaled: "idle or deadline reached"
+    Signaled --> [*]

@@ -1,0 +1,10 @@
+flowchart TD
+    PageRequest["Page Request"] --> CursorCheck["Read Optional Cursor"]
+    CursorCheck --> HasTime{"Cursor Has Timestamp?"}
+    HasTime -->|"Yes"| Timed["Continue From Timestamp"]
+    HasTime -->|"No"| Missing["Continue In Missing-Time Range"]
+    Timed --> TieBreak["Use Object Identifier Tie-Breaker"]
+    Missing --> MissingId["Use Object Identifier Ordering"]
+    TieBreak --> Limit["Apply Page Limit"]
+    MissingId --> Limit
+    Limit --> Next["Encode Next Cursor"]

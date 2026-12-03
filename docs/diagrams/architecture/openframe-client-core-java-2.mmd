@@ -1,0 +1,16 @@
+sequenceDiagram
+    participant Agent as Endpoint Agent
+    participant Listener as Client Listener
+    participant Service as Client Service
+    participant Store as Persistence
+    participant Bus as NATS or Kafka
+    participant Executor as Platform Executor
+
+    Agent->>Listener: Send registration, status, or result message
+    Listener->>Service: Validate and delegate message
+    Service->>Store: Read or update client and device state
+    Service->>Executor: Run local command or platform operation
+    Executor-->>Service: Return execution result
+    Service->>Store: Record result and state transition
+    Service->>Bus: Publish status or delivery event
+    Bus-->>Agent: Deliver follow-up work or result

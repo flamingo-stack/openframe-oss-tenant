@@ -1,0 +1,9 @@
+flowchart LR
+    Registration["Registration Policy"] --> AddressSource["Stored Blocked Email Address Source"]
+    Registration --> DomainSource["Stored Blocked Email Domain Source"]
+    AddressSource --> AddressRepository["Blocked Email Address Repository"]
+    DomainSource --> DomainRepository["Blocked Email Domain Repository"]
+    AddressRepository --> Mongo["MongoDB"]
+    DomainRepository --> Mongo
+    AddressRepository --> AddressDocument["Blocked Email Address Document"]
+    DomainRepository --> DomainDocument["Blocked Email Domain Document"]

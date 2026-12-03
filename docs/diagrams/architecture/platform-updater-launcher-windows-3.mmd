@@ -1,0 +1,12 @@
+stateDiagram-v2
+    [*] --> Preparing
+    Preparing --> ScriptReady: staging and script write succeed
+    Preparing --> Failed: filesystem preparation fails
+    ScriptReady --> Spawned: PowerShell starts
+    ScriptReady --> Failed: process spawn fails
+    Spawned --> Watching: child handle returned
+    Watching --> EarlyExitObserved: child exits while client lives
+    Watching --> TrackingLost: wait fails
+    EarlyExitObserved --> [*]
+    TrackingLost --> [*]
+    Failed --> [*]

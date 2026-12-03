@@ -1,0 +1,32 @@
+classDiagram
+    class DeviceDataFetcher {
+        +new() DeviceDataFetcher
+        +get_hostname() Option~String~
+        +get_timezone() Option~String~
+        +get_agent_version() Option~String~
+        +get_os_type() String
+        -is_valid_hostname(name) bool
+        -scutil_get(key) Option~String~
+    }
+
+    class HostnameProvider {
+        +kernel_hostname()
+        +macOS_scutil_fallbacks()
+    }
+
+    class TimezoneProvider {
+        +get_timezone()
+    }
+
+    class BuildMetadata {
+        +OPENFRAME_VERSION
+    }
+
+    class TargetConfiguration {
+        +target_os
+    }
+
+    DeviceDataFetcher --> HostnameProvider : queries
+    DeviceDataFetcher --> TimezoneProvider : queries
+    DeviceDataFetcher --> BuildMetadata : reads
+    DeviceDataFetcher --> TargetConfiguration : evaluates

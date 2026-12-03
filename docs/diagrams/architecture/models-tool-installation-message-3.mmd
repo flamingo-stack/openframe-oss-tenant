@@ -1,0 +1,13 @@
+sequenceDiagram
+    participant Handler as "Command Handler"
+    participant Model as "ToolInstallationMessage"
+    participant Selector as "Platform Selector"
+    participant Asset as "Asset"
+    participant Installer as "Tool Installation Service"
+    Handler->>Model: Deserialize camelCase payload
+    Model-->>Selector: Expose download configurations and assets
+    Selector->>Asset: Test local filename configurations
+    Asset-->>Selector: Return matching filename
+    Selector->>Model: Resolve effective versions
+    Model-->>Installer: Provide selected installation inputs
+    Installer-->>Handler: Report installation outcome

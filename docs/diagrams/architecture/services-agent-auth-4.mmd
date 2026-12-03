@@ -1,0 +1,6 @@
+flowchart TD
+    AgentAuth["AgentAuthService"] -->|"reads credentials"| AgentConfig["AgentConfigurationService"]
+    AgentAuth -->|"calls authentication"| AuthClientNode["AuthClient"]
+    AgentAuth -->|"persists token pair"| AgentConfig
+    AgentAuth -->|"publishes access token"| SharedTokenNode["SharedTokenService"]
+    AuthClientNode -->|"returns token response"| AgentAuth

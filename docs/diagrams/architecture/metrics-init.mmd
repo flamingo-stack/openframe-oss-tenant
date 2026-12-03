@@ -1,0 +1,6 @@
+flowchart LR
+    ClientStartup["OpenFrame Client Startup"] --> MetricsInit["Metrics Init::init"]
+    MetricsInit --> TraceLayer["Tracing Subscriber"]
+    MetricsInit --> MetricsReady["Initialization Succeeds"]
+    MetricsStore["Client Metrics Layer"] --> MetricsReady
+    TraceLayer --> LogDestination["Configured Log Destination"]

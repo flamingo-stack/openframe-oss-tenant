@@ -1,0 +1,19 @@
+sequenceDiagram
+    participant Scheduler as "Client Scheduler"
+    participant Provider as "Redis Lock Provider"
+    participant Redis as "Tenant Redis"
+    participant Job as "Scheduled Job"
+
+    Scheduler->>Provider: Request tenant-scoped job lock
+    Provider->>Redis: Acquire lock with environment and lock name
+    Redis-->>Provider: Grant or deny lock
+    alt lock granted
+        Provider-->>Scheduler: Lock acquired
+        Scheduler->>Job: Execute one scheduled run
+        Job-->>Scheduler: Run completes
+        Scheduler->>Provider: Release lock
+        Provider->>Redis: Delete or expire lock
+    else lock denied
+        Provider-->>Scheduler: Another replica owns the lock
+        Scheduler-->>Scheduler: Skip this replica's run
+    end

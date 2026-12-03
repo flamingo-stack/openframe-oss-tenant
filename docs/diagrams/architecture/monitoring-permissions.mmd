@@ -1,0 +1,8 @@
+flowchart LR
+    ClientRuntime["OpenFrame Client Runtime"] --> PermissionMonitor["PermissionMonitor"]
+    PermissionMonitor --> Scheduler["Tokio Interval Scheduler"]
+    PermissionMonitor --> DirectoryManager["DirectoryManager"]
+    DirectoryManager --> HealthCheck["perform_health_check()"]
+    DirectoryManager --> Repair["fix_permissions()"]
+    PermissionMonitor --> MetricsLock["Async Metrics Lock"]
+    MetricsLock --> MetricsStore["MetricsStore"]

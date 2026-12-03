@@ -1,0 +1,9 @@
+flowchart LR
+    ClientLifecycle["OpenFrame Client Lifecycle"] --> SystemService["Platform System Service"]
+    SystemService --> PlatformDispatch["Target Platform Dispatch"]
+    PlatformDispatch --> MacOS["macOS launchctl"]
+    PlatformDispatch --> Linux["Linux systemctl"]
+    PlatformDispatch --> Windows["Windows SCM"]
+    Windows --> ProcessRecovery["Process Tree Recovery"]
+    Windows --> FailureActions["Failure Action Suspension"]
+    SystemService --> Logs["Tracing Logs and Errors"]

@@ -1,0 +1,14 @@
+sequenceDiagram
+    participant Caller as Client Workflow
+    participant Close as ask_to_close
+    participant Executor as Script Executor
+    participant PowerShell as PowerShell
+    participant App as Target Application
+    Caller->>Close: Process identifiers
+    Close->>Executor: User-privileged script, 30 second timeout
+    Executor->>PowerShell: Run CloseMainWindow for each identifier
+    PowerShell->>App: Request graceful close
+    App-->>PowerShell: May close or ignore request
+    PowerShell-->>Executor: Exit status and diagnostics
+    Executor-->>Close: Execution result
+    Close-->>Caller: Complete, warning on non-zero status

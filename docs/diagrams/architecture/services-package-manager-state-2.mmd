@@ -1,0 +1,10 @@
+flowchart TD
+    Start["Start With Manager Signals"] --> PresentCheck{"Manager Present?"}
+    PresentCheck -->|"Yes"| Present["Return PRESENT"]
+    PresentCheck -->|"No"| SupportedCheck{"Manager Supported?"}
+    SupportedCheck -->|"No"| Unsupported["Return UNSUPPORTED"]
+    SupportedCheck -->|"Yes"| PresenceCheck{"Presence Absent?"}
+    PresenceCheck -->|"No, presence unknown"| Unknown["Return UNKNOWN"]
+    PresenceCheck -->|"Yes"| SessionCheck{"Console User Present?"}
+    SessionCheck -->|"Yes"| Missing["Return MISSING"]
+    SessionCheck -->|"No"| Unknown

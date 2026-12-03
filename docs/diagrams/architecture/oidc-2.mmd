@@ -1,0 +1,8 @@
+flowchart TD
+    Provider["OIDC Provider"] --> Configuration["OpenIDConfiguration"]
+    Provider --> UserResponse["UserInfo"]
+    Client["OIDC Client"] --> Configuration
+    Client --> UserRequest["UserInfoRequest"]
+    Configuration --> Api["OpenFrame API"]
+    UserResponse --> Api
+    UserRequest --> Api

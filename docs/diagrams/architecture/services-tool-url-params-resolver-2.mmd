@@ -1,0 +1,11 @@
+classDiagram
+    class InitialConfigurationService {
+        +get_server_url() Result~String~
+    }
+    class ToolUrlParamsResolver {
+        -SERVER_URL_PLACEHOLDER: &static str
+        +initial_configuration_service: InitialConfigurationService
+        +new(initial_configuration_service) ToolUrlParamsResolver
+        +process(url_path: &str) Result~String~
+    }
+    ToolUrlParamsResolver --> InitialConfigurationService : reads server URL

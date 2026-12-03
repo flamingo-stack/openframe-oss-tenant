@@ -1,0 +1,6 @@
+flowchart LR
+    Auth["Authentication Flow"] --> Lookup["findByClientId(clientId)"]
+    Lookup --> Proxy["Reactive Mongo Repository Proxy"]
+    Proxy --> Mongo["MongoDB OAuth Client Collection"]
+    Mongo --> Result["OAuthClient or Empty Mono"]
+    Result --> Auth

@@ -1,0 +1,7 @@
+flowchart LR
+    Producers["Result producers"] --> Store["ResultStore"]
+    Store --> Outbox["ResultOutboxRunManager"]
+    Outbox --> Publisher["ResultPublisher"]
+    Publisher --> Transport["Messaging transport"]
+    Outbox --> Notify["Tokio Notify"]
+    Notify --> Outbox

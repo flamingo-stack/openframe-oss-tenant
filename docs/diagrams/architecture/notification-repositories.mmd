@@ -1,0 +1,5 @@
+flowchart LR
+    Mongo["MongoDB aggregation"] -->|"group key and count"| Mapping["Spring Data MongoDB mapping"]
+    Mapping -->|"_id to category"| CategoryCount["CategoryCount record"]
+    CategoryCount --> Consumer["Notification query or service consumer"]
+    NotificationCategory["NotificationCategory enum"] -->|"category type"| CategoryCount

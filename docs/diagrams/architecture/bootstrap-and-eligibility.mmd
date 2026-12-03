@@ -1,0 +1,11 @@
+flowchart LR
+    Report["Package Manager Report"] --> Bootstrap["Package Manager Bootstrap Service"]
+    Bootstrap --> MachineRepo["Machine Repository"]
+    Bootstrap --> ScriptRepo["Script Repository"]
+    Bootstrap --> ExecutionRepo["Script Execution Repository"]
+    Bootstrap --> Encryption["Tenant Encryption Service"]
+    Bootstrap --> Publisher["Script Bootstrap NATS Publisher"]
+    Publisher --> Agent["OpenFrame Client Agent"]
+    MachineRepo --> Bootstrap
+    ScriptRepo --> Bootstrap
+    ExecutionRepo --> Bootstrap

@@ -1,0 +1,9 @@
+flowchart TD
+    ToolUpdater["Tool Updater Core"] --> Migration["Migration Selector"]
+    Migration --> StandardToGui["Standard To GuiApp Migrator"]
+    StandardToGui --> ToolKill["Tool Kill Service"]
+    StandardToGui --> Download["GitHub Download Service"]
+    StandardToGui --> Directories["Directory Manager"]
+    StandardToGui --> Params["Tool Command Params Resolver"]
+    StandardToGui --> UserSession["Platform User Session"]
+    StandardToGui --> Installation["Installation GuiApp Record"]

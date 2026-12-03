@@ -1,0 +1,5 @@
+flowchart LR
+    ToolLifecycle["Tool lifecycle caller"] --> Publisher["ToolConnectionMessagePublisher"]
+    Publisher --> Message["ToolConnectionMessage"]
+    Publisher --> Nats["NatsMessagePublisher"]
+    Nats --> Broker["NATS subject machine.machine_id.tool-connection"]

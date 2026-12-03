@@ -1,0 +1,8 @@
+flowchart TD
+    Start["Receive device report"] --> CatalogStep["Save and classify reported updates"]
+    CatalogStep --> StateStep["Accept state if not older"]
+    StateStep --> HistoryStep["Retain unseen history entries"]
+    HistoryStep --> PendingStep["Replace current pending list"]
+    PendingStep --> ProjectionStep["Build OS update device projection"]
+    ProjectionStep --> EventStep["Publish known history outcomes"]
+    EventStep --> EndStep["Record metrics and finish"]

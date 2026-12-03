@@ -1,0 +1,11 @@
+flowchart TD
+    ToolRequest["Tool Path Request"] --> Kind{{"Requested Path Type"}}
+    Kind -->|"Default Agent"| Agent["tool folder / agent or agent.exe"]
+    Kind -->|"Executable Path"| Absolute{{"Absolute Path?"}}
+    Absolute -->|"Yes"| Preserve["Use Supplied Path"]
+    Absolute -->|"No"| JoinExecutable["tool folder / Supplied Path"]
+    Kind -->|"Asset"| Executable{{"Executable Asset?"}}
+    Executable -->|"Yes"| AddExtension["Add .exe On Windows If Needed"]
+    Executable -->|"No"| KeepName["Keep Asset Filename"]
+    AddExtension --> JoinAsset["tool folder / Asset"]
+    KeepName --> JoinAsset

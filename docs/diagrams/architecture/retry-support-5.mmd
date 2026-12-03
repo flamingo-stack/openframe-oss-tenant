@@ -1,0 +1,9 @@
+stateDiagram-v2
+    [*] --> FirstAttempt
+    FirstAttempt --> RetryAttempt: Retryable failure
+    FirstAttempt --> [*]: Success or non-retryable completion
+    RetryAttempt --> RetryAttempt: Another attempt permitted
+    RetryAttempt --> Recovered: Callback succeeds
+    RetryAttempt --> Exhausted: Retryable failure at close
+    Recovered --> [*]
+    Exhausted --> [*]

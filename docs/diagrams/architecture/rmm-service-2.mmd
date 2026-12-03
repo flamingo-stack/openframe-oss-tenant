@@ -1,0 +1,18 @@
+sequenceDiagram
+    participant Workflow as "RMM Workflow"
+    participant Recorder as "Device Wipe Recorder"
+    participant Repository as "Machine Repository"
+    participant Cleanup as "Deleted Machine Cleanup"
+
+    Workflow->>Recorder: Record wipe outcome
+    Recorder->>Recorder: Add five second clock drift
+    alt Wipe succeeded
+        Recorder->>Repository: Complete wipe with deadline
+        Repository-->>Recorder: Machine updated
+        Recorder->>Cleanup: Clean up wiped machine
+        Recorder-->>Workflow: Return true
+    else Wipe failed
+        Recorder->>Repository: Fail wipe with error and deadline
+        Repository-->>Recorder: Machine updated or no match
+        Recorder-->>Workflow: Return transition status
+    end

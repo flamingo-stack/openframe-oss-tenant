@@ -1,0 +1,14 @@
+flowchart TD
+    Start["start()"] --> Spawn["Spawn Background Task"]
+    Spawn --> Suspended{{"Client Suspended?"}}
+    Suspended -->|"Yes"| Probe["Wait for Suspension Probe"]
+    Probe --> Reauth["Bounded Reauthentication"]
+    Suspended -->|"No"| Wait["Wait for Scheduled Deadline"]
+    Wait --> SuspendedAgain{{"Suspended During Wait?"}}
+    SuspendedAgain -->|"Yes"| Probe
+    SuspendedAgain -->|"No"| Reauth
+    Reauth --> Success{{"Refresh Succeeded?"}}
+    Success -->|"Yes"| Reschedule["Calculate and Store New Schedule"]
+    Success -->|"No"| Retry["Wait Retry Interval"]
+    Retry --> Suspended
+    Reschedule --> Suspended

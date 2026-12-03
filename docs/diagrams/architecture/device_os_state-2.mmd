@@ -1,0 +1,12 @@
+sequenceDiagram
+    participant Processor as OS Update Processor
+    participant StateRepo as Device Os State Repository
+    participant Mongo as MongoDB
+    Processor->>StateRepo: Read device update state
+    StateRepo->>Mongo: Query device-scoped state
+    Mongo-->>StateRepo: Stored state or no result
+    StateRepo-->>Processor: Domain state
+    Processor->>StateRepo: Persist next state
+    StateRepo->>Mongo: Insert or update state
+    Mongo-->>StateRepo: Persistence result
+    StateRepo-->>Processor: Operation result

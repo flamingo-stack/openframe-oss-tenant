@@ -1,0 +1,8 @@
+flowchart LR
+    PackageRef["Package Reference"] --> ManagerId["Manager Identity"]
+    ManagerId --> Presence["Manager Presence Probe"]
+    Presence --> Workflow["Adoption and Update Workflows"]
+    Dependency["Manager Dependency"] --> DependencyPresence["Dependency Presence Probe"]
+    DependencyPresence --> Workflow
+    Workflow --> Reports["Package Manager Reports"]
+    Workflow --> Gate["Update Gate"]

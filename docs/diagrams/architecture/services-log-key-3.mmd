@@ -1,0 +1,13 @@
+flowchart TD
+    Start["start"] --> Spawn["Spawn background task"]
+    Spawn --> Check["Check saved log key"]
+    Check -->|"missing"| Fetch["Fetch log key"]
+    Check -->|"present"| Clear["Clear initial enrollment key"]
+    Clear --> Wait["Wait for stream connection failure"]
+    Wait --> Fetch
+    Fetch --> Retry["Retry until settled"]
+    Retry --> Compare["Compare fetched key with saved key"]
+    Compare -->|"changed"| Save["Save new key"]
+    Save --> Restart["Request client restart"]
+    Compare -->|"unchanged"| Delay["Wait up to 600 seconds"]
+    Delay --> Wait

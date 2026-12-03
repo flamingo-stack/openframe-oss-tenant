@@ -1,0 +1,28 @@
+flowchart TD
+    Boot["Client Boot"] --> Record["record_boot_attempt"]
+    Record --> LoadState["Load Update State"]
+    LoadState --> NoState["No State"]
+    LoadState --> ActiveState["Updater Launched or Verifying"]
+    LoadState --> OtherState["Other Phase"]
+    NoState --> Interrupted["Report Interrupted Before Launch"]
+    ActiveState --> Compare["Compare Target With Running Version"]
+    OtherState --> HandlePending["handle_pending_update"]
+    Compare --> Attempts["Increment Boot Attempts"]
+    Attempts --> Guard["Crash Loop Threshold Reached?"]
+    Guard -->|"No"| Save["Save Updated Attempt Count"]
+    Guard -->|"Yes"| Fail["Mark Update Failed"]
+    Fail --> Rollback["Launch Reserve Rollback When Supported"]
+    Save --> HandlePending
+    Interrupted --> Publish["publish_running_version"]
+    HandlePending --> LoadAgain["Load State Again"]
+    LoadAgain --> Missing["Missing State"]
+    LoadAgain --> VersionMatch["Running Version Matches Target"]
+    LoadAgain --> VersionDiffers["Running Version Differs"]
+    Missing --> Interrupted
+    VersionMatch --> Success["Handle Success"]
+    VersionDiffers --> PhaseCheck["Pending Verification Phase?"]
+    PhaseCheck -->|"Yes"| Retain["Keep State for Next Boot"]
+    PhaseCheck -->|"No"| FailPending["Handle Failure"]
+    Success --> Publish
+    FailPending --> Publish
+    Retain --> Publish

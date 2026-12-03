@@ -1,0 +1,8 @@
+flowchart LR
+    Caller["Client Authentication Or Configuration Service"] --> Service["SharedTokenService"]
+    Service --> Directories["DirectoryManager"]
+    Directories --> Secured["Secured Directory"]
+    Service --> Crypto["Shared Token Encryption"]
+    Service --> Atomic["Atomic File Write"]
+    Crypto --> Atomic
+    Atomic --> TokenFile["Encrypted Shared Token File"]

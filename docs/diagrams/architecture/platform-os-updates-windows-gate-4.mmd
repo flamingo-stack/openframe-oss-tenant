@@ -1,0 +1,12 @@
+sequenceDiagram
+    participant Collector as Windows Inventory Reader
+    participant Model as Windows Update Model
+    participant Gate as Platform Os Updates Windows Gate
+    participant Report as OS Updates Report Flow
+    participant Server as OpenFrame Services
+    Collector->>Model: Build WindowsInventory
+    Model->>Gate: Call manageability
+    Gate->>Gate: Validate channel and build
+    Gate->>Gate: Check management and security signals
+    Gate-->>Report: Return Manageability
+    Report->>Server: Publish OS update state

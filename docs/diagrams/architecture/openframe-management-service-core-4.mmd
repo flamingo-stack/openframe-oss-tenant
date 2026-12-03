@@ -1,0 +1,7 @@
+flowchart LR
+    Brew["Homebrew Catalog Fetcher"] --> Writer["Package Catalog Writer"]
+    Winget["Winget Catalog Fetcher"] --> Writer
+    Writer --> Catalog["Package Catalog Repository"]
+    Scheduler["Package Catalog Scheduler"] --> Brew
+    Scheduler --> Winget
+    Scheduler --> Lock["Redis ShedLock"]

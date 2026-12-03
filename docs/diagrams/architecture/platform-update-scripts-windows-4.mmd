@@ -1,0 +1,16 @@
+flowchart TD
+    A["Update exception"] --> B["Extract innermost service error"]
+    B --> C{{"Update state still exists?"}}
+    C -->|"No and not rollback-only"| D["Stand down and remove staged file"]
+    C -->|"Yes"| E{{"Binary swap reached?"}}
+    E -->|"No"| F["Stamp failed and restart untouched service"]
+    E -->|"Yes"| G["Stop service"]
+    G --> H["Choose last-known-good or previous reserve"]
+    H --> I["Retry restore up to three times"]
+    I --> J{{"Restore succeeded?"}}
+    J -->|"Yes"| K["Stamp rolled_back and restart service"]
+    J -->|"No"| L["Stamp failed and attempt final restart"]
+    K --> M["Remove staged file and exit 1"]
+    L --> M
+    D --> N["Exit 1"]
+    F --> M

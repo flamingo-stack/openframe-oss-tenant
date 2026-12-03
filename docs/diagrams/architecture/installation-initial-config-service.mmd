@@ -1,0 +1,7 @@
+flowchart LR
+    Installer["Installation Command"] --> Params["InstallConfigParams"]
+    Params --> Service["Installation Initial Config Service"]
+    Service --> Model["InitialConfiguration"]
+    Service --> Mkcert["mkcert -CAROOT"]
+    Service --> Persistence["Initial Configuration Service"]
+    Persistence --> ConfigStore["Persisted Initial Configuration"]

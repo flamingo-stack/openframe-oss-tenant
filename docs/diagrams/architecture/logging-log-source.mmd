@@ -1,0 +1,9 @@
+flowchart LR
+    Files["Client Log Files"] --> Sources["FileLogSource"]
+    Sources --> Registry["LogSourceRegistry"]
+    Registry --> Parser["Log Parser Functions"]
+    Parser --> Entries["LogEntry Batch"]
+    Entries --> Rotation["Log Rotation and Shipping"]
+    Rotation --> Remote["Remote Logging Pipeline"]
+    Registry --> Offset["Persisted Offset Files"]
+    Offset --> Sources

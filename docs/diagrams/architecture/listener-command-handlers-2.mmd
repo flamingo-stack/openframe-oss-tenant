@@ -1,0 +1,12 @@
+flowchart TD
+    Receive["Receive Delivery"] --> Decode["Deserialize Command"]
+    Decode --> Begin["Call begin"]
+    Begin --> Decision{{"Accepted?"}}
+    Decision -->|"No"| Busy["Return Busy Result"]
+    Decision -->|"Yes"| Run["Call run"]
+    Run --> Map["Map Service Result"]
+    Map --> Result["Publish Outcome"]
+    Result --> Lifecycle{{"Restart or Remove Agent?"}}
+    Lifecycle -->|"No"| Complete["Complete Delivery"]
+    Lifecycle -->|"Restart"| Restart["Await Next Agent Start"]
+    Lifecycle -->|"Remove"| Remove["Remove Agent After Result"]

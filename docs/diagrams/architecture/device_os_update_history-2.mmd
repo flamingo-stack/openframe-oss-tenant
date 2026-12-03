@@ -1,0 +1,11 @@
+sequenceDiagram
+    participant Update as Update Orchestrator
+    participant Repo as History Repository
+    participant Mapper as Persistence Mapping
+    participant Mongo as MongoDB
+    Update->>Repo: Submit update activity
+    Repo->>Mapper: Convert domain record
+    Mapper->>Mongo: Insert or update history document
+    Mongo-->>Mapper: Persistence result
+    Mapper-->>Repo: Stored record
+    Repo-->>Update: Return persistence outcome

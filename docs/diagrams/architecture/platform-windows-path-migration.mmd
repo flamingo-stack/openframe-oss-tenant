@@ -1,0 +1,5 @@
+flowchart LR
+    Client["OpenFrame Client Startup"] --> Migration["Platform Windows Path Migration"]
+    Migration --> Registry["Windows Machine Environment Registry"]
+    Registry --> Tools["Windows Tools Using PATH"]
+    Migration -.-> Logging["Tracing Logs"]

@@ -1,0 +1,6 @@
+flowchart TD
+    WindowsReader["Windows Inventory Reader"] --> Boundary["Platform Os Updates"]
+    Boundary --> OsReport["Operating-System Update Report Service"]
+    OsReport --> Message["Operating-System Update Message"]
+    Message --> Publisher["Operating-System Update Report Publisher"]
+    Publisher --> Transport["Client Message Transport"]

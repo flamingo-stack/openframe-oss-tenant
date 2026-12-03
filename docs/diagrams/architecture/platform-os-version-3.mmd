@@ -1,0 +1,17 @@
+sequenceDiagram
+    participant Caller as Client Caller
+    participant Current as current()
+    participant Detector as Platform Detector
+    participant Host as Host Operating System
+    Caller->>Current: Request OS version
+    Current->>Current: Check OnceLock
+    alt Value is already cached
+        Current-->>Caller: Return stable reference
+    else First request
+        Current->>Detector: Detect once
+        Detector->>Host: Read command or registry
+        Host-->>Detector: Version and build data, or failure
+        Detector-->>Current: Parsed value or default unknown value
+        Current->>Current: Log resolved value and cache it
+        Current-->>Caller: Return stable reference
+    end

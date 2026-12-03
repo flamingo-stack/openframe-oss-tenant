@@ -1,0 +1,8 @@
+flowchart LR
+    UpdateRequest["Client Update Request"] --> StateModel["Models Update State"]
+    StateModel --> Persistence["Update State Persistence"]
+    Persistence --> UpdateHandler["Update Handler"]
+    Persistence --> Updater["Updater Launcher"]
+    UpdateHandler --> StateModel
+    Updater --> StateModel
+    StateModel --> Reporting["Client Update Reporting"]

@@ -1,0 +1,11 @@
+flowchart LR
+    source["Debezium and Poller Events"] --> listener["Kafka Listener"]
+    source --> streams["Kafka Streams Activity Join"]
+    streams --> listener
+    listener --> processor["Message Processor"]
+    processor --> deser["Typed Deserializers"]
+    deser --> enrich["Context Enrichment"]
+    enrich --> route["Destination Handlers"]
+    route --> loki["Loki Event Log"]
+    route --> pinot["Kafka and Pinot"]
+    route --> mongo["MongoDB RMM and Software"]

@@ -1,0 +1,6 @@
+flowchart LR
+    Request["Tool Installation Request"] --> Installer["Tool Installation Service"]
+    Installer --> Result["Tool Installation Result"]
+    Result --> Consumer["Client Result Consumer"]
+    Installer --> Installed["Installed Tool State"]
+    Result -.-> AgentId["tool_agent_id"]

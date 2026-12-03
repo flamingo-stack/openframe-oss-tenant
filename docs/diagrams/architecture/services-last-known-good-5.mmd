@@ -1,0 +1,4 @@
+flowchart LR
+    Version["OPENFRAME_VERSION"] --> TempMarker["boot.marker.tmp"]
+    TempMarker -->|"Rename"| BootMarker["boot.marker"]
+    BootMarker --> StartupState["Startup State"]

@@ -1,0 +1,16 @@
+sequenceDiagram
+    participant Request as "API Request"
+    participant Context as "Security Context"
+    participant Resolver as "Principal Resolver"
+    participant Handler as "REST or GraphQL Handler"
+
+    Request->>Context: Authenticate request
+    Handler->>Resolver: Resolve AuthPrincipal parameter
+    Resolver->>Context: Read current Authentication
+    alt JWT authentication
+        Context-->>Resolver: JwtAuthenticationToken
+        Resolver-->>Handler: AuthPrincipal from JWT
+    else Missing or non-JWT authentication
+        Context-->>Resolver: Other or absent authentication
+        Resolver-->>Handler: null
+    end

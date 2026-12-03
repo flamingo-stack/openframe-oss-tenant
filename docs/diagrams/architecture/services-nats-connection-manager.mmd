@@ -1,0 +1,12 @@
+flowchart LR
+    Config["Agent Configuration Service"] --> Manager["Services Nats Connection Manager"]
+    Auth["Agent Auth Service"] --> Manager
+    TLS["Local TLS Config Provider"] --> Manager
+    Initial["Initial Configuration Service"] --> Manager
+    Deactivation["Deactivation Service"] --> Manager
+    Machine["Machine ID Service"] --> Manager
+    Manager --> NATS["NATS Server over WebSocket"]
+    Manager --> Publisher["NATS Message Publisher"]
+    Manager --> Listeners["Command and Remote Access Listeners"]
+    Manager --> Logging["NATS Log Streaming"]
+    Manager --> Reports["Heartbeat and Report Publishers"]

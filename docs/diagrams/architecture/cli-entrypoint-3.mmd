@@ -1,0 +1,7 @@
+flowchart LR
+    Args["InstallArgs"] --> Convert["InstallArgs::to_params()"]
+    Convert --> Params["InstallConfigParams"]
+    Params --> Install["Installation Configuration Service"]
+    Params --> Auth["Authentication Flow"]
+    Tags["Repeated --tag values"] --> Args
+    Mode["RemoteAccessMode"] --> Args

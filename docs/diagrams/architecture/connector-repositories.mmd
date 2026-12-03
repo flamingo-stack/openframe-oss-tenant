@@ -1,0 +1,8 @@
+flowchart LR
+    Consumers["Connector Services"] --> Repositories["Connector Repositories"]
+    Repositories --> SpringData["Spring Data MongoDB"]
+    SpringData --> MongoDB["MongoDB"]
+    Repositories --> Alerts["Connector Alert Document"]
+    Repositories --> Backfills["Connector Backfill Document"]
+    Repositories --> Checkpoints["Connector Checkpoint Document"]
+    Repositories --> Recreation["Connector Recreation Event Document"]

@@ -1,0 +1,11 @@
+flowchart LR
+    Runtime["OpenFrame Client Runtime"] --> Init["Logging Core init"]
+    Init --> Directories["Directory Manager"]
+    Init --> Filter["Environment Filter"]
+    Init --> Output["Text or JSON Output"]
+    Init --> Metrics["Metrics Layer"]
+    Output --> LogFile["openframe.log"]
+    Output --> ProcessOutput["Stdout or Stderr"]
+    Metrics --> MetricsStore["Metrics Store"]
+    Init --> Shipping["Optional Log Shipping"]
+    Shipping --> Endpoint["Configured Log Endpoint"]

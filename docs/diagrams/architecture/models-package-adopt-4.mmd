@@ -1,0 +1,6 @@
+flowchart TD
+    Request["PackageAdoptMessage"] --> RequestId["request_id"]
+    RequestId --> Operation["Adoption Operation"]
+    Operation --> Outcome["AdoptOutcome or AdoptFailReason"]
+    Outcome --> Status["PackageAdoptStatusMessage"]
+    Status --> Correlation["Request Correlation"]

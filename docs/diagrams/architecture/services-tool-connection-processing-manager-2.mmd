@@ -1,0 +1,30 @@
+flowchart TD
+    Start["Start processing"] --> Registry["Read installed-tool registry"]
+    Registry --> Present{{"Tool still installed?"}}
+    Present -->|"No"| Stop["Stop loop"]
+    Present -->|"Read error"| RegistryRetry["Wait 15 seconds"]
+    RegistryRetry --> Registry
+    Present -->|"Yes"| Busy{{"Tool operation busy?"}}
+    Busy -->|"Yes"| BusyWait["Wait 15 seconds"]
+    BusyWait --> Registry
+    Busy -->|"No"| ResolveArgs["Resolve identity-command arguments"]
+    ResolveArgs --> IdentityCommand{{"Identity command configured?"}}
+    IdentityCommand -->|"No"| EmptyId["Use empty agent_tool_id"]
+    IdentityCommand -->|"Yes"| Execute["Execute command with 15-second timeout"]
+    Execute --> CommandResult{{"Successful non-empty output?"}}
+    CommandResult -->|"No"| FailureBackoff["Reap helpers and back off"]
+    FailureBackoff --> Registry
+    CommandResult -->|"Yes"| Resolved["Trim command output"]
+    EmptyId --> Machine["Read machine ID"]
+    Resolved --> Machine
+    Machine --> MachineResult{{"Machine ID available?"}}
+    MachineResult -->|"No"| MachineWait["Wait 15 seconds"]
+    MachineWait --> Registry
+    MachineResult -->|"Yes"| Publish["Publish tool connection"]
+    Publish --> PublishResult{{"Publish succeeded?"}}
+    PublishResult -->|"No"| PublishWait["Wait 15 seconds"]
+    PublishWait --> Registry
+    PublishResult -->|"Yes"| Save["Save local connection record"]
+    Save --> Reap["Reap helper processes when applicable"]
+    Reap --> Wait["Wait one hour or until woken"]
+    Wait --> Registry

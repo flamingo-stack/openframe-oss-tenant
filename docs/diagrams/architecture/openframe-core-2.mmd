@@ -1,0 +1,10 @@
+flowchart TD
+    Request["Registration or Invitation"] --> Policy["Email Domain Policy"]
+    Policy --> Builtin["Built-in Blocked Domains"]
+    Builtin --> Allowlist["Allowed Domain Override"]
+    Allowlist --> ExternalCheck{{"External Check Enabled?"}}
+    ExternalCheck -->|"yes"| Client["Disposable Domain HTTP Client"]
+    ExternalCheck -->|"no"| Noop["No-op Checker"]
+    Client --> Result["Disposable Domain Response"]
+    Noop --> Result
+    Result --> Decision["Fail-Open Policy Decision"]

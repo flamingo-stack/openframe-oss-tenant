@@ -1,0 +1,18 @@
+stateDiagram-v2
+    [*] --> Validating
+    Validating --> PreSwapFailure: Input or plist invalid
+    Validating --> Stopping: Inputs valid
+    Stopping --> PreSwapFailure: Service will not stop
+    Stopping --> Swapping: Service stopped
+    Swapping --> Starting: Binary copied
+    Swapping --> RollingBack: Copy or permission failure
+    Starting --> Verifying: Service loaded
+    Starting --> RollingBack: Service unavailable
+    Verifying --> Completed: Matching boot marker
+    Verifying --> RollingBack: Timeout or wrong version
+    RollingBack --> RolledBack: Reserve restored and service loaded
+    RollingBack --> Failed: Restore or restart failed
+    PreSwapFailure --> Failed
+    Completed --> [*]
+    RolledBack --> [*]
+    Failed --> [*]

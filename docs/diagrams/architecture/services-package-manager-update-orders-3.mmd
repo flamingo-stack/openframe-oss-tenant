@@ -1,0 +1,18 @@
+sequenceDiagram
+    participant Source as Update Source
+    participant Store as OrderStore
+    participant Worker as Update Worker
+    participant Pkg as Package Manager
+    participant Results as Delivery Results
+
+    Source->>Store: submit delivery and update message
+    Store->>Store: validate sequence and classify request
+    Store-->>Source: Submitted result
+    Store-->>Worker: changed notification
+    Worker->>Store: pending machine orders
+    Worker->>Store: start_installing request
+    Worker->>Pkg: install or update package
+    Pkg-->>Worker: completion or retryable failure
+    Worker->>Store: finish request with ending
+    Store-->>Worker: delivery references
+    Worker->>Results: settle each delivery

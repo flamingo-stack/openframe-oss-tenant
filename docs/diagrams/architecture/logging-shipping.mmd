@@ -1,0 +1,6 @@
+flowchart LR
+    Producer["Client Logging Producer"] -->|"send(log)"| Queue["Bounded Tokio Channel"]
+    Queue --> Worker["Background Shipping Task"]
+    Worker --> Batch["LogBatch"]
+    Batch -->|"HTTP POST JSON"| Endpoint["Configured Log Endpoint"]
+    Worker -->|"tracing error on failure"| Diagnostics["Client Diagnostics"]

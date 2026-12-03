@@ -1,0 +1,15 @@
+sequenceDiagram
+    participant Manager as Update Manager
+    participant Reporter as Status Reporter
+    participant Outbox as Status Outbox
+    participant Store as Result Store
+    participant Nats as NATS Publisher
+    participant Backend as Backend
+    Manager->>Reporter: report_rejected or report_superseded
+    Reporter->>Reporter: Build failed status event
+    Reporter->>Reporter: Log request and state
+    Reporter->>Reporter: Serialize event as JSON
+    Reporter->>Outbox: Publish kind, subject, event ID, bytes
+    Outbox->>Store: Persist pending status
+    Outbox->>Nats: Publish status message
+    Nats-->>Backend: Package update status

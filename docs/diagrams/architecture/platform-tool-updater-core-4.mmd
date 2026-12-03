@@ -1,0 +1,8 @@
+flowchart LR
+    Existing["Existing Installation"] --> Select["create_migrator"]
+    Select --> Prepare["Prepare Migration Context"]
+    Prepare --> Migrate["Migrate to Target Type"]
+    Migrate --> Decision{{"Migration succeeded?"}}
+    Decision -->|"Yes"| Finish["Finalize and return new installation"]
+    Decision -->|"No"| Restore["Attempt migration rollback"]
+    Restore --> Error["Return migration error"]

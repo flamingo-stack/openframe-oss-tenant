@@ -1,0 +1,10 @@
+flowchart TD
+    Start["Receive DMG Bytes"] --> Stage["Write UUID-Named Temporary DMG"]
+    Stage --> Mount["Create Mount Point"]
+    Mount --> Attach["hdiutil Attach Read-Only"]
+    Attach --> Select["Select Mount or Relative Source"]
+    Select --> Replace["Remove Existing Destination Item"]
+    Replace --> Copy["cp -R Into Target Directory"]
+    Copy --> Detach["hdiutil Detach"]
+    Detach --> Remove["Remove Temporary DMG"]
+    Remove --> Return["Return Copy Result"]

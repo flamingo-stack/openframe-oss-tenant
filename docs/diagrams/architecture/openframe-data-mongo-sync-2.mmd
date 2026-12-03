@@ -1,0 +1,9 @@
+flowchart TD
+    Start["Application Startup"] --> Config["Mongo Config Activation"]
+    Config --> Conversion["Mongo Conversions and Auditing"]
+    Conversion --> Mode{"Tenant Isolation Enabled?"}
+    Mode -->|Yes| TenantRepo["Tenant-Aware Repositories"]
+    Mode -->|No| StandardRepo["Standard Mongo Repositories"]
+    TenantRepo --> Indexes["Index Initialization"]
+    StandardRepo --> Indexes
+    Indexes --> Ready["Mongo Persistence Ready"]

@@ -1,0 +1,20 @@
+classDiagram
+    class ToolConnectionService {
+        -PathBuf file_path
+        -Mutex writer
+        +new(directory_manager) Result
+        +save(connection) Result
+        +get_all() Result~Vec~
+        +delete_by_tool_agent_id(tool_agent_id) Result~bool~
+    }
+    class ToolConnection {
+        +String tool_agent_id
+        +String agent_tool_id
+        +bool published
+    }
+    class ToolConnectionMessage {
+        +String tool_type
+        +String agent_tool_id
+    }
+    ToolConnectionService --> ToolConnection : stores
+    ToolConnectionMessage ..> ToolConnection : related workflow data

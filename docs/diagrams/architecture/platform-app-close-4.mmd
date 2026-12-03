@@ -1,0 +1,13 @@
+sequenceDiagram
+    participant Updater as Update Workflow
+    participant Close as Platform App Close
+    participant Application as Installed Application
+    participant Writer as Binary Replacement
+    Updater->>Close: ask_to_close target process IDs
+    Close->>Application: Platform close request
+    Application-->>Close: Exit or remain running
+    Updater->>Writer: Replace application after its own readiness checks
+    Updater->>Close: reopen application path and session context
+    Close->>Application: Platform-specific launch
+    Application-->>Close: Launcher result
+    Close-->>Updater: true or false

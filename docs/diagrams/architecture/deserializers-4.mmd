@@ -1,0 +1,10 @@
+flowchart LR
+    Row["Source row"] --> Tenant["Extract tenant discriminator"]
+    Tenant --> FleetTenant["Fleet team_id or resolved tenant"]
+    Tenant --> DirectTenant["Pre-enriched tenantId"]
+    Row --> Key["Extract source identifier"]
+    Key --> Composite["Compose stable source key"]
+    Composite --> Uuid["Generate deterministic UUID"]
+    FleetTenant --> Normalized["Normalized event"]
+    DirectTenant --> Normalized
+    Uuid --> Normalized

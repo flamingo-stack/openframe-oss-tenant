@@ -1,0 +1,13 @@
+flowchart LR
+    Device["Installed Program Records"] --> Dispatcher["Package Matcher Implementations"]
+    Dispatcher --> Brew["Homebrew Matching"]
+    Dispatcher --> Correlator["Program Package Correlator"]
+    Brew --> Catalog["Package Catalog Repository"]
+    Correlator --> Catalog
+    Catalog --> Results["Ordered Package Match Results"]
+    Results --> Adoption["Adoption or Inventory Processing"]
+
+    subgraph brew_path["Homebrew Path"]
+        Brew --> CaskIndex["Tenant Cask Index"]
+        CaskIndex --> CaskCache["Five Minute Tenant Cache"]
+    end

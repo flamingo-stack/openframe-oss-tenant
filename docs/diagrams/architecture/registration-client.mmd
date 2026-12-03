@@ -1,0 +1,9 @@
+flowchart LR
+    Service["Registration Orchestration"] --> Client["Registration Client"]
+    Service --> Request["Agent Registration Request"]
+    Service --> Persisted["Persisted Machine Information"]
+    Client --> Http["HTTP Client"]
+    Http --> Platform["Platform Agent Endpoints"]
+    Platform --> Response["Agent Registration Response"]
+    Response --> Client
+    Client --> Service

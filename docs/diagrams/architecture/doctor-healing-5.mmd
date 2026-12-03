@@ -1,0 +1,10 @@
+flowchart TD
+    Checks["Diagnostic Checks"] --> CheckResults["CheckResult Values"]
+    CheckResults --> Select["Select Optional Remediations"]
+    Select --> Deduplicate["Deduplicate In First-Seen Order"]
+    Deduplicate --> Execute["Execute One Action At A Time"]
+    Execute --> Verify["Delegated Action Produces Outcome"]
+    Verify --> Record["Record HealResult"]
+    Record --> Continue{{"More Actions?"}}
+    Continue -->|"Yes"| Execute
+    Continue -->|"No"| Return["Return All HealResult Values"]

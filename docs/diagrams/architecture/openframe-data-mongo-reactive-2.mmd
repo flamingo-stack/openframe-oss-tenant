@@ -1,0 +1,12 @@
+sequenceDiagram
+    participant Service as "WebFlux Service"
+    participant Spring as "Spring Data Proxy"
+    participant Mongo as "Reactive MongoDB Driver"
+    participant Database as "MongoDB"
+
+    Service->>Spring: Call repository method
+    Spring->>Mongo: Execute derived query asynchronously
+    Mongo->>Database: Query document collection
+    Database-->>Mongo: Return matching document or no result
+    Mongo-->>Spring: Emit document through Mono
+    Spring-->>Service: Complete reactive pipeline

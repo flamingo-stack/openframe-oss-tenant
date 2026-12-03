@@ -1,0 +1,11 @@
+sequenceDiagram
+    participant Service as Agent Service
+    participant Repo as AgentLogKeyRepository
+    participant Spring as Spring Data MongoDB
+    participant Store as MongoDB
+    Service->>Repo: findFirstByOrderByCreatedAtDesc()
+    Repo->>Spring: Execute derived query
+    Spring->>Store: Sort by createdAt descending and limit to first
+    Store-->>Spring: Optional matching document
+    Spring-->>Repo: Optional<AgentLogKey>
+    Repo-->>Service: Latest log key or empty result

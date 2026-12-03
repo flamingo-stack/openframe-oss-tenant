@@ -1,0 +1,13 @@
+flowchart TD
+    Input["Debezium payload"] --> After["Read after row"]
+    After --> Valid{{"Row present?"}}
+    Valid -->|"No"| Drop["Return no normalized event"]
+    Valid -->|"Yes"| Event["Convert to event node"]
+    Event --> Fields["Extract source fields"]
+    Fields --> Time["Choose source or processing timestamp"]
+    Fields --> Id["Build deterministic tool-event ID"]
+    Fields --> Details["Build error, result, and additional details"]
+    Time --> Output["Build DeserializedDebeziumMessage"]
+    Id --> Output
+    Details --> Output
+    Output --> Stream["Downstream stream processing"]

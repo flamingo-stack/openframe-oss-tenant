@@ -1,0 +1,15 @@
+sequenceDiagram
+    participant Caller as Package Manager Caller
+    participant State as State Resolver
+    participant Manager as Manager Identity
+    participant Support as Support Detector
+    participant Resolver as Decision Logic
+
+    Caller->>State: state_of(manager, console_user_present)
+    State->>Manager: presence()
+    Manager-->>State: Presence
+    State->>Support: is_supported(manager)
+    Support-->>State: supported boolean
+    State->>Resolver: resolve(presence, supported, session)
+    Resolver-->>State: ManagerState
+    State-->>Caller: normalized state

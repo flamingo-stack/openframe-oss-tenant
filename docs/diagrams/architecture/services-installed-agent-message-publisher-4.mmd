@@ -1,0 +1,7 @@
+stateDiagram-v2
+    [*] --> Constructed
+    Constructed --> Ready: new(NatsMessagePublisher)
+    Ready --> Publishing: publish(...)
+    Publishing --> Ready: publication succeeds
+    Publishing --> Ready: publication fails
+    Ready --> [*]: owner drops publisher

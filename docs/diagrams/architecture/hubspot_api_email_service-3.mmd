@@ -1,0 +1,13 @@
+sequenceDiagram
+    participant Caller as Application caller
+    participant Service as Hubspot Api Email Service
+    participant Client as WebClient
+    participant HubSpot as HubSpot API
+    Caller->>Service: Request email with recipient and identifiers
+    Service->>Service: Resolve template ID and custom properties
+    Service->>Service: Build single-send payload
+    Service->>Client: POST single-send request with bearer token
+    Client->>HubSpot: POST /marketing/v4/email/single-send
+    HubSpot-->>Client: HTTP response
+    Client-->>Service: Response status and optional body
+    Service-->>Caller: Return after successful send or raise failure

@@ -1,0 +1,8 @@
+flowchart LR
+    Checks["Doctor Checks"] --> Results["CheckResult Values"]
+    Results --> Pending["pending() Deduplication"]
+    Pending --> Heal["heal() Sequential Coordinator"]
+    Heal --> Dispatch["run_action() Dispatcher"]
+    Dispatch --> WebView["WebView2 Installer"]
+    WebView --> Outcomes["HealResult Values"]
+    Outcomes --> Report["Doctor Workflow"]

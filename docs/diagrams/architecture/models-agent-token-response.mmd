@@ -1,0 +1,6 @@
+flowchart LR
+    AuthService["Authentication Service"] -->|"Token response JSON"| AuthClient["Authentication Client"]
+    AuthClient -->|"Deserialize"| TokenModel["AgentTokenResponse"]
+    TokenModel -->|"Access and refresh tokens"| AuthLifecycle["Authentication Lifecycle"]
+    AuthLifecycle -->|"Persist or apply credentials"| ClientRuntime["OpenFrame Client Runtime"]
+    TokenModel -->|"Serialize when required"| AuthClient

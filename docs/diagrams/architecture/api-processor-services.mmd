@@ -1,0 +1,6 @@
+flowchart LR
+    ApiWorkflow["API workflow services"] --> ProcessorContract["Processor interfaces"]
+    ProcessorContract --> DefaultProcessors["Default processor beans"]
+    ProcessorContract -.-> CustomProcessors["Optional custom processor beans"]
+    DefaultProcessors --> DebugLog["Debug-level lifecycle logs"]
+    CustomProcessors --> DeploymentBehavior["Deployment-specific behavior"]

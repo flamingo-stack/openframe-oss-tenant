@@ -1,0 +1,9 @@
+flowchart TD
+    Boot["Spring Boot Application"] --> Scan["Component Scan Boundary"]
+    Scan --> ApiBoundary["API and GraphQL Components"]
+    Scan --> AuthBoundary["Authorization and Security Components"]
+    Scan --> ClientBoundary["Agent Client Components"]
+    Scan --> DataBoundary["Mongo, Redis, Cassandra, and Domain Components"]
+    Scan --> MessagingBoundary["Kafka and NATS Components"]
+    Scan --> ManagementBoundary["Schedulers and Initializers"]
+    Scan --> GatewayBoundary["Gateway Filters and WebSocket Components"]

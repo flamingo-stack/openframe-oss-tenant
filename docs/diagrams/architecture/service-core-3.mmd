@@ -1,0 +1,14 @@
+sequenceDiagram
+    participant SCM as Operating System Service Manager
+    participant Entry as Service Entry Point
+    participant Core as Service Core
+    participant Client as Client Runtime
+    SCM->>Entry: Start com.openframe.client
+    Entry->>SCM: Report running
+    Entry->>Core: Run asynchronous service core
+    Core->>Core: Check directories and configuration
+    Core->>Client: Construct and start client
+    SCM->>Entry: Stop or shutdown
+    Entry->>Core: Send shutdown signal
+    Core-->>Entry: Finish service task
+    Entry->>SCM: Report stopped

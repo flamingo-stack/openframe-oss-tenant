@@ -1,0 +1,9 @@
+flowchart LR
+    Client["Browser, Agent, or API Client"] --> Security["Reactive Security and Gateway Filters"]
+    Security --> Routing["HTTP and WebSocket Routing"]
+    Routing --> OpenFrame["OpenFrame APIs and Services"]
+    Routing --> Tools["Integrated Tool Upstreams"]
+    Routing --> Nats["NATS WebSocket"]
+    Security --> Data["MongoDB, Redis, and Tenant Context"]
+    Routing --> Metrics["Audit and Gateway Metrics"]
+    Tools --> Mesh["MeshCentral or Fleet MDM"]

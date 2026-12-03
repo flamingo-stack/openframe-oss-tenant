@@ -1,0 +1,21 @@
+sequenceDiagram
+    participant Caller
+    participant Service as GithubDownloadService
+    participant Config as DownloadConfiguration
+    participant HTTP as HTTP Client
+    participant Archive as Archive Reader
+    participant Writer as Binary Writer
+
+    Caller->>Service: download_and_save(config, folder, default path)
+    Service->>Config: is_folder_extraction()
+    Config-->>Service: false
+    Service->>Service: download_and_extract(config)
+    Service->>HTTP: GET config.link
+    HTTP-->>Service: archive bytes or error
+    Service->>Service: Validate archive size
+    Service->>Archive: Extract config.target_file_name
+    Archive-->>Service: executable bytes or error
+    Service->>Service: Validate executable size
+    Service->>Writer: write_executable(bytes, default path)
+    Writer-->>Service: installation result
+    Service-->>Caller: None or error

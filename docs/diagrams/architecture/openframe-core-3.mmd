@@ -1,0 +1,8 @@
+flowchart LR
+    Payload["Incoming JSON"] --> Mapper["Spring JsonMapper"]
+    Mapper --> Compatibility["Jackson 2 Compatibility Customizer"]
+    Compatibility --> Introspector["Prefer No-Args Constructor Introspector"]
+    Introspector --> Explicit["Explicit Creator or Record"]
+    Introspector --> NoArgs["No-Args Constructor and Setters"]
+    Explicit --> Object["Deserialized Object"]
+    NoArgs --> Object

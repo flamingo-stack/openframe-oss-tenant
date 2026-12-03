@@ -1,0 +1,9 @@
+flowchart TD
+    Queued["Queued delivery remains unchanged"] --> Retry["Script delivery retry"]
+    Running["Script execution remains active"] --> ExecutionWatchdog["Script execution watchdog"]
+    Scheduled["Schedule job remains active"] --> ScheduleWatchdog["Schedule job watchdog"]
+    Adopted["Package adoption engine failure"] --> AdoptWatchdog["Package adoption failure sweep"]
+    Retry --> Reattempt["Retry delivery"]
+    ExecutionWatchdog --> FailedExecution["Mark execution failed"]
+    ScheduleWatchdog --> FailedSchedule["Mark schedule job failed"]
+    AdoptWatchdog --> Recovery["Continue failure handling"]

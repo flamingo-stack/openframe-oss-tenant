@@ -1,0 +1,23 @@
+sequenceDiagram
+    participant Client as "OpenFrame Client"
+    participant Guard as "Machine Token Guard"
+    participant Machine as "Machine Repository"
+    participant Tenant as "Tenant Repository"
+    participant Generator as "Access Token Generator"
+    participant Jwt as "JWT Service"
+
+    Client->>Guard: Request token for machine ID
+    Guard->>Machine: Find machine by machine ID
+    Machine-->>Guard: Machine status and tenant ID
+    Guard->>Tenant: Find tenant by tenant ID
+    Tenant-->>Guard: Tenant status
+    alt Machine is deleted
+        Guard-->>Client: MachineDeletedException
+    else Tenant is blocked
+        Guard-->>Client: TenantBlockedException
+    else Token is allowed
+        Guard->>Generator: Generate access token
+        Generator->>Jwt: Sign access-token claims
+        Jwt-->>Generator: Signed JWT
+        Generator-->>Client: Bearer access token
+    end

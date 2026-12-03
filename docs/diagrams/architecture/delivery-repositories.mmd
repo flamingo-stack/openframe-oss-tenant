@@ -1,0 +1,9 @@
+flowchart LR
+    Service["Delivery Workflow Services"] --> Repositories["Delivery Repositories"]
+    Repositories --> PayloadRepo["Machine Delivery Payload Repository"]
+    Repositories --> DeliveryRepo["Machine Delivery Repository"]
+    Repositories --> RolloutRepo["Machine Delivery Rollout Repository"]
+    PayloadRepo --> Mongo["Tenant-Aware MongoDB"]
+    DeliveryRepo --> Mongo
+    RolloutRepo --> Mongo
+    Library["OpenFrame OSS Library"] -.-> Repositories

@@ -1,0 +1,25 @@
+sequenceDiagram
+    participant Caller as Doctor Caller
+    participant Core as Doctor Core
+    participant DNS as DNS Check
+    participant TCP as TCP Check
+    participant TLS as TLS Check
+    participant WS as WebSocket Check
+    participant Proxy as Proxy Check
+    Caller->>Core: Run lifecycle diagnostics
+    Core->>DNS: Resolve server host
+    alt DNS fails
+        DNS-->>Core: Failure result
+        Core-->>Caller: Partial report
+    else DNS succeeds
+        DNS-->>Core: Pass result
+        Core->>TCP: Test server connectivity
+        TCP-->>Core: TCP result
+        Core->>TLS: Perform TLS handshake
+        TLS-->>Core: TLS result
+        Core->>WS: Test WebSocket upgrade
+        WS-->>Core: WebSocket result
+        Core->>Proxy: Inspect proxy environment
+        Proxy-->>Core: Optional proxy result
+        Core-->>Caller: Complete report
+    end

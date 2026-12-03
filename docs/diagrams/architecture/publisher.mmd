@@ -1,0 +1,5 @@
+flowchart LR
+    Caller["Client Event Producer"] -->|"publish(key, event, headers)"| Publisher["DefaultEventLogsPublisher"]
+    Publisher -->|"topic, key, event, headers"| KafkaProducer["OssTenantRetryingKafkaProducer"]
+    KafkaProducer -->|"retry-capable publish"| Kafka["OSS Tenant Kafka"]
+    Config["Application Configuration"] -->|"logs-events topic"| Publisher

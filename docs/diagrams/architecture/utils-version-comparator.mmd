@@ -1,0 +1,9 @@
+flowchart LR
+    Caller["OpenFrame Client Caller"] --> Compare["compare_versions"]
+    Compare --> ParseTo["parse_version(to)"]
+    Compare --> ParseFrom["parse_version(from)"]
+    ParseTo --> VersionTo["semver::Version"]
+    ParseFrom --> VersionFrom["semver::Version"]
+    VersionTo --> Precedence["precedence"]
+    VersionFrom --> Precedence
+    Precedence --> Result["std::cmp::Ordering"]

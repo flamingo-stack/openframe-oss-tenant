@@ -1,0 +1,14 @@
+flowchart TD
+    Start["run()"] --> Open["Open HKLM machine environment key"]
+    Open --> Read["Read raw Path value"]
+    Read --> Type{{"Value type is REG_SZ?"}}
+    Type -->|"No"| Noop["Return without changes"]
+    Type -->|"Yes"| Decode["Decode UTF-16LE bytes"]
+    Decode --> Variable{{"Path contains %?"}}
+    Variable -->|"No"| Noop
+    Variable -->|"Yes"| Encode["Encode path as UTF-16LE with terminator"]
+    Encode --> Write["Write Path as REG_EXPAND_SZ"]
+    Write --> Success["Log successful repair"]
+    Open -.-> Failure["Warn and return"]
+    Read -.-> Failure
+    Write -.-> Failure

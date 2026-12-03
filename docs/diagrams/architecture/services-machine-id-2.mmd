@@ -1,0 +1,26 @@
+classDiagram
+    class MachineIdService {
+        -PathBuf file_path
+        -RwLock cached_id
+        -SavedMachineId saved
+        +new(directory_manager) MachineIdService
+        +get_or_create() Result~String~
+        +get() String
+        +renew_if_restored(restored) Result
+        +keep_with_machine_info()
+    }
+    class SavedMachineId {
+        <<trait>>
+        +read() Option~String~
+        +save(id)
+    }
+    class PersistedMachineInfoStore {
+        +read() Option~String~
+        +save(id)
+    }
+    class DirectoryManager {
+        +app_support_dir() PathBuf
+    }
+    MachineIdService --> SavedMachineId
+    PersistedMachineInfoStore ..|> SavedMachineId
+    MachineIdService --> DirectoryManager

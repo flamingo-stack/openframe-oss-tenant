@@ -1,0 +1,13 @@
+flowchart LR
+    Request["Machine Token Request"] --> Guard["Machine Token Guard"]
+    Guard --> MachineRepo["Machine Repository"]
+    Guard --> TenantRepo["Tenant Repository"]
+    Guard --> Access["Access Token Generator"]
+    Access --> Jwt["JWT Service"]
+    Request --> Refresh["Refresh Token Generator"]
+    Refresh --> Jwt
+    Request --> Failure["Authentication Failure"]
+    Failure --> Audit["Agent Auth Audit"]
+    Failure --> Status["Deleted Machine Status"]
+    Audit --> Recorder["Audit Recorder"]
+    Status --> Http["HTTP Status Mapping"]

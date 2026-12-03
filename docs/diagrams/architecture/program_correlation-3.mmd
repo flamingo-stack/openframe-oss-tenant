@@ -1,0 +1,23 @@
+sequenceDiagram
+    participant Runtime as Client Runtime
+    participant Factory as HTTP Client Factory
+    participant Auth as AuthClient
+    participant Registration as RegistrationClient
+    participant Gateway as Platform Gateway
+    participant Deactivation as Deactivation Service
+
+    Runtime->>Factory: Build client with machine ID and policy
+    Factory-->>Runtime: Configured reqwest client
+    Runtime->>Registration: Register or reinstall with machine data
+    Registration->>Gateway: POST registration endpoint
+    Gateway-->>Registration: Registration response or error
+    Registration-->>Runtime: Registration response or classified error
+    Runtime->>Auth: Authenticate with secret or refresh token
+    Auth->>Gateway: POST OAuth token endpoint
+    Gateway-->>Auth: Token response or failure
+    Auth->>Deactivation: Process gateway status
+    Auth-->>Runtime: Agent token response or error
+    Runtime->>Registration: Report uninstall
+    Registration->>Gateway: POST uninstall with deletion timestamp
+    Gateway-->>Registration: HTTP status
+    Registration-->>Runtime: Deregistered, already gone, or error

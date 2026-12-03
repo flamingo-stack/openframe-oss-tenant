@@ -1,0 +1,7 @@
+flowchart TD
+    Start["Check Dependency"] --> Platform{{"Windows?"}}
+    Platform -->|"No"| Unknown["Return Unknown"]
+    Platform -->|"Yes"| ModulePath["Resolve Program Files Module Path"]
+    ModulePath --> Manifest{{"Find Module Manifest?"}}
+    Manifest -->|"Yes"| Present["Return Present"]
+    Manifest -->|"No"| Absent["Return Absent"]

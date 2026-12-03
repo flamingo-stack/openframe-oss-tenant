@@ -1,0 +1,9 @@
+flowchart TD
+    Config["Initial configuration"] --> RegistrationService["Agent registration service"]
+    Machine["Machine identity"] --> RegistrationService
+    DeviceData["Device data fetcher"] --> RegistrationService
+    RegistrationService --> Request["AgentRegistrationRequest"]
+    Request --> RegistrationClient["Registration client"]
+    RegistrationClient --> Auth["Authentication and token handling"]
+    RegistrationClient --> Response["Agent registration response"]
+    Response --> Credentials["Persisted registration credentials"]

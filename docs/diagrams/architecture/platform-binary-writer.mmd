@@ -1,0 +1,11 @@
+flowchart LR
+    UpdateService["Client Update Service"] --> Replace["replace_executable"]
+    Replace --> Write["write_executable"]
+    Write --> Filesystem["Operating System Filesystem"]
+    Write --> Permissions["File ACL And Permission Recovery"]
+    Write --> Timing["Binary Sync Timeout"]
+    Replace --> Stage["macOS Staged Rename"]
+    Stage --> Filesystem
+    Wait["wait_until_executable_unlocked"] --> LockProbe["Windows Exclusive-Open Probe"]
+    LockProbe --> Filesystem
+    LockProbe --> LockInfo["Windows Lock Diagnostics"]

@@ -1,0 +1,13 @@
+sequenceDiagram
+    participant Caller
+    participant Fs as Utils Fs
+    participant Temp as Temporary file
+    participant Disk as Target path
+    Caller->>Fs: atomic_write(path, contents)
+    Fs->>Fs: Create parent directories
+    Fs->>Temp: Create same-directory temp file
+    Fs->>Temp: Write all bytes
+    Fs->>Temp: Set readable permissions on Unix
+    Fs->>Temp: sync_all()
+    Fs->>Disk: Persist by atomic replacement
+    Disk-->>Caller: Success or contextual error

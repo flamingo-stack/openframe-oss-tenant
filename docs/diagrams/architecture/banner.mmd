@@ -1,0 +1,4 @@
+flowchart LR
+    Entrypoint["Client Startup Coordinator"] -->|"calls banner::print()"| Banner["Banner Module"]
+    Banner -->|"println! output"| Terminal["User Terminal"]
+    Banner -->|"ANSI styling"| Terminal

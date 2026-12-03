@@ -1,0 +1,8 @@
+flowchart LR
+    ServerUrl["Server URL"] --> Dns["DNS Resolution"]
+    Dns --> Tcp["TCP Connection"]
+    Tcp --> Tls["TLS Handshake"]
+    Tls --> WebSocket["WebSocket Upgrade"]
+    WebSocket --> NetworkResult["Network Check Result"]
+    MachineId["Optional Machine ID"] --> Tls
+    MachineId --> WebSocket

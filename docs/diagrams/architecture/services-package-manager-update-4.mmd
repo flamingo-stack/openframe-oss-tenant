@@ -1,0 +1,12 @@
+flowchart TD
+    Incoming["Package Update Request"] --> Orders["Package Manager Update Orders"]
+    Orders --> RunManager["Services Package Manager Update"]
+    RunManager --> Core["Package Manager Core"]
+    RunManager --> Gate["Package Manager Update Gate"]
+    RunManager --> ToolRuns["Tool Run Manager"]
+    RunManager --> Locks["Package Manager Locks"]
+    RunManager --> Config["Agent Configuration Service"]
+    RunManager --> Status["Package Manager Update Status"]
+    RunManager --> Delivery["Delivery Results"]
+    Status --> Observers["Status Consumers"]
+    Delivery --> Dispatchers["Dispatch Result Consumers"]

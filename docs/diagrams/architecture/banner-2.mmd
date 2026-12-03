@@ -1,0 +1,12 @@
+sequenceDiagram
+    participant C as Client Startup
+    participant P as banner::print
+    participant T as Terminal
+    C->>P: Invoke with no arguments
+    P->>T: Write leading blank line
+    P->>T: Select pink foreground
+    P->>T: Select bold white for highlighted segments
+    P->>T: Write ASCII logo lines
+    P->>T: Reset terminal attributes
+    P->>T: Write trailing blank line
+    P-->>C: Return unit value

@@ -1,0 +1,10 @@
+flowchart LR
+    ToolRecord["Installed Tool"] --> Factory["Updater Factory"]
+    Factory --> ServiceUpdater["Service Tool Updater"]
+    Factory --> OtherStrategies["Other Updater Strategies"]
+    ServiceUpdater --> Download["GitHub Download Service"]
+    ServiceUpdater --> Kill["Tool Kill Service"]
+    ServiceUpdater --> Directories["Directory Manager"]
+    ServiceUpdater --> Writer["Binary Writer"]
+    ServiceUpdater --> ServiceControl["System Service Control"]
+    ServiceUpdater --> Filesystem["Tool Filesystem"]

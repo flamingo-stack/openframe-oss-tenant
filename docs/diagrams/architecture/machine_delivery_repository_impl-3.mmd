@@ -1,0 +1,9 @@
+flowchart TD
+    Input["Incoming pending delivery"] --> Convert["Convert delivery to BSON fields"]
+    Convert --> Update["Build tenant-scoped field update"]
+    Update --> Filter["Match same id with missing or lower sequence"]
+    Filter --> Upsert["MongoDB upsert"]
+    Upsert -->|"Matched or inserted"| Accepted["Return true"]
+    Upsert -->|"Duplicate key"| Retry["Retry updateFirst with same filter"]
+    Retry -->|"Row still matches"| Accepted
+    Retry -->|"Newer row owns delivery"| Rejected["Return false"]

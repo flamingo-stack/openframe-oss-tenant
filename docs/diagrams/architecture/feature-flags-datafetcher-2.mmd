@@ -1,0 +1,21 @@
+sequenceDiagram
+    participant Client as GraphQL Client
+    participant Dgs as Netflix DGS
+    participant Fetcher as ClientFeatureFlagsDataFetcher
+    participant Service as OpenFrameClientConfigurationService
+    participant Tenant as TenantIdProvider
+    participant Repository as Configuration Repository
+
+    Client->>Dgs: Execute clientFeatureFlags
+    Dgs->>Fetcher: Invoke clientFeatureFlags()
+    Fetcher->>Service: getFeatureFlags()
+    Service->>Tenant: getTenantId()
+    Tenant-->>Service: Active tenant identifier
+    Service->>Repository: findByTenantId(tenantId)
+    Repository-->>Service: Tenant configuration
+    Service-->>Fetcher: Map of flag names to ClientFeatureFlag
+    loop For each map entry
+        Fetcher->>Fetcher: Convert entry to response DTO
+    end
+    Fetcher-->>Dgs: List of ClientFeatureFlagResponse
+    Dgs-->>Client: GraphQL response

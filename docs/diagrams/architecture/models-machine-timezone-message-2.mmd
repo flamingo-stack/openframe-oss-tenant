@@ -1,0 +1,7 @@
+flowchart TD
+    RunManager["Machine Timezone Run Manager"] --> Publisher["Machine Timezone Publisher"]
+    Publisher --> Fetcher["Device Data Fetcher"]
+    Fetcher --> Model["MachineTimezoneMessage"]
+    Model --> Serializer["Serde Serializer"]
+    Serializer --> Nats["NATS Message Publisher"]
+    Nats --> Backend["OpenFrame Backend"]

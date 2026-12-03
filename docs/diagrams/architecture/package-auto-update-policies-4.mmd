@@ -1,0 +1,12 @@
+sequenceDiagram
+    participant Caller as Policy Service
+    participant Repo as Repository Implementation
+    participant Mongo as Mongo Template
+    participant Db as MongoDB
+    Caller->>Repo: Enable template for machine IDs
+    Repo->>Repo: Remove duplicate machine IDs
+    Repo->>Mongo: Create unordered bulk upserts
+    Mongo->>Db: Match policy identity and apply update
+    Db-->>Mongo: Bulk result
+    Mongo-->>Repo: Completion
+    Repo-->>Caller: Return

@@ -1,0 +1,15 @@
+flowchart LR
+    Transport["Message Transport"] --> Decode["from_payload"]
+    Decode --> Command["CommandMessage"]
+    Decode --> Script["ScriptMessage"]
+    Decode --> Schedule["ScriptScheduleExecutionMessage"]
+    Decode --> Routed["RoutedScriptMessage"]
+    Command --> Requests["ExecutionRequest"]
+    Script --> Requests
+    Schedule --> Requests
+    Routed --> Requests
+    Requests --> Service["Execution Service"]
+    Service --> Executor["Platform Executor"]
+    Executor --> Result["RmmResult"]
+    Result --> Delivery["Result Delivery"]
+    Service --> Ack["ExecutionAck"]

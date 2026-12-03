@@ -1,0 +1,20 @@
+sequenceDiagram
+    participant Caller as Client Service
+    participant Publisher as Report Publisher
+    participant Config as Agent Configuration Service
+    participant Executor as Console User Detector
+    participant Resolver as State Resolver
+    participant Nats as NATS Publisher
+
+    Caller->>Publisher: publish()
+    Publisher->>Config: get_machine_id()
+    Config-->>Publisher: machine ID
+    Publisher->>Executor: console_user_present()
+    Executor-->>Publisher: console user state
+    loop Each manager in ManagerId::ALL
+        Publisher->>Resolver: state_of(manager, console user state)
+        Resolver-->>Publisher: ManagerState
+    end
+    Publisher->>Nats: publish(machine subject, report)
+    Nats-->>Publisher: publication result
+    Publisher-->>Caller: Result

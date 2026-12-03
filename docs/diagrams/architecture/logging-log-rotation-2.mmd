@@ -1,0 +1,13 @@
+flowchart TD
+    Start["rotate_if_ready called"] --> Stat["Read active log metadata"]
+    Stat -->|"Metadata unavailable"| Return["Return without changes"]
+    Stat -->|"Metadata available"| SizeCheck{{"File is at least 10 MiB?"}}
+    SizeCheck -->|"No"| Wait["Keep writing and streaming"]
+    SizeCheck -->|"Yes"| OffsetCheck{{"Current offset reaches file size?"}}
+    OffsetCheck -->|"No"| Wait
+    OffsetCheck -->|"Yes"| Compress["Compress active contents"]
+    Compress -->|"Failure"| LogFailure["Log error and preserve offset"]
+    Compress -->|"Success"| Truncate["Truncate active log"]
+    Truncate --> Reset["Set offset to zero"]
+    Reset --> Persist["Save zero to sidecar"]
+    Persist --> Complete["Rotation complete"]

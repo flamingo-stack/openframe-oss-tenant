@@ -1,0 +1,11 @@
+sequenceDiagram
+    participant Admin as Administrator
+    participant Controller as SSOConfigController
+    participant Runner as AuditedMethodRunner
+    participant Service as SSOConfigService
+    Admin->>Controller: Discover, read, save, toggle, or delete provider
+    Controller->>Service: Provider operation
+    Controller->>Runner: Audit action and change metadata
+    Runner->>Service: Execute audited operation when applicable
+    Service-->>Controller: Provider result
+    Controller-->>Admin: HTTP response

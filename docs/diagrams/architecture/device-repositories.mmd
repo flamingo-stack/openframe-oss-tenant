@@ -1,0 +1,11 @@
+flowchart LR
+    Callers["API and RMM Services"] --> Contract["Custom Machine Repository"]
+    Contract --> Impl["Custom Machine Repository Implementation"]
+    Impl --> QueryBuilder["Tenant and Device Query Builder"]
+    Impl --> Pagination["Keyset Pagination and Ranking"]
+    Impl --> Writes["Atomic Field and State Writes"]
+    QueryBuilder --> Mongo["MongoDB Machine Collection"]
+    Pagination --> Mongo
+    Writes --> Mongo
+    Impl -.-> Tags["Device Tags and Tag Assignments"]
+    Impl -.-> Threshold["Client Version Threshold"]

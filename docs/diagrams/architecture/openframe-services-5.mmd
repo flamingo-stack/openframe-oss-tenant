@@ -1,0 +1,20 @@
+flowchart TD
+    Api["API"] --> Mongo["MongoDB"]
+    External["External API"] --> Mongo
+    Auth["Authorization Server"] --> Mongo
+    Client["Client Service"] --> Mongo
+    Management["Management"] --> Mongo
+    Api --> Redis["Redis Cluster"]
+    Auth --> Redis
+    Client --> Nats["NATS JetStream"]
+    Management --> Nats
+    Stream["Stream Service"] --> Kafka["Kafka Topics"]
+    Api --> Kafka
+    Client --> Kafka
+    Management --> Pinot["Pinot"]
+    Stream --> Cassandra["Cassandra"]
+    Client --> Fleet["FleetMDM and MeshCentral"]
+    Gateway["Gateway"] --> Auth
+    Gateway --> Api
+    Gateway --> External
+    Gateway --> Client

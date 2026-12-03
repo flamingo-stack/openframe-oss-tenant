@@ -1,0 +1,9 @@
+stateDiagram-v2
+    [*] --> Entry
+    Entry --> WindowsCollection: "Windows build"
+    Entry --> Unsupported: "Non-Windows build"
+    WindowsCollection --> Assessed: "Inventory evaluated"
+    Assessed --> Returned: "Some result"
+    Unsupported --> ReturnedNone: "None result"
+    Returned --> [*]
+    ReturnedNone --> [*]

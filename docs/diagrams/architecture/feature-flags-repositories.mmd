@@ -1,0 +1,6 @@
+flowchart LR
+    Caller["Application Service"] --> Repository["FeFeatureFlagsRepository"]
+    Repository --> Spring["Spring Data MongoDB"]
+    Spring --> TenantAspect["Tenant Isolation Aspect"]
+    TenantAspect --> Mongo["MongoDB"]
+    Mongo --> Flags["Tenant-Scoped FeFeatureFlags Document"]

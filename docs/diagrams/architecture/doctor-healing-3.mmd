@@ -1,0 +1,15 @@
+sequenceDiagram
+    participant Caller as Doctor Workflow
+    participant Healing as Doctor Healing
+    participant Installer as WebView2 Installer
+
+    Caller->>Healing: heal(results)
+    Healing->>Healing: pending(results)
+    loop Each unique remediation
+        Healing->>Healing: Log action start
+        Healing->>Installer: install()
+        Installer-->>Healing: HealOutcome
+        Healing->>Healing: Log healed or failed outcome
+        Healing->>Healing: Append HealResult
+    end
+    Healing-->>Caller: Vec<HealResult>

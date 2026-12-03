@@ -1,0 +1,15 @@
+sequenceDiagram
+    participant Service as Client Lifecycle Service
+    participant Store as Machine Info Persistence
+    participant OS as Platform Store
+    Service->>Store: write(PersistedMachineInfo)
+    Store->>Store: Validate required credentials
+    Store->>Store: Serialize JSON
+    Store->>OS: Replace single platform record
+    OS-->>Store: Write result
+    Store-->>Service: Success or contextual error
+    Service->>Store: read()
+    Store->>OS: Check and read record
+    OS-->>Store: Missing, raw JSON, or I/O error
+    Store->>Store: Decode and validate when present
+    Store-->>Service: Some(info), None, or error

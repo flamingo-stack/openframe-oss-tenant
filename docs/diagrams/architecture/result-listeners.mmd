@@ -1,0 +1,7 @@
+flowchart LR
+    Producer["RMM Execution Producer"] -->|"NATS result subject"| Transport["NATS Connection"]
+    Transport --> Listeners["Result Listeners"]
+    Listeners --> Parser["RMM Result Parser"]
+    Listeners --> MachineId["Machine ID Extractor"]
+    Listeners --> Service["RMM Result Service"]
+    Service --> Processing["Result Processing And Persistence"]

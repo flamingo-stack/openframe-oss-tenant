@@ -1,0 +1,16 @@
+flowchart TD
+    Entry["CLI Entrypoint and Service Core"] --> Client["Core Client Structs"]
+    Client --> Config["Configuration Services"]
+    Client --> Auth["Authentication and Registration"]
+    Client --> Messaging["NATS Connection and Messaging"]
+    Client --> Listeners["Command and Message Listeners"]
+    Client --> Runtime["Tool and Script Runtime"]
+    Client --> Monitoring["Logging, Metrics, and Monitoring"]
+    Client --> Platform["Platform Adapters"]
+
+    Config --> Auth
+    Auth --> Messaging
+    Messaging --> Listeners
+    Listeners --> Runtime
+    Runtime --> Platform
+    Monitoring --> Messaging

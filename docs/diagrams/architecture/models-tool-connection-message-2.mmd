@@ -1,0 +1,12 @@
+sequenceDiagram
+    participant Manager as Tool Connection Processing Manager
+    participant Publisher as Tool Connection Message Publisher
+    participant Model as Tool Connection Message
+    participant NATS as NATS Message Publisher
+
+    Manager->>Publisher: publish(machineId, agentToolId, toolType)
+    Publisher->>Model: Build payload
+    Model-->>Publisher: Serializable message
+    Publisher->>NATS: Publish to machine topic
+    NATS-->>Publisher: Result
+    Publisher-->>Manager: Success or error

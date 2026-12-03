@@ -1,0 +1,8 @@
+flowchart LR
+    Config["Agent HTTP Configuration"] --> Factory["Http Client Factory"]
+    Identity["Machine Identity"] --> Factory
+    Factory --> Client["Configured reqwest Client"]
+    Client --> Transport["Outbound Agent Requests"]
+    Header["Default Machine ID Header"] -.-> Client
+    TLS["TLS Certificate Policy"] -.-> Client
+    Network["Proxy and DNS Policy"] -.-> Client

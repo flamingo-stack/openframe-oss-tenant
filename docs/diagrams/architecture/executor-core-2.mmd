@@ -1,0 +1,8 @@
+flowchart TD
+    Build["Compile OpenFrame Client"] --> Platform{{"Target Platform?"}}
+    Platform -->|"Unix"| UnixModule["Compile Unix Executor"]
+    Platform -->|"Windows"| WindowsModule["Compile Windows Executor"]
+    UnixModule --> UnixEntry["Export execute_script"]
+    WindowsModule --> WindowsEntry["Export execute_script"]
+    UnixEntry --> SharedCaller["Shared Execution Service"]
+    WindowsEntry --> SharedCaller

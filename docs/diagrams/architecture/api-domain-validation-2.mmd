@@ -1,0 +1,8 @@
+flowchart TD
+    Start["Validation Request"] --> Input["Receive List of Domains"]
+    Input --> Bean["Resolve Active Validator"]
+    Bean --> HasOverride{"Tenant Validator Available?"}
+    HasOverride -->|"No"| Fallback["Use DefaultDomainExistenceValidator"]
+    Fallback --> Allow["Return false"]
+    HasOverride -->|"Yes"| Custom["Use Tenant Validator"]
+    Custom --> Result["Return Implementation Result"]

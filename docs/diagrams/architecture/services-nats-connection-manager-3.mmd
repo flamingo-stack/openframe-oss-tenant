@@ -1,0 +1,25 @@
+sequenceDiagram
+    participant Caller as Client Startup
+    participant Manager as NATS Connection Manager
+    participant Config as Agent Configuration Service
+    participant Machine as Machine ID Service
+    participant Auth as Agent Auth Service
+    participant NATS as NATS Server
+
+    Caller->>Manager: connect()
+    Manager->>Config: get_machine_id()
+    Config-->>Manager: server-assigned machine ID
+    Manager->>Machine: get()
+    Machine-->>Manager: local machine ID
+    Manager->>Config: get_access_token() during handshake
+    Config-->>Manager: bearer token or no token
+    Manager->>NATS: Connect to /ws/nats with identity and headers
+    alt Token renewal requested
+        NATS->>Manager: auth URL callback
+        Manager->>Auth: reauthenticate()
+        Auth-->>Manager: refreshed credentials
+        Manager-->>NATS: connection URL
+    end
+    NATS-->>Manager: Connected
+    Manager-->>Caller: connection established
+    Manager->>Manager: publish client and record activity

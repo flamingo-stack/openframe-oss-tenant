@@ -1,0 +1,16 @@
+sequenceDiagram
+    participant Process as Client Process
+    participant Cli as Cli Entrypoint
+    participant Clap as Clap Parser
+    participant Tokio as Tokio Runtime
+    participant Handler as Command Handler
+
+    Process->>Cli: run()
+    Cli->>Cli: Configure console
+    Cli->>Clap: Parse arguments
+    Clap-->>Cli: Cli with optional command
+    Cli->>Tokio: Create runtime
+    Tokio-->>Cli: Runtime
+    Cli->>Handler: Dispatch selected command
+    Handler-->>Cli: Complete command work
+    Cli-->>Process: Return success result

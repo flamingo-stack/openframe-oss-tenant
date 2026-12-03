@@ -1,0 +1,20 @@
+sequenceDiagram
+    participant Backend as OpenFrame Backend
+    participant Listener as Command Listener
+    participant Handler as PackageAdoptHandler
+    participant Runner as PackageAdoptRunner
+    participant Worker as Adoption Worker
+    participant Status as Status Publisher
+
+    Backend->>Listener: Deliver PackageAdoptMessage and DeliveryRef
+    Listener->>Handler: begin(command)
+    Handler-->>Listener: Begin::Accepted(())
+    Listener->>Handler: owed_deliveries(machine_id) during recovery
+    Listener->>Handler: run(machine_id, delivery, command, ())
+    Handler->>Runner: submit(machine_id, delivery, command)
+    Runner-->>Handler: Queue notification
+    Handler-->>Listener: Outcome::Deferred
+    Listener-->>Backend: Deferred delivery remains outstanding
+    Worker->>Runner: Consume queued adoption job
+    Worker->>Status: Publish adoption result
+    Status-->>Backend: PackageAdoptStatusMessage

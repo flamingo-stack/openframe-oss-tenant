@@ -1,0 +1,11 @@
+flowchart LR
+    Request["Resolve Directory"] --> Override{{"Log Override Set?"}}
+    Override -->|"Yes"| Custom["OPENFRAME_LOG_DIR"]
+    Override -->|"No"| Platform{{"Operating System"}}
+    Platform -->|"Windows"| WindowsPath["ProgramData/OpenFrame/logs"]
+    Platform -->|"macOS"| MacPath["/Library/Logs/OpenFrame"]
+    Platform -->|"Linux"| LinuxPath["/var/log/openframe"]
+    Custom --> Result["Return Path"]
+    WindowsPath --> Result
+    MacPath --> Result
+    LinuxPath --> Result

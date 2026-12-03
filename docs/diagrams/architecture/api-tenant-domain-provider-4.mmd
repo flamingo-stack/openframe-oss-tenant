@@ -1,0 +1,6 @@
+flowchart TD
+    Incoming["Inbound Request"] --> Strip["Gateway Removes Client X-Tenant-Domain"]
+    Strip --> Resolve["Gateway Resolves Request Host"]
+    Resolve --> Inject["Gateway Injects Resolved Domain"]
+    Inject --> Forward["Forward to openframe-api"]
+    Forward --> Provider["Provider Reads Header"]

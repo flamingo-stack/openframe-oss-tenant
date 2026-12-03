@@ -1,0 +1,11 @@
+flowchart LR
+    WebFlux["WebFlux Service"] --> RepoScan["Mongo Reactive Repository Scanning"]
+    RepoScan --> OAuth["Reactive OAuth Client Repository"]
+    RepoScan --> Tenant["Reactive Tenant Onboarding Repository"]
+    RepoScan --> User["Reactive User Onboarding Repository"]
+    OAuth --> OAuthDoc["OAuth Client Document"]
+    Tenant --> TenantDoc["Tenant Onboarding Progress Document"]
+    User --> UserDoc["User Onboarding Progress Document"]
+    OAuthDoc --> Mongo["MongoDB"]
+    TenantDoc --> Mongo
+    UserDoc --> Mongo

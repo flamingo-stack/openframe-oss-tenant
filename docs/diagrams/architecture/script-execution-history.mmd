@@ -1,0 +1,12 @@
+flowchart LR
+    Caller["RMM Service or API Caller"] --> LeafContract["Custom Script Execution Repository"]
+    Caller --> ScheduleContract["Custom Schedule Script Execution Repository"]
+    LeafContract --> LeafImpl["Script Execution Repository Implementation"]
+    ScheduleContract --> ScheduleImpl["Schedule Execution Repository Implementation"]
+    LeafImpl --> LeafCollection["ScriptExecution Collection"]
+    ScheduleImpl --> ScheduleCollection["ScheduleScriptExecution Collection"]
+    ScheduleImpl --> LeafCollection
+    LeafImpl --> Mongo["MongoDB via MongoTemplate"]
+    ScheduleImpl --> Mongo
+    LeafCollection --> Mongo
+    ScheduleCollection --> Mongo

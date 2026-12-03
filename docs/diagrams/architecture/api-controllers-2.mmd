@@ -1,0 +1,8 @@
+flowchart TD
+    Start["Incoming HTTP Request"] --> Mapping["Spring Request Mapping"]
+    Mapping --> Auth["Security Context and Principal"]
+    Auth --> Validation["Request Validation and Path Binding"]
+    Validation --> Audit["Optional Authorization and Audit Hooks"]
+    Audit --> Delegate["Controller Delegates to Service"]
+    Delegate --> Result["DTO, Response Entity, or No Content"]
+    Result --> Http["HTTP Response"]

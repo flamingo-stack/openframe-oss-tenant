@@ -1,0 +1,9 @@
+flowchart TD
+    Callback["OAuth callback or signup completion"] --> Eligibility{"Allowed ticket target?"}
+    Eligibility -->|"Yes"| Create["Create single-use ticket"]
+    Eligibility -->|"No"| Browser["Use safe browser target"]
+    Create --> Redirect["Redirect with devTicket"]
+    Redirect --> Exchange["GET /oauth/dev-exchange"]
+    Exchange --> Consume["Atomically remove ticket"]
+    Consume --> Tokens["Return token headers"]
+    Consume --> Expired["404 when absent or expired"]

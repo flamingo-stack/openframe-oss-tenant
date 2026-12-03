@@ -1,0 +1,9 @@
+flowchart LR
+    RunManager["Services Machine Timezone Run Manager"] --> DeviceFetcher["Device Data Fetcher"]
+    RunManager --> ConnectionManager["NATS Connection Manager"]
+    RunManager --> TimezonePublisher["Machine Timezone Publisher"]
+    TimezonePublisher --> ConfigService["Agent Configuration Service"]
+    TimezonePublisher --> NatsPublisher["NATS Message Publisher"]
+    NatsPublisher --> ConnectionManager
+    NatsPublisher --> JetStream["NATS JetStream"]
+    ConfigService --> MachineId["Configured Machine ID"]

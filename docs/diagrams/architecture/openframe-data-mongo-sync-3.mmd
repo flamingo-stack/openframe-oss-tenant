@@ -1,0 +1,15 @@
+sequenceDiagram
+    participant Service as Application Service
+    participant Repo as Repository Contract
+    participant Impl as Repository Implementation
+    participant Template as Tenant-Aware Mongo Template
+    participant Mongo as MongoDB
+
+    Service->>Repo: Submit query or domain operation
+    Repo->>Impl: Delegate custom behavior when required
+    Impl->>Template: Apply tenant and domain criteria
+    Template->>Mongo: Execute query, aggregation, or update
+    Mongo-->>Template: Return document or result
+    Template-->>Impl: Map persistence result
+    Impl-->>Repo: Return domain data
+    Repo-->>Service: Return application result

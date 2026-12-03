@@ -1,0 +1,11 @@
+flowchart TD
+    Start["Build tool query"] --> HasFilter{{"Filter present?"}}
+    HasFilter -->|"yes"| AddEnabled["Add enabled criterion when non-null"]
+    AddEnabled --> AddType["Add type criterion when non-null"]
+    AddType --> AddCategory["Add category criterion when non-null"]
+    AddCategory --> AddPlatform["Add platform category criterion when non-null"]
+    HasFilter -->|"no"| SearchCheck{{"Search contains non-whitespace text?"}}
+    AddPlatform --> SearchCheck
+    SearchCheck -->|"yes"| AddText["Match name or description, case-insensitively"]
+    SearchCheck -->|"no"| ReturnQuery["Return query"]
+    AddText --> ReturnQuery

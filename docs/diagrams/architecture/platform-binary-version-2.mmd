@@ -1,0 +1,15 @@
+flowchart TD
+    Start["Caller Provides Binary and Time Limit"] --> Permissions["Set Executable Permissions"]
+    Permissions --> PermissionCheck{{"Permissions Ready?"}}
+    PermissionCheck -->|"No"| PermissionFailure["Warn and Return None"]
+    PermissionCheck -->|"Yes"| WindowsGate["Windows Unlock Wait, When Applicable"]
+    WindowsGate --> Spawn["Spawn Binary with --version"]
+    Spawn --> TimedRun["Capture Process Output Within Limit"]
+    TimedRun --> RunCheck{{"Process Completed?"}}
+    RunCheck -->|"No, Error or Timeout"| RunFailure["Warn and Return None"]
+    RunCheck -->|"Yes"| StatusCheck{{"Exit Status Successful?"}}
+    StatusCheck -->|"No"| StatusFailure["Warn and Return None"]
+    StatusCheck -->|"Yes"| Parse["Parse First Non-Empty Output Line"]
+    Parse --> VersionCheck{{"OpenFrame Client Version?"}}
+    VersionCheck -->|"No"| ParseFailure["Warn and Return None"]
+    VersionCheck -->|"Yes"| Success["Return Some Version"]

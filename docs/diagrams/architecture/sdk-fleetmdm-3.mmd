@@ -1,0 +1,12 @@
+sequenceDiagram
+    participant Fleet as Fleet MDM API
+    participant Client as OpenFrame Integration
+    participant Jackson as Jackson Mapper
+    participant Model as Sdk Fleetmdm Models
+    Fleet->>Client: Return host or osquery schema JSON
+    Client->>Jackson: Deserialize response
+    Jackson->>Model: Populate AssignedHost or OsqueryTableSchema
+    Model->>Model: Associate table columns
+    Model-->>Client: Provide typed data
+    Client->>Jackson: Serialize when forwarding or storing data
+    Jackson-->>Client: Produce JSON payload

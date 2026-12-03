@@ -1,0 +1,12 @@
+flowchart TD
+    Inputs["Process IDs or Application Path"] --> Decision{{"Select Target Platform"}}
+    Decision --> CloseWindows["Windows Close Request"]
+    Decision --> CloseUnix["Unix Close Request"]
+    Decision --> RelaunchMac["macOS Relaunch"]
+    Decision --> RelaunchWindows["Windows Relaunch"]
+    Decision --> RelaunchOther["Unsupported Relaunch"]
+    CloseWindows --> CloseResult["Close Attempt Logged"]
+    CloseUnix --> CloseResult
+    RelaunchMac --> LaunchResult["Boolean Relaunch Result"]
+    RelaunchWindows --> LaunchResult
+    RelaunchOther --> LaunchResult

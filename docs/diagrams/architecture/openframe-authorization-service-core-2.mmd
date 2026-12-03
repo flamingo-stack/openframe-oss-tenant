@@ -1,0 +1,15 @@
+sequenceDiagram
+    participant Client as "Client"
+    participant Filter as "Tenant and Session Filters"
+    participant Security as "Spring Security"
+    participant Auth as "Authorization Server"
+    participant Store as "Redis and Mongo Stores"
+
+    Client->>Filter: Request with tenant host or path
+    Filter->>Filter: Restore session and bind tenant context
+    Filter->>Filter: Add tenant forwarded prefix when required
+    Filter->>Security: Continue with tenant-aware request
+    Security->>Auth: Authenticate or process OAuth request
+    Auth->>Store: Read users, clients, authorizations, or session state
+    Store-->>Auth: Tenant-scoped state
+    Auth-->>Client: Token, redirect, JSON, HTML, or error

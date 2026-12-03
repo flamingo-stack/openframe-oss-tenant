@@ -1,0 +1,17 @@
+sequenceDiagram
+    participant Scheduler as "Delivery Scheduler"
+    participant Kafka as "Kafka"
+    participant Client as "OpenFrame Client"
+    participant Agent as "Machine Agent"
+    participant Nats as "NATS JetStream"
+    participant Tracker as "Delivery Tracker"
+
+    Scheduler->>Kafka: Publish delivery dispatch
+    Kafka->>Client: Deliver command
+    Client->>Client: Validate and deduplicate dispatch
+    Client->>Agent: Accept local delivery request
+    Client->>Client: Persist processed dispatch
+    Agent->>Nats: Publish ACKED, DONE, or FAILED result
+    Nats->>Client: Deliver result report
+    Client->>Tracker: Apply delivery state transition
+    Client->>Nats: Acknowledge result message

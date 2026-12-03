@@ -1,0 +1,10 @@
+flowchart TD
+    Base["GenericMessageHandler"] --> DebeziumBase["DebeziumMessageHandler"]
+    DebeziumBase --> KafkaBase["DebeziumKafkaMessageHandler"]
+    DebeziumBase --> LokiHandler["LokiLogEventHandler"]
+    KafkaBase --> TenantKafka["TenantDebeziumKafkaMessageHandler"]
+    DebeziumBase --> Validator["DebeziumEventValidator"]
+    Validator --> TenantValidator["TenantIdRequiredDebeziumEventValidator"]
+    KafkaBase --> KafkaProducer["BaseRetryingKafkaProducer"]
+    LokiHandler --> LokiRepository["LokiLogEventRepository"]
+    TenantKafka --> TenantProducer["OssTenantRetryingKafkaProducer"]

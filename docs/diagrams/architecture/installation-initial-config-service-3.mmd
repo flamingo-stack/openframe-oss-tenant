@@ -1,0 +1,8 @@
+flowchart TD
+    Start["Inspect Installation Parameters"] --> Strings["Check Optional Strings"]
+    Strings --> Mode["Check Local Mode"]
+    Mode --> Tags["Check Tags"]
+    Tags --> Access["Check Remote Access Mode"]
+    Access --> Decision{{"All Values Blank or Disabled?"}}
+    Decision -->|"Yes"| Parameterless["Parameterless Installation"]
+    Decision -->|"No"| Parameterized["Parameterized Installation"]

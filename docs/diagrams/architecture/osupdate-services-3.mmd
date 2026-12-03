@@ -1,0 +1,16 @@
+sequenceDiagram
+    participant Client as "OpenFrame Client"
+    participant History as "History Service"
+    participant Repository as "History Repository"
+    participant Logger as "History Log Service"
+    participant Events as "Event Logs Publisher"
+
+    Client->>History: Report installation history
+    History->>History: Apply retention window
+    History->>Repository: Find stored entry keys
+    Repository-->>History: Existing keys
+    History->>Repository: Save missing entries
+    Repository-->>History: Newly saved entries
+    History-->>Logger: Newly saved entries
+    Logger->>Logger: Drop entries with unknown outcome
+    Logger->>Events: Publish OS update history event

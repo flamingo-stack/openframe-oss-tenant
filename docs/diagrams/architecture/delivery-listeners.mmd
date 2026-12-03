@@ -1,0 +1,13 @@
+flowchart LR
+    Scheduler["Central Delivery Scheduler"] --> Kafka["Kafka Dispatch Topic"]
+    Kafka --> Dispatch["Delivery Dispatch Listener"]
+    Dispatch --> Registry["Delivery Spec Registry"]
+    Dispatch --> Sink["Local Delivery Sink"]
+    Sink --> Agent["Machine Agent"]
+    Agent --> Nats["NATS JetStream Result Subject"]
+    Nats --> Result["Delivery Result Listener"]
+    Result --> Tracker["Delivery Tracker"]
+    Tracker --> State["Delivery State"]
+    Dispatch --> Ledger["Processed Command Repository"]
+    Dispatch --> Metrics["Delivery Metrics"]
+    Result --> Metrics

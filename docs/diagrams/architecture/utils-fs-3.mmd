@@ -1,0 +1,11 @@
+flowchart LR
+    Start["Read requested path"] --> Exists{{"File exists?"}}
+    Exists -->|"No"| Missing["JsonFile::Missing or Ok(None)"]
+    Exists -->|"Yes"| Parse["Deserialize JSON"]
+    Parse --> Valid{{"Parse succeeds?"}}
+    Valid -->|"Yes"| Value["JsonFile::Parsed(value) or Ok(Some(value))"]
+    Valid -->|"No"| Error["Build CorruptJson metadata"]
+    Error --> Strict{{"Strict read?"}}
+    Strict -->|"Yes"| ReturnError["Return CorruptJson"]
+    Strict -->|"No"| Move["Rename to filename.corrupt"]
+    Move --> Corrupt["Return JsonFile::Corrupt"]

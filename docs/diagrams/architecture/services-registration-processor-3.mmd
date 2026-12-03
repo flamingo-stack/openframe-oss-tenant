@@ -1,0 +1,17 @@
+sequenceDiagram
+    participant P as Processor
+    participant C as Config Service
+    participant R as Registration Service
+    participant F as Secured Files
+    P->>C: get_machine_id()
+    C-->>P: CorruptJson
+    P->>R: read_persisted_credentials()
+    R->>F: Read persisted machine record
+    F-->>R: Optional machine credentials
+    R-->>P: Saved credentials
+    P->>C: replace_corrupt(saved)
+    C->>F: Quarantine corrupt configuration
+    C->>F: Write repaired configuration
+    C-->>P: Repair result
+    P->>C: get_machine_id()
+    C-->>P: Recovered machine ID

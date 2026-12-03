@@ -1,0 +1,9 @@
+stateDiagram-v2
+    [*] --> Probe
+    Probe --> Ready: exclusive open succeeds
+    Probe --> Held: sharing violation
+    Held --> Probe: poll interval elapsed
+    Held --> Proceeding: maximum wait elapsed
+    Probe --> Proceeding: unexpected probe error
+    Ready --> [*]
+    Proceeding --> [*]

@@ -1,0 +1,8 @@
+flowchart TD
+    Input["actual and min version strings"] --> TextCheck["Check text presence"]
+    TextCheck -->|"actual is blank"| False["Return false"]
+    TextCheck -->|"min is blank"| True["Return true"]
+    TextCheck -->|"both contain text"| Compare["Compare numeric components"]
+    Compare --> Decision{"actual meets min?"}
+    Decision -->|"yes"| True
+    Decision -->|"no"| False

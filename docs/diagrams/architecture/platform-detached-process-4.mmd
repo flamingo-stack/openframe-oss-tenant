@@ -1,0 +1,6 @@
+flowchart TD
+    Service["Windows Client Service"] --> Spawn["spawn_detached_windows"]
+    Spawn --> Flags["CREATE_NO_WINDOW plus DETACHED_PROCESS"]
+    Flags --> Child["Detached Child under service identity"]
+    Scm["Service Control Manager"] --> Service
+    Scm -.->|"Stops service"| Child

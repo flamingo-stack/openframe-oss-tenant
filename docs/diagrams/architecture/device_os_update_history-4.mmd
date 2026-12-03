@@ -1,0 +1,9 @@
+stateDiagram-v2
+    [*] --> Recorded
+    Recorded --> InProgress
+    InProgress --> Succeeded
+    InProgress --> Failed
+    InProgress --> Cancelled
+    Failed --> InProgress
+    Succeeded --> [*]
+    Cancelled --> [*]

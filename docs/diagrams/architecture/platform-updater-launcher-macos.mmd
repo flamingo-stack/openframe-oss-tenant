@@ -1,0 +1,7 @@
+flowchart LR
+    UpdateService["Client Update Service"] --> LauncherCore["Updater Launcher Core"]
+    LauncherCore --> MacosLauncher["Platform Updater Launcher Macos"]
+    MacosLauncher --> Staging["Update Staging Directory"]
+    MacosLauncher --> Launchd["launchd via launchctl"]
+    Launchd --> Script["Generated macOS Update Script"]
+    Script --> Target["Target OpenFrame Binary"]

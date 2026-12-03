@@ -1,0 +1,12 @@
+sequenceDiagram
+    participant Runtime as Client Runtime
+    participant Service as Services Machine Id
+    participant File as machine_id File
+    participant Info as Machine Information
+    Runtime->>Service: get_or_create()
+    Service->>Service: Check cached_id
+    Service->>File: Read and validate UUID
+    File-->>Service: Existing UUID
+    Service->>Info: Save local_machine_id
+    Service->>Service: Cache UUID
+    Service-->>Runtime: Return UUID

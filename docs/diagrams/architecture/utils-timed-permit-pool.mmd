@@ -1,0 +1,7 @@
+flowchart LR
+    Caller["Async Caller"] --> Pool["TimedPermitPool"]
+    Pool --> Semaphore["Tokio Semaphore"]
+    Semaphore --> Permit["Owned Permit"]
+    Permit --> Blocking["spawn_blocking Closure"]
+    Blocking --> Result["Value or Task Failure"]
+    Pool --> Error["PermitPoolError"]

@@ -1,0 +1,17 @@
+classDiagram
+    class AgentRegistrationProcessor {
+        <<interface>>
+        +postProcessAgentRegistration(Machine, AgentRegistrationRequest) void
+    }
+    class DefaultAgentRegistrationProcessor {
+        +postProcessAgentRegistration(Machine, AgentRegistrationRequest) void
+    }
+    class Machine {
+        machineId
+    }
+    class AgentRegistrationRequest {
+        hostname
+    }
+    AgentRegistrationProcessor <|.. DefaultAgentRegistrationProcessor
+    DefaultAgentRegistrationProcessor --> Machine : reads machineId
+    DefaultAgentRegistrationProcessor --> AgentRegistrationRequest : reads hostname

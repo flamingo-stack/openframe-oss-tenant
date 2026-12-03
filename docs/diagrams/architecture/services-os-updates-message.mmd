@@ -1,0 +1,6 @@
+flowchart LR
+    Inventory["Operating-System Inventory"] --> Model["Services Os Updates Message Models"]
+    Model --> Serialize["Serde Serialization"]
+    Serialize --> Publish["Client Message Publisher"]
+    Publish --> Backend["OpenFrame Backend"]
+    Windows["Windows Update APIs"] --> Inventory

@@ -1,0 +1,11 @@
+sequenceDiagram
+    participant Manager as Token Refresh Run Manager
+    participant Auth as Agent Auth Service
+    participant Deactivation as Deactivation Service
+    participant Shared as Shared Token State
+    Manager->>Auth: reauthenticate()
+    Auth->>Shared: update refreshed token state
+    Auth-->>Manager: AgentTokenResponse
+    Manager->>Manager: derive lifetime and next deadline
+    Manager->>Deactivation: check suspension state
+    Manager-->>Manager: wait until deadline

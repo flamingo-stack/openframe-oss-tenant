@@ -1,0 +1,11 @@
+flowchart LR
+    Agent["Endpoint agent"] --> Nats["NATS and JetStream"]
+    Nats --> Results["Direct result listeners"]
+    Nats --> Reports["JetStream report listeners"]
+    Client["Client lifecycle events"] --> Online["Device-online arming listener"]
+    Results --> ResultService["RMM result service"]
+    Reports --> ReportServices["OS and package services"]
+    Online --> ScheduleStore["Dispatch repositories"]
+    ResultService --> Domain["RMM domain processing"]
+    ReportServices --> Domain
+    ScheduleStore --> Schedulers["RMM schedulers"]

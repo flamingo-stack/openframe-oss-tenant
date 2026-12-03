@@ -1,0 +1,12 @@
+flowchart TD
+    ClientCore["OpenFrame Client Core"] --> DirectoryManager["DirectoryManager"]
+    DirectoryManager --> PathResolution["Platform Path Resolution"]
+    DirectoryManager --> Lifecycle["Directory Creation And Health Checks"]
+    DirectoryManager --> Permissions["Permission And Ownership Policy"]
+    DirectoryManager --> ToolPaths["Tool And Asset Paths"]
+    DirectoryManager --> BundleHandling["macOS Bundle Handling"]
+    PathResolution --> Filesystem["Operating System Filesystem"]
+    Lifecycle --> Filesystem
+    Permissions --> Filesystem
+    ToolPaths --> Filesystem
+    BundleHandling --> Filesystem

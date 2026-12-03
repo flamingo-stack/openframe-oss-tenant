@@ -1,0 +1,12 @@
+flowchart TD
+    Identity["Tool, asset, process ID, or executable path"] --> Strategy["Target selection"]
+    Strategy --> Match["Collect matching processes"]
+    Match --> Exclude["Exclude current client process"]
+    Exclude --> Normalize["Normalize executable and target paths"]
+    Normalize --> Terminate["Terminate each matching process"]
+    Terminate --> Wait["Wait for process exit"]
+    Wait --> Retry{{"Exited?"}}
+    Retry -->|"Yes"| Success["Successful stop"]
+    Retry -->|"No"| Force["Retry termination"]
+    Force --> Wait
+    Force --> Failure["Return failure after retry limit"]

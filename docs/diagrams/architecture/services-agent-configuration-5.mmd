@@ -1,0 +1,10 @@
+flowchart LR
+    Construct["Construct service"] --> Register["Save registration data"]
+    Register --> Authenticate["Authenticate agent"]
+    Authenticate --> Tokens["Save access and refresh tokens"]
+    Tokens --> Operate["Client operations read configuration"]
+    Operate --> Refresh["Refresh tokens"]
+    Refresh --> Tokens
+    Operate --> Corruption["Parse failure"]
+    Corruption --> Recover["Quarantine and rebuild"]
+    Recover --> Reauth["Reauthenticate or register again"]

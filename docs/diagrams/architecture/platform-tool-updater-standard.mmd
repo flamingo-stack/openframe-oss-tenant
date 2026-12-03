@@ -1,0 +1,10 @@
+flowchart LR
+    UpdateService["Client Update Service"] --> UpdaterCore["Tool Updater Core"]
+    UpdaterCore --> Factory["Updater Factory"]
+    Factory --> Standard["Platform Tool Updater Standard"]
+    Factory --> Service["Service Tool Updater"]
+    Factory --> Gui["GUI App Tool Updater"]
+    Standard --> Download["GitHub Download Service"]
+    Standard --> Kill["Tool Kill Service"]
+    Standard --> Directories["Directory Manager"]
+    Standard --> Writer["Binary Writer"]

@@ -1,0 +1,9 @@
+flowchart LR
+    Service["RMM Services"] --> Contracts["Repository Contracts"]
+    Contracts --> Implementations["MongoTemplate Implementations"]
+    Implementations --> MongoDB[("MongoDB")]
+    Implementations --> Aggregations["RMM Aggregation Pipelines"]
+    Aggregations --> MongoDB
+    Implementations --> BulkWrites["Bulk and Conditional Writes"]
+    BulkWrites --> MongoDB
+    OSS["OpenFrame OSS Library 7.0.11"] --> Contracts

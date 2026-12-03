@@ -1,0 +1,12 @@
+flowchart LR
+    CommandBus["Command Listener"] --> Handler["PackageUpdateHandler"]
+    Handler --> Message["PackageUpdateMessage"]
+    Handler --> Support["Package Manager Support Check"]
+    Handler --> Orders["OrderStore"]
+    Handler --> Status["StatusReporter"]
+    Handler --> Results["DeliveryResults"]
+    Orders --> Runner["Package Update Run Manager"]
+    Runner --> Manager["Platform Package Manager"]
+    Runner --> Status
+    Status --> StatusStream["Package Update Status Stream"]
+    Results --> DeliveryStream["Delivery Result Stream"]

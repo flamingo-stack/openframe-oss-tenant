@@ -1,0 +1,8 @@
+flowchart LR
+    AttemptLoop["Caller Retry Loop"] -->|"should_log before attempt"| Backoff["FailureLogBackoff"]
+    Backoff -->|"true or false"| AttemptLoop
+    AttemptLoop -->|"failure and emitted flag"| RecordFailure["record_failure"]
+    RecordFailure --> Backoff
+    AttemptLoop -->|"success"| RecordSuccess["record_success"]
+    RecordSuccess -->|"streak summary or none"| RecoveryLog["Immediate Recovery Log"]
+    Backoff -->|"policy decision"| LogSink["Caller Logging"]

@@ -1,0 +1,8 @@
+flowchart TD
+    Start["Refresh Request"] --> Validate["Validate Refresh JWT"]
+    Validate --> Count["Read refresh_count"]
+    Count --> Limit{"Within configured limit?"}
+    Limit -->|"Yes"| Next["Generate Next Refresh Token"]
+    Next --> Access["Generate Access Token"]
+    Access --> Response["Return Token Response"]
+    Limit -->|"No"| Reject["Reject Refresh Request"]

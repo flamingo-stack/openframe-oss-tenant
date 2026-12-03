@@ -1,0 +1,23 @@
+sequenceDiagram
+    participant W as Worker
+    participant C as Agent Configuration
+    participant O as Order Store
+    participant M as Machine
+    participant S as Status Reporter
+    participant R as Delivery Results
+    participant G as Restart Signals
+
+    W->>C: Read machine identifier
+    C-->>W: Machine identifier or error
+    W->>O: Load pending orders for machine
+    O-->>W: Pending orders
+    W->>G: Check restart and client-update signals
+    G-->>W: Continue or pause
+    W->>O: Re-read selected order
+    O-->>W: Current order
+    W->>M: Evaluate and run package operation
+    M-->>S: State changes
+    M-->>W: Continue or finished verdict
+    W->>O: Finish completed order
+    W->>R: Settle each collected delivery
+    W->>O: Wait for change notification or next wake time

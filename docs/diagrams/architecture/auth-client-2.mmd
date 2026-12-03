@@ -1,0 +1,21 @@
+classDiagram
+    class AuthClient {
+        -Client http_client
+        -String base_url
+        -Arc DeactivationService deactivation
+        +new(base_url, http_client, deactivation) AuthClient
+        +authenticate_with_secret(client_id, client_secret) Result~AgentTokenResponse~
+        +authenticate_with_refresh_token(refresh_token) Result~AgentTokenResponse~
+    }
+    class AgentTokenResponse {
+        <<response model>>
+    }
+    class DeactivationService {
+        +on_gateway_status(status)
+    }
+    class HttpClient {
+        <<reqwest Client>>
+    }
+    AuthClient --> HttpClient : sends requests through
+    AuthClient --> DeactivationService : reports status
+    AuthClient --> AgentTokenResponse : deserializes

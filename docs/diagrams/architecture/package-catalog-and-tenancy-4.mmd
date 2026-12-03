@@ -1,0 +1,11 @@
+flowchart LR
+    Request["Manager, Name Query, Order, Cursor, Limit"] --> ManagerFilter["Filter By Package Manager"]
+    ManagerFilter --> NameScore["Compute Match Score"]
+    NameScore --> Matched["Keep Score Greater Than Zero"]
+    Matched --> Ordering["Apply Requested Ordering"]
+    Ordering --> CursorFilter["Apply Cursor To Hits"]
+    Ordering --> Total["Count All Matches"]
+    CursorFilter --> LimitPlusOne["Read Limit Plus One"]
+    LimitPlusOne --> Shape["Trim Page And Set Has More"]
+    Total --> Shape
+    Shape --> Response["PackageCatalogPage"]

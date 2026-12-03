@@ -1,0 +1,13 @@
+sequenceDiagram
+    participant Caller as Package Management Caller
+    participant Repo as Aggregation Repository
+    participant Mongo as MongoDB
+    participant Mapper as Summary Mapper
+    Caller->>Repo: Request page, count, facet, or direct lookup
+    Repo->>Mongo: Match tenant and query criteria
+    Mongo-->>Repo: Action records
+    Repo->>Mongo: Lookup matching script executions
+    Mongo-->>Repo: Aggregated execution facts
+    Repo->>Repo: Reconcile status, counts, and timestamps
+    Repo->>Mapper: Map projected documents
+    Mapper-->>Caller: Software action summaries or aggregate result

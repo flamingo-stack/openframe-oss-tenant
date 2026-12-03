@@ -1,0 +1,17 @@
+flowchart TD
+    Start["Request Device Attribute"] --> Choice{{"Which Attribute?"}}
+    Choice -->|"Hostname"| Kernel["Read Kernel Hostname"]
+    Kernel --> Valid["Validate Candidate"]
+    Valid -->|"Valid"| HostnameResult["Return Hostname"]
+    Valid -->|"Invalid Or Error"| MacCheck{{"macOS Build?"}}
+    MacCheck -->|"Yes"| Local["Read LocalHostName And ComputerName"]
+    Local --> LocalValid["Validate Fallback Candidate"]
+    LocalValid -->|"Valid"| HostnameResult
+    LocalValid -->|"No Candidate"| NoHostname["Return None"]
+    MacCheck -->|"No"| NoHostname
+    Choice -->|"Timezone"| Timezone["Read IANA Timezone"]
+    Timezone --> TimezoneResult["Return Value Or None"]
+    Choice -->|"Agent Version"| Build["Read Embedded Build Metadata"]
+    Build --> VersionResult["Return Some Version"]
+    Choice -->|"OS Type"| Target["Evaluate Target OS"]
+    Target --> OsResult["Return WINDOWS Or MAC_OS"]

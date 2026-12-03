@@ -1,0 +1,7 @@
+flowchart LR
+    Request["Knowledge-base list request"] --> Filter["Parent, search, ID, and status filters"]
+    Filter --> Cursor["Cursor and direction"]
+    Cursor --> Query["Repository query"]
+    Query --> Page["Ordered page of KnowledgeBaseItem"]
+    Page --> Next["Next cursor or end of results"]
+    Query --> Count["Optional count query"]

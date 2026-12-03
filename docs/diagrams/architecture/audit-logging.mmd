@@ -1,0 +1,8 @@
+flowchart LR
+    Caller["Application Service"] --> MongoTemplate["Spring Data MongoDB"]
+    MongoTemplate --> Before["BeforeSaveEvent<IntegratedToolAgent>"]
+    MongoTemplate --> After["AfterSaveEvent<IntegratedToolAgent>"]
+    Before --> Logger["IntegratedToolAgentChangeLogger"]
+    After --> Logger
+    Logger --> Slf4j["SLF4J Application Log"]
+    MongoTemplate --> Database["MongoDB"]

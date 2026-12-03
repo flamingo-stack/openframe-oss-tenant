@@ -1,0 +1,10 @@
+sequenceDiagram
+    participant Caller as Caller
+    participant Gate as AgentVersion
+    participant Parser as Component parser
+    Caller->>Gate: isAtLeast(actual, min)
+    Gate->>Gate: Check actual and min text
+    Gate->>Parser: Split dotted components
+    Parser-->>Gate: Numeric component values
+    Gate->>Gate: Compare left to right
+    Gate-->>Caller: true or false

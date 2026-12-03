@@ -1,0 +1,9 @@
+flowchart TD
+    ToolUpdater["Tool Updater"] --> Decision["Compare Current and Target Installation Types"]
+    Decision -->|"Same type"| NormalUpdate["Normal Tool Update"]
+    Decision -->|"Different type"| Migration["Platform Tool Updater Migration"]
+    Migration --> Factory["create_migrator"]
+    Factory --> Migrator["ToolMigrator"]
+    Migrator --> Preparation["prepare"]
+    Migrator --> Conversion["migrate"]
+    Migrator --> Completion["finalize"]

@@ -1,0 +1,19 @@
+sequenceDiagram
+    participant Caller as Client Caller
+    participant Resolver as Platform Powershell
+    participant Env as Windows Environment
+    participant FileSystem as File System
+    Caller->>Resolver: get_powershell_path()
+    Resolver->>Resolver: Select PowerShell relative path
+    Resolver->>Env: Read WINDIR
+    alt WINDIR is unavailable
+        Resolver->>Env: Read SystemRoot
+    end
+    Resolver->>FileSystem: Check candidate path with is_file()
+    alt Candidate exists as a file
+        FileSystem-->>Resolver: File exists
+        Resolver-->>Caller: Absolute executable path
+    else Candidate is unavailable
+        FileSystem-->>Resolver: Missing or not a file
+        Resolver-->>Caller: powershell.exe
+    end

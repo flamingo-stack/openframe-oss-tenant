@@ -1,0 +1,11 @@
+flowchart LR
+    Delivery["Feature flag delivery"] --> Apply["FeatureFlagsService apply"]
+    Apply --> Validate["Deserialize and validate flags"]
+    Validate --> Resolve["Resolve for client version"]
+    Resolve --> Persist["Atomic JSON persistence"]
+    Persist --> State["FeatureFlagsState"]
+    State --> Restart["Restart decision"]
+    State --> Access["Effective flags access"]
+    Models["FeatureFlags and delivery models"] --> Apply
+    Version["Client version"] --> Resolve
+    Filesystem["Filesystem helpers"] --> Persist

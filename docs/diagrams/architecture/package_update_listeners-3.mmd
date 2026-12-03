@@ -1,0 +1,20 @@
+sequenceDiagram
+    participant Nats as NATS JetStream
+    participant Listener as Status Listener
+    participant Processor as Status Processor
+    participant Repos as State and Request Repositories
+    participant Delivery as Delivery Services
+    participant History as Execution Recorder
+
+    Nats->>Listener: Package-update status
+    Listener->>Listener: Decode and validate event
+    Listener->>Processor: process(machineId, event)
+    Processor->>Repos: Load machine and device state
+    Processor->>Processor: Reject duplicate or stale event
+    Processor->>Processor: Apply state transition
+    Processor->>Delivery: Schedule or cancel prompt and force
+    Processor->>History: Record execution outcome
+    Processor->>Repos: Save device state
+    Processor->>Repos: Roll up request status
+    Processor-->>Listener: Return
+    Listener->>Nats: Acknowledge message

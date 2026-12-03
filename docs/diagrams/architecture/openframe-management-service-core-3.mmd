@@ -1,0 +1,9 @@
+flowchart TD
+    Scheduler["OS Update Enrichment Scheduler"] --> Service["OS Update Enrichment Service"]
+    Service --> Repository["OS Update Repository"]
+    Service --> Enricher["Windows OS Update Enricher"]
+    Enricher --> Msrc["MSRC CVRF Client"]
+    Enricher --> Kev["CISA KEV Client"]
+    Msrc --> Parser["CVRF Parsers"]
+    Service --> BuildRepository["OS Version Build Repository"]
+    Service --> Metrics["Micrometer Metrics"]

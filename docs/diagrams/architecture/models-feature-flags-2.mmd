@@ -1,0 +1,22 @@
+flowchart TD
+    Start["Start Resolution"] --> Each["Iterate Feature::ALL"]
+    Each --> Lookup["Look Up Canonical Wire Name"]
+    Lookup --> Present{{"Flag Present?"}}
+    Present -->|"No"| Default["Use Feature Default"]
+    Present -->|"Yes"| Dev{{"Development Version?"}}
+    Dev -->|"Yes"| Configured["Use enabled Value"]
+    Dev -->|"No"| Parse["Parse Running and Minimum Versions"]
+    Parse --> Valid{{"Both Versions Valid?"}}
+    Valid -->|"No"| Fallback["Use Feature Default"]
+    Valid -->|"Yes"| Minimum{{"Running Version Meets Minimum?"}}
+    Minimum -->|"Yes"| Configured
+    Minimum -->|"No"| Fallback
+    Default --> Add{{"Effective Value Enabled?"}}
+    Configured --> Add
+    Fallback --> Add
+    Add -->|"Yes"| Insert["Insert Feature"]
+    Add -->|"No"| Next["Continue"]
+    Insert --> Next
+    Next --> More{{"More Features?"}}
+    More -->|"Yes"| Each
+    More -->|"No"| Result["Return FeatureFlags"]

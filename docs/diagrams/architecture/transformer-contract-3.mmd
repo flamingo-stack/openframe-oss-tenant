@@ -1,0 +1,9 @@
+sequenceDiagram
+    participant Coordinator as Registration Coordinator
+    participant Transformer as Tool Transformer
+    participant Model as Registration Model
+    Coordinator->>Transformer: getToolType()
+    Transformer-->>Coordinator: ToolType
+    Coordinator->>Transformer: transform(machineId, agentToolId, lastAttempt)
+    Transformer-->>Coordinator: transformed identifier
+    Coordinator->>Model: continue registration with identifier

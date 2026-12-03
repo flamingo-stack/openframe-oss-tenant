@@ -1,0 +1,5 @@
+flowchart TD
+    Standard["Standard"] -->|"macOS or Windows"| GuiApp["GuiApp"]
+    Standard -->|"Other paths"| Unsupported["Unsupported Migration Error"]
+    GuiApp --> Unsupported
+    Service["Service"] --> Unsupported

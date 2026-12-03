@@ -1,0 +1,10 @@
+flowchart TD
+    Filter["TicketQueryFilter"] --> Basic["Basic field criteria"]
+    Filter --> Activity["Activity criteria"]
+    Filter --> Scope["ClientOwnerScope"]
+    Search["Optional search text"] --> SearchFields["Title, device, organization, assignee"]
+    Basic --> Combined["Combined MongoDB query"]
+    Activity --> Combined
+    Scope --> Combined
+    SearchFields --> Combined
+    Combined --> Execute["Tenant-scoped execution"]

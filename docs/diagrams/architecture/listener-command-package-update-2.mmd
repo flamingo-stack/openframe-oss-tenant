@@ -1,0 +1,16 @@
+flowchart TD
+    Start["Receive package-update command"] --> Begin["Accept command lifecycle"]
+    Begin --> Resolve["Resolve ManagerId from package"]
+    Resolve --> Supported{"Manager supported?"}
+    Supported -->|"No"| Reject["Report NotSupported failure"]
+    Reject --> Done["Return Done"]
+    Supported -->|"Yes"| Countdown["Calculate countdown"]
+    Countdown --> Submit["Submit order to OrderStore"]
+    Submit --> Decision{"Submission result"}
+    Decision -->|"Accepted"| Deferred["Return Deferred"]
+    Decision -->|"Attached"| Deferred
+    Decision -->|"Superseded"| Reconcile["Report supersession and delivery result"]
+    Reconcile --> Deferred
+    Decision -->|"Stale"| Applied["Return Done"]
+    Decision -->|"AlreadyFailed"| Failed["Return Failed"]
+    Decision -->|"Store error"| Failed

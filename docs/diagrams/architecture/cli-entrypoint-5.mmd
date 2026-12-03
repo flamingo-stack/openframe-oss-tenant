@@ -1,0 +1,8 @@
+flowchart TD
+    Results["Doctor Check Results"] --> Pending["Find Pending Remediations"]
+    Pending --> Decision{{"Pending fixes?"}}
+    Decision -->|"No"| Return["Return Without Healing"]
+    Decision -->|"Yes"| Notice["Print Automatic Fix Notice"]
+    Notice --> Heal["Run Healing Through Tokio"]
+    Heal --> Outcomes["Print Heal Outcomes"]
+    Outcomes --> Done["Continue Command Flow"]

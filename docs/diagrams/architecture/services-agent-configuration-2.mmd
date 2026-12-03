@@ -1,0 +1,10 @@
+flowchart TD
+    Service["AgentConfigurationService"] --> Path["Configuration path"]
+    Service --> Lock["Shared asynchronous write lock"]
+    Service --> Read["Read JSON or use defaults"]
+    Service --> Write["Serialize and atomically write"]
+    Path --> File["secured_dir/agent_config.json"]
+    Lock --> RegistrationWrite["Registration data update"]
+    Lock --> TokenWrite["Token update"]
+    Read --> Model["AgentConfiguration"]
+    Model --> Write

@@ -1,0 +1,13 @@
+flowchart TD
+    Detect["Detect Tool Agent Or Tool"] --> Build["Build ToolConnection"]
+    Build --> Load["Load Existing Connection State"]
+    Load --> Compare{"Connection Changed?"}
+    Compare -->|"No"| Keep["Keep Existing State"]
+    Compare -->|"Yes"| Save["Save Connection"]
+    Save --> PublishState{"Should Publish?"}
+    PublishState -->|"Yes"| Publish["Publish Tool Connection Message"]
+    PublishState -->|"No"| Retain["Retain Unpublished State"]
+    Publish --> Mark["Represent Published State"]
+    Keep --> Complete["Processing Complete"]
+    Retain --> Complete
+    Mark --> Complete

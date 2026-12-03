@@ -1,0 +1,13 @@
+flowchart TD
+    Start["Call current()"] --> Initialized{"Cache initialized?"}
+    Initialized -->|"Yes"| ReturnCached["Return cached OsVersion"]
+    Initialized -->|"No"| Target{"Target operating system"}
+    Target -->|"macOS"| SwVers["Run /usr/bin/sw_vers"]
+    Target -->|"Windows"| Registry["Read HKLM CurrentVersion"]
+    Target -->|"Other"| Unknown["Use default unknown value"]
+    SwVers --> ParseMac["Parse ProductVersion and BuildVersion"]
+    Registry --> ParseWindows["Build version from registry values"]
+    ParseMac --> Store["Log result and store in OnceLock"]
+    ParseWindows --> Store
+    Unknown --> Store
+    Store --> ReturnCached

@@ -1,0 +1,17 @@
+sequenceDiagram
+    participant Caller as "Application caller"
+    participant Repo as "CustomNotificationRepositoryImpl"
+    participant Mongo as "TenantAwareMongoTemplate"
+    participant States as "NotificationReadState collection"
+    participant Notifications as "Notification collection"
+
+    Caller->>Repo: Request recipient page
+    Repo->>Mongo: Query scoped read states with filters and cursor
+    Mongo->>States: Find identifiers and statuses
+    States-->>Mongo: Ordered read-state rows
+    Mongo-->>Repo: Ordered identifiers and statuses
+    Repo->>Mongo: Query notifications by ObjectId values
+    Mongo->>Notifications: Find notification documents
+    Notifications-->>Mongo: Notification documents
+    Mongo-->>Repo: Notification documents
+    Repo-->>Caller: NotificationPage with preserved order

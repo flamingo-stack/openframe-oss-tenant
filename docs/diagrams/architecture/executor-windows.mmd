@@ -1,0 +1,11 @@
+flowchart LR
+    Request["Execution request"] --> Service["Client execution service"]
+    Service --> Params["ScriptParams"]
+    Params --> Windows["Executor Windows"]
+    Windows --> Core["Executor Core contracts"]
+    Windows --> Powershell["Windows interpreter resolution"]
+    Windows --> Temp["Temporary script file"]
+    Windows --> Normal["Normal process runner"]
+    Windows --> Interactive["Interactive elevation runner"]
+    Normal --> Result["ExecResult"]
+    Interactive --> Result

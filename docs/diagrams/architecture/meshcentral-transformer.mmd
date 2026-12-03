@@ -1,0 +1,5 @@
+flowchart LR
+    RegistrationService["Agent Registration Service"] --> TransformerContract["Tool Agent ID Transformer"]
+    TransformerContract --> MeshcentralTransformer["Meshcentral Transformer"]
+    MeshcentralTransformer --> RegistrationState["Registration Orchestration"]
+    MeshcentralTransformer --> MeshcentralId["Meshcentral Tool Identifier"]

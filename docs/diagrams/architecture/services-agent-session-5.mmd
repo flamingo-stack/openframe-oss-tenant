@@ -1,0 +1,8 @@
+flowchart LR
+    Request["Component requests session ID"] --> Access["Read SESSION_ID"]
+    Access --> Decision{"Already initialized?"}
+    Decision -->|"No"| Create["Create UUID v4 string"]
+    Create --> Cache["Cache in OnceLock"]
+    Decision -->|"Yes"| Reuse["Reuse cached string"]
+    Cache --> Return["Return static string slice"]
+    Reuse --> Return

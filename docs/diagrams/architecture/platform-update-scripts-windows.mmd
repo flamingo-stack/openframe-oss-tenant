@@ -1,0 +1,7 @@
+flowchart LR
+    A["OpenFrame Client Update Service"] -->|"stages executable and state"| B["Windows Updater Launcher"]
+    B -->|"passes parameters"| C["UPDATE_SCRIPT_WINDOWS"]
+    C -->|"controls"| D["Windows Service"]
+    C -->|"replaces"| E["Target Executable"]
+    C -->|"reads and writes"| F["Update State and Boot Marker"]
+    C -->|"uses on failure"| G["Last-Known-Good or Previous Binary"]

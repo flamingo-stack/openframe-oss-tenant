@@ -1,0 +1,8 @@
+flowchart LR
+    Install["Installation Configuration"] --> Model["InitialConfiguration"]
+    Registration["Registration Workflow"] --> Model
+    Model --> Auth["Initial Authentication"]
+    Model --> TLS["Local TLS Configuration"]
+    Model --> Access["Remote Access Mode"]
+    Model --> Runtime["Client Runtime Configuration"]
+    Tags["DeviceTag Values"] --> Model

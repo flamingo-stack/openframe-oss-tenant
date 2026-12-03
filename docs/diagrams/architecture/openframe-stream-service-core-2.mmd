@@ -1,0 +1,8 @@
+flowchart TD
+    activities["Fleet Activities"] --> keyActivity["Key By Activity ID"]
+    hostActivities["Fleet Host Activities"] --> keyHost["Key By Activity ID"]
+    keyActivity --> join["Five-Second Left Join"]
+    keyHost --> join
+    join --> hostId["Attach Host ID and Agent ID"]
+    hostId --> headers["Add Message-Type Headers"]
+    headers --> enriched["Fleet Events Topic"]

@@ -1,0 +1,19 @@
+sequenceDiagram
+    participant Caller as Tool workflow
+    participant Client as Tool Api Client
+    participant Config as Agent configuration service
+    participant API as Tool API
+
+    Caller->>Client: get_tool_asset(tool_id, asset_path)
+    Client->>Client: Build asset URL
+    Client->>Config: get_access_token()
+    Config-->>Client: Access token or error
+    Client->>API: GET asset with Bearer authorization
+    API-->>Client: HTTP response
+    alt Successful status
+        Client->>Client: Read response bytes
+        Client-->>Caller: bytes::Bytes
+    else Unsuccessful status
+        Client->>Client: Read response text
+        Client-->>Caller: Error with status and body
+    end

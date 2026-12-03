@@ -1,0 +1,12 @@
+sequenceDiagram
+    participant JS as NATS JetStream
+    participant L as Listener
+    participant S as Domain Service
+    participant Store as Client State
+    JS->>L: Deliver message
+    L->>L: Decode payload and validate subject
+    L->>S: Apply report or acknowledgement
+    S->>Store: Update domain state
+    Store-->>S: Processing result
+    S-->>L: Return
+    L->>JS: Acknowledge on successful handling

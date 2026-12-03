@@ -1,0 +1,7 @@
+flowchart LR
+    Bytes["Kafka Header Bytes"] --> Utf8["Decode as UTF-8"]
+    Utf8 --> Upper["Normalize to Uppercase"]
+    Upper --> Lookup{"Known MessageType?"}
+    Lookup -->|"yes"| Enum["MessageType Enum"]
+    Lookup -->|"no"| Warn["Log Warning"]
+    Warn --> Null["Return null"]

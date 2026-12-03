@@ -1,0 +1,7 @@
+flowchart TD
+    TenantRuntime["OpenFrame OSS Tenant Runtime"] --> DataArtifact["openframe-data-mongo-sync 7.0.11"]
+    DataArtifact --> Onboarding["Onboarding Repositories"]
+    Onboarding --> TenantProgress["Tenant Progress Storage"]
+    Onboarding --> UserProgress["User Progress Storage"]
+    TenantProgress --> MongoDB["MongoDB"]
+    UserProgress --> MongoDB

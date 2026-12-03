@@ -1,0 +1,21 @@
+sequenceDiagram
+    participant S as ExecutionService
+    participant U as Executor Unix
+    participant R as RunAs Resolver
+    participant F as Temp Script Functions
+    participant C as Child Command
+    participant T as Timeout Runner
+
+    S->>U: execute_script(ScriptParams)
+    U->>R: resolve_run_as(privilege)
+    R-->>U: RunAs or error
+    U->>F: normalize_line_endings and create_temp_script
+    F-->>U: script path
+    U->>U: register TempFileGuard
+    U->>C: build command with arguments
+    U->>C: apply environment variables
+    U->>C: configure pre-execution identity
+    U->>T: execute_with_timeout(command, timeout_secs)
+    T-->>U: ExecResult
+    U-->>S: ExecResult
+    S-->>S: map result to RmmResult

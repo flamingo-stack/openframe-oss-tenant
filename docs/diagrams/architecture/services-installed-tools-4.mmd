@@ -1,0 +1,10 @@
+flowchart TD
+    Start["Mutation request"] --> Acquire["Acquire writer mutex"]
+    Acquire --> Read["Read registry"]
+    Read --> Find{"Matching tool_agent_id?"}
+    Find -->|"No"| Missing["Return false without writing"]
+    Find -->|"Yes, state change"| Update["Assign requested state"]
+    Find -->|"Yes, deletion"| Remove["Remove matching records"]
+    Update --> Persist["Serialize and atomically write"]
+    Remove --> Persist
+    Persist --> Success["Return true or error"]

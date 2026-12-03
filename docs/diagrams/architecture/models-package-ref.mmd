@@ -1,0 +1,6 @@
+flowchart TD
+    PackageRef["Models Package Ref"] --> PackageAdopt["Package Adoption Models"]
+    PackageRef --> PackageUpdate["Package Update Models"]
+    PackageRef --> PackageManager["Package Manager Services"]
+    PackageManager --> Client["OpenFrame Client"]
+    PackageRef --> Wire["Serialized Client Messages"]

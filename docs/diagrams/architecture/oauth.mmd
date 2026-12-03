@@ -1,0 +1,5 @@
+flowchart LR
+    Client["OAuth Client"] --> Request["Authorization or Token Request"]
+    Request --> Security["Authentication Services"]
+    Security --> Response["Authorization or Token Response"]
+    Response --> Client

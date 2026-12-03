@@ -1,0 +1,11 @@
+flowchart TD
+    Configuration["DownloadConfiguration"] --> Service["GithubDownloadService"]
+    HttpClient["reqwest HTTP Client"] --> Service
+    DmgExtractor["macOS DMG Extractor"] --> Service
+    Service --> Retry["Bounded Download Retry"]
+    Retry --> Archive["Downloaded Archive Bytes"]
+    Archive --> SingleExtract["Single Binary Extraction"]
+    Archive --> FolderExtract["macOS Folder Extraction"]
+    SingleExtract --> BinaryWriter["Platform Binary Writer"]
+    FolderExtract --> ToolDirectory["Tool Folder"]
+    BinaryWriter --> Executable["Default Agent Path"]

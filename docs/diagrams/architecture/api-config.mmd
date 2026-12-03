@@ -1,0 +1,12 @@
+flowchart LR
+    Boot["Spring Boot API Service"] --> Config["Api Config"]
+    Config --> Security["Gateway Security"]
+    Config --> Auth["Authentication Resolvers"]
+    Config --> Scalars["GraphQL Scalars"]
+    Config --> Runtime["Application Beans"]
+    Config --> Init["OAuth Client Initializer"]
+    Runtime --> Controllers["REST Controllers"]
+    Runtime --> Fetchers["DGS Data Fetchers"]
+    Init --> OAuthRepo["OAuth Client Repository"]
+    Init --> Audit["Audited Method Runner"]
+    Security --> Gateway["Gateway Auth Security Config"]

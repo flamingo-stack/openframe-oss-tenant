@@ -1,0 +1,13 @@
+flowchart TD
+    UserFilter["User Query Filter"] --> UserQuery["User Query Builder"]
+    UserList["User List Filter"] --> UserListQuery["User List Criteria"]
+    InvitationFilter["Invitation List Filter"] --> InvitationQuery["Invitation Criteria"]
+    UserSort["User Sort Key"] --> SearchAfter["Search After Criteria"]
+    UserQuery --> UserMongo["User Mongo Query"]
+    UserListQuery --> UserMongo
+    SearchAfter --> UserMongo
+    InvitationQuery --> InvitationMongo["Invitation Mongo Query"]
+    UserMongo --> UserTemplate["Mongo Template Find or Count"]
+    InvitationMongo --> InvitationTemplate["Mongo Template Find or Count"]
+    UserTemplate --> UserCollection["User Collection"]
+    InvitationTemplate --> InvitationCollection["Invitation Collection"]

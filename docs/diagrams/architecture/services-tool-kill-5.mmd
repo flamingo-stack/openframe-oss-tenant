@@ -1,0 +1,7 @@
+flowchart TD
+    Start["Request service start"] --> Started{{"Start request succeeded?"}}
+    Started -->|"Yes"| StartedOk["Return success"]
+    Started -->|"No"| Running["Check installed-tool process targets"]
+    Running --> ProcessFound{ "Process running?" }
+    ProcessFound -->|"Yes"| TreatStarted["Treat service as started"]
+    ProcessFound -->|"No"| ReturnError["Return start error"]

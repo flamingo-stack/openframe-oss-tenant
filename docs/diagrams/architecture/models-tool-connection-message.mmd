@@ -1,0 +1,6 @@
+flowchart LR
+    InstalledTool["Installed Tool"] --> Processing["Tool Connection Processing Manager"]
+    Processing --> Publisher["Tool Connection Message Publisher"]
+    Publisher --> Message["Tool Connection Message"]
+    Message --> Nats["NATS Message Publisher"]
+    Nats --> Topic["Machine-Specific NATS Topic"]

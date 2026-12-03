@@ -1,0 +1,7 @@
+flowchart LR
+    Config["Agent Configuration Service"] --> Publisher["Services Machine Heartbeat Publisher"]
+    Session["Agent Session"] --> Message["Machine Heartbeat Message"]
+    Message --> Publisher
+    Publisher --> NatsPublisher["NATS Message Publisher"]
+    NatsPublisher --> Nats["NATS Server"]
+    RunManager["Machine Heartbeat Run Manager"] --> Publisher

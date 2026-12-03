@@ -1,0 +1,6 @@
+flowchart TD
+    Owner["Latch owner"] -->|"set()"| Atomic["Shared AtomicBool"]
+    Owner -->|"is_set()"| Atomic
+    Owner -->|"view()"| View["LatchView"]
+    View -->|"is_set()"| Atomic
+    Clone["Cloned Latch"] -->|"shares Arc"| Atomic

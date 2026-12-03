@@ -1,0 +1,14 @@
+sequenceDiagram
+    participant Caller as Caller
+    participant Service as Configuration Service
+    participant Lock as Write Lock
+    participant Disk as Configuration File
+    Caller->>Service: save registration data or update tokens
+    Service->>Lock: acquire shared lock
+    Service->>Disk: read existing JSON
+    Disk-->>Service: configuration or default
+    Service->>Service: replace owned fields
+    Service->>Disk: atomic write complete JSON
+    Disk-->>Service: write result
+    Service-->>Caller: success or contextual error
+    Service->>Lock: release lock

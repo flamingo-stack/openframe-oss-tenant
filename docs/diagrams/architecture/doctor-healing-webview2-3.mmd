@@ -1,0 +1,20 @@
+sequenceDiagram
+    participant D as Doctor Healing
+    participant I as Installer
+    participant S as Secured Directory
+    participant M as Microsoft Download
+    participant P as PowerShell
+    participant W as WebView2 Bootstrapper
+    participant R as Runtime Check
+
+    D->>I: install()
+    I->>S: Create randomized installer path
+    I->>M: Download Evergreen bootstrapper
+    M-->>I: Stream executable bytes
+    I->>P: Verify Authenticode signature
+    P-->>I: Valid Microsoft signature
+    I->>W: Run /silent /install
+    I->>R: Check machine-wide runtime
+    R-->>I: Pass or retry
+    I->>S: Remove staged installer
+    I-->>D: Healed or Failed

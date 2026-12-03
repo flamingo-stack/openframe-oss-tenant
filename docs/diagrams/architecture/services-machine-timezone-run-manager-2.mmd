@@ -1,0 +1,17 @@
+flowchart TD
+    Start["start() called"] --> Spawn["Spawn asynchronous run loop"]
+    Spawn --> Wait["Wait for connected NATS client"]
+    Wait --> Ready["Subscribe to reconnect events and create interval"]
+    Ready --> Trigger{{"Interval tick or reconnect?"}}
+    Trigger --> Resolve["Resolve system timezone"]
+    Resolve --> Available{{"Timezone available?"}}
+    Available -->|"No"| Skip["Log warning and skip report"]
+    Skip --> Trigger
+    Available -->|"Yes"| Reconnect{{"Reconnect-triggered or changed?"}}
+    Reconnect -->|"No"| Trigger
+    Reconnect -->|"Yes"| Publish["Publish timezone with 30-second timeout"]
+    Publish --> Outcome{{"Publish succeeded?"}}
+    Outcome -->|"Yes"| Remember["Remember last successfully sent timezone"]
+    Outcome -->|"No"| LogError["Log failure or timeout"]
+    Remember --> Trigger
+    LogError --> Trigger

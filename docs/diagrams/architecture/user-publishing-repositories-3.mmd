@@ -1,0 +1,14 @@
+sequenceDiagram
+    participant Publisher as "User publisher"
+    participant Projection as "UserOnTicketsProjection"
+    participant Tickets as "TicketProjectionRepository"
+    participant Users as "UserRepository"
+    participant Result as "ReconciliationResult"
+
+    Publisher->>Projection: UserEvent with tenant and user name
+    Projection->>Tickets: Update matching ticket name copies
+    Projection->>Tickets: Load TicketUserView records for reconciliation
+    Projection->>Users: Find users by tenant IDs and user IDs
+    Users-->>Projection: User records
+    Projection->>Projection: Build tenant-scoped full-name map
+    Projection->>Result: Return mismatches or all-match result

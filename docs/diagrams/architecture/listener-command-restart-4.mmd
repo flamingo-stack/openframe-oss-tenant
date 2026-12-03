@@ -1,0 +1,17 @@
+sequenceDiagram
+    participant Listener as "Command Listener"
+    participant Gate as "Restart Gate"
+    participant Work as "Command Task"
+    participant Activity as "Activity Trackers"
+    participant Coordinator as "Restart Coordinator"
+
+    Listener->>Gate: "admit()"
+    Gate-->>Listener: "read guard or rejection"
+    Listener->>Work: "run admitted command"
+    Coordinator->>Gate: "drain_and_request()"
+    Gate->>Gate: "set closing latch"
+    Gate->>Work: "wait for write lock"
+    Work-->>Gate: "release read guard"
+    Gate->>Activity: "poll tools, scripts, packages, and update"
+    Gate-->>Coordinator: "notify requested()"
+    Coordinator->>Coordinator: "perform service restart"

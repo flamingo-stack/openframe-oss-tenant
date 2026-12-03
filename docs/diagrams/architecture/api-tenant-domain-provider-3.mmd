@@ -1,0 +1,14 @@
+sequenceDiagram
+    participant Client as HTTP Client
+    participant Gateway as Shared Gateway
+    participant API as openframe-api
+    participant Provider as Tenant Domain Provider
+    participant Service as Tenant-Aware Service
+    Client->>Gateway: Send request with host
+    Gateway->>Gateway: Resolve host to tenant domain
+    Gateway->>API: Forward request with X-Tenant-Domain
+    API->>Provider: Request current tenant domain
+    Provider->>Provider: Read servlet request attributes
+    Provider-->>API: Return Optional containing domain
+    API->>Service: Apply tenant context
+    Service-->>Client: Return API response

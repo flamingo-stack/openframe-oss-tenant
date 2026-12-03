@@ -1,0 +1,5 @@
+flowchart LR
+    Caller["Application Service or Handler"] --> Repository["ExternalApplicationEventRepository"]
+    Repository --> SpringData["Spring Data MongoRepository"]
+    SpringData --> Mongo["MongoDB"]
+    Repository -.-> Document["ExternalApplicationEvent Document"]

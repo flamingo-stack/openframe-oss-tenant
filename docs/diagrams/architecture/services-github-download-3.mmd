@@ -1,0 +1,7 @@
+flowchart LR
+    Select["Select OS Configuration"] --> Download["Download Archive"]
+    Download --> Validate["Validate Archive Size"]
+    Validate --> Extract["Extract All Contents"]
+    Extract --> Permissions["Set Executable Permissions"]
+    Permissions --> Check["Check Expected Executable"]
+    Check --> Result["Return Target Filename"]

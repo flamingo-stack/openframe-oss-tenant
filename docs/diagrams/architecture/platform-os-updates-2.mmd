@@ -1,0 +1,11 @@
+sequenceDiagram
+    participant Service as "Client Service"
+    participant Boundary as "Platform Os Updates"
+    participant Reader as "Windows Inventory Reader"
+    participant Evaluator as "Manageability Evaluator"
+    Service->>Boundary: "read()"
+    Boundary->>Reader: "read_inventory()"
+    Reader-->>Boundary: "WindowsInventory"
+    Boundary->>Evaluator: "manageability(inventory)"
+    Evaluator-->>Boundary: "Manageability"
+    Boundary-->>Service: "Some(inventory, manageability)"

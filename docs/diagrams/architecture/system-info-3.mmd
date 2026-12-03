@@ -1,0 +1,14 @@
+sequenceDiagram
+    participant C as Caller
+    participant I as SystemInfo
+    participant S as sysinfo System
+    participant D as sys-info Provider
+    C->>I: collect_metrics()
+    I->>S: Lock internal state
+    I->>S: refresh_cpu()
+    I->>S: refresh_memory()
+    S-->>I: CPU and memory readings
+    I->>D: disk_info()
+    D-->>I: Total and free space, or error
+    I->>I: Convert space to bytes and add timestamp
+    I-->>C: SystemMetrics or anyhow error

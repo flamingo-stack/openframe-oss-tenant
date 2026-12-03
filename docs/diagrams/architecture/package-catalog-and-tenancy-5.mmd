@@ -1,0 +1,8 @@
+flowchart TD
+    Application["Application Starts"] --> Existing["TenantIdProvider Already Defined?"]
+    Existing -->|"Yes"| Custom["Use Application Provider"]
+    Existing -->|"No"| Default["Create DefaultTenantIdProvider"]
+    Default --> Variable["Read TENANT_ID"]
+    Variable --> Present["Value Present?"]
+    Present -->|"Yes"| Configured["Return Configured Tenant ID"]
+    Present -->|"No"| Oss["Return oss"]

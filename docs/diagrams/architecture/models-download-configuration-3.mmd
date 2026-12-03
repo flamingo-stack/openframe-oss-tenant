@@ -1,0 +1,8 @@
+flowchart TD
+    Start["Configuration received"] --> Build["Determine compiled client OS"]
+    Build --> Supported{{"Supported target?"}}
+    Supported -->|"No"| Reject["Return false"]
+    Supported -->|"Yes"| Compare["Compare os ignoring case"]
+    Compare --> Match{{"Names equal?"}}
+    Match -->|"Yes"| Accept["Return true"]
+    Match -->|"No"| Reject

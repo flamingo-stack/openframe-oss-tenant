@@ -1,0 +1,12 @@
+sequenceDiagram
+    participant Client as Client startup
+    participant Fetcher as Device data fetcher
+    participant Model as AgentRegistrationRequest
+    participant Transport as Registration client
+    participant Platform as OpenFrame platform
+    Client->>Fetcher: Collect host and OS metadata
+    Fetcher-->>Client: Return discovered values
+    Client->>Model: Build registration request
+    Model-->>Transport: Serialize as camelCase JSON
+    Transport->>Platform: Send registration payload
+    Platform-->>Transport: Return registration response

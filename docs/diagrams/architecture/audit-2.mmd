@@ -1,0 +1,25 @@
+classDiagram
+    class LogFilterInput {
+        +LocalDate startDate
+        +LocalDate endDate
+        +Instant timestampFrom
+        +Instant timestampTo
+        +List~String~ eventTypes
+        +List~String~ toolTypes
+        +List~String~ severities
+        +List~String~ organizationIds
+        +String deviceId
+    }
+    class LogSortInput {
+        +LogSortField field
+        +SortDirection direction
+    }
+    class LogSortField {
+        <<enumeration>>
+        TIMESTAMP
+    }
+    class SortDirection {
+        <<shared enumeration>>
+    }
+    LogSortInput --> LogSortField : selects
+    LogSortInput --> SortDirection : uses

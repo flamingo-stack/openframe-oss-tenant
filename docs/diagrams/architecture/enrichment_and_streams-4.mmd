@@ -1,0 +1,17 @@
+flowchart TD
+    RmmMessage["RMM Debezium message"] --> MachineStage["Resolve machine by agentId"]
+    MachineStage --> MachineData["Machine and organization fields"]
+    RmmMessage --> ExecutionStage["Read tenantId and executionId"]
+    ExecutionStage --> ExecutionLookup["Find script or command execution"]
+    ExecutionLookup --> ExecutionData["User and execution source"]
+    ExecutionLookup --> TestRun["Detect test run"]
+    RmmMessage --> ScriptStage["Read scriptId or execution script id"]
+    ScriptStage --> ScriptLookup["Find script"]
+    ScriptLookup --> CreationData["Script creation source"]
+    RmmMessage --> TenantStage["Resolve tenant"]
+    TenantStage --> TenantData["Tenant identifier"]
+    MachineData --> Result["IntegratedToolEnrichedData"]
+    ExecutionData --> Result
+    TestRun --> Destinations["Hide selected destinations for test runs"]
+    CreationData --> Result
+    TenantData --> Result

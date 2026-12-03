@@ -1,0 +1,31 @@
+sequenceDiagram
+    participant Caller
+    participant Fetcher as DeviceDataFetcher
+    participant Kernel as Hostname Provider
+    participant Scutil as macOS scutil
+
+    Caller->>Fetcher: get_hostname()
+    Fetcher->>Kernel: Read system hostname
+    Kernel-->>Fetcher: Candidate or error
+    Fetcher->>Fetcher: Trim and validate candidate
+    alt Candidate is valid
+        Fetcher-->>Caller: Some(hostname)
+    else Candidate is invalid or unavailable on macOS
+        Fetcher->>Scutil: Read LocalHostName
+        Scutil-->>Fetcher: Candidate or error
+        Fetcher->>Fetcher: Append .local and validate
+        alt LocalHostName is valid
+            Fetcher-->>Caller: Some(hostname)
+        else LocalHostName is invalid or unavailable
+            Fetcher->>Scutil: Read ComputerName
+            Scutil-->>Fetcher: Candidate or error
+            Fetcher->>Fetcher: Validate ComputerName
+            alt ComputerName is valid
+                Fetcher-->>Caller: Some(hostname)
+            else No valid candidate
+                Fetcher-->>Caller: None
+            end
+        end
+    else Candidate is invalid or unavailable on another target
+        Fetcher-->>Caller: None
+    end

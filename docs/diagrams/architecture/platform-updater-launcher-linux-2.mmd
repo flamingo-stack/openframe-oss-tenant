@@ -1,0 +1,8 @@
+sequenceDiagram
+    participant Service as Update Service
+    participant Launcher as Linux Launcher
+    participant Log as Tracing Logger
+    Service->>Launcher: launch_updater(UpdaterParams)
+    Launcher->>Log: info("Launching Linux shell updater")
+    Launcher-->>Service: Err(anyhow!("Linux updater not yet implemented..."))
+    Service->>Service: Handle failed launch and retain update recovery behavior

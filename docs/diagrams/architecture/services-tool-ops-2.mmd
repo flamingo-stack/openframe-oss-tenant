@@ -1,0 +1,25 @@
+sequenceDiagram
+    participant Caller as Tool Operation Caller
+    participant Ops as ToolOps
+    participant Mutex as Per-Tool Tokio Mutex
+    participant State as Shared OpState
+    participant Tool as Tool Agent
+
+    Caller->>Ops: try_lock(tool_agent_id)
+    Ops->>Mutex: try_lock_owned()
+    alt lock is held
+        Mutex-->>Ops: acquisition failure
+        Ops-->>Caller: Err(Busy)
+    else lock is available
+        Mutex-->>Ops: OwnedMutexGuard
+        Ops-->>Caller: ToolLock
+        Caller->>Ops: mark_busy()
+        Ops->>State: insert tool_agent_id into busy
+        Ops-->>Caller: ToolOpGuard
+        Caller->>Tool: perform protected operation
+        Tool-->>Caller: operation result
+        Caller->>State: drop ToolOpGuard
+        State->>State: remove busy entry
+        State->>State: insert released entry
+        State-->>Caller: lock becomes available
+    end

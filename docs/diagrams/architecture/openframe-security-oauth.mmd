@@ -1,0 +1,11 @@
+flowchart LR
+    Client["Browser or Mobile Client"] --> Gateway["OpenFrame Gateway"]
+    Gateway --> Controller["OAuth BFF Controller"]
+    Controller --> Service["OAuth BFF Service"]
+    Controller --> Cookies["Cookie Service"]
+    Controller --> Redirects["Redirect Target Resolver"]
+    Controller --> Tickets["OAuth Dev Ticket Store"]
+    Service --> Authorization["Authorization Server"]
+    Service --> Identity["Identity and Tenant Resolution"]
+    Controller --> Client
+    Tickets --> Client

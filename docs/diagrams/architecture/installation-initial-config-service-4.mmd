@@ -1,0 +1,18 @@
+sequenceDiagram
+    participant Installer as Installer
+    participant Config as Installation Initial Config Service
+    participant Mkcert as mkcert
+    participant Store as Initial Configuration Service
+    Installer->>Config: build_and_save(params)
+    Config->>Config: Validate server URL, initial key, and organization ID
+    Config->>Config: Build InitialConfiguration with defaults
+    alt Local mode enabled
+        Config->>Mkcert: Execute -CAROOT
+        Mkcert-->>Config: CA root directory
+        Config->>Config: Verify rootCA.pem exists
+    else Local mode disabled
+        Config->>Config: Skip mkcert lookup
+    end
+    Config->>Store: Save configuration
+    Store-->>Config: Result
+    Config-->>Installer: Success or contextual error

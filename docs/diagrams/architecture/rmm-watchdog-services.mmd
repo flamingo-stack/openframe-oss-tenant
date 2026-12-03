@@ -1,0 +1,11 @@
+flowchart LR
+    Watchdog["Delivery recovery caller"] --> Registry["DeliveryRepublisherRegistry"]
+    Registry --> Schedule["ScheduleDeliveryRepublisher"]
+    Registry --> Software["SoftwareDeliveryRepublisher"]
+    Schedule --> ParseSchedule["Deserialize schedule message"]
+    ParseSchedule --> Decrypt["Decrypt script environment values"]
+    Decrypt --> ScheduleNats["ScriptScheduleNatsPublisher"]
+    Software --> ParseSoftware["Deserialize software message"]
+    ParseSoftware --> SoftwareNats["SoftwareNatsPublisher"]
+    ScheduleNats --> Machine["Machine-specific NATS delivery"]
+    SoftwareNats --> Machine

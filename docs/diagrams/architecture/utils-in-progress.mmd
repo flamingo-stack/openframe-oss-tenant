@@ -1,0 +1,6 @@
+flowchart LR
+    Owner["InProgress owner"] --> Counter["Shared AtomicUsize"]
+    Owner -->|"view()"| View["InProgressView"]
+    Owner -->|"begin()"| Guard["InProgressGuard"]
+    View -->|"is_active()"| Counter
+    Guard -->|"drop() decrements"| Counter

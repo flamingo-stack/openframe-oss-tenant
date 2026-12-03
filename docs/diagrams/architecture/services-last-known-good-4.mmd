@@ -1,0 +1,11 @@
+flowchart TD
+    Start["Startup Seeding"] --> Load["Load Anchor"]
+    Load --> Decision{{"Anchor and Reserve State?"}}
+    Decision -->|"Anchor and reserve present"| Keep["Keep Existing State"]
+    Decision -->|"Anchor present, reserve missing, versions match"| Rebuild["Promote Running Binary"]
+    Decision -->|"Anchor present, reserve missing, versions differ"| Degrade["Leave Reserve Unset"]
+    Decision -->|"Anchor missing or treated as missing"| Seed["Promote Running Binary"]
+    Rebuild --> Done["Seeding Complete"]
+    Degrade --> Done
+    Seed --> Done
+    Keep --> Done

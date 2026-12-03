@@ -1,0 +1,10 @@
+flowchart TD
+    Caller["OS Update Report Orchestrator"] --> Reader["read_inventory"]
+    Reader --> Wua["Windows Update Agent Reader"]
+    Reader --> Machine["Windows Machine Reader"]
+    Reader --> Cim["CIM Security And Filter Reader"]
+    Reader --> Model["Windows Inventory Model"]
+    Wua --> Model
+    Machine --> Model
+    Cim --> Model
+    Model --> Report["OS Update Reporting"]

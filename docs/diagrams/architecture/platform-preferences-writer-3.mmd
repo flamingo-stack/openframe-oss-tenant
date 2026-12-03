@@ -1,0 +1,24 @@
+sequenceDiagram
+    participant Caller
+    participant Writer as Platform Preferences Writer
+    participant Session as Console User Resolver
+    participant Launch as launchctl
+    participant Defaults as defaults
+    participant Fallback as sudo
+
+    Caller->>Writer: write(bundle_id, preference pairs)
+    Writer->>Session: get_console_user()
+    Session-->>Writer: UID and username
+    Writer->>Launch: asuser UID sudo -u username defaults write
+    Launch->>Defaults: Write one key and value
+    alt Primary command succeeds
+        Defaults-->>Launch: Success
+        Launch-->>Writer: Success
+    else Primary command exits unsuccessfully
+        Launch-->>Writer: Failure status
+        Writer->>Fallback: sudo -u username defaults write
+        Fallback->>Defaults: Retry one key and value
+        Defaults-->>Fallback: Status
+        Fallback-->>Writer: Success or failure
+    end
+    Writer-->>Caller: Success or contextual error

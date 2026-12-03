@@ -1,0 +1,16 @@
+sequenceDiagram
+    participant Caller as "Assignment Service"
+    participant Repository as "Assignment Repository"
+    participant Query as "Mongo Query Builder"
+    participant Mongo as "Tenant Aware MongoDB"
+
+    Caller->>Repository: Request assignment page
+    Repository->>Query: Build item and target filters
+    Query->>Query: Add optional display name search
+    Query->>Query: Resolve cursor anchor and fetch direction
+    Query->>Query: Add stable sort with identifier tie break
+    Query->>Mongo: Execute limited tenant aware query
+    Mongo-->>Repository: Return assignment rows
+    Repository-->>Caller: Return assignment page
+    Caller->>Repository: Create cursor from final row
+    Repository-->>Caller: Return keyset cursor

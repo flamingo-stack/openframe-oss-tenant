@@ -1,0 +1,6 @@
+flowchart LR
+    UpdateKeys["Update ID and scope"] --> Group["Group by scope"]
+    Group --> Count["Count devices"]
+    Count --> RestoreUpdate["Restore compound-key order"]
+    ScheduleKeys["Schedule IDs"] --> ScheduleCount["Bulk schedule count"]
+    ScheduleCount --> RestoreSchedule["Default missing values to zero"]

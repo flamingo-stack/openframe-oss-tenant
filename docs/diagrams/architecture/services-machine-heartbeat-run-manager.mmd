@@ -1,0 +1,7 @@
+flowchart LR
+    ClientRuntime["OpenFrame Client Runtime"] -->|"constructs and starts"| RunManager["Machine Heartbeat Run Manager"]
+    RunManager -->|"every 60 seconds"| Publisher["Machine Heartbeat Publisher"]
+    Publisher -->|"reads machine ID and builds payload"| Config["Agent Configuration Service"]
+    Publisher -->|"publishes machine heartbeat"| NatsPublisher["NATS Message Publisher"]
+    NatsPublisher --> Connection["NATS Connection Manager"]
+    Connection --> Nats["NATS Server"]

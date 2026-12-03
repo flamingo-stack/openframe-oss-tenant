@@ -1,0 +1,14 @@
+flowchart TD
+    Start["Request PowerShell Path"] --> Build["Build System32 Relative Path"]
+    Build --> ReadWindir["Read WINDIR"]
+    ReadWindir --> HasWindir{{"WINDIR Present?"}}
+    HasWindir -->|"Yes"| UseWindir["Use WINDIR"]
+    HasWindir -->|"No"| ReadRoot["Read SystemRoot"]
+    ReadRoot --> HasRoot{{"SystemRoot Present?"}}
+    HasRoot -->|"Yes"| UseRoot["Use SystemRoot"]
+    HasRoot -->|"No"| ReturnBare["Return powershell.exe"]
+    UseWindir --> JoinPath["Join Windows Directory and Relative Path"]
+    UseRoot --> JoinPath
+    JoinPath --> IsFile{{"Target Is A File?"}}
+    IsFile -->|"Yes"| ReturnAbsolute["Return Absolute Path"]
+    IsFile -->|"No"| ReturnBare

@@ -1,0 +1,17 @@
+sequenceDiagram
+    participant U as Windows Updater
+    participant S as Windows Service
+    participant F as File System
+    participant M as Boot Marker
+    U->>F: Validate staged and target executables
+    U->>S: Stop service
+    S-->>U: Stopped state
+    U->>F: Move target to target.prev
+    U->>F: Copy staged executable to target
+    U->>F: Remove old boot marker
+    U->>S: Start service
+    S-->>U: Running state
+    U->>M: Poll for target version
+    M-->>U: Matching version
+    U->>F: Stamp verifying phase
+    U->>F: Remove staged executable

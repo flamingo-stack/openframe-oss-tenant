@@ -1,0 +1,9 @@
+flowchart TD
+    Start["Article query"] --> StatusCheck{"Status filter supplied?"}
+    StatusCheck -->|"No"| Active["Find non-archived articles"]
+    StatusCheck -->|"Yes"| Statuses["Find articles matching statuses"]
+    Start --> Archive["Dedicated archived-article query"]
+    Active --> Sort["Sort by updatedAt and _id"]
+    Statuses --> Sort
+    Archive --> ArchivePage["Return archived page"]
+    Sort --> Result["Return article page"]

@@ -1,0 +1,13 @@
+stateDiagram-v2
+    [*] --> Requesting
+    Requesting --> Registered: success registration response
+    Requesting --> ClientSecretInvalid: 401 with CLIENT_SECRET code
+    Requesting --> Failed: other registration failure
+    Requesting --> Deregistered: successful uninstall response
+    Requesting --> AlreadyGone: 401, 403, 404, or 410 uninstall response
+    Requesting --> Failed: other uninstall failure
+    ClientSecretInvalid --> [*]
+    Registered --> [*]
+    Failed --> [*]
+    Deregistered --> [*]
+    AlreadyGone --> [*]

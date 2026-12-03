@@ -1,0 +1,11 @@
+sequenceDiagram
+    participant Caller
+    participant Probe as Platform Binary Version
+    participant Binary as OpenFrame Client Binary
+    participant Parser as Version Comparator
+    Caller->>Probe: reported_version(path, limit)
+    Probe->>Binary: Execute --version
+    Binary-->>Probe: Exit status and stdout
+    Probe->>Parser: Parse first non-empty version token
+    Parser-->>Probe: Semantic version or parse failure
+    Probe-->>Caller: Some(Version) or None

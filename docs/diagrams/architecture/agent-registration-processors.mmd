@@ -1,0 +1,9 @@
+flowchart LR
+    RegistrationFlow["Agent registration flow"] --> RegistrationServices["Agent registration services"]
+    RegistrationServices --> Processor["Agent Registration Processors"]
+    Processor --> DefaultProcessor["DefaultAgentRegistrationProcessor"]
+    DefaultProcessor --> DebugLog["Debug log"]
+    RegistrationServices --> Machine["Machine"]
+    RegistrationServices --> Request["AgentRegistrationRequest"]
+    Machine --> Processor
+    Request --> Processor

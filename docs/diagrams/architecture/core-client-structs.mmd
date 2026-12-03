@@ -1,0 +1,10 @@
+flowchart LR
+    Config["ClientConfiguration"] --> Root["Client"]
+    Root --> Storage["Directory and Persistent Stores"]
+    Root --> Transport["HTTP and NATS Transport"]
+    Root --> Identity["Registration and Authentication"]
+    Root --> Commands["Command Listeners"]
+    Root --> Execution["Execution Listeners"]
+    Root --> Operations["Tool, Package, and Update Managers"]
+    Root --> Reports["Heartbeat and Inventory Reports"]
+    Root --> Recovery["Result Outbox and Last-Known-Good Recovery"]

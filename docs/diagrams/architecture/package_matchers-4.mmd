@@ -1,0 +1,16 @@
+sequenceDiagram
+    participant Caller as Client caller
+    participant Client as RegistrationClient
+    participant Api as Lifecycle API
+    Caller->>Client: deregister(PersistedMachineInfo)
+    Client->>Client: Build uninstall URL and auth headers
+    Client->>Client: Add deletedAt JSON timestamp
+    Client->>Api: POST /clients/api/agents/uninstall
+    Api-->>Client: HTTP response
+    alt Success status
+        Client-->>Caller: Deregistered
+    else Already-gone status
+        Client-->>Caller: AlreadyGone(status)
+    else Other failure
+        Client-->>Caller: Error with status and body
+    end

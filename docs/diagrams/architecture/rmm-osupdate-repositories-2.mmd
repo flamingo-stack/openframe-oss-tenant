@@ -1,0 +1,11 @@
+flowchart TD
+    Request["Page request"] --> Parse["Parse cursor"]
+    Parse --> Valid{"Cursor valid?"}
+    Valid -->|"No"| Reject["Raise BadRequestException"]
+    Valid -->|"Yes"| HasTime{"Cursor has sort time?"}
+    HasTime -->|"Yes"| Valued["Query rows with sort value"]
+    HasTime -->|"No"| Missing["Query rows without sort value"]
+    Valued --> Tie["Use timestamp and object identifier"]
+    Missing --> Id["Use object identifier"]
+    Tie --> Page["Return bounded page"]
+    Id --> Page

@@ -1,0 +1,7 @@
+flowchart LR
+    Caller["OpenFrame Client Caller"] -->|"new()"| SystemInfo["SystemInfo"]
+    Caller -->|"collect_metrics()"| SystemInfo
+    SystemInfo -->|"Mutex-protected refresh"| Sysinfo["sysinfo System"]
+    SystemInfo -->|"disk_info()"| SysInfo["sys-info Provider"]
+    SystemInfo -->|"assemble"| Metrics["SystemMetrics"]
+    Metrics -->|"Serialize"| Consumer["Higher-Level Consumer"]

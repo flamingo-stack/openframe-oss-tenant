@@ -1,0 +1,12 @@
+flowchart TD
+    Start["Reauthenticate"] --> ReadRefresh["Read Refresh Token"]
+    ReadRefresh --> RefreshCall["Authenticate With Refresh Token"]
+    RefreshCall --> RefreshResult{{"Refresh Succeeds?"}}
+    RefreshResult -->|"Yes"| SaveRefresh["Save Returned Tokens"]
+    SaveRefresh --> UpdateRefresh["Update Shared Access Token"]
+    UpdateRefresh --> ReturnRefresh["Return Token Response"]
+    RefreshResult -->|"No"| CredentialFallback["Read Client Credentials"]
+    CredentialFallback --> CredentialCall["Authenticate With Client Credentials"]
+    CredentialCall --> SaveCredential["Save Returned Tokens"]
+    SaveCredential --> UpdateCredential["Update Shared Access Token"]
+    UpdateCredential --> ReturnCredential["Return Token Response"]

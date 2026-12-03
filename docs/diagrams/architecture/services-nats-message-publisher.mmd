@@ -1,0 +1,7 @@
+flowchart LR
+    Caller["OpenFrame Client Service"] --> Publisher["NatsMessagePublisher"]
+    Publisher --> Manager["NatsConnectionManager"]
+    Manager --> Client["Connected NATS Client"]
+    Client --> Core["Core NATS"]
+    Client --> JetStream["NATS JetStream"]
+    Manager --> Config["Client Configuration And Authentication"]

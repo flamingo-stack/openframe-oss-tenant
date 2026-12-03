@@ -1,0 +1,15 @@
+sequenceDiagram
+    participant Caller as "API Caller"
+    participant Resolver as "Package Selection Resolver"
+    participant Dispatch as "Software Dispatch Service"
+    participant Store as "Execution Repository"
+    participant Nats as "NATS Publisher"
+    participant Agent as "Device Agent"
+
+    Caller->>Resolver: Submit software selection
+    Resolver->>Resolver: Resolve explicit package or softwareId
+    Caller->>Dispatch: Dispatch to machine IDs
+    Dispatch->>Store: Create execution rows
+    Dispatch->>Nats: Publish one message per machine
+    Nats->>Agent: Deliver software script
+    Agent-->>Nats: Return execution result

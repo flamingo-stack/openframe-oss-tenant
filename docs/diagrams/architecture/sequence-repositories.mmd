@@ -1,0 +1,6 @@
+flowchart TD
+    Property["openframe.tenant-isolation.enabled"] --> Decision{{"Tenant isolation enabled?"}}
+    Decision -->|"false or missing"| Default["DefaultSequenceRepository"]
+    Decision -->|"true"| Scoped["SequenceRepositoryImpl"]
+    Default --> Standard["MongoTemplate"]
+    Scoped --> Aware["TenantAwareMongoTemplate"]

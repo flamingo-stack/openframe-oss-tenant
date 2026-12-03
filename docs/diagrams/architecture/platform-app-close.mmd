@@ -1,0 +1,10 @@
+flowchart LR
+    Workflow["Client Workflow"] --> Close["ask_to_close"]
+    Workflow --> Reopen["reopen"]
+    Close --> PlatformClose["Platform Close Strategy"]
+    Reopen --> PlatformLaunch["Platform Launch Strategy"]
+    PlatformClose --> WindowsClose["Windows PowerShell CloseMainWindow"]
+    PlatformClose --> UnixClose["Unix SIGTERM"]
+    PlatformLaunch --> MacLaunch["macOS Console User Launch"]
+    PlatformLaunch --> WindowsLaunch["Windows Session Launch"]
+    PlatformLaunch --> Unsupported["Other Targets Unsupported"]

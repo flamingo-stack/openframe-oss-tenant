@@ -1,0 +1,13 @@
+flowchart TD
+    Start["Application Startup"] --> Read["Read OAuth Client Properties"]
+    Read --> Lookup["Find Client by Client ID"]
+    Lookup --> Exists{"Client Exists?"}
+    Exists -->|"No"| Create["Create Client"]
+    Exists -->|"Yes"| Compare{"Secret Matches?"}
+    Compare -->|"Yes"| Noop["Log Already Configured"]
+    Compare -->|"No"| Update["Update Client Secret"]
+    Create --> AuditCreate["Run Audited Create"]
+    Update --> AuditUpdate["Run Audited Update"]
+    AuditCreate --> Done["Initialization Complete"]
+    AuditUpdate --> Done
+    Noop --> Done

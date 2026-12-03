@@ -1,0 +1,11 @@
+flowchart TD
+    Next["Read Next Entry"] --> Client{"Client Log?"}
+    Client -->|"Yes"| AppendClient["Append Unchanged"]
+    Client -->|"No"| Seen{"Tool Message Seen?"}
+    Seen -->|"No"| AppendTool["Append and Index Message"]
+    Seen -->|"Yes"| Increment["Increment First Entry Count"]
+    AppendClient --> More{"More Entries?"}
+    AppendTool --> More
+    Increment --> More
+    More -->|"Yes"| Next
+    More -->|"No"| Done["Return Ordered Entries"]

@@ -1,0 +1,10 @@
+stateDiagram-v2
+    [*] --> ReadingToken
+    ReadingToken --> Failed: read error
+    ReadingToken --> Authenticated: non-empty token
+    ReadingToken --> Authenticating: empty token
+    Authenticating --> Authenticated: authentication succeeds
+    Authenticating --> Waiting: authentication fails
+    Waiting --> Authenticating: 60-second delay expires
+    Authenticated --> [*]
+    Failed --> [*]

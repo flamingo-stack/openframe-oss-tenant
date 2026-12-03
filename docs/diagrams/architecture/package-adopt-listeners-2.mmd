@@ -1,0 +1,20 @@
+flowchart TD
+    Start["Receive NATS message"] --> Decode["Decode UTF-8 payload"]
+    Decode --> Extract["Extract machine ID from subject"]
+    Extract --> Parse["Deserialize PackageAdoptStatusMessage"]
+    Parse --> Valid{{"Required fields present?"}}
+    Valid -->|"No"| AckBad["Log contract error and acknowledge"]
+    Valid -->|"Yes"| Correlate["Find machine and tenant-scoped ADOPT request"]
+    Correlate --> Found{{"Matching request found?"}}
+    Found -->|"No"| Ignore["Log and ignore report"]
+    Found -->|"Yes"| State{{"State is DONE?"}}
+    State -->|"Yes"| Complete["Complete device state"]
+    State -->|"No"| Fail["Fail device state"]
+    Complete --> RecordDone["Record success and roll up request"]
+    Fail --> RecordFail["Record failure and roll up request"]
+    RecordDone --> DeliveryDone["Mark delivery done"]
+    RecordFail --> DeliveryFail["Fail delivery"]
+    DeliveryDone --> Ack["Acknowledge message"]
+    DeliveryFail --> Ack
+    Parse -->|"Malformed or invalid input"| AckMalformed["Log malformed message and acknowledge"]
+    Parse -->|"Unexpected processing error"| Retry["Log error and leave unacknowledged"]

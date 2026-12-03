@@ -1,0 +1,11 @@
+flowchart TD
+    Signals["Reboot Signals"] --> UpdateWait["Applicable Update Requires Reboot"]
+    Signals --> Agent["WUA Or Registry Signal"]
+    Signals --> Cbs["CBS Pending Or In Progress"]
+    Applicable["Applicable Updates"] --> UpdateWait
+    UpdateWait --> Decision["Aggregate Decision"]
+    Agent --> Decision
+    Cbs --> Decision
+    Decision --> Yes["YES"]
+    Decision --> No["NO"]
+    Decision --> Unknown["UNKNOWN"]

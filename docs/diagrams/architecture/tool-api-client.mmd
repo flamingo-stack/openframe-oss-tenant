@@ -1,0 +1,8 @@
+flowchart LR
+    Workflow["Tool workflow"] --> Client["Tool Api Client"]
+    Client --> Config["Agent configuration service"]
+    Config --> Token["Access token"]
+    Client --> Http["Reqwest HTTP client"]
+    Http --> Api["Tool API"]
+    Api --> Asset["Tool asset bytes"]
+    Asset --> Workflow

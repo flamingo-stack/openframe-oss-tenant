@@ -1,0 +1,10 @@
+flowchart LR
+    Agent["OpenFrame Agent"] -->|"package-adopt status"| Nats["NATS JetStream"]
+    Nats --> Listener["PackageAdoptStatusListener"]
+    Listener -->|"validated event"| Processor["PackageAdoptStatusProcessor"]
+    Processor --> MachineRepo["MachineRepository"]
+    Processor --> RequestRepo["PackageUpdateRequestRepository"]
+    Processor --> StateRepo["PackageUpdateDeviceStateRepository"]
+    Processor --> Recorder["PackageUpdateExecutionRecorder"]
+    Processor --> Tracker["DeliveryTracker"]
+    StateRepo --> RequestRepo

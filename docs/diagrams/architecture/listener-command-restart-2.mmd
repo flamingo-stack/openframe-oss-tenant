@@ -1,0 +1,20 @@
+flowchart TD
+    Start["Restart drain begins"] --> Close["Set closing latch"]
+    Close --> Deadline["Calculate restart deadline"]
+    Deadline --> Lock["Wait for work write lock"]
+    Lock --> Commands["Admitted commands drained"]
+    Commands --> Activity{"Other activity remains?"}
+    Activity -->|"No"| Update{"Client update pending?"}
+    Activity -->|"Yes"| Within{"Deadline remains?"}
+    Within -->|"Yes"| Poll["Sleep for idle poll interval"]
+    Poll --> Activity
+    Within -->|"No"| Warn["Log forced restart warning"]
+    Warn --> Update
+    Update -->|"No"| Notify["Notify restart waiter"]
+    Update -->|"Yes"| ToolBusy{"Tool operation busy?"}
+    ToolBusy -->|"Yes"| Notify
+    ToolBusy -->|"No"| UpdateWithin{"Deadline remains?"}
+    UpdateWithin -->|"Yes"| UpdatePoll["Sleep for idle poll interval"]
+    UpdatePoll --> Update
+    UpdateWithin -->|"No"| UpdateWarn["Log pending update warning"]
+    UpdateWarn --> Notify

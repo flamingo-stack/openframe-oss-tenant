@@ -1,0 +1,6 @@
+flowchart TD
+    App["OpenFrame Application"] --> Repository["AuditEventRepository"]
+    Repository --> Entity["AuditEvent"]
+    Repository --> SpringData["Spring Data MongoRepository"]
+    SpringData --> MongoDriver["MongoDB Driver"]
+    MongoDriver --> Store["MongoDB Store"]

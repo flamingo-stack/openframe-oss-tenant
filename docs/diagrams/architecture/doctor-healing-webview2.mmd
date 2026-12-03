@@ -1,0 +1,6 @@
+flowchart TD
+    DoctorCheck["WebView2 Runtime Check"] --> Healing["Doctor Healing"]
+    Healing --> Installer["Doctor Healing Webview2 install()"]
+    Installer --> Bootstrapper["Microsoft Evergreen Bootstrapper"]
+    Installer --> Verification["WebView2 Runtime Check"]
+    Verification --> Outcome["HealOutcome"]

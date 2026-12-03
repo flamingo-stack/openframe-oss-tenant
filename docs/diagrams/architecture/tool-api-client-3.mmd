@@ -1,0 +1,10 @@
+flowchart TD
+    Start["Start asset request"] --> Token["Retrieve access token"]
+    Token -->|"Token available"| Build["Build asset URL"]
+    Token -->|"Token unavailable"| TokenError["Return contextual error"]
+    Build --> Send["Send authenticated GET"]
+    Send --> Status{""HTTP success?""}
+    Status -->|"Yes"| ReadBytes["Read response bytes"]
+    ReadBytes --> ReturnBytes["Return bytes::Bytes"]
+    Status -->|"No"| ReadText["Read response text"]
+    ReadText --> ReturnHttpError["Return status and body error"]

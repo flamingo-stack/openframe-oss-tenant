@@ -1,0 +1,11 @@
+flowchart LR
+    Client["GraphQL Client"] --> Gateway["OpenFrame Gateway"]
+    Gateway --> Api["OpenFrame API Service"]
+    Api --> Fetchers["Api Datafetchers Rmm"]
+    Fetchers --> Mapper["GraphQL Mappers and Relay Codec"]
+    Fetchers --> Services["RMM Application Services"]
+    Services --> Data["MongoDB and RMM Read Models"]
+    Fetchers --> Loaders["Request DataLoaders"]
+    Loaders --> Shared["Machines, Users, Scripts, Tags"]
+    Fetchers --> Audit["Audit Interceptors"]
+    Services --> Dispatch["Command and Package Dispatch"]

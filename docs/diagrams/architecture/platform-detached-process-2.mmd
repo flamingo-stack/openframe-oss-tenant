@@ -1,0 +1,7 @@
+flowchart TD
+    Start["spawn_detached called"] --> Target{"Target operating system?"}
+    Target -->|"macOS"| Mac["spawn_detached_macos"]
+    Target -->|"Windows"| Win["spawn_detached_windows"]
+    Target -->|"Other"| Fail["Return unsupported-platform error"]
+    Mac --> Result["Return Child or spawn error"]
+    Win --> Result

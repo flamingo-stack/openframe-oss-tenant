@@ -1,0 +1,8 @@
+flowchart TD
+    Install["Installation Or CLI"] --> Config["Initial Configuration Service"]
+    Config -->|"RemoteAccessMode"| Mode["Models Remote Access Mode"]
+    Mode --> Client["Remote Access Client"]
+    Mode --> Service["Remote Access Mode Service"]
+    Listener["Remote Access Message Listener"] -->|"Serialized mode"| Mode
+    Client --> Backend["Remote Access API"]
+    Service --> Policy["Runtime Policy Handling"]

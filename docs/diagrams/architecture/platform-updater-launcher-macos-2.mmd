@@ -1,0 +1,21 @@
+sequenceDiagram
+    participant Client as OpenFrame Client
+    participant Launcher as Platform Updater Launcher Macos
+    participant FS as Staging Filesystem
+    participant LC as launchctl
+    participant Job as launchd Updater Job
+    participant Binary as Target Binary
+
+    Client->>Launcher: launch_updater(UpdaterParams)
+    Launcher->>FS: Create update staging directory
+    FS-->>Launcher: Directory ready
+    Launcher->>FS: Write unique Bash updater script
+    Launcher->>FS: Set script mode to executable
+    Launcher->>LC: remove com.openframe.updater
+    Launcher->>FS: Render and write updater plist
+    Launcher->>LC: load updater plist
+    LC->>Job: Register one-shot job
+    LC-->>Launcher: Load status
+    Launcher-->>Client: LaunchedUpdater with no exit watch
+    Job->>Binary: Stop, replace, restart, or roll back
+    Job->>FS: Persist state and transcript

@@ -1,0 +1,16 @@
+classDiagram
+    class ToolAgentIdTransformer {
+        <<interface>>
+        +getToolType() ToolType
+        +transform(machineId, agentToolId, lastAttempt) String
+    }
+
+    class MeshCentralAgentIdTransformer {
+        -LEGACY_NODE_PREFIX: String
+        -nodeId: String
+        -tenantScopedNodeId: boolean
+        +getToolType() ToolType
+        +transform(machineId, agentToolId, ignoredAttempt) String
+    }
+
+    ToolAgentIdTransformer <|.. MeshCentralAgentIdTransformer

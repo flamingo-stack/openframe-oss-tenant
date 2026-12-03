@@ -1,0 +1,12 @@
+flowchart TD
+    Start["Spring creates component"] --> Inject["Inject repository, registry, and batch size"]
+    Inject --> RegisterPending["Register pending gauge backed by AtomicLong"]
+    RegisterPending --> RegisterBatch["Register batch-size gauge backed by configuration"]
+    RegisterBatch --> Ready["Component ready"]
+    Ready --> Scheduled["Spring invokes fixed-delay refresh"]
+    Scheduled --> Query["Count NEW dispatch records"]
+    Query --> Decision{{"Query succeeds?"}}
+    Decision -->|"Yes"| Update["Store latest count"]
+    Decision -->|"No"| Retain["Retain previous count and log warning"]
+    Update --> Scheduled
+    Retain --> Scheduled

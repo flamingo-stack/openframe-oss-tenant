@@ -1,0 +1,15 @@
+flowchart TD
+    Entry["execute_script"] --> Shell["resolve_interpreter"]
+    Shell -->|"supported"| Privilege["Map privilege"]
+    Shell -->|"unsupported"| Failure["spawn_error"]
+    Privilege --> TempFile["create_temp_script"]
+    TempFile -->|"write failure"| Failure
+    TempFile --> Guard["TempFileGuard"]
+    Guard --> ReadCheck["wait_until_readable"]
+    ReadCheck -->|"locked after retries"| Failure
+    ReadCheck -->|"readable"| Mode{Run mode?}
+    Mode -->|"Agent"| Normal["process::run_normal"]
+    Mode -->|"User or ElevatedUser"| User["run_as_user::run_as_interactive"]
+    Normal --> Result["ExecResult"]
+    User --> Result
+    Failure --> Result

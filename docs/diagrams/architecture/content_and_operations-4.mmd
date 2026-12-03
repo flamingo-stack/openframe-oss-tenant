@@ -1,0 +1,13 @@
+sequenceDiagram
+    participant Renderer as Markdown Renderer
+    participant Api as OpenFrame API
+    participant Controller as Knowledge Base Image Controller
+    participant ImageService as Knowledge Base Image Service
+    participant Storage as Object Storage
+    Renderer->>Api: GET /knowledge-base/images/{id}
+    Api->>Controller: Dispatch image request
+    Controller->>ImageService: Generate signed download URL
+    ImageService-->>Controller: Short-lived storage URL
+    Controller-->>Renderer: 302 Found with Location header
+    Renderer->>Storage: Follow signed URL
+    Storage-->>Renderer: Image bytes

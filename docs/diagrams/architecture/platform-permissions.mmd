@@ -1,0 +1,8 @@
+flowchart LR
+    Tenant["OpenFrame OSS Tenant"] --> Client["OpenFrame Client"]
+    Client --> Permissions["Platform Permissions"]
+    Permissions --> Filesystem["Filesystem Metadata And Permissions"]
+    Permissions --> Unix["Unix Root And Group Checks"]
+    Permissions --> Windows["Windows UAC ShellExecute"]
+    Permissions --> MacOS["macOS osascript"]
+    Permissions --> Linux["Linux pkexec Or sudo"]

@@ -1,0 +1,16 @@
+sequenceDiagram
+    participant Service as Package Service
+    participant Ref as Package Reference
+    participant Core as Package Manager Core
+    participant OS as Operating System
+    Service->>Core: ManagerId::of(package)
+    Core->>Ref: Match package variant
+    Ref-->>Core: Manager identity
+    Service->>Core: manager.presence()
+    Core->>OS: Run platform-specific presence probe
+    OS-->>Core: Probe result
+    Core-->>Service: Present, Absent, or Unknown
+    Service->>Core: dependency.presence()
+    Core->>OS: Check prerequisite
+    OS-->>Core: Dependency result
+    Core-->>Service: Dependency presence

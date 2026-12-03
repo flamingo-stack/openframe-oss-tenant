@@ -1,0 +1,13 @@
+flowchart TD
+    Start["Client::new"] --> Defaults["Create default configuration"]
+    Defaults --> Directories["Select development or installed directories"]
+    Directories --> Health["Run directory health check"]
+    Health --> Bootstrap["Load initial and agent configuration"]
+    Bootstrap --> Machine["Get or create machine identifier"]
+    Machine --> Http["Build API and download HTTP clients"]
+    Http --> Identity["Create registration and authentication services"]
+    Identity --> Nats["Create NATS connection and publishing services"]
+    Nats --> Tools["Create tool, package, and update services"]
+    Tools --> Listeners["Create command and execution listeners"]
+    Listeners --> Stores["Open result store and recovery dependencies"]
+    Stores --> Aggregate["Return initialized Client"]

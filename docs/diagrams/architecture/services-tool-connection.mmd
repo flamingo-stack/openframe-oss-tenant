@@ -1,0 +1,10 @@
+flowchart LR
+    Manager["Tool Connection Processing Manager"] --> Service["Tool Connection Service"]
+    Manager --> Installed["Installed Tools Service"]
+    Manager --> Params["Tool Command Params Resolver"]
+    Manager --> Publisher["Tool Connection Message Publisher"]
+    Service --> Directory["Directory Manager"]
+    Service --> Reader["JSON Reader and Quarantine"]
+    Service --> Writer["Atomic JSON Writer"]
+    Service --> Record["Tool Connection Record"]
+    Publisher --> Nats["NATS Message Publisher"]

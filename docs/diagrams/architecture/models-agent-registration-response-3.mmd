@@ -1,0 +1,10 @@
+sequenceDiagram
+    participant Client as Registration Client
+    participant Model as Response Model
+    participant Service as Registration Service
+    participant Config as Configuration Service
+    Client->>Service: Return registration HTTP result
+    Service->>Model: Deserialize response payload
+    Model-->>Service: AgentRegistrationResponse
+    Service->>Config: Save machine and client registration data
+    Config-->>Service: Persisted registration state

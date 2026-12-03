@@ -1,0 +1,10 @@
+flowchart LR
+    Registration["Agent Registration"] --> Processor["Registration Processor"]
+    Processor --> Selector["Tool Type Selection"]
+    Selector --> Contract["ToolAgentIdTransformer"]
+    Contract --> Fleet["Fleet MDM Transformer"]
+    Contract --> Mesh["MeshCentral Transformer"]
+    Fleet --> FleetApi["Fleet MDM SDK"]
+    Fleet --> Facts["Fleet Host Facts Writer"]
+    Fleet --> HostId["Positive Fleet Host ID"]
+    Mesh --> MeshId["MeshCentral Node ID"]

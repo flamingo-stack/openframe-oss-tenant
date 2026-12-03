@@ -1,0 +1,6 @@
+flowchart LR
+    Cli["Install Command"] -->|"ValueEnum parsing"| Mode["RemoteAccessMode"]
+    Config["Initial Configuration"] -->|"from_wire_name"| Mode
+    Mode -->|"wire_name"| Persisted["Persisted Configuration"]
+    Mode -->|"Serialize"| Backend["Backend Message Or Request"]
+    Backend -->|"Deserialize"| Mode

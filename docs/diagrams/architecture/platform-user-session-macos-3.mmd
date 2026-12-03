@@ -1,0 +1,7 @@
+flowchart TD
+    Start["Read /dev/console Owner"] --> Valid{{"Regular Login User?"}}
+    Valid -->|"No"| NoneResult["Return None"]
+    Valid -->|"Yes"| ReadUid["Run id -u"]
+    ReadUid --> Parsed{{"UID Parsed?"}}
+    Parsed -->|"No"| NoneResult
+    Parsed -->|"Yes"| UserResult["Return ConsoleUser"]

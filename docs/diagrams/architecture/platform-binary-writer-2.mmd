@@ -1,0 +1,15 @@
+flowchart TD
+    Start["Receive Binary Bytes And Target Path"] --> Parent["Create Parent Directory"]
+    Parent --> Create["Create Target File"]
+    Create -->|"Success"| Content["Write All Bytes"]
+    Create -->|"Failure"| Recover["Attempt ACL Recovery"]
+    Recover --> WindowsCheck{{"Windows Target?"}}
+    WindowsCheck -->|"Yes"| Aside["Remove Stale Aside And Rename Target"]
+    WindowsCheck -->|"No"| Retry["Retry File Creation"]
+    Aside --> Retry
+    Retry --> Content
+    Content --> Flush["Flush File"]
+    Flush --> Sync["Timed Disk Synchronization"]
+    Sync --> Close["Close Writer Handle"]
+    Close --> Permissions["Apply Executable Permissions"]
+    Permissions --> Done["Return Success"]

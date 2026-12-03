@@ -1,0 +1,14 @@
+sequenceDiagram
+    participant Installer as Tool Installation Service
+    participant Record as InstalledTool
+    participant Store as Installed Tools Service
+    participant Runner as Tool Run Manager
+    participant Reporter as Installed Agent Publisher
+    Installer->>Record: Create installation record
+    Installer->>Record: Add assets and command arguments
+    Installer->>Store: Save record with installing state
+    Installer->>Record: Set installed state after success
+    Store->>Reporter: Read installed record
+    Reporter-->>Reporter: Publish installed version information
+    Runner->>Store: Load installed record
+    Store-->>Runner: Return installation and run details

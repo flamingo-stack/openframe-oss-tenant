@@ -1,0 +1,15 @@
+sequenceDiagram
+    participant Scheduler as Schedule Evaluator
+    participant Fire as Schedule Fire Dispatcher
+    participant Platform as Machine Platform Resolver
+    participant Orders as Package Update Services
+    participant Execution as Execution Repository
+    participant Nats as Software NATS Publisher
+    participant Devices as Target Devices
+    Scheduler->>Fire: dispatch(schedule, machineIds, now)
+    Fire->>Platform: resolve OS types and compatible targets
+    Platform-->>Fire: compatible package targets
+    Fire->>Orders: dispatch eligible administrative updates
+    Fire->>Execution: save queued script targets
+    Fire->>Nats: publish one message per script target
+    Nats-->>Devices: software script messages

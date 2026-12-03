@@ -1,0 +1,13 @@
+flowchart TD
+    Local["Local Mode"] --> Execute["Execute mkcert -CAROOT"]
+    Execute --> Started{{"Command Started?"}}
+    Started -->|"No"| ErrorStart["Return Execution Error"]
+    Started -->|"Yes"| Status{{"Exit Successful?"}}
+    Status -->|"No"| ErrorStatus["Return Status And Stderr Error"]
+    Status -->|"Yes"| Output["Read And Trim Output"]
+    Output --> Nonempty{{"Root Path Nonempty?"}}
+    Nonempty -->|"No"| ErrorEmpty["Return Empty Output Error"]
+    Nonempty -->|"Yes"| Cert["Append rootCA.pem"]
+    Cert --> Exists{{"Certificate Exists?"}}
+    Exists -->|"No"| ErrorCert["Return Missing Certificate Error"]
+    Exists -->|"Yes"| SavePath["Store local_ca_cert_path"]

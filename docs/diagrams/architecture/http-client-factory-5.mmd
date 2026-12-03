@@ -1,0 +1,7 @@
+flowchart LR
+    Caller["OpenFrame Client Caller"] --> Request["HTTP Request"]
+    Request --> Defaults["Default Headers and Client Policies"]
+    Defaults --> Direct["Direct Network Connection"]
+    Direct --> Server["OpenFrame Service Endpoint"]
+    Server --> Response["HTTP Response"]
+    Response --> Caller

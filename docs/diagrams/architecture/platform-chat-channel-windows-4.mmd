@@ -1,0 +1,22 @@
+sequenceDiagram
+    participant Service as Chat Channel Service
+    participant Listener as Windows Listener
+    participant Pipe as Named Pipe
+    participant Windows as Windows APIs
+    participant Chat as Interactive Chat Application
+
+    Service->>Listener: accept()
+    Listener->>Pipe: await client connection
+    Chat->>Pipe: connect
+    Pipe-->>Listener: connected pipe handle
+    Listener->>Pipe: create replacement instance
+    Service->>Listener: caller()
+    Listener->>Windows: read client process ID and session ID
+    Windows-->>Listener: process identity
+    Listener->>Windows: open process and query image path
+    Windows-->>Listener: executable path
+    Service->>Listener: check_session()
+    Service->>Listener: check_binary(installed path)
+    Service->>Listener: answer(payload)
+    Listener->>Pipe: write complete response
+    Pipe-->>Chat: response bytes

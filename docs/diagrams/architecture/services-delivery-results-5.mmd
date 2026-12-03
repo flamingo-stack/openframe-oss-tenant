@@ -1,0 +1,11 @@
+flowchart LR
+    Message["Delivery Result Message"] --> Encode["JSON Serialization"]
+    Encode --> Subject["machine.<machine_id>.<result_kind>"]
+    Subject --> Acked{{"Outcome Is Acked?"}}
+    Acked -->|"Yes"| BestEffort["Raw NATS Publish"]
+    Acked -->|"No"| Confirmed["Acknowledged NATS Publish"]
+    BestEffort --> Outcome["Publish Outcome"]
+    Confirmed --> Outcome
+    PersistPath["Persistent Settlement"] --> Journal["Result Store Record"]
+    Journal --> Wakeup["Flush Notification"]
+    Wakeup --> Encode

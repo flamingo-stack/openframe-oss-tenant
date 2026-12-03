@@ -1,0 +1,9 @@
+flowchart LR
+    Api["RMM API and Operations"] --> Action["Software Action"]
+    Action --> Handler["Brew or Winget Handler"]
+    Handler --> Delivery["Agent Delivery Workflow"]
+    Agent["Agent Software Inventory"] --> Rollup["Tenant Aggregation"]
+    Rollup --> Software["Software Projector"]
+    Rollup --> Vulnerability["Vulnerability Projector"]
+    Software --> Inventory["Software Inventory View"]
+    Vulnerability --> Security["Vulnerability View"]

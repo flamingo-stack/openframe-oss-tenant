@@ -1,0 +1,6 @@
+flowchart LR
+    Producer["Delivery-producing service"] -->|"Builds DeliveryResultMessage"| Model["Models Delivery"]
+    Model -->|"Serializes delivery result"| Publisher["NATS message publisher"]
+    Model -->|"Builds machine-scoped subject"| Subject["machine.<machineId>.delivery.result"]
+    Publisher -->|"Publishes result"| NATS["NATS transport"]
+    NATS --> Consumer["Server-side delivery consumer"]

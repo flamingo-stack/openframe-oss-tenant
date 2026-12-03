@@ -1,0 +1,10 @@
+flowchart TD
+    Start["Resolve requested version"] --> Scope{{"Tool or asset?"}}
+    Scope -->|"Tool"| ToolLookup["Look up override by toolId"]
+    Scope -->|"Asset"| AssetLookup["Look up override by asset id"]
+    ToolLookup --> ToolOverride{{"Override found?"}}
+    ToolOverride -->|"Yes"| ToolVersion["Use override"]
+    ToolOverride -->|"No"| MessageVersion["Use message version"]
+    AssetLookup --> AssetOverride{{"Override found?"}}
+    AssetOverride -->|"Yes"| AssetVersion["Use override"]
+    AssetOverride -->|"No"| OriginalVersion["Use original asset version or empty string"]

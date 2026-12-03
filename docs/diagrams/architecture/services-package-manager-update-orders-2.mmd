@@ -1,0 +1,10 @@
+flowchart TD
+    Ready["Pending orders"] --> Sort["Manual first, then oldest"]
+    Sort --> Select["Worker selects request"]
+    Select --> Mark["start_installing"]
+    Mark -->|"Still pending"| Active["Installation is active"]
+    Mark -->|"No longer pending"| Discard["Selection is obsolete"]
+    Active --> NewRequest["New request for same package"]
+    NewRequest --> Wait["Keep active order, queue new order"]
+    Active --> Stop["stop_installing"]
+    Stop --> Finish["finish with Done or Retry"]

@@ -1,0 +1,12 @@
+sequenceDiagram
+    participant Service as Application Service
+    participant Repo as FeFeatureFlagsRepository
+    participant Aspect as Tenant Isolation Aspect
+    participant Mongo as MongoDB
+    Service->>Repo: findFirstBy()
+    Repo->>Aspect: Build repository query
+    Aspect->>Aspect: Add current tenant criterion
+    Aspect->>Mongo: Query tenant-scoped collection
+    Mongo-->>Aspect: Zero or one visible document
+    Aspect-->>Repo: Optional<FeFeatureFlags>
+    Repo-->>Service: Feature flags or empty result

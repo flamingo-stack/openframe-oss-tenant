@@ -1,0 +1,12 @@
+flowchart LR
+    Server["Feature Flag Source"] --> Message["FeatureFlagsMessage"]
+    Message --> Raw["BTreeMap of Raw Values"]
+    Raw --> Flags["FeatureFlag Records"]
+    Flags --> Resolve["FeatureFlags::resolve"]
+    Version["Running Client Version"] --> Resolve
+    Defaults["Feature Defaults"] --> Resolve
+    Resolve --> Enabled["Resolved Feature Set"]
+    Enabled --> Query["FeatureFlags::is_enabled"]
+    Query --> Services["Client Services"]
+    State["FeatureFlagsState"] -.-> Service["Feature Flag Service"]
+    Service -.-> Flags

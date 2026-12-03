@@ -1,0 +1,13 @@
+sequenceDiagram
+    participant Workflow as Package Workflow
+    participant Ref as Models Package Ref
+    participant Codec as Serde Codec
+    participant Transport as Client Transport
+    Workflow->>Ref: Construct manager-specific identity
+    Ref-->>Workflow: PackageRef value
+    Workflow->>Ref: Compare candidate with known identity
+    Ref-->>Workflow: Match result
+    Workflow->>Codec: Serialize PackageRef
+    Codec->>Transport: Encode manager and identity fields
+    Transport-->>Codec: Decode received fields
+    Codec-->>Workflow: Reconstructed PackageRef

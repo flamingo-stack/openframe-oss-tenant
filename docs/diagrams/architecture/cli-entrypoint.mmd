@@ -1,0 +1,13 @@
+flowchart LR
+    User["Operator or Service Manager"] --> Console["Console Configuration"]
+    Console --> Parser["Clap Parser"]
+    Parser --> Runtime["Tokio Runtime"]
+    Runtime --> Dispatch["Command Dispatch"]
+    Dispatch --> Install["Install"]
+    Dispatch --> Auth["Auth"]
+    Dispatch --> Doctor["Doctor"]
+    Dispatch --> Uninstall["Uninstall"]
+    Dispatch --> Service["Run As Service"]
+    Dispatch --> Permissions["Check Permissions"]
+    Dispatch --> Restart["Restart Service"]
+    Dispatch --> Legacy["Legacy Agent Mode"]

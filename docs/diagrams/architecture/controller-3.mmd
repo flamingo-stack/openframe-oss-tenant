@@ -1,0 +1,16 @@
+sequenceDiagram
+    participant Caller as "Caller"
+    participant Gateway as "Gateway"
+    participant Controller as "Controller"
+    participant Service as "Application Service"
+    participant Store as "Domain and Data Services"
+
+    Caller->>Gateway: Send HTTP request
+    Gateway->>Controller: Route by path and method
+    Controller->>Controller: Bind headers, parameters, and body
+    Controller->>Service: Delegate validated operation
+    Service->>Store: Authenticate, persist, or retrieve data
+    Store-->>Service: Return domain result
+    Service-->>Controller: Return response DTO or raise exception
+    Controller-->>Gateway: Build HTTP response
+    Gateway-->>Caller: Return status and JSON or empty body

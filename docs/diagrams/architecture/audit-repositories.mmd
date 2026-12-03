@@ -1,0 +1,5 @@
+flowchart LR
+    Service["Application Service"] -->|"AuditEventRepository"| Repository["AuditEventRepository"]
+    Repository -->|"Generated Spring Data Adapter"| MongoTemplate["Spring Data Mongo Infrastructure"]
+    MongoTemplate -->|"MongoDB Operations"| Database["MongoDB"]
+    Document["AuditEvent Document"] -->|"Entity Mapping"| Repository

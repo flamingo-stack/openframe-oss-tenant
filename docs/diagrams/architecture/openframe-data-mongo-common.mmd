@@ -1,0 +1,8 @@
+flowchart LR
+    services["OpenFrame Services"] --> api["Shared Domain Documents"]
+    services --> repos["Custom Repository Contracts"]
+    api --> mongo["Mongo Sync and Reactive Modules"]
+    repos --> mongo
+    mongo --> database[("MongoDB")]
+    config["Tenant Configuration"] --> tenant["Tenant ID Provider"]
+    tenant --> repos

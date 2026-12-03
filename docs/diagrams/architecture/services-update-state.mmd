@@ -1,0 +1,8 @@
+flowchart LR
+    UpdateHandler["Update Handler Service"] --> UpdateStateService["Update State Service"]
+    ClientUpdate["OpenFrame Client Update Service"] --> UpdateStateService
+    UpdateStateService --> UpdateState["Update State Model"]
+    UpdateStateService --> DirectoryManager["Directory Manager"]
+    UpdateStateService --> FileUtilities["Filesystem Utilities"]
+    UpdateStateService --> StateFile["secured_dir/update_state.json"]
+    FileUtilities --> StateFile

@@ -1,0 +1,28 @@
+classDiagram
+    class DownloadConfiguration {
+        +String os
+        +String file_name
+        +String target_file_name
+        +String link
+        +InstallationType installation_type
+        +Option~String~ bundle_id
+        +Option~String~ service_name
+        +Option~OsVersionNumber~ min_os_version
+        +is_folder_extraction() bool
+        +with_version_override(original, override_version) DownloadConfiguration
+        +matches_current_os() bool
+    }
+
+    class InstallationType {
+        <<enumeration>>
+        Standard
+        GuiApp
+        Service
+    }
+
+    class OsVersionNumber {
+        <<model>>
+    }
+
+    DownloadConfiguration --> InstallationType
+    DownloadConfiguration --> OsVersionNumber

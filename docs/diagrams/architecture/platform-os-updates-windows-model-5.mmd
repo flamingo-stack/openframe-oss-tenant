@@ -1,0 +1,14 @@
+sequenceDiagram
+    participant Reader as Windows Inventory Reader
+    participant OS as Windows APIs And Registry
+    participant Model as Windows Model
+    participant Gate as Manageability Gate
+    participant Publisher as Report Publisher
+    Reader->>OS: Read system and update facts
+    OS-->>Reader: Return values or read errors
+    Reader->>Model: Construct WindowsInventory
+    Model->>Model: Classify definitions and upgrades
+    Model->>Model: Derive reboot pending state
+    Model-->>Gate: Provide management evidence
+    Gate-->>Reader: Provide manageability result
+    Reader-->>Publisher: Provide inventory for OS update report

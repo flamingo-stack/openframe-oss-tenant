@@ -1,0 +1,10 @@
+sequenceDiagram
+    participant Caller as "Caller"
+    participant Repo as "Ticket repository"
+    participant Mongo as "MongoDB"
+    Caller->>Repo: Request page with filters and cursor
+    Repo->>Repo: Validate sort and derive keyset anchor
+    Repo->>Mongo: Execute query with cursor bound and tie-breaker
+    Mongo-->>Repo: Ordered ticket page
+    Repo->>Repo: Build cursor from final ticket
+    Repo-->>Caller: Tickets and next cursor

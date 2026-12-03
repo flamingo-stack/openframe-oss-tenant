@@ -1,0 +1,6 @@
+flowchart LR
+    ApiOperation["API Operation"] --> Validator["DomainExistenceValidator"]
+    Validator --> Decision["Existence Decision"]
+    Decision --> Continue["Continue Operation"]
+    Decision --> Reject["Reject or Report Conflict"]
+    DefaultPolicy["Library Default: false"] -.-> Decision
