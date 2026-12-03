@@ -1,9 +1,0 @@
-flowchart TD
-    Start["MachineHeartbeatMessage::new()"] --> Session["agent_session::session_id()"]
-    Session --> Lookup{"Session already initialized?"}
-    Lookup -->|"no"| Generate["Generate UUID v4"]
-    Lookup -->|"yes"| Reuse["Reuse process session UUID"]
-    Generate --> Store["Store in process-global session cell"]
-    Store --> Build["Build message with session_id"]
-    Reuse --> Build
-    Build --> Return["Return MachineHeartbeatMessage"]

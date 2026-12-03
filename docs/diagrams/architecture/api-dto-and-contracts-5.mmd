@@ -1,5 +1,0 @@
-flowchart TD
-    Request["UpdateInvitationStatusRequest"] --> Validation{"Status present?"}
-    Validation -->|"yes"| Processor["Invitation Processor"]
-    Validation -->|"no"| Rejected["Validation Error"]
-    Processor --> Updated["Invitation Updated"]

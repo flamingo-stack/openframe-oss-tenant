@@ -1,9 +1,0 @@
-flowchart LR
-    RunManager["Package Manager Report Run Manager"] --> Publisher["Package Manager Report Publisher"]
-    Publisher --> Config["Agent Configuration Service"]
-    Publisher --> Detection["Package Manager State Detection"]
-    Publisher --> Nats["NATS Message Publisher"]
-    Nats --> Subject["machine.<machineId>.package-managers"]
-    Detection --> Report["Package Manager Report"]
-    Config --> Report
-    Report --> Nats

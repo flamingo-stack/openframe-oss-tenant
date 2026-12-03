@@ -1,9 +1,0 @@
-flowchart TD
-    ReplaceStart["replace_executable"] --> Mac{{"macOS target?"}}
-    Mac -->|"yes"| Stage["Write .name.new in target directory"]
-    Stage --> Rename["Rename staged file over target"]
-    Rename -->|"success"| MacDone["Replacement complete"]
-    Rename -->|"failure"| Cleanup["Remove staged file"]
-    Cleanup --> MacError["Return replacement error"]
-    Mac -->|"no"| Direct["write_executable at target"]
-    Direct --> OtherDone["Replacement complete"]

@@ -1,8 +1,0 @@
-flowchart TD
-    Privilege["Privilege"] --> Resolve["resolve_run_as"]
-    Resolve --> Agent["Agent context"]
-    Resolve --> User["Console user context"]
-    Agent --> Configure["configure_preexec"]
-    User --> Chown["Set script UID and GID"]
-    Chown --> Configure
-    Configure --> Launch["Launch child process"]

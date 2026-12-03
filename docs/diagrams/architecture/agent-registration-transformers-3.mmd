@@ -1,8 +1,0 @@
-flowchart TD
-    Input["MeshCentral Agent ID"] --> Blank{{"Identifier blank?"}}
-    Blank -->|"yes"| ReturnBlank["Log warning and return unchanged"]
-    Blank -->|"no"| Scoped{{"Tenant-scoped mode enabled?"}}
-    Scoped -->|"yes"| Tenant["Build node/{nodeId}/{agentId}"]
-    Scoped -->|"no"| Legacy["Build node//{agentId}"]
-    Tenant --> Output["Return transformed node ID"]
-    Legacy --> Output

@@ -1,7 +1,0 @@
-flowchart TD
-    SourceCode["Tenant Source Code"] --> Build["Application Build"]
-    Build --> Image["openframe-config Image"]
-    Image --> Platform["Platform Deployment"]
-    Platform --> Pod["Config Server Pod"]
-    Pod --> Context["Spring Application Context"]
-    Context --> Service["Running Configuration Service"]

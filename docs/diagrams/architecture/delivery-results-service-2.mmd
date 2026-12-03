@@ -1,6 +1,0 @@
-flowchart TD
-    Machine["Machine Identifier"] --> SubjectBuilder["delivery_result_subject"]
-    Message["Delivery Result Message"] --> Json["JSON Serialization"]
-    SubjectBuilder --> Publish["NATS Publication"]
-    Json --> Publish
-    Publish --> Broker["Tenant NATS Stream"]

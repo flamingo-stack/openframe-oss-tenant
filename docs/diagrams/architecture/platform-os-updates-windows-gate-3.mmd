@@ -1,8 +1,0 @@
-flowchart TD
-    Start["Read Product Type And Edition"] --> GeneralCheck{{"General Edition?"}}
-    GeneralCheck -->|"Yes"| General["General Channel"]
-    GeneralCheck -->|"No"| LtscCheck{{"LTSC Edition?"}}
-    LtscCheck -->|"Yes"| Ltsc["LTSC Channel"]
-    LtscCheck -->|"No"| ServerCheck{{"Supported Server Edition?"}}
-    ServerCheck -->|"Yes"| Server["Server Channel"]
-    ServerCheck -->|"No"| Unsupported["Unsupported Edition"]

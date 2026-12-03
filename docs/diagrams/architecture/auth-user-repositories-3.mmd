@@ -1,6 +1,0 @@
-flowchart TD
-    Start["Profile image changes"] --> Input["Receive userId and imageUrl"]
-    Input --> Query["Match _id"]
-    Query --> Update["Set imageUrl"]
-    Update --> Write["MongoTemplate updateFirst"]
-    Write --> Document["AuthUser document updated"]

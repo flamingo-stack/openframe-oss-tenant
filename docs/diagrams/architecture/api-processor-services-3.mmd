@@ -1,9 +1,0 @@
-sequenceDiagram
-    participant Workflow as "Agent registration workflow"
-    participant Processor as "Secret processor"
-    participant Log as "Debug logger"
-
-    Workflow->>Processor: postProcessSecretGenerated(secret, decryptedKey)
-    Processor->>Log: Log generated secret identifier
-    Workflow->>Processor: postProcessSecretDeactivated(secret)
-    Processor->>Log: Log deactivated secret identifier

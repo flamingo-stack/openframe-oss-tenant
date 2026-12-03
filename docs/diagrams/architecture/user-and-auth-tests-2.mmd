@@ -1,8 +1,0 @@
-flowchart TD
-    Start["Start Test Pipeline"] --> Fixture["Create Pipeline ADMIN Fixture"]
-    Fixture --> AuthCases["Run Token and Password Cases"]
-    AuthCases --> InvitationCases["Run Ordered Invitation Cases"]
-    InvitationCases --> UserCases["Run Ordered User and Ownership Cases"]
-    UserCases --> Cleanup["Delete Temporary Users and Revoke Invitations"]
-    Cleanup --> FixtureCleanup["Delete Pipeline ADMIN Fixture"]
-    FixtureCleanup --> End["End Test Pipeline"]

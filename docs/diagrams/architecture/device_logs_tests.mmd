@@ -1,7 +1,0 @@
-flowchart TD
-    Tenant["Read tenant-wide defaults"] --> Pin["Pin non-empty time window"]
-    Pin --> Levels["Filter by log levels"]
-    Levels --> Text["Filter literal text"]
-    Text --> Pages["Read cursor pages"]
-    Pages --> Reject["Reject invalid arguments"]
-    Reject --> Machine["Read seeded Windows device"]

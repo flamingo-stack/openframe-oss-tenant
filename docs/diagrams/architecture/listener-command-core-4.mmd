@@ -1,7 +1,0 @@
-stateDiagram-v2
-    [*] --> Recovering
-    Recovering --> ReportingRestart: recovery complete
-    ReportingRestart --> Listening: startup reconciliation complete
-    Listening --> WaitingToReconnect: NATS listener ended
-    WaitingToReconnect --> Listening: delay elapsed
-    Listening --> [*]: process shutdown

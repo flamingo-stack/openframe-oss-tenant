@@ -1,9 +1,0 @@
-flowchart LR
-    Launcher["Java Process"] --> Main["ClientApplication"]
-    Main --> Boot["Spring Boot Application Context"]
-    Boot --> Client["com.openframe.client"]
-    Boot --> Data["com.openframe.data"]
-    Boot --> Core["com.openframe.core"]
-    Boot --> Security["com.openframe.security"]
-    Boot --> Kafka["com.openframe.kafka.producer"]
-    Boot -.->|"Excluded"| Cassandra["CassandraHealthIndicator"]

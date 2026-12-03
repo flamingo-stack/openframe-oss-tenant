@@ -1,8 +1,0 @@
-flowchart LR
-    UpdateLifecycle["Update Lifecycle"] --> Cleanup["Update Cleanup Service"]
-    Cleanup --> BinaryPath["Running Binary Path"]
-    Cleanup --> TempDir["Operating-System Temp Directory"]
-    Cleanup --> StagingDir["Update Staging Directory"]
-    Cleanup --> Filesystem["Filesystem"]
-    Cleanup --> Logs["Tracing Logs"]
-    Config["Update Configuration"] --> Cleanup

@@ -1,8 +1,0 @@
-flowchart LR
-    ClientRuntime["OpenFrame Client Runtime"] --> Processor["RegistrationProcessor"]
-    Processor --> Config["AgentConfigurationService"]
-    Processor --> Registration["AgentRegistrationService"]
-    Config --> MachineId["Persisted Machine Identity"]
-    Registration --> Credentials["Persisted Registration Credentials"]
-    Registration --> Server["Registration Service"]
-    Server --> Response["AgentRegistrationResponse"]

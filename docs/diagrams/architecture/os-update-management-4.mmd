@@ -1,9 +1,0 @@
-stateDiagram-v2
-    [*] --> NotConfigured
-    NotConfigured --> Configured: Create policy
-    Configured --> Configured: Update policy
-    Configured --> NotConfigured: Delete policy
-    Configured --> Assigned: Assign devices through policy input
-    Assigned --> Configured: Device assignment changes
-    Configured --> [*]
-    NotConfigured --> [*]

@@ -1,8 +1,0 @@
-flowchart TD
-    Mutate["Mutation Request"] --> Lock["Acquire Writer Mutex"]
-    Lock --> Read["Load Inventory"]
-    Read --> Match{{"Matching Identifier?"}}
-    Match -->|"No"| NoChange["Return false"]
-    Match -->|"Yes"| Change["Update State or Remove Records"]
-    Change --> Persist["Serialize and Atomic Write"]
-    Persist --> Changed["Return true"]

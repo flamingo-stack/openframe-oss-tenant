@@ -1,6 +1,0 @@
-flowchart LR
-    Contract["OpenAPI Contract 1.1.0"] -->|"GET /api-docs"| Models["External Tool Dto Models"]
-    Models --> Url["ToolUrlResponse"]
-    Models --> Credentials["ToolCredentialsResponse"]
-    Credentials --> ApiKey["ToolApiKeyResponse"]
-    Models --> Tests["OpenFrame Test-Service Consumers"]

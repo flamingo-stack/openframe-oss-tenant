@@ -1,9 +1,0 @@
-sequenceDiagram
-    participant Coordinator
-    participant Latch
-    participant SharedState
-    participant Observer
-    Coordinator->>Latch: set()
-    Latch->>SharedState: Store true
-    Observer->>SharedState: Load state
-    SharedState-->>Observer: true

@@ -1,8 +1,0 @@
-flowchart TD
-    SoftwareQuery["Software or Schedule Request"] --> SoftwareFetcher["Software Fetcher"]
-    SoftwareFetcher --> Inventory["Inventory and Schedule Services"]
-    Inventory --> DeviceSelection["Device Selection and Filters"]
-    DeviceSelection --> RelayIds["Relay ID Decode and Encode"]
-    SoftwareFetcher --> DispatchServices["Installation, Update, or Script Dispatch"]
-    DispatchServices --> AgentFleet["Managed Devices"]
-    SoftwareFetcher --> NestedFields["Nested Device, User, and Output Fields"]

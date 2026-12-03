@@ -1,8 +1,0 @@
-flowchart LR
-    Transport["Message Transport"] --> Listener["Execution Listener"]
-    Listener --> Model["Model Execution"]
-    Model --> Request["Execution Request"]
-    Request --> Service["Execution Service"]
-    Service --> Executor["Unix or Windows Executor"]
-    Executor --> Result["RMM Result"]
-    Result --> Publisher["Result Publisher"]

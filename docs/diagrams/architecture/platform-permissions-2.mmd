@@ -1,9 +1,0 @@
-flowchart TD
-    Start["Path Provided"] --> Kind{{"Standard Or Existing Mode?"}}
-    Kind -->|"Standard"| Construct["Create File Or Directory Permissions"]
-    Kind -->|"Existing"| Read["Read Filesystem Metadata"]
-    Construct --> Apply["Apply Permissions"]
-    Read --> FromPath["Build Permissions From Path"]
-    Apply --> Verify["Optionally Verify"]
-    FromPath --> Verify
-    Verify --> Result["Return Success Or PermissionError"]

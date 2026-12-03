@@ -1,8 +1,0 @@
-flowchart TD
-    MachineAgent["Machine Installed-Agent Message"] --> Subject["Extract Machine ID From Subject"]
-    Subject --> Decode["Deserialize InstalledAgentMessage"]
-    Decode --> Attempt["Read Delivery Count"]
-    Attempt --> Process["Call addInstalledAgent"]
-    Process --> Ack["Acknowledge Message"]
-    Decode --> Failure["Log Error And Leave Unacknowledged"]
-    Process --> Failure

@@ -1,6 +1,0 @@
-flowchart LR
-    ClientRuntime["OpenFrame Client Runtime"] --> Processing["Tool Connection Processing Manager"]
-    Processing --> Model["Tool Connection"]
-    Model --> Persistence["Tool Connection Service"]
-    Model --> Publisher["Tool Connection Message Publisher"]
-    Publisher --> Transport["Client Messaging Transport"]

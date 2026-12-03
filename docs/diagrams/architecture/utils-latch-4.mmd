@@ -1,9 +1,0 @@
-flowchart TD
-    Coordinator["Lifecycle Coordinator"] -->|"set()"| Latch["Latch"]
-    Latch --> Shared["Shared Atomic State"]
-    Shared --> ServiceOne["Service Observer"]
-    Shared --> ServiceTwo["Listener Observer"]
-    Shared --> ServiceThree["Background Task Observer"]
-    ServiceOne --> DecisionOne["Stop or Finish"]
-    ServiceTwo --> DecisionTwo["Stop or Finish"]
-    ServiceThree --> DecisionThree["Stop or Finish"]

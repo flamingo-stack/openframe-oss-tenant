@@ -1,7 +1,0 @@
-flowchart TD
-    MachineId["Machine ID"] --> SubjectBuilder["package_adopt_status_subject"]
-    Kind["package-adopt.status"] --> SubjectBuilder
-    SubjectBuilder --> Subject["machine.<machine_id>.package-adopt.status"]
-    Status["Package Adopt Status Message"] --> Publisher["Client Message Publisher"]
-    Subject --> Publisher
-    Publisher --> Broker["NATS Subject"]

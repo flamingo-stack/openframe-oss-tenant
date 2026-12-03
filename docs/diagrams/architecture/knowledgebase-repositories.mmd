@@ -1,6 +1,0 @@
-flowchart LR
-    Consumer["Knowledge-Base Consumer"] --> Contract["CustomKnowledgeBaseItemRepository"]
-    Contract --> Implementation["MongoDB Repository Implementation"]
-    Implementation --> Items["KnowledgeBaseItem Documents"]
-    Contract --> Filters["Parent Filter, Search, IDs, Statuses"]
-    Contract --> Cursor["KnowledgeBaseItemCursor"]

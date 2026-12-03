@@ -1,8 +1,0 @@
-stateDiagram-v2
-    [*] --> Discovered
-    Discovered --> Stored: Associate identifiers
-    Stored --> PendingPublication: Not published
-    PendingPublication --> Published: Publisher succeeds
-    Published --> Stored: Persist updated state
-    Stored --> Removed: Connection deleted
-    Removed --> [*]

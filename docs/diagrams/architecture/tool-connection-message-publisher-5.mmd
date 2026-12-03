@@ -1,5 +1,0 @@
-flowchart LR
-    Manager["Tool Connection Processing Manager"] -->|"connection event"| Publisher["Tool Connection Message Publisher"]
-    Manager -->|"connection state operations"| Service["Tool Connection Service"]
-    Publisher -->|"machine.<id>.tool-connection"| Nats["NATS Messaging"]
-    Service -->|"stored tool connections"| Manager

@@ -1,9 +1,0 @@
-flowchart TD
-    Start["Search Request"] --> Manager["Filter by Package Manager"]
-    Manager --> Score["Calculate Name Score"]
-    Score --> Matched["Keep Positive Scores"]
-    Matched --> Ranked["Apply Selected Sort"]
-    Ranked --> Cursor["Apply Continuation Cursor"]
-    Cursor --> Facet["Fetch Limit Plus One and Count Total"]
-    Facet --> Shape["Trim Page and Set hasMore"]
-    Shape --> Result["Package Catalog Page"]

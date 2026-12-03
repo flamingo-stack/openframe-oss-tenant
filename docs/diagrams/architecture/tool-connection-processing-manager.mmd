@@ -1,8 +1,0 @@
-flowchart LR
-    InstalledTools["Installed Tools Service"] --> Manager["Tool Connection Processing Manager"]
-    Params["Tool Command Params Resolver"] --> Manager
-    Config["Agent Configuration Service"] --> Manager
-    Manager --> Publisher["Tool Connection Message Publisher"]
-    Manager --> ConnectionStore["Tool Connection Service"]
-    Ops["Tool Operations State"] --> Manager
-    Manager --> ProcessTree["Process Tree And Orphan Reaper"]

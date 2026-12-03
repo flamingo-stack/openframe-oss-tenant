@@ -1,9 +1,0 @@
-flowchart LR
-    Client["Package Search Consumer"] --> Repository["Package Catalog Repository"]
-    Repository --> Custom["PackageCatalogRepositoryCustom"]
-    Custom --> Impl["PackageCatalogRepositoryImpl"]
-    Impl --> Mongo["MongoTemplate"]
-    Mongo --> Catalog["Package Catalog Collection"]
-    Tenant["DefaultTenantIdProvider"] --> TenantContext["Tenant Identity Provider"]
-    TenantContext --> Services["Tenant-Aware Data Services"]
-    Retention["NotificationRetention"] -.-> Notification["Notification History TTL"]

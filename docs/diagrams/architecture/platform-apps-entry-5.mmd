@@ -1,9 +1,0 @@
-flowchart TD
-    Install["Install client"] --> Register["register installed binary"]
-    Register --> Listed["Client appears in Apps And Features"]
-    Listed --> Update["Update client binary"]
-    Update --> Refresh["refresh installed entry"]
-    Refresh --> Current["Displayed version matches binary"]
-    Current --> Remove["Uninstall requested"]
-    Remove --> Unregister["unregister registry entry"]
-    Unregister --> Removed["Client entry removed"]

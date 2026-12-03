@@ -1,9 +1,0 @@
-flowchart TD
-    App["OpenFrame Client"] --> Service["Tool Operation Service"]
-    Service --> Gate["Tool Os Gate"]
-    Gate --> Match["Find Applicable Configuration"]
-    Match --> Minimum["Read Minimum OS Version"]
-    Minimum --> Compare["Compare Current Version"]
-    Compare --> Allowed["No Shortfall"]
-    Compare --> Blocked["OS Version Shortfall"]
-    Blocked --> Message["Formatted Explanation"]

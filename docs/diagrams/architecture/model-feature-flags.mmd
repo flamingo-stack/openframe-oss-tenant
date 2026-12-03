@@ -1,8 +1,0 @@
-flowchart LR
-    Server["Feature Flag Source"] --> Message["FeatureFlagsMessage"]
-    Message --> State["FeatureFlagsState"]
-    State --> Rules["BTreeMap of FeatureFlag Rules"]
-    Rules --> Resolve["FeatureFlags::resolve"]
-    Version["Running Client Version"] --> Resolve
-    Resolve --> Runtime["FeatureFlags Runtime View"]
-    Runtime --> Query["is_enabled Feature Query"]

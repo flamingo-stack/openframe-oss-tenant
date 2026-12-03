@@ -1,8 +1,0 @@
-flowchart LR
-    Query["Time-tracking query"] --> Response["Connection response"]
-    Response --> Mapping["Jackson mapping"]
-    Mapping --> Edge["TimeEntryEdge"]
-    Edge --> Cursor["Cursor for pagination"]
-    Edge --> Entry["TimeEntry business data"]
-    Entry --> Assertions["Test assertions"]
-    Cursor --> NextPage["Next-page request"]

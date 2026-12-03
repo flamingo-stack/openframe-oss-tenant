@@ -1,9 +1,0 @@
-sequenceDiagram
-    participant User as "API Client"
-    participant API as "API Service"
-    participant Agent as "Client or Tool Agent"
-
-    User->>API: Submit machine IDs and optional tool agent ID
-    API->>Agent: Dispatch update request
-    Agent-->>API: Return update result
-    API-->>User: Serialize force-update response

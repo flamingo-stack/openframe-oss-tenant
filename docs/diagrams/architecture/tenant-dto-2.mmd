@@ -1,8 +1,0 @@
-flowchart TD
-    Start["Tenant Test Begins"] --> SelectPlan["Select TenantPlan"]
-    Start --> SelectStatus["Select TenantStatus"]
-    SelectPlan --> BuildData["Build Tenant Test Data"]
-    SelectStatus --> BuildData
-    BuildData --> Execute["Execute Tenant Flow"]
-    Execute --> Assert["Assert Tenant Behavior"]
-    Assert --> End["End"]

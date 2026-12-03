@@ -1,9 +1,0 @@
-flowchart TD
-    Lifecycle["Client lifecycle workflows"] --> ServiceCore["Service control callers"]
-    ServiceCore --> SystemService["Platform System Service"]
-    SystemService --> Windows["Windows SCM"]
-    SystemService --> MacOS["macOS launchctl"]
-    SystemService --> Linux["Linux systemctl"]
-    SystemService --> ProcessKill["Windows process termination"]
-    SystemService --> ServiceConfig["Service stop configuration"]
-    SystemService --> FailureStore["Windows saved failure actions"]

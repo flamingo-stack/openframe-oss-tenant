@@ -1,8 +1,0 @@
-flowchart TD
-    Start["currentTenantDomain()"] --> Attributes["Read RequestContextHolder"]
-    Attributes --> ServletCheck{"Servlet request available?"}
-    ServletCheck -->|"No"| Empty["Return Optional.empty()"]
-    ServletCheck -->|"Yes"| Header["Read X-Tenant-Domain"]
-    Header --> Present{"Header present?"}
-    Present -->|"No"| Empty
-    Present -->|"Yes"| Value["Return Optional.of(domain)"]

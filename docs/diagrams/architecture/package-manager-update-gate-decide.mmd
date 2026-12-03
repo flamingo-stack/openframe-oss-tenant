@@ -1,7 +1,0 @@
-flowchart LR
-    Identity["Application Identity"] --> Decide["Package Manager Update Gate Decide"]
-    Snapshot["Running Process Snapshot"] --> Decide
-    Decide --> Decision["Gate Decision"]
-    Decision --> UpdateGate["Update Gate Coordinator"]
-    UpdateGate --> PackageUpdate["Package Update Workflow"]
-    Decision --> Status["Package Update Status"]

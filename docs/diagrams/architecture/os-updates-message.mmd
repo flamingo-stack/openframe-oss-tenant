@@ -1,6 +1,0 @@
-flowchart LR
-    Collector["Windows Update Collector"] --> Model["Os Updates Message"]
-    Platform["Windows Platform Models"] --> Model
-    Model --> Report["Os Updates Report"]
-    Report --> Publisher["Os Updates Report Publisher"]
-    Publisher --> Transport["Client Message Transport"]

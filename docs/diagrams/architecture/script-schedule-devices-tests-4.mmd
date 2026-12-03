@@ -1,7 +1,0 @@
-flowchart TD
-    Rule["Build OS and organization criteria"] --> Save["Persist criteria on schedule"]
-    Save --> Resolve["Resolve matching tenant devices"]
-    Resolve --> Count["Calculate deviceCount"]
-    Resolve --> Picker["Populate assignedDevices"]
-    Count --> Verify["Assert persisted and resolved state"]
-    Picker --> Verify

@@ -1,5 +1,0 @@
-flowchart LR
-    Caller["Tool URL Consumer"] --> Resolver["Tool Url Params Resolver"]
-    Resolver --> Config["Initial Configuration Service"]
-    Config --> Stored["Persisted Initial Configuration"]
-    Resolver --> Result["Resolved URL Path"]

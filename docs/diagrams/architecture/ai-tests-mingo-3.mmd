@@ -1,7 +1,0 @@
-flowchart TD
-    Prompt["Prompt"] --> Plan["Mingo Plans Tool Call"]
-    Plan --> Approval{"Approval Policy"}
-    Approval -->|"Auto Approve"| Execute["Execute Tool"]
-    Approval -->|"Auto Reject"| Block["Keep Side Effect Blocked"]
-    Execute --> Verify["Verify External State"]
-    Block --> VerifyBlocked["Verify State Unchanged"]

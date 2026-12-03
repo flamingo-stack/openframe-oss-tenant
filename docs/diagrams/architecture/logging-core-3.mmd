@@ -1,6 +1,0 @@
-flowchart LR
-    Env["OPENFRAME_DEV_MODE"] --> Decision{{"Environment Variable Present?"}}
-    Decision -->|"Yes"| User["User Logs Directory"]
-    Decision -->|"No"| System["System Logs Directory"]
-    User --> File["openframe.log"]
-    System --> File

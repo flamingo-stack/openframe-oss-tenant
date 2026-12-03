@@ -1,9 +1,0 @@
-flowchart LR
-    TestSuite["Integration Test Suite"] --> RestAssured["Rest Assured Request"]
-    RestAssured --> RateFilter["Rate Limit Retry Filter"]
-    RateFilter --> GatewayFilter["Transient Gateway Retry Filter"]
-    GatewayFilter --> Gateway["OpenFrame Gateway"]
-    Gateway --> Response["HTTP Response"]
-    Response --> GatewayFilter
-    GatewayFilter --> RateFilter
-    RateFilter --> TestResult["Test Assertion Response"]

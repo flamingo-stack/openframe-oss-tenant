@@ -1,6 +1,0 @@
-flowchart LR
-    ToolState["Tool Connection State"] --> Processing["Tool Connection Processing"]
-    Processing --> Model["ToolConnectionMessage"]
-    Model --> Serialization["Serde Serialization"]
-    Serialization --> Transport["Client Transport or Message Bus"]
-    Transport --> Consumer["OpenFrame Service Consumer"]

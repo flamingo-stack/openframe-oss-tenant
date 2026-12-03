@@ -1,9 +1,0 @@
-flowchart TD
-    Request["Package detail request"] --> Provider["Provider client"]
-    Provider --> Cache{"Cached details?"}
-    Cache -->|"yes"| Return["Return PackageDetails"]
-    Cache -->|"no"| Lookup["Resolve catalog or remote metadata"]
-    Lookup --> Versions["Resolve known versions"]
-    Versions --> Command["Build install command"]
-    Command --> Store["Cache assembled details when configured"]
-    Store --> Return

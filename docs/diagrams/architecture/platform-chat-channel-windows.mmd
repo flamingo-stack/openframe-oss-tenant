@@ -1,8 +1,0 @@
-flowchart LR
-    ClientService["OpenFrame Client Chat Service"] -->|"bind(endpoint)"| Listener["Windows Listener"]
-    Listener -->|"create protected instance"| Pipe["Windows Named Pipe"]
-    ChatApp["Installed Interactive Chat"] -->|"connect locally"| Pipe
-    Pipe -->|"accept"| Connection["Accepted Connection"]
-    Connection -->|"caller"| Identity["Caller Identity"]
-    Identity -->|"check_session and check_binary"| Validation["Caller Validation"]
-    Validation -->|"answer(payload)"| ChatApp

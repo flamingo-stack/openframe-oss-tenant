@@ -1,6 +1,0 @@
-flowchart LR
-    Report["Reported client version"] --> Floor["AgentVersionFloor"]
-    Floor --> Compare["AgentVersion.isAtLeast"]
-    Minimum["Required client version"] --> Compare
-    Compare -->|"Eligible"| CurrentPath["Current delivery path"]
-    Compare -->|"Not eligible"| LegacyPath["Legacy or alternate path"]

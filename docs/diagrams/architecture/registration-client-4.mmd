@@ -1,8 +1,0 @@
-flowchart TD
-    RegistrationService["Agent Registration Service"] --> RegistrationClient["Registration Client"]
-    DeregistrationService["Deregistration Service"] --> RegistrationClient
-    InitialConfig["Initial Configuration Service"] --> RegistrationService
-    MachineInfo["Persisted Machine Information"] --> RegistrationClient
-    RegistrationRequest["Agent Registration Request"] --> RegistrationClient
-    RegistrationClient --> RegistrationResponse["Agent Registration Response"]
-    RegistrationClient --> DeregistrationOutcome["Deregistration Outcome"]

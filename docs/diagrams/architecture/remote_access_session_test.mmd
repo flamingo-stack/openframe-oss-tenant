@@ -1,8 +1,0 @@
-flowchart LR
-    Test["Remote Access Session Test"] --> TestService["OpenFrame Test Service"]
-    TestService --> Api["Remote Access API Helpers"]
-    TestService --> MachineApi["Remote Access Machine API"]
-    TestService --> AuthApi["Agent Auth API"]
-    Api --> Platform["OpenFrame Remote Access APIs"]
-    MachineApi --> Device["Enrolled Windows Device"]
-    AuthApi --> Device

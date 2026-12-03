@@ -1,7 +1,0 @@
-flowchart TD
-    TenantService["Tenant Onboarding Service"] --> TenantRepository["TenantOnboardingProgressRepository"]
-    UserService["User Onboarding Service"] --> UserRepository["UserOnboardingProgressRepository"]
-    TenantRepository --> TenantMongo["MongoRepository<TenantOnboardingProgress, String>"]
-    UserRepository --> UserMongo["MongoRepository<UserOnboardingProgress, String>"]
-    TenantMongo --> TenantCollection[("Tenant Progress Documents")]
-    UserMongo --> UserCollection[("User Progress Documents")]

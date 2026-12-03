@@ -1,7 +1,0 @@
-flowchart LR
-    Consumer["Tenant Service"] --> Contract["Custom Integrated Tool Repository"]
-    Contract --> Implementation["Custom Integrated Tool Repository Implementation"]
-    Implementation --> Template["Spring Data Mongo Template"]
-    Template --> Mongo["Integrated Tool Collection"]
-    Filter["Tool Query Filter"] --> Implementation
-    Search["Search Text"] --> Implementation

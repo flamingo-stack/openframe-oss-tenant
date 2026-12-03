@@ -1,7 +1,0 @@
-flowchart TD
-    Input["Filter JSON or Test Data"] --> Decode["Jackson Deserialization or Builder Construction"]
-    Decode --> Model["OrganizationFilterOption"]
-    Model --> ReadId["Read id"]
-    Model --> ReadName["Read name"]
-    ReadId --> Consumer["Log Test Consumer"]
-    ReadName --> Consumer

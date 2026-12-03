@@ -1,8 +1,0 @@
-flowchart LR
-    Test["UI Test"] --> Flow["UILoginFlow"]
-    Flow --> Browser["Playwright Page"]
-    Flow --> Auth["AuthEntryPage"]
-    Auth --> Sso["OpenFrame SSO Login"]
-    Sso --> Dashboard["DashboardPage"]
-    Dashboard --> Sidebar["NavigationSidebar"]
-    Flow --> Sidebar

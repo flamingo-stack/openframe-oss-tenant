@@ -1,8 +1,0 @@
-flowchart LR
-    Current["Current Installation"] --> Select["Create Migrator"]
-    Select --> Prepare["Prepare"]
-    Prepare --> Migrate["Migrate to Target Type"]
-    Migrate -->|"Success"| Finalize["Finalize New Installation"]
-    Migrate -->|"Failure"| Rollback["Rollback Migration"]
-    Finalize --> Result["Return New Installation"]
-    Rollback --> Error["Return Migration Error"]

@@ -1,8 +1,0 @@
-stateDiagram-v2
-    [*] --> Open
-    Open --> Closing: drain_and_request()
-    Closing --> Draining: closing latch set
-    Draining --> WaitingForActivity: command lock drained
-    WaitingForActivity --> WaitingForActivity: tracked activity remains
-    WaitingForActivity --> Signaled: idle or deadline reached
-    Signaled --> [*]

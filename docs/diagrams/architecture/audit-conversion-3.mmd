@@ -1,5 +1,0 @@
-flowchart TD
-    MapInput["Map<String, ?>"] --> ContextWrite["context.write(values, null)"]
-    ContextWrite --> DocumentValue["BSON Document"]
-    DocumentValue --> JsonSettings["Relaxed JSON Settings"]
-    JsonSettings --> JsonOutput["JSON String"]

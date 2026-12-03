@@ -1,8 +1,0 @@
-flowchart LR
-    ClientUpdateService["OpenFrame Client Update Service"] --> StateService["Update State Service"]
-    UpdateHandler["Update Handler Service"] --> StateService
-    StateService --> DirectoryManager["Directory Manager"]
-    StateService --> UpdateState["Update State"]
-    StateService --> JsonHelpers["JSON Filesystem Helpers"]
-    DirectoryManager --> SecuredDirectory["Secured Directory"]
-    JsonHelpers --> StateFile["update_state.json"]

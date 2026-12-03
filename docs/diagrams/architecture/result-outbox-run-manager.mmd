@@ -1,7 +1,0 @@
-flowchart LR
-    Client["OpenFrame Client"] --> Manager["Result Outbox Run Manager"]
-    Manager --> Store["Result Store"]
-    Manager --> Publisher["Result Publisher"]
-    Manager --> Notify["Tokio Notify"]
-    Store --> Durable["Durable Result Outbox"]
-    Publisher --> Transport["Result Transport"]

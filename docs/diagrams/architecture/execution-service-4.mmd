@@ -1,6 +1,0 @@
-stateDiagram-v2
-    [*] --> Idle
-    Idle --> Running: execute starts
-    Running --> Running: another request starts
-    Running --> Idle: final guard drops
-    Running --> Running: one guard drops while others remain

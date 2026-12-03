@@ -1,9 +1,0 @@
-flowchart TD
-    Start["Input line"] --> Trace["Try compact tracing format"]
-    Trace -->|"matched"| ReturnTrace["Return LogEntry"]
-    Trace -->|"not matched"| Strip["Remove optional stdout prefix"]
-    Strip --> ToolCheck{{"Starts with time prefix?"}}
-    ToolCheck -->|"yes"| ToolFields["Extract timestamp, level, and message"]
-    ToolFields -->|"all fields found"| ReturnTool["Return tool LogEntry"]
-    ToolFields -->|"field missing"| NoMatch["Return None"]
-    ToolCheck -->|"no"| NoMatch

@@ -1,8 +1,0 @@
-flowchart LR
-    Caller["Ticket Service or API Caller"] --> Contract["Custom Ticket Repository"]
-    Contract --> Implementation["Custom Ticket Repository Implementation"]
-    Implementation --> TenantSupport["Tenant Aware Repository Support"]
-    TenantSupport --> Mongo["Tenant Aware Mongo Template"]
-    Mongo --> Tickets[("Ticket Documents")]
-    Implementation -.-> Outbox["Optional Outbox Publisher"]
-    Outbox -.-> Projections["Ticket Aggregate Projections"]

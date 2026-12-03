@@ -1,7 +1,0 @@
-flowchart TD
-    SpringRetry["Spring Retry lifecycle"] --> Listener["OptimisticLockingRetryListener"]
-    SpringDao["Spring DAO exceptions"] --> Classifier["isRetried classifier"]
-    Classifier --> Listener
-    SpringContext["Spring application context"] --> Bean["optimisticLockingRetryListener bean"]
-    Bean --> Listener
-    Listener --> Slf4j["SLF4J logging"]

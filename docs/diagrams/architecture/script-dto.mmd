@@ -1,8 +1,0 @@
-flowchart LR
-    TestFlow["OpenFrame Test Flow"] --> RequestModels["Script Request DTOs"]
-    RequestModels --> ScriptApi["Script Scheduling or Execution API"]
-    ScriptApi --> ResponseModels["Script Response DTOs"]
-    ResponseModels --> Assertions["Test Assertions and Reports"]
-    ScriptSchedule["ScriptSchedule"] -.-> ResponseModels
-    ScheduleHistory["ScheduleExecutionHistory"] -.-> ResponseModels
-    ScriptAuthor["ScriptAuthor"] -.-> ResponseModels

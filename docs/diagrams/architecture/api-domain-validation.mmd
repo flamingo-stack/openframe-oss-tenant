@@ -1,7 +1,0 @@
-flowchart LR
-    Caller["API Workflow"] --> Contract["DomainExistenceValidator"]
-    Contract --> Decision{{"Application Override?"}}
-    Decision -->|"No"| Default["DefaultDomainExistenceValidator"]
-    Decision -->|"Yes"| Tenant["Tenant-Specific Validator"]
-    Default --> Result["anyExists returns false"]
-    Tenant --> Result2["Application-Specific Existence Result"]

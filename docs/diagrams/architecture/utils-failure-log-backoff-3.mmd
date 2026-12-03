@@ -1,6 +1,0 @@
-flowchart TD
-    Start["Evaluate next attempt"] --> Early{{"Fewer than five failures?"}}
-    Early -->|"Yes"| Every["Log every failure"]
-    Early -->|"No"| Long{{"Failing for at least one hour?"}}
-    Long -->|"No"| TwoMinutes["Log only every two minutes"]
-    Long -->|"Yes"| Hourly["Log only every hour"]

@@ -1,9 +1,0 @@
-stateDiagram-v2
-    [*] --> Eligible
-    Eligible --> Pending: startWipe
-    Pending --> Previous: takeBackWipe
-    Pending --> Wiped: completeWipe
-    Pending --> Failed: failWipe
-    Failed --> Wiped: completeWipe
-    Wiped --> Wiped: repeat matching completion
-    Previous --> Pending: new wipe request

@@ -1,7 +1,0 @@
-flowchart TD
-    Start["Tool Installation Message"] --> Lookup["Look Up Override by toolId"]
-    Lookup --> Found{"Override Found?"}
-    Found -->|"Yes"| Override["Use Override Version"]
-    Found -->|"No"| Requested["Use Requested version"]
-    Override --> Result["Effective Tool Version"]
-    Requested --> Result

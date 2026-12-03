@@ -1,4 +1,0 @@
-flowchart LR
-    TestFlow["Log Test Flow"] -->|"creates or receives"| FilterDto["OrganizationFilterOption"]
-    FilterDto -->|"provides filter values"| LogOperation["Log Operation"]
-    FilterDto -->|"serialized by Jackson"| JsonBoundary["JSON Boundary"]

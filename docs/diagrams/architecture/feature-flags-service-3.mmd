@@ -1,8 +1,0 @@
-flowchart TD
-    Start["Client Starts"] --> Read["Read Feature Flags JSON"]
-    Read --> Valid{{"State Readable?"}}
-    Valid -->|"Yes"| Parse["Use Parsed State"]
-    Valid -->|"No"| Default["Use Default State"]
-    Parse --> Resolve["Resolve Flags for Running Version"]
-    Default --> Resolve
-    Resolve --> Ready["Expose Effective Flags"]

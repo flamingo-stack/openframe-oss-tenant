@@ -1,8 +1,0 @@
-flowchart LR
-    ClientService["OpenFrame Client Service"] --> SessionAdapter["Platform User Session Macos"]
-    SessionAdapter --> Console["/dev/console"]
-    SessionAdapter --> ProcessTools["stat, id, pgrep"]
-    SessionAdapter --> Launchctl["launchctl asuser"]
-    SessionAdapter --> Sudo["sudo -u fallback"]
-    Launchctl --> Desktop["macOS Graphical Session"]
-    Sudo --> Desktop

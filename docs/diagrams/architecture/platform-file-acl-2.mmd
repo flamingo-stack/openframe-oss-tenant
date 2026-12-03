@@ -1,8 +1,0 @@
-flowchart TD
-    Caller["OpenFrame client caller"] --> Api["Platform File Acl API"]
-    Api --> Target{"Windows target?"}
-    Target -->|"Yes"| WritablePath["ensure_writable path"]
-    Target -->|"Yes"| HardenPath["harden_executable path"]
-    Target -->|"No"| NoOp["Return success without changing ACLs"]
-    WritablePath --> NativeWrite["attrib, takeown, and icacls"]
-    HardenPath --> NativeHarden["takeown and icacls"]

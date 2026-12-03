@@ -1,6 +1,0 @@
-flowchart TD
-    Input["Input URL Path"] --> Lookup["Read Configured Server URL"]
-    Lookup --> Decision{{"Configuration Read Successful?"}}
-    Decision -->|"No"| Error["Return Configuration Error"]
-    Decision -->|"Yes"| Substitute["Replace Placeholder Occurrences"]
-    Substitute --> Output["Return Resolved URL Path"]

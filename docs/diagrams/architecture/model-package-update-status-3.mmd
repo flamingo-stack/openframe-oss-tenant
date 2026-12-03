@@ -1,9 +1,0 @@
-sequenceDiagram
-    participant Runner as Package Update Runner
-    participant Model as Status Model
-    participant Nats as NATS Subject
-    participant Consumer as Status Consumer
-    Runner->>Model: Create lifecycle event
-    Model->>Nats: Publish to machine-scoped subject
-    Nats-->>Consumer: Deliver status event
-    Consumer->>Consumer: Correlate by requestId

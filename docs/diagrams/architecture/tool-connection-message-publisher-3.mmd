@@ -1,8 +1,0 @@
-flowchart TD
-    Input["Publish arguments"] --> Subject["machine.<machine_id>.tool-connection"]
-    Input --> Payload["ToolConnectionMessage"]
-    Payload --> AgentTool["agent_tool_id"]
-    Payload --> ToolType["tool_type"]
-    Subject --> Envelope["NATS publish operation"]
-    AgentTool --> Envelope
-    ToolType --> Envelope

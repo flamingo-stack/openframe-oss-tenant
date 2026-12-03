@@ -1,7 +1,0 @@
-stateDiagram-v2
-    [*] --> Waiting
-    Waiting --> Publishing: timer or wake
-    Publishing --> Waiting: success
-    Publishing --> Waiting: publisher error
-    Publishing --> Waiting: timeout
-    Waiting --> [*]: runtime shutdown

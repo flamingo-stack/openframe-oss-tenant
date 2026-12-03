@@ -1,7 +1,0 @@
-flowchart TD
-    AgentServices["OpenFrame Client Services"] --> ClientModules["Authentication, Registration, Remote Access, and Tool API Clients"]
-    ClientModules --> Factory["Http Client Factory"]
-    Factory --> Reqwest["reqwest HTTP Client"]
-    Reqwest --> OpenFrame["OpenFrame Server Endpoints"]
-    Factory --> Identity["Machine ID Header"]
-    Factory --> Transport["Timeout, TLS, Proxy, and Pool Policy"]

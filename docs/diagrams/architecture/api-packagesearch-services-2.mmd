@@ -1,7 +1,0 @@
-flowchart TD
-    Start["Search request"] --> Select["Select package manager"]
-    Select --> Adapter["Invoke provider adapter"]
-    Adapter --> Source["Query catalog or remote feed"]
-    Source --> Normalize["Map provider data to DTOs"]
-    Normalize --> Cursor["Attach continuation cursor"]
-    Cursor --> Result["Return PackageSearchResult"]

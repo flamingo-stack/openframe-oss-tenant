@@ -1,6 +1,0 @@
-flowchart TD
-    Machine["Client Machine"] --> Collect["Collect Hostname"]
-    Collect --> Build["Build Hostname Report Message"]
-    Build --> Encode["Serialize With Serde"]
-    Encode --> Publish["Publish Report"]
-    Publish --> Receive["Backend Receives Report"]

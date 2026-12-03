@@ -1,7 +1,0 @@
-flowchart LR
-    Request["Update request"] --> State["UpdateState"]
-    State --> Persistence["Update state service"]
-    Persistence --> Disk["Serialized state file"]
-    State --> Launcher["Updater launcher"]
-    State --> Recovery["Update handler and recovery"]
-    Recovery --> State

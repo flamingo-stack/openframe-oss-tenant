@@ -1,7 +1,0 @@
-flowchart LR
-    Entry["Client Authentication Entry Point"] --> Services["Auth Services"]
-    Services --> Jwt["JwtService"]
-    Services --> MachineRepo["Machine Repository"]
-    Services --> TenantRepo["Tenant Repository"]
-    Services --> Audit["Audit Recorder and Resolver"]
-    Services --> Response["Token or Authentication Outcome"]

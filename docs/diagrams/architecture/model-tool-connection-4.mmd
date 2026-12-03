@@ -1,8 +1,0 @@
-flowchart TD
-    Input["Tool Connection Event"] --> Manager["Tool Connection Processing Manager"]
-    Manager --> Build["Build Tool Connection"]
-    Build --> Record["Tool Connection"]
-    Record --> Service["Tool Connection Service"]
-    Service --> Saved["Saved Connection State"]
-    Record --> Publish["Tool Connection Message Publisher"]
-    Publish --> Message["Published Connection Message"]

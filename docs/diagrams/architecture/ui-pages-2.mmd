@@ -1,8 +1,0 @@
-flowchart TD
-    BrowserPage["Shared Playwright Page"] --> AuthPages["Authentication Page Objects"]
-    BrowserPage --> DevicePages["Device Page Objects"]
-    BrowserPage --> OperationsPages["Monitoring and Script Page Objects"]
-    AuthPages --> AuthTransition["SSO and Tenant Navigation"]
-    DevicePages --> DeviceTransition["Device and MeshCentral Navigation"]
-    OperationsPages --> OperationTransition["Policy, Query, and Script Workflows"]
-    DeviceTransition --> SessionPages["Remote Session Page Objects"]

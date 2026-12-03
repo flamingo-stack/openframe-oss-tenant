@@ -1,9 +1,0 @@
-flowchart TD
-    Start["Notification requested"] --> Select["Select configured HubSpot template"]
-    Select --> Properties["Build custom properties"]
-    Properties --> Payload["Build email payload"]
-    Payload --> Request["POST single-send endpoint"]
-    Request --> Status{{"2xx response?"}}
-    Status -->|"yes"| Success["Release response body and log success"]
-    Status -->|"no"| ErrorBody["Read response body"]
-    ErrorBody --> Failure["Raise IllegalStateException"]

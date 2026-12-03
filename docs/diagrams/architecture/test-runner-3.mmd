@@ -1,7 +1,0 @@
-flowchart TD
-    Plan["TestPlan"] --> Root["First Plan Root"]
-    Root --> Descendants["Descendant TestIdentifiers"]
-    Descendants --> Decision{"Is a Test?"}
-    Decision -->|"No"| Ignore["Ignore Container"]
-    Decision -->|"Yes"| Project["Project Display Name and Tags"]
-    Project --> Result["Test"]

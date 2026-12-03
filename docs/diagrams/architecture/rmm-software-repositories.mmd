@@ -1,8 +1,0 @@
-flowchart LR
-    Service["RMM application service"] --> TitleRepo["Custom software repository"]
-    Service --> DeviceRepo["Device software aggregation repository"]
-    TitleRepo --> Software["Software collection"]
-    DeviceRepo --> DeviceSoftware["Device software collection"]
-    Software --> TitleResult["Paged software titles"]
-    DeviceSoftware --> Rollups["Title and CVE rollups"]
-    DeviceSoftware --> MachineIds["Distinct machine IDs"]

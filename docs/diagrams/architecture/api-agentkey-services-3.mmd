@@ -1,8 +1,0 @@
-flowchart TD
-    Start["Registration Key Operation"] --> Decision{{"Current or Rotate?"}}
-    Decision -->|"Current"| Active["getActiveSecret()"]
-    Decision -->|"Rotate"| Generate["generateNewSecret()"]
-    Active --> Secret["AgentRegistrationSecretResponse"]
-    Generate --> Secret
-    Secret --> Map["Map key and createdAt"]
-    Map --> Result["AgentKeyResponse"]

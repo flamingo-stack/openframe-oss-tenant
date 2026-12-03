@@ -1,6 +1,0 @@
-flowchart TD
-    Payload["Service Payload"] --> Mapper["Spring JsonMapper"]
-    Mapper --> Customizer["Jackson Compatibility Customizer"]
-    Customizer --> Introspector["Prefer No-Args Constructor Introspector"]
-    Introspector --> Bound["Bound Domain Object"]
-    Spring["Spring Boot Jackson Settings"] --> Mapper

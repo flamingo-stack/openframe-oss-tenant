@@ -1,8 +1,0 @@
-flowchart TD
-    Probe["Presence Probe"] --> Platform{{"Supported Platform?"}}
-    Platform -->|"No"| Unknown["Presence::Unknown"]
-    Platform -->|"Yes"| Evidence["Inspect Filesystem or Run Probe"]
-    Evidence --> Outcome{{"Reliable Evidence?"}}
-    Outcome -->|"Installed"| Present["Presence::Present"]
-    Outcome -->|"Not Installed"| Absent["Presence::Absent"]
-    Outcome -->|"Timed Out or Failed"| Unknown

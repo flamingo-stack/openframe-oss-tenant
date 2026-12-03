@@ -1,6 +1,0 @@
-flowchart LR
-    AuthService["Agent Authentication Service"] -->|"authenticate"| AuthClient["Auth Client"]
-    AuthClient -->|"POST /clients/oauth/token"| AuthorizationServer["Tenant Authorization Server"]
-    AuthorizationServer -->|"AgentTokenResponse JSON"| AuthClient
-    AuthClient -->|"HTTP status"| Deactivation["Deactivation Service"]
-    AuthClient -->|"token result or error"| AuthService

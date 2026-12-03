@@ -1,6 +1,0 @@
-flowchart LR
-    TenantApp["Openframe Config Server application"] -->|"uses"| Library["Openframe Config Core library"]
-    Library -->|"enables"| Spring["Spring Cloud Config Server"]
-    Library -->|"reads"| GitCache["Persistent Git cache"]
-    Library -->|"serves"| LoggingFiles["Classpath logging XML"]
-    ConfigClients["Configuration clients"] -->|"HTTP requests"| TenantApp
