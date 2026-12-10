@@ -103,7 +103,7 @@ Flamingo AI records AI requests and responses in its operational logs for up to 
 
 **How we protect it.** Google user data is encrypted in transit between Google and OpenFrame. The OAuth refresh token issued for a connected tenant is encrypted with Google Cloud Key Management Service under a key created for the OpenFrame customer that owns the connection, and is stored only in encrypted form.
 
-**How long we keep it, and how it is deleted.** Directory data is retained for as long as the connection exists. A connection can be disconnected or deleted. When it is disconnected, we delete the stored refresh token and keep the synchronized directory data. When it is deleted, we delete the stored refresh token and the directory data synchronized through it. Audit events already received remain in our logs for up to 90 days. In neither case do we revoke the grant at Google: to end OpenFrame's access, remove it in the Google Admin console or in your Google Account's third-party access settings. Conversations with the AI assistant, facts derived from them and review findings are kept until the customer's data is deleted (section 10). You can request deletion by contacting privacy@flamingo.run. Copies remain in backups for the periods in section 10.
+**How long we keep it, and how it is deleted.** Directory data is retained for as long as the connection exists. A connection can be disconnected or deleted. When it is disconnected, we delete the stored refresh token and keep the synchronized directory data. When it is deleted, we delete the stored refresh token and the directory data synchronized through it. Audit events already received remain in our logs for up to 90 days. In neither case do we revoke the grant at Google: to end OpenFrame's access, remove it in the Google Admin console or in your Google Account's third-party access settings. Conversations with the AI assistant, facts derived from them and review findings are kept until the customer's data is deleted (section 10). You can request deletion by contacting support@flamingo.run. Copies remain in backups for the periods in section 10.
 
 **Limited Use.** OpenFrame's use of information received from Google Workspace APIs will adhere to the [Google API Services User Data Policy](https://developers.google.com/terms/api-services-user-data-policy) and the [Google Workspace API User Data and Developer Policy](https://developers.google.com/workspace/workspace-api-user-data-developer-policy), including the Limited Use requirements. Data received from Google Workspace APIs is not used to develop, improve, or train non-personalized artificial intelligence or machine learning models, whether by Flamingo AI or by any third party.
 
@@ -158,7 +158,7 @@ Depending on your location (EU/UK under GDPR, California under CCPA, or similar 
 - Opt out of sale or sharing of personal data (CCPA).  
 - Lodge a complaint with a supervisory authority (for EU/UK residents).  
 
-Requests can be submitted to **privacy@flamingo.run**. To object to being identified or contacted after visiting the Website, email privacy@flamingo.run. We will stop contacting you, delete the identification record and ask GetLeads to remove you from its database.  
+Requests can be submitted to **support@flamingo.run**. To object to being identified or contacted after visiting the Website, email support@flamingo.run. We will stop contacting you, delete the identification record and ask GetLeads to remove you from its database.  
 
 An OpenFrame SaaS user can delete their own account in Settings. We then remove the user's name, email address, password, profile picture and sign-in links from the account. Tickets, conversations and activity records the user created remain with the customer's workspace, and the user's contact record remains in HubSpot until you ask us to delete it.
 
@@ -249,8 +249,8 @@ The version and effective date of this Privacy Policy are stated at the top. Whe
 
 ## 18. Contact Information
 
-**Privacy Inquiries:** privacy@flamingo.run  
-**General Information:** hello@flamingo.run  
+**Support:** support@flamingo.run, for help with the Services, billing, account closure, privacy and data requests, data processing agreements and legal notices  
+**Security:** security@flamingo.run, only for vulnerabilities, suspected breaches and accounts used without permission  
 
 ---
 
