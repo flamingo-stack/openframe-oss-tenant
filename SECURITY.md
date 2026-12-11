@@ -14,7 +14,7 @@ For how we protect customer data, our controls and our compliance status, see th
 
 ## 2. Reporting a Vulnerability
 
-Email **security@flamingo.run**. Use it only for security reports; for help with the product, billing, privacy or data requests, write to support@flamingo.run.
+Email **security@flamingo.run**. Use it only for security reports: vulnerabilities, suspected breaches, accounts used without permission, phishing that uses our name and vendor security notices. For anything else, including help with the product, billing, privacy or data requests, write to support@flamingo.run.
 
 Do not open a public GitHub issue, pull request or discussion for a security problem, and do not post it in a community channel. A public report puts every user at risk before a fix exists.
 
