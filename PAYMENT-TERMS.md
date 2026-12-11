@@ -141,6 +141,5 @@ We may change these Payment Terms. For a change that affects what You pay or whe
 
 ## 12. Contact
 
-**Support:** support@flamingo.run, for product bugs, outages, account access, billing and payments, account closure and complaints; personal-data requests (access, correction, export, deletion), privacy complaints and subprocessor questions; contracts, data processing agreements, legal notices and law-enforcement requests; sales, partnerships, press and general enquiries  
-**Security:** security@flamingo.run, only for vulnerability reports, suspected breaches, accounts used without permission, phishing that uses our name and vendor security notices  
-**Outgoing email:** product email is sent from hello@openframe.ai, newsletters and product news from hello@news.openframe.ai. Do not use these addresses to write to us; write to support@flamingo.run.  
+**Support:** support@flamingo.run, for everything except security reports, including help with the Services, billing, privacy and data requests, data processing agreements and legal notices  
+**Security:** security@flamingo.run, only for vulnerabilities, suspected breaches, accounts used without permission and phishing that uses our name  
