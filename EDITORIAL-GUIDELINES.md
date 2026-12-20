@@ -1,7 +1,7 @@
 # OpenSec editorial guidelines
 
-**Version:** 1.0  
-**Effective date:** December 18, 2026  
+**Version:** 1.1  
+**Effective date:** December 20, 2026  
 **Applies to:** Every story on www.opensec.ai and everything that carries it: the story index, the pages for single flaws, the weekly recap and the RSS feed
 
 
@@ -74,7 +74,7 @@ Each step in "What to do" says who should do it, how long it takes and whose adv
 
 ## 8. We correct mistakes in the open
 
-A story keeps its address for good. When we find a factual error, we fix it on the same page and add a dated note that starts with the word "Correction" and says what the page said before. New information is added with a dated note that starts "Update". A change to a headline is recorded with the old headline. A slip that does not change the meaning, such as a misspelt name, is fixed without a note.
+A story keeps its address for good. When we find a factual error, we fix it on the same page and add a dated note that starts with the word "Correction" and says what the page said before. New information is added with a dated note that starts "Update". A change to a headline is recorded with the old headline. When a story is corrected, the questions and answers under it are corrected too. A slip that does not change the meaning, such as a misspelt name, is fixed without a note.
 
 If you think a story is wrong, tell us through the [contact page](https://www.opensec.ai/contact) and choose "A mistake in a story".
 
@@ -103,3 +103,4 @@ Questions about these guidelines go through the [contact page](https://www.opens
 | Version | Effective date | Change |
 | --- | --- | --- |
 | 1.0 | December 18, 2026 | First version. |
+| 1.1 | December 20, 2026 | Says that the questions and answers under a story are corrected with it. |
