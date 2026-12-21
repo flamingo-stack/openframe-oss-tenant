@@ -1,7 +1,7 @@
 # OpenSec Editorial Guidelines
 
-**Version:** 1.2  
-**Effective date:** December 20, 2026  
+**Version:** 1.3  
+**Effective date:** December 21, 2026  
 **Applies to:** Every story on www.opensec.ai and everything that carries it: the story index, the pages for single flaws, the weekly recap and the RSS feed
 
 
@@ -44,6 +44,8 @@ Where sources disagree, we give each account and name its source. We say what th
 ## 5. Headlines and Urgency
 
 A headline says nothing the story and its sources do not support. The same holds for the summary, the preview you see when a story is shared, and the picture. We keep technical codes and product jargon out of headlines, and we do not use alarm words.
+
+When the sources give a flaw a name, such as NemesIIS, the headline uses that name and says in the same line what it is. An update or correction keeps the name.
 
 Every story carries one of three labels:
 
@@ -105,3 +107,4 @@ Questions about these guidelines go through the [contact page](https://www.opens
 | 1.0 | December 18, 2026 | First version. |
 | 1.1 | December 20, 2026 | Says that the questions and answers under a story are corrected with it. |
 | 1.2 | December 20, 2026 | Headings named like the other Flamingo policies. No rule changes. |
+| 1.3 | December 21, 2026 | Says that a headline keeps the name the sources give a flaw, such as NemesIIS, also after a correction. |
