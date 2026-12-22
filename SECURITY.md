@@ -42,6 +42,12 @@ We rate severity with the Common Vulnerability Scoring System (CVSS) and fix the
 
 Give us a reasonable time to fix an issue before you make it public. We aim to fix confirmed vulnerabilities within 90 days of the report and ask you not to publish before the fix is released or that period has ended, whichever comes first. If we need longer, we will tell you why and agree a date with you.
 
+### CVE IDs
+
+Flamingo AI assigns CVE IDs to confirmed vulnerabilities in its own products. To request one, or to dispute or correct a CVE Record, email **security@flamingo.run**. We publish an advisory on GitHub when a vulnerability is disclosed, and the CVE Record within 24 hours of making its CVE ID public.
+
+Vulnerabilities in third-party projects are referred to the project or its CVE Numbering Authority.
+
 
 ## 5. Authorization
 
